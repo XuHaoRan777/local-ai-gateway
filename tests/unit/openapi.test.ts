@@ -10,7 +10,13 @@ import {
 } from '@nestjs/common/constants';
 import { AccessGuard } from '../../apps/api/src/common/access.guard.ts';
 import { AppModule } from '../../apps/api/src/app.module.ts';
-import { apiInputs, input, chatInput, speechInput, sessionInput } from '../../packages/contracts/index.ts';
+import {
+  apiInputs,
+  input,
+  chatInput,
+  speechInput,
+  sessionInput,
+} from '../../packages/contracts/index.ts';
 import { api, checkResponse, guideExample, matches, responseFor } from './public-contract.ts';
 
 test('without local deployment both the API and workspace fail closed', () => {
@@ -71,7 +77,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
       }
     }
   }
-  assert.equal(found.length, 11);
+  assert.equal(found.length, 12);
   assert.deepEqual(documented.sort(), found.sort());
 });
 
@@ -106,9 +112,26 @@ test('OpenAPI request examples and boundary values agree with the project valida
         { count: 0 },
         { prompt: ' ' },
         { originalPrompt: 'x'.repeat(16001) },
+        { operation: 'edit' },
+        { referenceAssetIds: ['11111111-1111-4111-8111-111111111111'] },
         { referenceAssetIds: Array(9).fill('11111111-1111-4111-8111-111111111111') },
         { aspectRatio: '' },
         { resolution: 'x'.repeat(101) },
+      ],
+    ],
+    [
+      'images/edits',
+      apiInputs.edit,
+      input,
+      {
+        operation: 'edit',
+        referenceAssetIds: Array(8).fill('11111111-1111-4111-8111-111111111111'),
+      },
+      [
+        { operation: 'generate' },
+        { referenceAssetIds: [] },
+        { referenceAssetIds: ['invalid'] },
+        { referenceAssetIds: Array(9).fill('11111111-1111-4111-8111-111111111111') },
       ],
     ],
     [
@@ -164,7 +187,7 @@ test('OpenAPI request examples and boundary values agree with the project valida
     if (route === 'realtime/sessions') assert(matches(schema, {}));
     assert(responseFor(op, 422));
     assert(!op.responses[402]);
-    if (route !== 'images/generations') assert(responseFor(op, 429));
+    if (!route.startsWith('images/')) assert(responseFor(op, 429));
   }
 });
 

@@ -23,8 +23,7 @@ export function ImageEditor({ editor, notify, setup }: Props) {
   } = editor;
   const { helpers, canUndo, undoPrompt, setHelper, composition, optimize, optimizing } =
     editor.prompt;
-  const { refs, setPreview, browse, uploading } = editor.references;
-  const max = model?.maxReferences ?? 8;
+  const { refs, max, setPreview, browse, uploading } = editor.references;
   const resolution = model?.defaults.resolution;
   const fields = [
     ['aspectRatio', '尺寸', '预览比例。'],
@@ -158,12 +157,22 @@ export function ImageEditor({ editor, notify, setup }: Props) {
             }}
           />
         </div>
+        {!!models.length && !draft.model && !model && (
+          <div className="warning">
+            暂无可用的{refs.length ? '图生图' : '文生图'}默认模型，请手动选择或在设置中指定。
+          </div>
+        )}
         {(invalid || (draft.model && !model)) && (
           <div className="warning">
             {invalid ? '参数与当前模型不兼容。' : '所选模型不可用。'}
             <button
               onClick={() =>
-                patch({ aspectRatio: '', resolution: '', count: 0, model: model?.alias || '' })
+                patch({
+                  aspectRatio: '',
+                  resolution: '',
+                  count: 0,
+                  model: model ? draft.model : '',
+                })
               }
             >
               使用默认参数
@@ -174,12 +183,15 @@ export function ImageEditor({ editor, notify, setup }: Props) {
           <select
             aria-label="生图模型"
             disabled={!models.length}
-            value={model?.alias || ''}
+            value={draft.model}
             onChange={(e) => changeModel(e.target.value)}
           >
-            {!model && (
-              <option value="" disabled>
-                选择模型
+            <option value="">
+              {!draft.model && model ? '自动 · ' + model.name : '自动选择模型'}
+            </option>
+            {draft.model && !model && (
+              <option disabled value={draft.model}>
+                所选模型不可用
               </option>
             )}
             {models.map((m) => (

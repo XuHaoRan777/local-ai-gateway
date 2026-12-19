@@ -1,4 +1,4 @@
-import { protocols, vendors } from './catalog.ts';
+import { kindOf, protocols, vendors } from './catalog.ts';
 import { qwenAudio, qwenOmni, qwenTts } from './qwen-audio.ts';
 import { z } from 'zod';
 const label = z.string().trim().min(1).max(100);
@@ -126,6 +126,7 @@ export const model = z
     alias,
     connection: z.uuid(),
     upstream: label.regex(/^[\w.:/-]+$/),
+    editPrimary: z.boolean().optional(),
     protocol: z.enum(protocols),
     voices: z.array(savedVoice).max(64).optional(),
     system: z.string().max(5000),
@@ -133,6 +134,9 @@ export const model = z
     template,
   })
   .refine((m) => !m.upstream.includes('..'))
+  .refine((m) => !m.editPrimary || (kindOf(m) === 'image' && m.template.refs.max > 0), {
+    message: '图生图默认模型必须支持参考图',
+  })
   .refine((m) => !m.voices?.some((id) => id.includes(' ') && !qwenAudio(m.protocol)?.spaced.includes(id)));
 export type Model = z.infer<typeof model>;
 export { isImage, preset } from './presets.ts';
@@ -142,6 +146,7 @@ export function capabilities(m: Model) {
     alias: m.alias,
     name: m.name,
     primary: m.primary,
+    editPrimary: !!m.editPrimary,
     aspectRatio: t.aspectRatio.map((o) => o.label),
     resolution: t.resolution.map((o) => o.label),
     min: t.min,
@@ -203,8 +208,11 @@ export type SpeechInput = z.infer<typeof speechInput>;
 export const sessionInput = z.strictObject({ model: alias, voice: realtimeVoice.optional() });
 
 // /v1 只接受业务参数。工作台和调用核心仍使用带别名的完整输入。
+const publicImage = input.omit({ model: true });
 export const apiInputs = {
-  image: input.omit({ model: true }),
+  // 沿用原解析顺序和默认空数组，升级前受理的任务仍能按原摘要恢复。
+  image: publicImage.refine((v) => !v.referenceAssetIds.length && v.operation !== 'edit'),
+  edit: publicImage.refine((v) => v.referenceAssetIds.length > 0 && v.operation !== 'generate'),
   text: chatBody,
   speech: speechInput.omit({ model: true }),
   realtime: sessionInput.omit({ model: true }),

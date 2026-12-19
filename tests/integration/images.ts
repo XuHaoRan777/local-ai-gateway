@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
-import { preset } from '../../packages/contracts/index.ts';
+import { input, preset } from '../../packages/contracts/index.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { previousImageConfig } from '../fixtures/image-config.ts';
@@ -34,6 +34,8 @@ async function call(
       ...(idem ? { 'Idempotency-Key': idem } : {}),
     },
     body: multi ? body : JSON.stringify(body),
+  }).catch((cause) => {
+    throw new Error(method + ' ' + space + '/' + path, { cause });
   });
   if (response.ok && path.endsWith('/content')) {
     assert.equal(response.headers.get('content-type'), 'image/png');
@@ -90,11 +92,29 @@ const { id } = await call('models', setup(def));
 assert.deepEqual((await call('models', undefined, 'v1')).models, []);
 await call('images/generations', { prompt: 'no primary' }, 'v1', undefined, 422);
 const previousDefault = await saved(def.alias);
-await call('models', {
-  ...previousDefault,
-  model: { ...previousDefault.model, primary: true },
-  previous: previousDefault,
-}, 'studio', undefined, 200, 'PUT');
+for (const protocol of ['Chat Completions', 'OpenAI'] as const) {
+  const template = preset(protocol);
+  template.refs = { mode: 'none', path: 'image', max: 0 };
+  await call(
+    'models',
+    setup({ ...def, protocol, template, editPrimary: true }),
+    'studio',
+    undefined,
+    400,
+  );
+}
+await call(
+  'models',
+  {
+    ...previousDefault,
+    model: { ...previousDefault.model, primary: true, editPrimary: true },
+    previous: previousDefault,
+  },
+  'studio',
+  undefined,
+  200,
+  'PUT',
+);
 assert.equal((await call('connect', { alias: def.alias })).status, 405);
 const removed = await call('connections/' + id, undefined, undefined, undefined, 400, 'DELETE');
 assert.equal(removed.message, '未知类型');
@@ -149,14 +169,16 @@ const request = {
   operation: 'edit',
 };
 const create = (data: any, space: 'studio' | 'v1' = 'studio', idem?: string) =>
-  call('images/generations', data, space, idem, 202);
+  call(space === 'v1' ? 'images/edits' : 'images/generations', data, space, idem, 202);
 const jobs = await Promise.all(Array.from({ length: 10 }, () => create(request, 'v1', 'one')));
 assert.equal(new Set(jobs.map((x) => x.jobId)).size, 1);
-await call('images/generations', { ...request, prompt: 'other' }, 'v1', 'one', 409);
+await call('images/edits', { ...request, prompt: 'other' }, 'v1', 'one', 409);
+await call('images/generations', { prompt: 'edit' }, 'v1', 'one', 409);
+await call('images/generations', request, 'v1', undefined, 400);
 await call('images/generations', { ...request, model: def.alias }, 'studio', 'two', 404);
 for (const model of [def.alias, asyncModel.alias])
-  await call('images/generations', { ...request, model }, 'v1', undefined, 400);
-await call('images/generations', { ...request, url: 'http://mock' }, 'v1', undefined, 400);
+  await call('images/edits', { ...request, model }, 'v1', undefined, 400);
+await call('images/edits', { ...request, url: 'http://mock' }, 'v1', undefined, 400);
 await call('jobs/' + jobs[0].jobId, undefined, 'studio', undefined, 404);
 await call('assets/' + assetId + '/content', undefined, 'studio', undefined, 404);
 async function poll(id: string, space: 'studio' | 'v1' = 'studio', status = 'succeeded') {
@@ -170,8 +192,14 @@ async function poll(id: string, space: 'studio' | 'v1' = 'studio', status = 'suc
 }
 const edit = await poll(jobs[0].jobId, 'v1');
 assert.equal(edit.params.model, def.alias);
+// The previous public generation route hashed this schema, including its field order.
+const legacy = input.omit({ model: true }).parse(request);
+assert.equal(
+  sql("select hash from jobs where idem='one' and owner<>'studio'"),
+  createHash('sha256').update(JSON.stringify(legacy)).digest('hex'),
+);
 await update(def.alias, { enabled: false });
-await call('images/generations', request, 'v1', undefined, 422);
+await call('images/edits', request, 'v1', undefined, 422);
 assert.equal((await create(request, 'v1', 'one')).jobId, edit.jobId);
 await update(def.alias, { enabled: true });
 assert.equal((await stats())['/v1/images/edits'], before + 1);
@@ -197,7 +225,10 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
     url,
     {
       ...combined,
-      model: { ...combined.model, template: { ...combined.model.template, fixed: { test: newKey } } },
+      model: {
+        ...combined.model,
+        template: { ...combined.model.template, fixed: { test: newKey } },
+      },
     },
     undefined,
     undefined,
@@ -241,7 +272,14 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   }
   await call(url, stale, undefined, undefined, 200, 'PUT');
   await call(url, changed, undefined, undefined, 409, 'PUT');
-  await call(url, { ...original, previous: await saved(draft.alias) }, undefined, undefined, 200, 'PUT');
+  await call(
+    url,
+    { ...original, previous: await saved(draft.alias) },
+    undefined,
+    undefined,
+    200,
+    'PUT',
+  );
   await update(draft.alias, { base: cfg.base + '/different' });
   assert.equal((await saved(draft.alias)).connection.base, cfg.base + '/different');
   await update(draft.alias, { base: original.connection.base });
@@ -266,7 +304,10 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   assert.match(delayed.error, /401.*认证失败/);
   assert(!delayed.error.includes('should-not-escape'));
   await update(draft.alias, { timeout: original.connection.timeout });
-  assert.equal((await stats())['/v1/images/generations'], (prev['/v1/images/generations'] || 0) + 4);
+  assert.equal(
+    (await stats())['/v1/images/generations'],
+    (prev['/v1/images/generations'] || 0) + 4,
+  );
   const sibling = 'other-' + suffix;
   await call('models', setup({ ...def, alias: sibling }));
   shareEndpoint(draft.alias, sibling);
@@ -295,7 +336,11 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
     model: {
       ...def,
       alias,
-      template: { ...def.template, route: '/anonymous-image', headers: { 'X-Access': '{{apiKey}}' } },
+      template: {
+        ...def.template,
+        route: '/anonymous-image',
+        headers: { 'X-Access': '{{apiKey}}' },
+      },
     },
   });
   assert.match(id, /^[0-9a-f-]{36}$/);
@@ -314,7 +359,9 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   await poll((await gen('anonymous', { model: alias })).jobId);
 
   // Only the previous snapshot uses a synthetic host. No request is made to it.
-  sql(`update connections set cfg=jsonb_set(cfg,'{base}','"https://old.invalid"') where id='${id}'`);
+  sql(
+    `update connections set cfg=jsonb_set(cfg,'{base}','"https://old.invalid"') where id='${id}'`,
+  );
   await update(alias, { base: cfg.base });
   const outside = await saved(alias);
   assert.equal(outside.connection.auth, 'none');
@@ -347,13 +394,15 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   );
 }
 // The API already used this key. The workspace must get its own independent task.
-const j = await poll((await create({ model: def.alias, prompt: 'multi', count: 2 }, 'studio', 'one')).jobId);
+const j = await poll(
+  (await create({ model: def.alias, prompt: 'multi', count: 2 }, 'studio', 'one')).jobId,
+);
 assert.notEqual(j.jobId, edit.jobId);
 assert.equal(j.results.length, 2);
 assert.equal(j.usage.input, 0);
 await call('jobs/' + j.jobId, undefined, 'v1', undefined, 404);
 await call('assets/' + j.results[0] + '/content', undefined, 'v1', undefined, 404);
-await call('images/generations', { ...request, referenceAssetIds: [j.results[0]] }, 'v1', undefined, 404);
+await call('images/edits', { ...request, referenceAssetIds: [j.results[0]] }, 'v1', undefined, 404);
 const ref = await gen('reuse', { referenceAssetIds: [j.results[0]] });
 assert.equal(
   (await call('assets/' + j.results[0], undefined, undefined, undefined, 200, 'DELETE')).retained,
@@ -367,13 +416,16 @@ await poll((await gen('disconnect')).jobId, undefined, 'needs_review');
 const gem = { ...def, alias: 'gem-' + suffix, protocol: 'Gemini', template: preset('Gemini') };
 await call('models', setup(gem));
 assert.equal(
-  (await poll((await gen('inline', { model: gem.alias, referenceAssetIds: j.results })).jobId)).usage
-    .total,
+  (await poll((await gen('inline', { model: gem.alias, referenceAssetIds: j.results })).jobId))
+    .usage.total,
   10,
 );
 for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   const alias = (protocol === 'Chat Completions' ? 'chat-' : 'anth-') + suffix;
-  await call('models', setup({ ...def, alias, protocol, template: preset(protocol), vision: true }));
+  await call(
+    'models',
+    setup({ ...def, alias, protocol, template: preset(protocol), vision: true }),
+  );
   const img = Buffer.from(await (await fetch(mock + 'image')).arrayBuffer()).toString('base64');
   assert(
     (
@@ -387,6 +439,23 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   );
   assert((await call('assist', { alias, text: 'example', mode: '配置草稿' })).template);
   await call('assist', { alias, text: key, mode: '配置草稿' }, undefined, undefined, 400);
+  const draft = { alias, text: 'example', mode: '配置草稿' };
+  const beforeDraft = await stats();
+  for (const invalid of [
+    { alias: def.alias },
+    { alias: 'missing' },
+    { images: [img] },
+    { text: '  ' },
+  ])
+    await call('assist', { ...draft, ...invalid }, 'studio', undefined, 400);
+  await update(alias, { enabled: false });
+  await call('assist', draft, 'studio', undefined, 400);
+  await update(alias, { enabled: true });
+  assert.deepEqual(await stats(), beforeDraft);
+  for (const text of ['INVALID_IMAGE_CONFIG', 'SECRET_IMAGE_CONFIG']) {
+    const error = await call('assist', { ...draft, text }, 'studio', undefined, 400);
+    assert(!JSON.stringify(error).includes(key));
+  }
 }
 console.log('PASS multi, partial, reuse, failure, disconnect, Gemini, text, vision and config');
 await update(def.alias, { timeout: 1 });
@@ -432,3 +501,59 @@ for (const [job, status] of [
 }
 assert((await call('assets/' + j.results[0] + '/content')).byteLength);
 console.log('PASS timeout, interrupted submission, queued and polling recovery, decryption');
+
+async function checkDocumentImport() {
+  const path = 'image-models/document';
+  const url = cfg.base + '/docs/image';
+  const before = await stats();
+  await call(path, { url }, 'v1', undefined, 404);
+  const studio = { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1' };
+  for (const headers of [
+    { 'Sec-Fetch-Site': 'same-origin' },
+    { 'X-Studio': '1' },
+    { ...studio, Origin: 'https://example.invalid' },
+    { ...studio, Authorization: 'obsolete' },
+  ] as Record<string, string>[]) {
+    const response = await fetch(base + 'studio/' + path, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    assert.equal(response.status, 403);
+  }
+  const read = (url: string, status = 200) => call(path, { url }, 'studio', undefined, status);
+  for (const link of [
+    'http://127.0.0.1/docs/image',
+    'https://192.168.1.1/docs/image',
+    'file:///docs/image',
+    'http://user@mock:9090/docs/image',
+    url + '?token=test',
+    url + '#fragment',
+    url + '/' + key.replaceAll('-', '%2D'),
+  ]) {
+    const error = await read(link, 400);
+    assert(!JSON.stringify(error).includes(key));
+  }
+  await call(path, { url, headers: {} }, 'studio', undefined, 400);
+  assert.deepEqual(await stats(), before);
+  const content = await read(url);
+  assert.deepEqual(content, {
+    text: 'DOCS_IMAGE_EXAMPLE\nPOST http://mock:9090/v1/images/generations\n{"prompt":"清晨"}\nimages: data[].b64_json',
+  });
+  for (const ext of ['md', 'txt'])
+    assert.equal((await read(cfg.base + '/docs/' + ext)).text, '## POST');
+  assert.equal(JSON.parse((await read(cfg.base + '/docs/json')).text).method, 'POST');
+  for (const name of ['empty', 'long', 'secret', 'invalid'])
+    await read(cfg.base + '/docs/' + name, 400);
+  await read(cfg.base + '/image', 400);
+  await read(cfg.base + '/docs/large', 502);
+  await read(cfg.base + '/docs/redirect', 502);
+  const after = await stats();
+  assert.equal(after['/docs/followed'], undefined);
+  for (const k of Object.keys(after))
+    if (!k.startsWith('/docs/')) assert.equal(after[k], before[k]);
+  console.log(
+    'PASS studio-only credential-free document import, text extraction, limits and no automatic calls',
+  );
+}
+await checkDocumentImport();

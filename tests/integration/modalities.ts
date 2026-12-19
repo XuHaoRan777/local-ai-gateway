@@ -36,7 +36,8 @@ async function call(
 async function makeDefault(alias: string) {
   const models: SavedModel[] = (await call('settings')).models;
   const previous = snapshot(models.find((m) => m.alias === alias)!);
-  const model = { ...previous.model, primary: true };
+  const model = { ...previous.model, primary: true,
+    ...(kindOf(previous.model) === 'image' ? { editPrimary: true } : {}) };
   await call('models', { ...previous, model, previous }, 'studio', 200, 'PUT');
 }
 const aliases = new Map<string, string>();
@@ -105,7 +106,7 @@ const { assetId } = (await (
 for (const protocol of ['Seedream', 'Qwen Image']) {
   await makeDefault(aliases.get(protocol)!);
   const { jobId } = await call(
-    'images/generations',
+    'images/edits',
     {
       prompt: 'sample',
       referenceAssetIds: [assetId],

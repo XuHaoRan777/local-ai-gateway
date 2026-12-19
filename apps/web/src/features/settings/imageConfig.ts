@@ -73,6 +73,7 @@ export function makeDraft(protocol: Protocol, url: string, upstream: string, t: 
     alias: '',
     enabled: true,
     primary: false,
+    editPrimary: false,
     timeout: 300,
     parallel: 1,
     protocol,
@@ -109,6 +110,7 @@ export function editImage(c: Connection, m: Model) {
     alias: m.alias,
     enabled: m.enabled && c.enabled,
     primary: m.primary,
+    editPrimary: !!m.editPrimary,
     timeout: c.timeout,
     parallel: c.parallel,
   };
@@ -166,6 +168,7 @@ export function buildImageConfig(
     upstream,
     enabled: d.enabled,
     primary: d.primary,
+    editPrimary: d.editPrimary,
     protocol: d.protocol,
     template: parsed.data,
     vision: false,

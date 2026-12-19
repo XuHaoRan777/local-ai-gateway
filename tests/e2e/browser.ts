@@ -32,7 +32,9 @@ try {
     await field('配置名称').fill((helper ? '文字助手 ' : '山野 ') + suffix);
     await field(helper ? '上游模型 ID' : '模型快照').fill('fixture');
     await field('API Key').fill(randomUUID());
-    await field('设为默认').check();
+    const dialog = page.locator('dialog');
+    await dialog.getByLabel(helper ? '设为默认' : '文生图默认', { exact: true }).check();
+    if (!helper) await dialog.getByLabel('图生图默认', { exact: true }).check();
     await page.locator('dialog summary').click();
     await field('稳定别名').fill(helper ? 'helper-' + suffix : alias);
     if (!helper) await click('HTTP 模板');

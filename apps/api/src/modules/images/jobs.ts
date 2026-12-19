@@ -35,9 +35,15 @@ export function studioJobs(offset: unknown) {
   );
 }
 
-export async function create(owner: string, raw: unknown, request: string, idem?: string) {
-  const v =
-    owner === 'studio' ? input.parse(raw) : { ...apiInputs.image.parse(raw), model: undefined };
+export async function create(
+  owner: string,
+  raw: unknown,
+  request: string,
+  idem?: string,
+  operation: 'generate' | 'edit' = 'generate',
+) {
+  const schema = operation === 'edit' ? apiInputs.edit : apiInputs.image;
+  const v = owner === 'studio' ? input.parse(raw) : { ...schema.parse(raw), model: undefined };
   // 先按原请求恢复任务。默认配置变化不能让重试变成另一笔生图。
   const digest = hash(JSON.stringify(v));
   if (idem !== undefined) requireThat(/^[!-~]{1,128}$/.test(idem), '幂等键格式错误');
@@ -49,7 +55,7 @@ export async function create(owner: string, raw: unknown, request: string, idem?
   const prev = idem && (await existing());
   if (prev) return { jobId: prev };
   const jobId = await transaction(async (db) => {
-    const { m, c } = await readModel(v.model, 'image', db);
+    const { m, c } = await readModel(v.model, 'image', db, operation);
     const params = normalize(m, { ...v, model: m.alias });
     const refs = v.referenceAssetIds;
     const assets = (
@@ -92,7 +98,11 @@ async function execute(j: any) {
   const units: Units = {};
   const done = (status: string, msg: string | null, code?: string) =>
     transaction(async (db) => {
-      await db.query('update jobs set ended=now(),status=$2,error=$3 where id=$1', [j.id, status, msg]);
+      await db.query('update jobs set ended=now(),status=$2,error=$3 where id=$1', [
+        j.id,
+        status,
+        msg,
+      ]);
       await finishCall(
         db,
         j.owner,
@@ -124,7 +134,10 @@ async function execute(j: any) {
         );
         j.upstream = String(id);
       }
-      await q("update jobs set status='running',upstream=$2 where id=$1", [j.id, j.upstream ?? null]);
+      await q("update jobs set status='running',upstream=$2 where id=$1", [
+        j.id,
+        j.upstream ?? null,
+      ]);
     }
     if (p) {
       const deadline = +new Date(j.started) + p.timeout * 1000;

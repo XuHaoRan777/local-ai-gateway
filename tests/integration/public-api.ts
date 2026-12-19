@@ -47,6 +47,7 @@ async function model(
 ) {
   const template = preset(protocol);
   if (protocol === 'OpenAI') {
+    if (alias === 'alternative') template.refs.max = 1;
     template.resolution = [{ label: '2k', value: 'high' }];
     template.fields.resolution = 'quality';
   }
@@ -56,16 +57,22 @@ async function model(
     protocol,
     upstream: alias,
     primary,
+    ...(protocol === 'OpenAI' ? { editPrimary: primary } : {}),
     enabled,
     template,
     system: '',
     vision: false,
   };
   await studio('models', { model: config, connection: { ...connection, enabled } });
-  return async (primary: boolean) => {
+  return async (primary: boolean, editPrimary?: boolean) => {
     const { models } = await studio('settings', undefined, 'GET');
     const previous = snapshot(models.find((m: SavedModel) => m.alias === alias));
-    return studio('models', { ...previous, model: { ...previous.model, primary }, previous }, 'PUT');
+    const model = {
+      ...previous.model,
+      primary,
+      ...(editPrimary === undefined ? {} : { editPrimary }),
+    };
+    return studio('models', { ...previous, model, previous }, 'PUT');
   };
 }
 const setImage = await model('illustrator', 'OpenAI');
@@ -85,7 +92,8 @@ sql(
 assert.deepEqual(await (await fetch(baseURL + '/openapi.json')).json(), api);
 const seen = new Set<string>();
 async function request(path: string, body?: object, status = 200, idem?: string) {
-  const route = path.split('?')[0]
+  const route = path
+    .split('?')[0]
     .replace(/\/jobs\/[^/]+/, '/jobs/{jobId}')
     .replace(/\/assets\/[^/]+\//, '/assets/{assetId}/');
   const method = body ? 'post' : 'get';
@@ -115,6 +123,7 @@ async function request(path: string, body?: object, status = 200, idem?: string)
   return json ? data : { mime, bytes: data, disposition: res.headers.get('content-disposition') };
 }
 const images = '/v1/images/generations',
+  edits = '/v1/images/edits',
   chat = '/v1/chat/completions',
   speech = '/v1/audio/speech',
   sessions = '/v1/realtime/sessions';
@@ -143,22 +152,68 @@ for (const disabled of ['offline', 'inactive']) {
   assert.equal((await request(chat, example(chat), 422)).code, 'UNAVAILABLE');
 }
 await setWriter(true);
-await setImage(false);
+await setImage(false, false);
 assert.equal((await models()).models.length, 0);
 assert.equal((await request(images, example(images), 422)).code, 'UNAVAILABLE');
-await setImage(true);
+await setImage(true, true);
 const catalog = await models();
 assert(!JSON.stringify(catalog).includes(key));
 assert.equal(catalog.catalog.length, 4);
 assert(catalog.catalog.every((m: { primary: boolean }) => m.primary));
-assert.deepEqual(catalog.models.map((m: { alias: string }) => m.alias), ['illustrator']);
-assert.deepEqual(new Set(catalog.catalog.map((m: { kind: string }) => m.kind)), new Set(capabilitiesList));
+assert.deepEqual(
+  catalog.models.map((m: { alias: string }) => m.alias),
+  ['illustrator'],
+);
+assert(catalog.models[0].editPrimary);
+await setImage(true, false);
+assert.equal((await request(edits, example(edits), 422)).code, 'UNAVAILABLE');
+await setSecond(false, true);
+sql(
+  "update connections set cfg=jsonb_set(cfg,'{enabled}','false') where id=(select cid from models where alias='alternative')",
+);
+assert.deepEqual(
+  (await models()).models.map((m: SavedModel) => m.alias),
+  ['illustrator'],
+);
+assert.equal((await request(edits, example(edits), 422)).code, 'UNAVAILABLE');
+sql(
+  "update connections set cfg=jsonb_set(cfg,'{enabled}','true') where id=(select cid from models where alias='alternative')",
+);
+const split = await models();
+for (const rows of [
+  split.models,
+  split.catalog.filter((m: { kind: string }) => m.kind === 'image'),
+]) {
+  assert.deepEqual(
+    rows.map((m: SavedModel) => [m.alias, m.primary, m.editPrimary]),
+    [
+      ['alternative', false, true],
+      ['illustrator', true, false],
+    ],
+  );
+}
+for (const invalid of [
+  example(images),
+  { ...example(edits), referenceAssetIds: [] },
+  { ...example(edits), operation: 'generate' },
+])
+  await request(edits, invalid, 400);
+await request(images, example(edits), 400);
+await request(images, { ...example(images), operation: 'edit' }, 400);
+assert.deepEqual(
+  new Set(catalog.catalog.map((m: { kind: string }) => m.kind)),
+  new Set(capabilitiesList),
+);
 const workbench = await studio('models', undefined, 'GET');
 assert(workbench.models.some((m: SavedModel) => m.alias === 'alternative'));
 for (const alias of ['inactive', 'offline'])
   assert(!workbench.catalog.some((m: SavedModel) => m.alias === alias));
 for (const [route, model] of [
-  [images, 'alternative'], [chat, 'writer'], [speech, 'reader'], [sessions, 'interrupt-fixture'],
+  [images, 'alternative'],
+  [edits, 'illustrator'],
+  [chat, 'writer'],
+  [speech, 'reader'],
+  [sessions, 'interrupt-fixture'],
 ]) {
   const fault = await request(route, { ...example(route), model }, 400);
   assert.equal(fault.code, 'INVALID');
@@ -166,10 +221,13 @@ for (const [route, model] of [
 }
 assert.deepEqual(await stats(), before);
 assert.deepEqual(await usage(), start);
-console.log('PASS read-only checks, ticket and invalid requests do not call vendors or change usage');
+console.log(
+  'PASS read-only checks, ticket and invalid requests do not call vendors or change usage',
+);
 
 const first = await request(images, example(images), 202, randomUUID());
 const generated = await finished(first.jobId);
+assert.equal(generated.params.model, 'illustrator');
 assert.equal(generated.status, 'succeeded');
 const asset = generated.results[0];
 for (const part of ['content', 'thumb']) {
@@ -178,7 +236,10 @@ for (const part of ['content', 'thumb']) {
   assert.equal(saved.mime, part === 'thumb' ? 'image/webp' : 'image/png');
   assert.equal(saved.disposition, null);
   const download = await request(path + '?download=1');
-  assert.equal(download.disposition, 'attachment; filename="' + asset + '.' + saved.mime.split('/')[1] + '"');
+  assert.equal(
+    download.disposition,
+    'attachment; filename="' + asset + '.' + saved.mime.split('/')[1] + '"',
+  );
   assert.deepEqual(download.bytes, saved.bytes);
 }
 const sample = await (await fetch(mock + '/image')).blob();
@@ -190,6 +251,18 @@ async function upload() {
   return ref.assetId;
 }
 const refs = [await upload(), await upload()];
+await request(edits, { ...example(edits), referenceAssetIds: refs }, 400);
+const editExample = { ...example(edits), referenceAssetIds: [refs[0]] };
+const editKey = randomUUID();
+const editId = (await request(edits, editExample, 202, editKey)).jobId;
+const sampleEdit = await finished(editId);
+assert.equal(sampleEdit.status, 'succeeded');
+assert.equal(sampleEdit.params.model, 'alternative');
+await setImage(true, true);
+const callsBeforeRetry = (await usage()).calls;
+assert.equal((await request(edits, editExample, 202, editKey)).jobId, editId);
+await request(images, example(images), 409, editKey);
+assert.equal((await usage()).calls, callsBeforeRetry);
 const input = {
   prompt: 'ordered',
   referenceAssetIds: refs.reverse(),
@@ -197,14 +270,17 @@ const input = {
   resolution: '2k',
   aspectRatio: '3:2',
 };
-const edited = await finished((await request(images, input, 202)).jobId);
+const edited = await finished((await request(edits, input, 202)).jobId);
 assert.equal(edited.status, 'succeeded');
 assert.deepEqual(edited.params, { ...input, operation: 'edit', model: 'illustrator' });
 const partial = await finished((await request(images, { prompt: 'partial', count: 2 }, 202)).jobId);
 assert.equal(partial.status, 'succeeded');
 assert.equal(partial.results.length, 1);
 assert.match(partial.error, /缺少 1 张/);
-for (const [prompt, status] of [['reject', 'failed'], ['disconnect', 'needs_review']])
+for (const [prompt, status] of [
+  ['reject', 'failed'],
+  ['disconnect', 'needs_review'],
+])
   assert.equal((await finished((await request(images, { prompt }, 202)).jobId)).status, status);
 console.log('PASS upload, ordered edits, partial results, terminal states and binary downloads');
 
@@ -214,7 +290,9 @@ const idem = randomUUID();
 const replay = { prompt: 'slow' };
 const accepted = await request(images, replay, 202, idem);
 await setSecond(true);
-const copies = await Promise.all(Array.from({ length: 4 }, () => request(images, replay, 202, idem)));
+const copies = await Promise.all(
+  Array.from({ length: 4 }, () => request(images, replay, 202, idem)),
+);
 for (const again of copies) assert.equal(again.jobId, accepted.jobId);
 assert.equal((await request(images, { prompt: 'different' }, 409, idem)).code, 'CONFLICT');
 const active = await usage();
@@ -229,7 +307,10 @@ assert.equal(done.calls, active.calls);
 assert.equal(done.reported, initial.reported + 1);
 assert.equal(Number(done.tokens), Number(initial.tokens) + 12);
 assert.equal((await stats())[images], sent[images] + 1);
-assert.equal((await finished((await request(images, example(images), 202)).jobId)).params.model, 'alternative');
+assert.equal(
+  (await finished((await request(images, example(images), 202)).jobId)).params.model,
+  'alternative',
+);
 console.log('PASS same-key recovery after a default change, conflict and one usage record');
 
 const prior = await usage();
@@ -279,7 +360,9 @@ assert.equal(Number(after.tokens), Number(prior.tokens) + 120 + 8);
 assert.equal(after.reported, prior.reported + 2);
 assert.equal(after.calls, prior.calls + 4);
 assert(!('cost' in after || 'amount' in after || 'available' in after));
-console.log('PASS guide request bodies, text usage, MP3 and WAV, voice/speed errors and interruption');
+console.log(
+  'PASS guide request bodies, text usage, MP3 and WAV, voice/speed errors and interruption',
+);
 
 await setRadio(true);
 await wait(Math.max(0, issuedAt + 30500 - Date.now()));
@@ -307,4 +390,4 @@ assert.match(error.message, /模型配置/);
 assert.equal((await closed)[0], 1011);
 assert.equal((await request(sessions, {}, 422)).code, 'UNAVAILABLE');
 assert.deepEqual([...seen].sort(), Object.keys(api.paths).sort());
-console.log('PASS expired ticket, 429, model removal and all 11 HTTP responses against OpenAPI');
+console.log('PASS expired ticket, 429, model removal and all 12 HTTP responses against OpenAPI');

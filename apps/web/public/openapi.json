@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "3.0.0",
-    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。四类调用只使用该类别已启用的默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
+    "version": "4.0.0",
+    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
     {
@@ -88,7 +88,8 @@
                       "primary": true,
                       "voices": [],
                       "speed": false,
-                      "vision": false
+                      "vision": false,
+                      "editPrimary": true
                     }
                   ],
                   "models": [
@@ -107,7 +108,8 @@
                       "defaults": {
                         "count": 1,
                         "aspectRatio": "1:1"
-                      }
+                      },
+                      "editPrimary": true
                     }
                   ]
                 }
@@ -210,7 +212,7 @@
     },
     "/v1/images/generations": {
       "post": {
-        "summary": "持久化生成或编辑任务",
+        "summary": "提交文生图任务",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -267,6 +269,87 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        },
+        "description": "使用 primary 图像配置，不可携带参考图，operation 可省略或为 generate。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。"
+      }
+    },
+    "/v1/images/edits": {
+      "post": {
+        "summary": "提交图生图任务",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "同一请求重试时复用相同键，不同调用方需使用不同键，载荷变更返回 409",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[!-~]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditInput"
+              },
+              "example": {
+                "prompt": "改成水彩风格",
+                "referenceAssetIds": [
+                  "66666666-6666-4666-8666-666666666666"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "jobId"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "jobId": "11111111-1111-4111-8111-111111111111"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
           "404": {
             "$ref": "#/components/responses/Error404"
           },
@@ -286,7 +369,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "按参考图是否为空推断 generate 或 edit，显式 operation 必须一致。参考图按序使用，最多 8 张，含重复引用合计不超过 24 MiB。比例、分辨率、张数及参考图数量还须符合 models 列出的能力。 同一幂等键和原请求体始终恢复已受理的任务，切换默认配置不会重新生成。"
+        "description": "使用 editPrimary 图像配置，operation 可省略或为 edit。按顺序传入 1 至 8 张参考图，重复引用合计不超过 24 MiB，不能超过模型的 maxReferences。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。"
       }
     },
     "/v1/jobs/{jobId}": {
@@ -814,7 +897,16 @@
     "schemas": {
       "Input": {
         "$ref": "#/components/schemas/ImageFields",
-        "unevaluatedProperties": false
+        "unevaluatedProperties": false,
+        "properties": {
+          "operation": {
+            "const": "generate"
+          },
+          "referenceAssetIds": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
       },
       "ImageFields": {
         "type": "object",
@@ -878,7 +970,8 @@
             "type": "string"
           },
           "primary": {
-            "const": true
+            "type": "boolean",
+            "description": "图像表示文生图默认，其他类别表示该类别默认"
           },
           "aspectRatio": {
             "type": "array",
@@ -921,6 +1014,10 @@
               "count"
             ],
             "additionalProperties": false
+          },
+          "editPrimary": {
+            "type": "boolean",
+            "description": "仅图像，是否为图生图默认"
           }
         },
         "required": [
@@ -933,9 +1030,43 @@
           "max",
           "defaultCount",
           "maxReferences",
-          "defaults"
+          "defaults",
+          "editPrimary"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "primary": {
+                "const": true
+              }
+            }
+          },
+          {
+            "required": [
+              "editPrimary"
+            ],
+            "properties": {
+              "editPrimary": {
+                "const": true
+              }
+            }
+          }
+        ],
+        "if": {
+          "properties": {
+            "editPrimary": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "maxReferences": {
+              "minimum": 1
+            }
+          }
+        }
       },
       "Job": {
         "type": "object",
@@ -1048,7 +1179,8 @@
             "type": "string"
           },
           "primary": {
-            "const": true
+            "type": "boolean",
+            "description": "图像表示文生图默认，其他类别表示该类别默认"
           },
           "kind": {
             "enum": [
@@ -1075,6 +1207,10 @@
           },
           "outputRate": {
             "type": "integer"
+          },
+          "editPrimary": {
+            "type": "boolean",
+            "description": "仅图像，是否为图生图默认"
           }
         },
         "required": [
@@ -1086,7 +1222,45 @@
           "speed",
           "vision"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "primary": {
+                "const": true
+              }
+            }
+          },
+          {
+            "required": [
+              "editPrimary"
+            ],
+            "properties": {
+              "editPrimary": {
+                "const": true
+              }
+            }
+          }
+        ],
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "image"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "editPrimary"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "editPrimary"
+            ]
+          }
+        }
       },
       "ChatInput": {
         "type": "object",
@@ -1336,6 +1510,22 @@
         "maxLength": 100,
         "pattern": "^[\\p{L}\\d_.:-]+$",
         "description": "去掉首尾空白后须在该模型 voices 列表中，省略时使用首项"
+      },
+      "EditInput": {
+        "$ref": "#/components/schemas/ImageFields",
+        "unevaluatedProperties": false,
+        "properties": {
+          "operation": {
+            "const": "edit"
+          },
+          "referenceAssetIds": {
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "required": [
+          "referenceAssetIds"
+        ]
       }
     },
     "responses": {

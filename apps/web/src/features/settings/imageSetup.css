@@ -1,3 +1,13 @@
+.imageSetup .documentSource {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.documentSource button {
+  background: var(--wash);
+  padding-inline: 14px;
+  border-radius: 8px;
+}
 .imageSetup fieldset {
   margin: 0;
   padding: 0;

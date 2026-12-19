@@ -37,6 +37,44 @@ const server = http
       res.end(JSON.stringify(obj));
     };
     if (url === '/stats') return json(counts);
+    if (url.startsWith('/docs/')) {
+      counts[url] = (counts[url] || 0) + 1;
+      if (
+        req.method !== 'GET' ||
+        raw ||
+        ['authorization', 'cookie', 'x-api-key', 'x-goog-api-key', 'x-studio'].some(
+          (h) => req.headers[h],
+        )
+      ) {
+        res.writeHead(403);
+        return res.end();
+      }
+      if (url === '/docs/redirect') {
+        res.writeHead(302, { location: '/docs/followed' });
+        return res.end();
+      }
+      if (url === '/docs/json') return json({ method: 'POST' });
+      if (url === '/docs/image' || url === '/docs/empty') {
+        res.setHeader('content-type', 'text/html; charset=UTF-8');
+        const example =
+          url === '/docs/image'
+            ? '<h2>DOCS_IMAGE_EXAMPLE</h2><p>POST http://mock:9090/v1/images/generations</p>' +
+              '<pre>{&quot;prompt&quot;:&#34;清晨&#x22;}</pre><p>images: data[].b64_json</p>'
+            : '';
+        return res.end(
+          '<head><title>hidden</title></head><body><style>hidden</style>' +
+            '<script src="/docs/followed">hidden</script><!-- hidden -->' +
+            example +
+            '</body>',
+        );
+      }
+      res.setHeader('content-type', url === '/docs/md' ? 'text/markdown' : 'text/plain');
+      if (url === '/docs/secret') return res.end('password: ' + 'x'.repeat(12));
+      if (url === '/docs/large') return res.end('x'.repeat(1024 * 1024 + 1));
+      if (url === '/docs/long') return res.end('x'.repeat(32001));
+      if (url === '/docs/invalid') return res.end(Buffer.from([255]));
+      return res.end('## POST');
+    }
     if (url === '/image') {
       if (req.headers.authorization) {
         res.writeHead(403);
@@ -107,11 +145,15 @@ const server = http
         });
       }
     }
-    if (url === '/api/v3/images/generations' && !b.image?.[0]?.startsWith('data:image/png;base64,')) {
+    if (
+      url === '/api/v3/images/generations' &&
+      !b.image?.[0]?.startsWith('data:image/png;base64,')
+    ) {
       res.writeHead(400);
       return res.end();
     }
-    if (url === '/v1/audio/speech' && b.response_format === 'mp3' && b.voice) return res.end(fakeMP3);
+    if (url === '/v1/audio/speech' && b.response_format === 'mp3' && b.voice)
+      return res.end(fakeMP3);
     if (url === '/v1/t2a_v2' && b.voice_setting.voice_id && b.output_format === 'hex')
       return json({ data: { audio: fakeMP3.toString('hex') } });
     if (
@@ -181,24 +223,55 @@ const server = http
         usageMetadata: { totalTokenCount: 15 },
       });
     if (url === '/v1/messages' || url.endsWith('/chat/completions')) {
-      const text = raw.includes('配置草稿')
-        ? JSON.stringify({
-            method: 'POST',
-            route: '/v1/images/generations',
-            format: 'json',
-            headers: {},
-            fields: { prompt: 'prompt', model: 'model' },
-            fixed: {},
-            aspectRatio: [],
-            resolution: [],
-            min: 1,
-            max: 1,
-            defaultCount: 1,
-            refs: { mode: 'none', max: 0, path: 'image' },
-            images: ['data[].b64_json'],
-            usage: {},
-          })
-        : '清晨的山峦，浅雾沿山脊散开，远处透出金色晨光。';
+      const template = {
+        method: 'POST',
+        route: '/v1/images/generations',
+        format: 'json',
+        headers: {},
+        fields: { prompt: 'prompt', model: 'model' },
+        fixed: {},
+        aspectRatio: [],
+        resolution: [],
+        min: 1,
+        max: 1,
+        defaultCount: 1,
+        refs: { mode: 'none', max: 0, path: 'image' },
+        images: ['data[].b64_json'],
+        usage: {},
+      };
+      const text = raw.includes('INVALID_IMAGE_CONFIG')
+        ? '{"method":"UNKNOWN"}'
+        : raw.includes('SECRET_IMAGE_CONFIG')
+          ? JSON.stringify({
+              ...template,
+              fixed: { example: req.headers.authorization || req.headers['x-api-key'] },
+            })
+          : raw.includes('配置草稿')
+            ? JSON.stringify(
+                raw.includes('DOCS_IMAGE_EXAMPLE')
+                  ? {
+                      base: 'http://mock:9090',
+                      upstream: 'docs-image',
+                      template: {
+                        ...template,
+                        headers: { Authorization: 'Bearer {{apiKey}}' },
+                        editRoute: '/v1/images/edits',
+                        refs: { mode: 'inline', max: 1, path: 'image', template: '{{base64}}' },
+                        poll: {
+                          method: 'GET',
+                          route: '/v1/tasks/{{taskId}}',
+                          id: 'id',
+                          status: 'state',
+                          done: 'done',
+                          failed: 'failed',
+                          interval: 1000,
+                          timeout: 300,
+                        },
+                      },
+                    }
+                  : template,
+              )
+            : '清晨的山峦，浅雾沿山脊散开，远处透出金色晨光。';
       return json(
         url === '/v1/messages'
           ? { content: [{ type: 'text', text }] }
@@ -214,7 +287,12 @@ const server = http
                       ? { completion_tokens: 2 }
                       : raw.includes('zero-usage')
                         ? { total_tokens: 0 }
-                        : { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, private: 'hidden' },
+                        : {
+                            prompt_tokens: 100,
+                            completion_tokens: 20,
+                            total_tokens: 120,
+                            private: 'hidden',
+                          },
             },
       );
     }
@@ -231,7 +309,9 @@ const server = http
     }
     if (b.prompt === 'slow') await new Promise((r) => setTimeout(r, 3500));
     if (b.prompt === 'partial')
-      return json({ data: [{ url: 'http://mock:9090/image' }, { url: 'http://mock:9090/expired' }] });
+      return json({
+        data: [{ url: 'http://mock:9090/image' }, { url: 'http://mock:9090/expired' }],
+      });
     if (url.includes('generateContent'))
       return json({
         candidates: [{ content: { parts: [{ inlineData: { data } }] } }],
@@ -260,7 +340,11 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
   if (model?.startsWith('qwen') && (!qwen || url.searchParams.getAll('model').length !== 1))
     return ws.close();
   const send = (e) => ws.send(JSON.stringify(e));
-  if (gem ? !url.searchParams.has('key') : !req.headers.authorization || !url.searchParams.has('model'))
+  if (
+    gem
+      ? !url.searchParams.has('key')
+      : !req.headers.authorization || !url.searchParams.has('model')
+  )
     return ws.close();
   if (!gem) send({ type: 'session.created' });
   let interrupt = false,
@@ -333,7 +417,10 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
       send({ type: qwen ? 'response.audio.delta' : 'response.output_audio.delta', delta: pcm });
       send({
         type: 'response.done',
-        response: { status: 'completed', usage: { input_tokens: 4, output_tokens: 7, total_tokens: 11 } },
+        response: {
+          status: 'completed',
+          usage: { input_tokens: 4, output_tokens: 7, total_tokens: 11 },
+        },
       });
     }
   });

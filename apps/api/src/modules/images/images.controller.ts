@@ -36,6 +36,12 @@ export class ImagesController {
     return create(req.owner, req.body, req.id, idem);
   }
 
+  @Post('v1/images/edits')
+  @HttpCode(202)
+  edit(@Req() req: GatewayRequest, @Headers('idempotency-key') idem?: string) {
+    return create(req.owner, req.body, req.id, idem, 'edit');
+  }
+
   @Get(['studio/jobs/:id', 'v1/jobs/:id'])
   job(@Req() req: GatewayRequest, @Param('id') id: string) {
     return getJob(id, req.owner);

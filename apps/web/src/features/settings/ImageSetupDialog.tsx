@@ -35,13 +35,21 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     if (!existing) return { ...startImage(), primary: first };
     const value = editImage(existing.connection, existing.model);
     return existing.copy
-      ? { ...value, name: value.name + ' 副本', alias: '', primary: false, enabled: false }
+      ? {
+          ...value,
+          name: value.name + ' 副本',
+          alias: '',
+          primary: false,
+          editPrimary: false,
+          enabled: false,
+        }
       : value;
   });
   const [tab, setTab] = useState(0);
   const [key, setKey] = useState('');
   const [clear, setClear] = useState(false);
   const [docs, setDocs] = useState('');
+  const [documentUrl, setDocumentUrl] = useState('');
   const [generated, setGenerated] = useState(false);
   const [source, setSource] = useState('');
   const [message, setMessage] = useState('');
@@ -51,7 +59,11 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     if (preview) document.getElementById('preview')?.scrollIntoView({ block: 'center' });
   }, [preview]);
   const update = (patch: Partial<ImageDraft>) => {
-    setDraft((d) => ({ ...d, ...patch }));
+    setDraft((d) => {
+      const next = { ...d, ...patch };
+      if (!next.t.refs.max) next.editPrimary = false;
+      return next;
+    });
     setPreview('');
     setMessage('');
   };
@@ -65,6 +77,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
       name: draft.name || next.name,
       enabled: draft.enabled,
       primary: draft.primary,
+      editPrimary: draft.editPrimary,
       timeout: draft.timeout,
       parallel: draft.parallel,
     });
@@ -82,6 +95,25 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
       );
     }
   }
+  async function loadDocument() {
+    if (!helper || editing || !documentUrl.trim()) return;
+    if (key.trim() && documentUrl.includes(key.trim())) {
+      setMessage('请先移除网址中的 API Key');
+      return;
+    }
+    if (docs.trim() && !confirm('读取成功后会替换下方的文档内容，继续？')) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const { text } = await api('image-models/document', { url: documentUrl.trim() });
+      setDocs(text);
+      setMessage('已读取，请检查下方正文。确认无私密信息后再生成。');
+    } catch (e: any) {
+      setMessage(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function generate() {
     if (!helper || editing || !docs.trim()) return;
     if (key.trim() && docs.includes(key.trim())) {
@@ -91,14 +123,21 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     setBusy(true);
     setMessage('');
     try {
-      const { template } = await api('assist', { alias: helper.alias, mode: '配置草稿', text: docs });
-      const next = makeDraft('configurable-http', '', draft.upstream, template);
-      if (!next.headers.length) next.headers = startImage().headers;
+      const {
+        template,
+        base = '',
+        upstream,
+      } = await api('assist', { alias: helper.alias, mode: '配置草稿', text: docs });
+      const modelId = upstream || (generated || existing?.copy ? '' : draft.upstream);
+      const next = makeDraft('configurable-http', base + template.route, modelId, template);
       replaceTemplate(next);
-      update({ enabled: false, primary: false });
+      update({ enabled: false, primary: false, editPrimary: false });
       setGenerated(true);
       setTab(1);
-      setMessage('请补全请求地址和模型快照。核对预览后保存为停用草稿。');
+      setMessage(
+        (base ? '请核对接口站点、路径和模型快照。' : '请在请求路径前补全厂商站点，核对模型快照。') +
+          '预览后保存为停用草稿。',
+      );
     } catch (e: any) {
       setMessage(e.message);
     } finally {
@@ -109,7 +148,11 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     setMessage('');
     setBusy(true);
     try {
-      const endpoint = existing?.copy ? { ...existing.connection, id: undefined } : existing?.connection;
+      const endpoint = generated
+        ? undefined
+        : existing?.copy
+          ? { ...existing.connection, id: undefined }
+          : existing?.connection;
       const payload = buildImageConfig(draft, endpoint, models, !!key.trim());
       const { connection: c, model: m } = payload;
       if (
@@ -124,7 +167,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
         setPreview(JSON.stringify(plans, null, 2));
         return;
       }
-      if (generated && (!preview || m.enabled || m.primary))
+      if (generated && (!preview || m.enabled || m.primary || m.editPrimary))
         throw new Error('草稿请保持停用，取消默认并先校验预览');
       if (!key.trim() && c.auth !== 'none' && c.enabled && !editing)
         throw new Error('请填写 API Key 或先停用配置');
@@ -166,6 +209,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
             (Icon, i) => (
               <button
                 key={i}
+                disabled={busy}
                 aria-pressed={i === tab}
                 onClick={() => {
                   setTab(i);
@@ -222,6 +266,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                   value={key}
                   onChange={(e) => {
                     setKey(e.target.value);
+                    setPreview('');
                     setMessage('');
                   }}
                   disabled={clear}
@@ -251,7 +296,19 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                     checked={draft.primary}
                     onChange={(e) => update({ primary: e.target.checked })}
                   />
-                  设为默认
+                  文生图默认
+                </label>
+                <label
+                  className="check"
+                  title={draft.t.refs.max ? undefined : '请先在 HTTP 模板中配置参考图'}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={generated || !draft.t.refs.max}
+                    checked={draft.editPrimary}
+                    onChange={(e) => update({ editPrimary: e.target.checked })}
+                  />
+                  图生图默认
                 </label>
               </div>
               <details className="full">
@@ -332,8 +389,8 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
           ) : tab === 2 ? (
             <>
               <p>
-                粘贴旧版生图模型的 HTTP 配置，包括 request 和 response。只在本机解析，请移除真实密钥，用{' '}
-                <code>{'{{apiKey}}'}</code> 占位。
+                粘贴旧版生图模型的 HTTP 配置，包括 request 和
+                response。只在本机解析，请移除真实密钥，用 <code>{'{{apiKey}}'}</code> 占位。
               </p>
               <label>
                 旧版 HTTP 配置
@@ -352,16 +409,38 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
             </>
           ) : helper ? (
             <>
+              <label htmlFor="image-document-url">文档网址</label>
+              <div className="documentSource">
+                <input
+                  id="image-document-url"
+                  type="url"
+                  autoComplete="off"
+                  value={documentUrl}
+                  placeholder="https://…  也可直接粘贴下方正文"
+                  onChange={(e) => {
+                    setDocumentUrl(e.target.value);
+                    setMessage('');
+                  }}
+                />
+                <button type="button" disabled={!documentUrl.trim()} onClick={loadDocument}>
+                  读取文档
+                </button>
+              </div>
+              <p>仅读取公开的 HTTPS 静态文档。需要登录或动态加载的页面请直接粘贴正文。</p>
               <label>
                 接口文档
                 <textarea
+                  aria-label="接口文档"
                   className="code"
                   value={docs}
                   onChange={(e) => setDocs(e.target.value)}
                   placeholder="粘贴已去除密钥的请求和响应示例"
                 />
               </label>
-              <p>文档将发送给 {helper.name}，可能产生费用。请先移除密钥和私密内容。</p>
+              {docs.length > 32000 && (
+                <strong role="alert">正文超过 32000 字，请只保留相关段落。</strong>
+              )}
+              <p>生成时会把上方正文发送给 {helper.name}，可能产生费用。请先移除密钥和私密内容。</p>
             </>
           ) : (
             <p>需要先添加并启用一个文本模型，才能生成配置草稿。</p>
@@ -381,7 +460,11 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
           {tab === 3 ? (
             <>
               <i />
-              <button className="primary" disabled={busy || !helper || !docs.trim()} onClick={generate}>
+              <button
+                className="primary"
+                disabled={busy || !helper || !docs.trim() || docs.length > 32000}
+                onClick={generate}
+              >
                 生成停用草稿
               </button>
             </>

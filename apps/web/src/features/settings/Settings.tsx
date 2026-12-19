@@ -51,7 +51,7 @@ export function Settings({
       notify(e.message);
     }
   }
-  async function update(row: SavedModel, action: 'toggle' | 'default') {
+  async function update(row: SavedModel, action: 'toggle' | 'primary' | 'editPrimary') {
     const previous = snapshot(row);
     const next = action === 'toggle' ? !enabled(row) : enabled(row);
     working(true);
@@ -59,7 +59,11 @@ export function Settings({
       await api(
         'models',
         {
-          model: { ...previous.model, enabled: next, primary: action === 'default' || row.primary },
+          model: {
+            ...previous.model,
+            enabled: next,
+            ...(action === 'toggle' ? {} : { [action]: true }),
+          },
           connection: { ...previous.connection, enabled: next },
           previous,
         },
@@ -67,7 +71,7 @@ export function Settings({
       );
       await load();
       refresh();
-      notify(action === 'default' ? '已设为默认模型' : next ? '已启用模型' : '已停用模型');
+      notify(action !== 'toggle' ? '已设为默认模型' : next ? '已启用模型' : '已停用模型');
     } catch (e: any) {
       notify(e.message);
     } finally {
@@ -118,7 +122,16 @@ export function Settings({
     );
   const rows = models
     .filter((m) => kindOf(m) === kind)
-    .sort((a, b) => Number(b.primary) - Number(a.primary));
+    .sort((a, b) => Number(b.primary || !!b.editPrimary) - Number(a.primary || !!a.editPrimary));
+  const missing =
+    kind === 'image'
+      ? [
+          !rows.some((m) => m.primary && enabled(m)) && '文生图',
+          !rows.some((m) => m.editPrimary && enabled(m)) && '图生图',
+        ]
+          .filter(Boolean)
+          .join('、')
+      : !rows.some((m) => m.primary && enabled(m)) && labels[kind];
   const helper = models
     .filter((m) => enabled(m) && kindOf(m) === 'text')
     .sort((a, b) => Number(b.primary) - Number(a.primary))[0];
@@ -132,9 +145,9 @@ export function Settings({
           新增{labels[kind]}模型
         </button>
       </div>
-      {rows.length > 0 && !rows.some((m) => m.primary && enabled(m)) && (
+      {rows.length > 0 && missing && (
         <p className="modelNotice" role="status">
-          外部接口暂无可用模型。请启用默认配置，或将已启用的配置设为默认。
+          {missing}接口暂无可用模型。请启用默认配置，或将已启用的配置设为默认。
         </p>
       )}
       <div className="modelTable">
@@ -167,13 +180,19 @@ export function Settings({
               const url = modelUrl(m);
               const on = enabled(m);
               return (
-                <tr key={m.alias} className={m.primary && on ? 'isDefault' : undefined}>
+                <tr
+                  key={m.alias}
+                  className={(m.primary || m.editPrimary) && on ? 'isDefault' : undefined}
+                >
                   <th scope="row">
                     <h2 title={m.name}>{m.name}</h2>
                     <small title={m.alias}>{m.alias}</small>
                   </th>
                   <td>
-                    <div className="modelProtocol" title={protocolLabel(m.protocol) + ' · ' + m.upstream}>
+                    <div
+                      className="modelProtocol"
+                      title={protocolLabel(m.protocol) + ' · ' + m.upstream}
+                    >
                       {protocolLabel(m.protocol)}
                       {image && (m.template.poll ? ' · 轮询' : ' · 同步')}
                     </div>
@@ -193,7 +212,34 @@ export function Settings({
                     </button>
                   </td>
                   <td>
-                    {m.primary ? (
+                    {image ? (
+                      <div className="imageDefaults">
+                        {(['primary', 'editPrimary'] as const).map((role) => {
+                          const title = role === 'primary' ? '文生图' : '图生图';
+                          const supported = role === 'primary' || m.template.refs.max > 0;
+                          return (
+                            <button
+                              key={role}
+                              className={m[role] ? 'defaultMark' : 'makeDefault'}
+                              aria-pressed={!!m[role]}
+                              aria-label={m[role] ? title + '默认' : '设为' + title + '默认'}
+                              title={
+                                !supported
+                                  ? '此配置不支持参考图'
+                                  : m[role]
+                                    ? title + (on ? '默认' : '默认已停用')
+                                    : '设为' + title + '默认'
+                              }
+                              disabled={busy || !on || !supported || !!m[role]}
+                              onClick={() => update(m, role)}
+                            >
+                              <Star />
+                              {title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : m.primary ? (
                       <span className="defaultMark">
                         <Star />
                         {on ? '当前默认' : '默认已停用'}
@@ -202,7 +248,7 @@ export function Settings({
                       <button
                         className="makeDefault"
                         disabled={busy || !on}
-                        onClick={() => update(m, 'default')}
+                        onClick={() => update(m, 'primary')}
                       >
                         <Star />
                         设为默认

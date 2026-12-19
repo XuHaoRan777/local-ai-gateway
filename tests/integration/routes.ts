@@ -91,6 +91,7 @@ for (const [path, method] of [
   ['image-models', 'POST'],
   ['image-models', 'PUT'],
   ['image-models/preview', 'POST'],
+  ['image-models/document', 'POST'],
 ]) {
   await check('/studio/' + path, 403, 'FORBIDDEN', {}, method, {});
   await check('/studio/' + path, 403, 'FORBIDDEN', { ...studio, ...headers }, method, {});
@@ -102,6 +103,7 @@ await check('/v1/models', 200, undefined, {
 });
 await check('/v1/usage', 200);
 await check('/v1/assets', 400, 'INVALID', {}, 'POST', {});
+await check('/v1/images/edits', 422, 'UNAVAILABLE', {}, 'POST', {prompt:'edit',referenceAssetIds:[randomUUID()]});
 for (const [path, body] of [
   ['images/generations', { prompt: 'test' }],
   ['chat/completions', { messages: [{ role: 'user', content: 'test' }] }],

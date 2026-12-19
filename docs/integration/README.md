@@ -3,37 +3,55 @@
 同一台电脑上的后端或脚本直接请求 `http://127.0.0.1:8787`。先在[工作台](http://127.0.0.1:8787/)的「设置」中启用对应类别的默认模型。
 
 - 无需安装客户端。不要发送 `Authorization`、厂商密钥或请求字段 `model`。除上传外，POST 使用 `Content-Type: application/json`。
-- 新请求只使用当前默认配置。该配置缺失或停用时返回 `422`。已受理的图像任务继续按原配置执行。
+- 新请求只使用对应用途的默认配置。该配置缺失或停用时返回 `422`。图像分文生图和图生图，升级后请在「设置 → 图像」单独指定图生图默认模型。已受理的图像任务继续按原配置执行。
 - 本机调用方共享任务、素材和用量，与工作台作品隔离。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
 
-[生图和改图](#生图和改图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [实时语音](#实时语音) · [默认配置](#默认配置) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
+[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [实时语音](#实时语音) · [默认配置](#默认配置) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
 
-## 生图和改图
+## 文生图
 
 `POST http://127.0.0.1:8787/v1/images/generations`
 
-文生图只需 `prompt`。改图时先[上传参考图](#上传参考图)，再把返回的 `assetId` 放进 `referenceAssetIds`。
+只需 `prompt`。`operation` 可省略或为 `generate`。`referenceAssetIds` 只能省略或传空数组，带参考图请改用[图生图](#图生图)。
 
 ```json
 {"prompt":"山间的晨雾"}
 ```
 
+返回 `202`，用 `jobId` [查询任务](#查询任务)。可选参数和重试见[两路共用参数](#两路共用参数)。
+
+```json
+{"jobId":"11111111-1111-4111-8111-111111111111"}
+```
+
+## 图生图
+
+`POST http://127.0.0.1:8787/v1/images/edits`
+
+先[上传参考图](#上传参考图)，或使用本机 API 已生成的作品 ID。按顺序传入 `referenceAssetIds`，至少 1 张、最多 8 张，且不超过图生图默认模型的 `maxReferences`。合计最多 24 MiB，重复引用按次数计算。`operation` 可省略或为 `edit`。
+
+```json
+{"prompt":"改成水彩风格","referenceAssetIds":["66666666-6666-4666-8666-666666666666"]}
+```
+
+返回 `202`，用 `jobId` [查询任务](#查询任务)。
+
+```json
+{"jobId":"22222222-2222-4222-8222-222222222222"}
+```
+
+### 两路共用参数
+
 | 请求参数 | 说明 |
 | --- | --- |
 | `prompt` | 必填，非空文本，最多 16000 字符 |
-| `referenceAssetIds` | 可选，按顺序传素材 ID 数组，最多 8 张且不超过模型的 `maxReferences`。合计最多 24 MiB，重复引用按次数计算 |
-| `operation` | 可选，无参考图时为 `generate`，有参考图时为 `edit`，通常省略 |
 | `count` | 可选，1 至 8 的整数，须在模型的 `min` 和 `max` 之间 |
 | `aspectRatio`、`resolution` | 可选，使用[默认配置](#默认配置)中对应的选项字符串，省略时用模型默认值 |
 | `originalPrompt` | 可选，保留优化前的原文，最多 16000 字符 |
 
 可选请求头 `Idempotency-Key` 接受 1 至 128 个可见 ASCII 字符，不含空格。建议每个新任务用一个随机 UUID。若没收到提交结果，用**原键和原请求体**重发可找回已受理任务。同键改内容返回 409。已拿到任务号就直接查询。
 
-返回 `202`，表示已受理。用 `jobId` [查询任务](#查询任务)。
-
-```json
-{"jobId":"11111111-1111-4111-8111-111111111111"}
-```
+两路共用幂等键。旧版带参考图的请求迁移到 `/v1/images/edits` 后，保留原键和原请求体即可恢复，切换默认模型不会重复提交。不要为了重试而增删 `operation` 字段。
 
 ## 查询任务
 
@@ -104,7 +122,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 {"assetId":"66666666-6666-4666-8666-666666666666","mime":"image/png"}
 ```
 
-将 ID 填入[改图请求](#生图和改图)，例如 `{"prompt":"改成水彩风格","referenceAssetIds":["66666666-6666-4666-8666-666666666666"]}`。
+将 ID 填入[图生图请求](#图生图)的 `referenceAssetIds`。
 
 ## 文本对话
 
@@ -182,13 +200,13 @@ Content-Type: audio/mpeg
 
 `GET http://127.0.0.1:8787/v1/models`
 
-无参数。返回 `200`。`catalog` 只列模型和连接均已启用的默认项，类别为 `image`、`text`、`speech`、`realtime`。`models` 给出图像参数范围。下例仅启用了图像默认配置。
+无参数。返回 `200`。`catalog` 只列模型和连接均已启用的默认项，类别为 `image`、`text`、`speech`、`realtime`。`models` 给出图像参数范围。图像的 `primary` 表示文生图默认，`editPrimary` 表示图生图默认。请按标记读取各自的参数范围，勿依赖数组下标。下例为同一模型兼任两个默认项。
 
 ```json
 {
-  "catalog":[{"kind":"image","alias":"illustrator","name":"插画","primary":true,"voices":[],"speed":false,"vision":false}],
+  "catalog":[{"kind":"image","alias":"illustrator","name":"插画","primary":true,"editPrimary":true,"voices":[],"speed":false,"vision":false}],
   "models":[{
-    "alias":"illustrator","name":"插画","primary":true,
+    "alias":"illustrator","name":"插画","primary":true,"editPrimary":true,
     "aspectRatio":["1:1"],"resolution":[],"defaultCount":1,
     "min":1,"max":4,"maxReferences":4,"defaults":{"count":1,"aspectRatio":"1:1"}
   }]

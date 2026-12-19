@@ -19,7 +19,7 @@ export async function listModels(admin: boolean) {
   const rows = await q(
     `select m.cfg, c.cfg->>'base' as base from models m join connections c on c.id=m.cid
      where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean
-       and ($1 or (m.cfg->>'primary')::boolean) order by m.alias`,
+       and ($1 or (m.cfg->>'primary')::boolean or (m.cfg->>'editPrimary')::boolean) order by m.alias`,
     [admin],
   );
   const models = rows.map((row) => row.cfg);
@@ -40,12 +40,20 @@ export async function listModels(admin: boolean) {
 const protocolsFor = (kind: Capability) => protocols.filter((p) => specs[p].kind === kind);
 
 // 工作台指定别名，本机 API 只读该类别的默认项。生图在受理事务中锁定快照。
-export async function readModel(alias: string | undefined, kind: Capability, db?: PoolClient) {
+export async function readModel(
+  alias: string | undefined,
+  kind: Capability,
+  db?: PoolClient,
+  operation: 'generate' | 'edit' = 'generate',
+) {
   const byDefault = alias === undefined;
+  const field = operation === 'edit' ? 'editPrimary' : 'primary';
   const from =
     ' from models m join connections c on m.cid=c.id where ' +
-    (byDefault ? "(m.cfg->>'primary')::boolean and m.cfg->>'protocol'=any($1::text[])" : 'm.alias=$1');
-  const args = [byDefault ? protocolsFor(kind) : alias];
+    (byDefault
+      ? "(m.cfg->>$2::text)::boolean and m.cfg->>'protocol'=any($1::text[])"
+      : 'm.alias=$1');
+  const args = byDefault ? [protocolsFor(kind), field] : [alias];
   const rows = db
     ? (await db.query('select m.cfg model,c.cfg conn' + from + ' for share', args)).rows
     : await q('select m.cfg model,c.cfg conn,c.secret' + from, args);
@@ -53,7 +61,11 @@ export async function readModel(alias: string | undefined, kind: Capability, db?
   const m: Model = row?.model,
     c: Connection = row?.conn;
   requireThat(
-    rows.length === 1 && m.enabled && c.enabled && kindOf(m) === kind,
+    rows.length === 1 &&
+      m.enabled &&
+      c.enabled &&
+      kindOf(m) === kind &&
+      (operation !== 'edit' || m.template.refs.max > 0),
     byDefault ? '请在设置中为该用途启用一个默认模型' : '未找到该用途的可用模型',
     422,
     'UNAVAILABLE',
@@ -75,7 +87,10 @@ export async function preview(raw: unknown, c: Connection) {
       '文本与音频协议使用标准的 JSON 配置',
     );
   if (kindOf(m) === 'realtime')
-    requireThat(!Object.keys(m.template.headers).length, '实时语音仅允许标准认证，不能附带自定义请求头');
+    requireThat(
+      !Object.keys(m.template.headers).length,
+      '实时语音仅允许标准认证，不能附带自定义请求头',
+    );
   requireThat(
     !Object.keys(m.template.fixed).some((k) =>
       /api_?key|authorization|(?:^|\.)password|secret|token$/i.test(k),
@@ -125,17 +140,21 @@ export async function preview(raw: unknown, c: Connection) {
   for (const r of reqs) {
     target(r.url);
     requireThat(!(r.method === 'GET' && r.files.length), 'GET 不支持 multipart');
-    for (const k of Object.keys(r.headers)) if (k !== 'anthropic-version') r.headers[k] = '••••••••';
+    for (const k of Object.keys(r.headers))
+      if (k !== 'anthropic-version') r.headers[k] = '••••••••';
   }
   return reqs;
 }
 export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   await db.query('lock table models in share row exclusive mode');
-  if (m.primary)
+  for (const role of ['primary', 'editPrimary'] as const) {
+    if (!m[role]) continue;
     await db.query(
-      "update models set cfg=cfg||'{\"primary\":false}'::jsonb where cfg->>'protocol'=any($1::text[])",
-      [protocolsFor(kindOf(m))],
+      `update models set cfg=jsonb_set(cfg,array[$2::text],'false')
+       where cfg->>'protocol'=any($1::text[]) and (cfg->>$2::text)::boolean and alias<>$3`,
+      [protocolsFor(kindOf(m)), role, m.alias],
     );
+  }
   const r = await db.query(
     edit ? 'update models set cid=$2,cfg=$3 where alias=$1' : 'insert into models values($1,$2,$3)',
     [m.alias, m.connection, m],
@@ -149,8 +168,11 @@ export async function deleteModel(id: string) {
     const row = (await db.query('select cid from models where alias=$1 for update', [id])).rows[0];
     if (!row) return {};
     requireThat(
-      !(await db.query("select 1 from jobs where model->>'alias'=$1 and ended is null limit 1", [id]))
-        .rowCount,
+      !(
+        await db.query("select 1 from jobs where model->>'alias'=$1 and ended is null limit 1", [
+          id,
+        ])
+      ).rowCount,
       '模型仍有任务',
       409,
       'CONFLICT',

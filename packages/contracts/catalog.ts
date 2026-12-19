@@ -89,6 +89,7 @@ export function describe(
     name: string;
     alias: string;
     primary: boolean;
+    editPrimary?: boolean;
     vision: boolean;
   },
   base = '',
@@ -101,6 +102,7 @@ export function describe(
     name: m.name,
     alias: m.alias,
     primary: m.primary,
+    ...(kind === 'image' ? { editPrimary: !!m.editPrimary } : {}),
     kind,
     vision: kind === 'text' && m.vision,
     voices,

@@ -44,9 +44,11 @@ export function useImageEditor(
     composition = useRef(false);
   const { models, helpers } = configs,
     refs = draft.referenceAssetIds;
-  const model =
-    models.find((x) => x.alias === draft.model) ||
-    (!draft.model ? models.find((x) => x.primary) || models[0] : undefined);
+  const textDefault = models.find((x) => x.primary);
+  const editDefault = models.find((x) => x.editPrimary);
+  const automatic = refs.length ? editDefault : textDefault;
+  const model = draft.model ? models.find((x) => x.alias === draft.model) : automatic;
+  const max = (draft.model ? model : editDefault)?.maxReferences ?? 8;
   function patch(v: Partial<typeof blank>) {
     setDraft((d) => ({ ...d, ...v }));
   }
@@ -59,8 +61,11 @@ export function useImageEditor(
     count: draft.count || model?.defaultCount || 1,
   };
   function changeModel(alias: string) {
-    const next = models.find((m) => m.alias === alias);
-    if (!next) return;
+    const next = alias ? models.find((m) => m.alias === alias) : automatic;
+    if (!next) {
+      if (!alias) patch({ model: '', aspectRatio: '', resolution: '', count: 0 });
+      return;
+    }
     patch({
       model: alias,
       aspectRatio: next.aspectRatio.includes(draft.aspectRatio) ? draft.aspectRatio : '',
@@ -118,7 +123,6 @@ export function useImageEditor(
   }
   async function upload(files: File[], at = -1) {
     if (!files.length || uploading) return;
-    const max = model?.maxReferences ?? 8;
     if (at < 0 && files.length + refs.length > max)
       return notify('当前模型最多支持 ' + max + ' 张参考图');
     setUploading(true);
@@ -201,7 +205,6 @@ export function useImageEditor(
     }
   }
   function add(id: string) {
-    const max = model?.maxReferences ?? 8;
     if (refs.length >= max) return notify('当前模型最多支持 ' + max + ' 张参考图');
     patch({ referenceAssetIds: [...refs, id] });
     notify('已添加参考图');
@@ -243,6 +246,7 @@ export function useImageEditor(
       applySuggestion,
     },
     references: {
+      max,
       refs,
       upload,
       uploading,

@@ -2,9 +2,16 @@ import { Body, Controller, Get, Post, Put, Delete, Param, Req, HttpCode } from '
 import type { GatewayRequest } from '@api/common/access.guard.ts';
 import { listModels, deleteModel } from './models.service.ts';
 import { modelSetup } from './model-setup.ts';
+import { readDocument } from './document.ts';
 
 @Controller()
 export class ModelsController {
+  @Post('studio/image-models/document')
+  @HttpCode(200)
+  document(@Body() data: unknown) {
+    return readDocument(data);
+  }
+
   @Post('studio/image-models/preview')
   @HttpCode(200)
   previewImage(@Body() data: unknown) {

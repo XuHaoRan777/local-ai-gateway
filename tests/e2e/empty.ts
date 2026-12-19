@@ -88,6 +88,9 @@ try {
   await page.getByText('前往设置').click();
   await page.getByRole('button', { name: '新增图像模型', exact: true }).click();
   assert(await page.getByRole('button', { name: '粘贴配置', exact: true }).isVisible());
+  await page.getByRole('button', {name:'AI 配置'}).click();
+  await page.getByText(/需要先添加并启用一个文本模型/).waitFor();
+  assert(await page.getByRole('button', {name:'生成停用草稿'}).isDisabled());
   await page.getByTitle('关闭', { exact: true }).click();
   assert.equal(await page.getByRole('button', { name: /^(连接|新建连接)$/ }).count(), 0);
   await navigate(page, '语音合成', '设置');

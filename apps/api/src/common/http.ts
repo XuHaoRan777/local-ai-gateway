@@ -1,7 +1,7 @@
 import type { LookupFunction } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { request as https } from 'node:https';
-import { request as http } from 'node:http';
+import { request as http, type IncomingMessage } from 'node:http';
 import { providerFailure } from './provider-failure.ts';
 import ipaddr from 'ipaddr.js';
 import limit from 'p-limit';
@@ -42,6 +42,52 @@ const submitLimit = limit(5),
   pollLimit = limit(6),
   downloadLimit = limit(3);
 const maxBytes = 12 * 1024 * 1024;
+// Resolve and validate at the socket boundary. Never follow redirects or reuse pooled sockets.
+const request = testOnly ? http : https;
+const direct = { agent: false, family: 4, lookup: publicLookup } as const;
+
+function readBody(res: IncomingMessage, limit: number) {
+  return new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    res.on('error', () => reject(new Fault('上游连接中断或超时，请核对记录', 502, 'TRANSPORT')));
+    res.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Fault('上游响应超过大小限制', 502, 'LIMIT'));
+        res.destroy();
+      } else chunks.push(chunk);
+    });
+    res.on('end', () => resolve(Buffer.concat(chunks)));
+  });
+}
+
+// Document requests have no access to model credentials, client headers or cookies.
+export function downloadDocument(raw: string) {
+  const url = target(raw);
+  return downloadLimit(
+    () =>
+      new Promise<{ type: string; body: Buffer }>((resolve, reject) => {
+        const client = request(url, { ...direct, signal: AbortSignal.timeout(10000) }, (res) => {
+          const type = res.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? '';
+          if (res.statusCode !== 200) {
+            reject(new Fault('读取文档失败，请使用无需登录且不跳转的最终地址', 502, 'TRANSPORT'));
+            res.destroy();
+          } else if (
+            !['text/html', 'text/plain', 'text/markdown', 'application/json'].includes(type)
+          ) {
+            reject(new Fault('仅支持 HTML、纯文本、Markdown 或 JSON 文档'));
+            res.destroy();
+          } else {
+            resolve(readBody(res, 1024 * 1024).then((body) => ({ type, body })));
+          }
+        });
+        client.on('error', () => reject(new Fault('文档无法访问或读取超时', 502, 'TRANSPORT')));
+        client.end();
+      }),
+  );
+}
+
 export async function checkConnection(base: string) {
   const raw = await submitLimit(() => transfer(base, 10000, undefined, true));
   return { status: Number(raw.toString()) };
@@ -80,46 +126,24 @@ async function transfer(raw: string, timeout: number, req?: RequestPlan, head = 
     }
   }
   if (payload) headers['content-length'] = String(payload.length);
-  // Validate DNS at the socket boundary. A redirect is never followed.
   return new Promise<Buffer>((resolve, reject) => {
     const fail = () => reject(new Fault('上游连接中断或超时，请核对记录', 502, 'TRANSPORT'));
-    const client = (testOnly ? http : https)(
-      u,
-      {
-        method,
-        agent: false,
-        signal,
-        headers,
-        family: 4,
-        lookup: publicLookup,
-      },
-      (res) => {
-        const code = res.statusCode ?? 500;
-        if (head) {
-          res.on('error', fail);
-          resolve(Buffer.from(String(code)));
-          res.destroy();
-          return;
-        }
-        if (code < 200 || code >= 300) {
-          // Adopt the rejection now. An abort during the optional diagnostic read
-          // must not replace an already received status with a transport failure.
-          resolve(providerFailure(res, code));
-          return;
-        }
+    const client = request(u, { ...direct, method, signal, headers }, (res) => {
+      const code = res.statusCode ?? 500;
+      if (head) {
         res.on('error', fail);
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > (req ? 64 * 1024 * 1024 : maxBytes)) {
-            reject(new Fault('上游响应超过大小限制', 502, 'LIMIT'));
-            res.destroy();
-          } else chunks.push(chunk);
-        });
-        res.on('end', () => resolve(Buffer.concat(chunks)));
-      },
-    );
+        resolve(Buffer.from(String(code)));
+        res.destroy();
+        return;
+      }
+      if (code < 200 || code >= 300) {
+        // Adopt the rejection now. An abort during the optional diagnostic read
+        // must not replace an already received status with a transport failure.
+        resolve(providerFailure(res, code));
+        return;
+      }
+      resolve(readBody(res, req ? 64 * 1024 * 1024 : maxBytes));
+    });
     client.on('error', fail);
     client.end(payload);
   });

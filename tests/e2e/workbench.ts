@@ -12,7 +12,10 @@ const browser = await chromium.launch({
     '--mute-audio',
   ],
 });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+const page = await browser.newPage({
+  viewport: { width: 1440, height: 900 },
+  acceptDownloads: true,
+});
 const errors: string[] = [];
 page.setDefaultTimeout(7000);
 page.on('pageerror', (e) => errors.push(e.message));
@@ -83,9 +86,40 @@ try {
   const card = page.getByRole('row').filter({ hasText: imageName });
   const table = page.getByRole('table', { name: '图像模型配置' });
   await table.getByRole('columnheader', { name: '操作' }).waitFor();
+  assert(await card.getByRole('button', { name: '设为图生图默认' }).isDisabled());
+  await card.getByRole('button', { name: '设为文生图默认' }).click();
+  await card.getByRole('button', { name: '文生图默认', exact: true }).waitFor();
+  const editor = table.getByRole('row').filter({ hasText: '山野 ' });
+  await editor.getByRole('button', { name: '图生图默认', exact: true }).waitFor();
   await page.setViewportSize({ width: 1061, height: 720 });
   assert(await table.evaluate((el) => el.clientWidth <= el.parentElement!.clientWidth));
   await shot('image-models-1061');
+  await navigate(page, '图像', '工作台');
+  const automatic = label('生图模型').locator('option:checked');
+  await automatic.filter({ hasText: imageName }).waitFor({ state: 'attached' });
+  const sample = await (await page.request.get('http://127.0.0.1:19090/image')).body();
+  await page
+    .locator('main.workspace input[type=file]')
+    .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: sample });
+  await automatic.filter({ hasText: '山野 ' }).waitFor({ state: 'attached' });
+  await label('生图模型').selectOption('legacy-' + uid);
+  await page.getByText(/当前模型最多支持 0 张参考图/).waitFor();
+  await page.getByTitle('移除参考图 1', { exact: true }).click();
+  assert.equal(await label('生图模型').inputValue(), 'legacy-' + uid);
+  await label('生图模型').selectOption('');
+  await automatic.filter({ hasText: imageName }).waitFor({ state: 'attached' });
+  await navigate(page, '图像', '设置');
+  await editor.getByRole('switch', { checked: true }).click();
+  await page.getByText(/图生图接口暂无可用模型/).waitFor();
+  await navigate(page, '图像', '工作台');
+  await page
+    .locator('main.workspace input[type=file]')
+    .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: sample });
+  await page.getByText(/暂无可用的图生图默认模型/).waitFor();
+  await page.getByTitle('移除参考图 1', { exact: true }).click();
+  await navigate(page, '图像', '设置');
+  await editor.getByRole('switch', { checked: false }).click();
+  await editor.getByRole('switch', { checked: true }).waitFor();
   await page.setViewportSize({ width: 1280, height: 720 });
   await card.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('API Key').inputValue(), '');
@@ -125,6 +159,8 @@ try {
   }
   await card.getByTitle('复制非敏感配置').click();
   assert.equal(await label('API Key').inputValue(), '');
+  assert(!(await page.locator('dialog').getByLabel('文生图默认').isChecked()));
+  assert(!(await page.locator('dialog').getByLabel('图生图默认').isChecked()));
   assert(!(await label('启用配置').isChecked()));
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
@@ -140,6 +176,8 @@ try {
   await click('AI 配置');
   await label('接口文档').fill('example');
   await click('生成停用草稿');
+  await label('请求地址').waitFor();
+  assert.equal(await label('请求地址').inputValue(), '/v1/images/generations');
   await label('请求地址').fill('http://mock:9090/v1/images/generations');
   await click('基础配置');
   assert(await label('启用配置').isDisabled());
@@ -153,6 +191,50 @@ try {
   await generated.locator('[aria-checked="false"]').waitFor();
   await generated.getByTitle('删除', { exact: true }).click();
   await generated.waitFor({ state: 'detached' });
+  await click('新增图像模型');
+  await label('模型快照').fill('old-image');
+  await click('AI 配置');
+  await label('文档网址').fill('http://mock:9090/docs/image');
+  await click('读取文档');
+  await page.getByText(/已读取，请检查/).waitFor();
+  assert.match(await label('接口文档').inputValue(), /DOCS_IMAGE_EXAMPLE/);
+  await shot('image-document');
+  await click('生成停用草稿');
+  await label('请求地址').waitFor();
+  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
+  assert.equal(await page.locator('dialog').getByLabel('请求方法').inputValue(), 'POST');
+  await click('基础配置');
+  assert.equal(await label('模型快照').inputValue(), 'docs-image');
+  for (const field of ['启用配置', '文生图默认', '图生图默认']) {
+    const checkbox = page.locator('dialog').getByLabel(field, { exact: true });
+    assert(await checkbox.isDisabled());
+    assert(!(await checkbox.isChecked()));
+  }
+  await click('校验并预览');
+  const plans = JSON.parse(await page.locator('#preview').innerText());
+  assert.equal(plans[0].body.model, 'docs-image');
+  assert.equal(plans[1].url, 'http://mock:9090/v1/images/edits');
+  assert(plans[1].body.image);
+  assert.equal(plans[2].url, 'http://mock:9090/v1/tasks/TASK_ID');
+  await label('API Key').fill(randomUUID());
+  assert.equal(await page.locator('#preview').count(), 0);
+  await click('校验并预览');
+  await page.locator('#preview').waitFor();
+  await click('确认保存草稿');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  const imported = table.getByRole('row').filter({ hasText: 'docs-image' });
+  await imported.getByRole('switch', { checked: false }).waitFor();
+  await imported.getByTitle('编辑', { exact: true }).click();
+  await click('HTTP 模板');
+  assert.equal(await page.locator('dialog').getByLabel('请求方法').inputValue(), 'POST');
+  assert.equal(await label('请求头值 1').inputValue(), 'Bearer {{apiKey}}');
+  assert.equal(await label('提示词路径').inputValue(), 'prompt');
+  assert.equal(await label('编辑路径').inputValue(), '/v1/images/edits');
+  assert.equal(await page.locator('dialog').getByLabel('图片路径').inputValue(), 'data[].b64_json');
+  assert.equal(await label('轮询路径').inputValue(), '/v1/tasks/{{taskId}}');
+  await page.getByTitle('关闭', { exact: true }).click();
+  await imported.getByTitle('删除', { exact: true }).click();
+  await imported.waitFor({ state: 'detached' });
   const models = [
     ['Chat Completions', '通义千问', 'text-', '/compatible-mode/v1/chat/completions', '文本'],
     ['Qwen TTS', '千问语音', 'tts-', '/api/v1/services/audio/tts/SpeechSynthesizer', '语音合成'],
@@ -339,7 +421,9 @@ try {
   const defaults = async () => {
     const res = await page.request.get('http://127.0.0.1:18787/v1/models');
     const { catalog } = await res.json();
-    return catalog.filter((m: { kind: string }) => m.kind === 'text').map((m: { alias: string }) => m.alias);
+    return catalog
+      .filter((m: { kind: string }) => m.kind === 'text')
+      .map((m: { alias: string }) => m.alias);
   };
   assert.deepEqual(await defaults(), ['text-' + uid]);
   await textCard.getByRole('switch').click();
@@ -534,9 +618,10 @@ try {
   let reading = 0;
   await page.route('**/studio/billing?source=chat&page=1', (route) => {
     const log = report.logs[0];
-    const update = reading++ === 0
-      ? { status: 'active', ended: null, units: {} }
-      : { status: 'failed', code: 'PROVIDER', units: { input: 0 } };
+    const update =
+      reading++ === 0
+        ? { status: 'active', ended: null, units: {} }
+        : { status: 'failed', code: 'PROVIDER', units: { input: 0 } };
     return route.fulfill({ json: { ...report, logs: [{ ...log, ...update }] } });
   });
   await navigate(page, '文本', '历史');
