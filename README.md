@@ -14,7 +14,7 @@
 ## 启动和日常使用
 
 ```powershell
-Set-Location F:\lab\ai-image-gateway
+Set-Location F:\project\codexu-ai-gateway
 docker compose up -d --build
 docker compose ps
 curl.exe --noproxy "*" http://127.0.0.1:8787/health
