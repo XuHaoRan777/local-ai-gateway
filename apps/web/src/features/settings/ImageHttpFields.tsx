@@ -118,7 +118,8 @@ export function ImageHttpFields({ draft: d, update }: Props) {
         <summary>请求头</summary>
         {presets('headers')}
         <p>
-          密钥写作 <code>{'{{apiKey}}'}</code>，发出请求时替换。Content-Type 随请求格式自动生成。
+          密钥用 <code>{'{{apiKey}}'}</code> 占位。填写密钥后，未指定认证头时按协议自动补齐。Content-Type
+          由网关生成。
         </p>
         <Pairs
           title="请求头"

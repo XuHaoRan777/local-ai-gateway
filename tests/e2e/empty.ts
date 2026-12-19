@@ -6,7 +6,7 @@ const page = await browser.newPage();
 try {
   await page.goto(base);
   await page.waitForLoadState('networkidle');
-  if ((await page.getByText('连接你的第一个模型').count()) === 0)
+  if ((await page.getByText('添加第一个生图模型').count()) === 0)
     throw new Error('Nonempty installation');
   for (const [width, height] of [
     [1440, 900],
@@ -30,28 +30,25 @@ try {
   await page.getByRole('button', { name: '新增生图模型', exact: true }).click();
   assert(await page.getByRole('button', { name: '粘贴配置', exact: true }).isVisible());
   await page.getByTitle('关闭', { exact: true }).click();
-  await page.getByText('新建连接').first().click();
+  assert.equal(await page.getByRole('button', { name: /^(连接|新建连接)$/ }).count(), 0);
+  await page.getByRole('button', { name: '文本与语音' }).click();
   const dialog = page.locator('dialog');
   await dialog.waitFor();
-  assert.equal(await dialog.locator('input:visible, select:visible').count(), 3);
-  for (const name of ['厂商名称', '基础地址', 'API Key'])
+  for (const name of ['配置名称', '上游模型 ID', '请求地址', 'API Key', '协议预设'])
     assert(await dialog.getByLabel(name, { exact: true }).isVisible());
   assert.equal(await dialog.getByLabel('API Key').getAttribute('type'), 'password');
-  await page.screenshot({ path: '.local/reports/connection-mobile.png' });
-  await dialog.getByLabel('基础地址').fill('https://generativelanguage.googleapis.com/');
+  await page.screenshot({ path: '.local/reports/model-mobile.png' });
+  await dialog.getByLabel('协议预设').selectOption('Gemini TTS');
+  assert.match(
+    await dialog.getByLabel('请求地址').inputValue(),
+    /^https:\/\/generativelanguage\.googleapis\.com\//,
+  );
   await dialog.locator('summary').click();
-  assert.equal(await dialog.getByLabel('厂商预设').inputValue(), 'Google Gemini');
-  assert.equal(await dialog.getByLabel('认证方式').inputValue(), 'x-goog-api-key');
-  await dialog.getByLabel('基础地址').fill('https://api.apiyi.com');
-  assert.equal(await dialog.getByLabel('厂商预设').inputValue(), '自定义');
-  assert.equal(await dialog.getByLabel('认证方式').inputValue(), 'bearer');
+  assert.equal(await dialog.getByLabel('认证方式').count(), 0);
   assert.equal(await dialog.getByLabel('超时（秒）').inputValue(), '300');
   assert.equal(await dialog.getByLabel('并发上限').inputValue(), '2');
-  assert(await dialog.getByLabel('启用').isChecked());
+  assert(await dialog.getByLabel('启用配置').isChecked());
   assert(await dialog.getByLabel('设为默认').isChecked());
-  await dialog.getByLabel('认证方式').selectOption('custom');
-  await dialog.getByLabel('基础地址').fill('https://api.anthropic.com');
-  assert.equal(await dialog.getByLabel('认证方式').inputValue(), 'custom');
   assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth));
   for (const path of ['health', 'openapi.json', 'client.ts', 'client.ps1', 'gateway.ts', 'capture.js'])
     assert((await page.request.get(base + path)).ok());

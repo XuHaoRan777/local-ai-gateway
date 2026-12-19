@@ -1,0 +1,118 @@
+.modelSettings .addOther {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.modelFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 18px 0;
+}
+.modelFilters button.active {
+  background: var(--paper);
+  color: var(--ink);
+}
+.modelGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+article.modelItem {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding: 12px 16px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.modelKind span {
+  margin: 0;
+}
+.modelKind small {
+  margin: 0;
+  background: #fbf0eb;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.modelInfo h2,
+.modelInfo p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modelInfo h2 {
+  font-size: 17px;
+}
+.modelInfo p {
+  font-size: 13px;
+}
+.enableModel {
+  padding: 4px 0 4px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.enableModel b {
+  width: 30px;
+  height: 18px;
+  background: #bcbbb5;
+  border-radius: 20px;
+  padding: 3px;
+}
+.enableModel b::before {
+  content: '';
+  display: block;
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  background: white;
+}
+.enableModel[aria-checked='true'] b {
+  background: #587f62;
+}
+.enableModel[aria-checked='true'] b::before {
+  transform: translateX(12px);
+}
+.modelButtons {
+  gap: 2px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.modelButtons button {
+  padding: 7px;
+  min-width: 32px;
+  color: var(--muted);
+}
+.modelButtons .tryModel {
+  color: var(--ink);
+  font-size: 13px;
+}
+@media (max-width: 960px) {
+  .modelGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 630px) {
+  .modelGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .modelSettings .pageHead {
+    gap: 5px;
+    margin-bottom: 16px;
+  }
+  .modelSettings .pageHead button {
+    padding-inline: 9px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .modelFilters {
+    margin: 12px 0;
+    gap: 1px;
+  }
+  .modelFilters button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+}

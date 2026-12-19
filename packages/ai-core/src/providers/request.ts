@@ -1,3 +1,4 @@
+import { modelAuth } from '../../../contracts/presets.ts';
 import type { Connection, Model } from '../../../contracts/index.ts';
 export class Fault extends Error {
   constructor(
@@ -40,8 +41,9 @@ export function requestBase(
     : c.base;
   requireThat(!/[{}]/.test(url) && new URL(url).origin === new URL(c.base).origin, '路径或占位符错误');
   const headers: Record<string, string> = {};
-  if (c.auth === 'bearer') headers.Authorization = 'Bearer ' + key;
-  if (c.auth.startsWith('x-')) headers[c.auth] = key;
+  const auth = modelAuth(c.auth, m);
+  if (auth === 'bearer') headers.Authorization = 'Bearer ' + key;
+  if (auth.startsWith('x-')) headers[auth] = key;
   if (m.protocol === 'Anthropic Messages') headers['anthropic-version'] = '2023-06-01';
   for (const [k, val] of Object.entries(t.headers)) {
     requireThat(
@@ -54,14 +56,10 @@ export function requestBase(
       !/authorization|token|secret|key/i.test(k) || val.includes('{{apiKey}}'),
       '认证头请使用 {{apiKey}}',
     );
+    const previous = Object.keys(headers).find((name) => name.toLowerCase() === k.toLowerCase());
+    if (previous) delete headers[previous];
     headers[k] = val.replaceAll('{{apiKey}}', () => key);
   }
-  if (c.auth === 'custom')
-    requireThat(
-      Object.values(t.headers).some((x) => x.includes('{{apiKey}}')),
-      '自定义认证头缺少 {{apiKey}}',
-    );
-
   return {
     url,
     method: p?.method ?? t.method,

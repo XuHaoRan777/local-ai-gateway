@@ -37,7 +37,7 @@ const { secret: legacy } = await call('tokens', { name: '旧版 ' + uid });
 const aliases = new Map<string, string>();
 const enabled = { enabled: true, primary: false };
 let index = 0;
-const google = await call('connections', {
+const google = {
   name: 'Gemini ' + uid,
   ...enabled,
   base: 'http://mock:9090',
@@ -45,8 +45,8 @@ const google = await call('connections', {
   timeout: 25,
   parallel: 2,
   key: randomUUID(),
-});
-const other = await call('connections', {
+};
+const other = {
   name: 'API ' + uid,
   ...enabled,
   base: 'http://mock:9090',
@@ -54,23 +54,24 @@ const other = await call('connections', {
   timeout: 25,
   parallel: 3,
   key: randomUUID(),
-});
+};
 async function add(protocol: Protocol, vendor: Vendor = '自定义') {
   const alias = 'mm-' + uid + '-' + index++;
   const cfg = {
     ...enabled,
     name: protocol + ' ' + uid,
     alias,
-    connection: protocol.startsWith('Gemini') ? google.id : other.id,
     upstream: 'sample',
     protocol,
     system: '',
     template: preset(protocol, vendor),
     vision: false,
   };
-  const preview = await call('preview', cfg);
+  const connection = protocol.startsWith('Gemini') ? google : other;
+  const preview = await call('preview', { model: cfg, connection: { ...connection, key: undefined } });
+  assert(!JSON.stringify(preview).includes(connection.key));
   assert(!JSON.stringify(preview).includes('?key='));
-  await call('models', cfg);
+  await call('models', { model: cfg, connection });
   aliases.set(vendor === '自定义' ? protocol : vendor, alias);
   return alias;
 }

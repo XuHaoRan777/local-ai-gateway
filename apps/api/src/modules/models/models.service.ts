@@ -53,7 +53,7 @@ export async function resolveModel(alias: string, kind: Capability) {
   return { m, c, key: c.auth === 'none' ? '' : decrypt(row.secret, c.id!) };
 }
 
-export async function preview(raw: unknown, supplied?: Connection) {
+export async function preview(raw: unknown, c: Connection) {
   const m = model.parse(raw);
   await safe(JSON.stringify(m).replaceAll('data:{{mimeType}};base64,{{base64}}', '[inline]'));
   if (!isImage(m))
@@ -69,9 +69,6 @@ export async function preview(raw: unknown, supplied?: Connection) {
     ),
     '固定参数请勿包含凭据',
   );
-  const c: Connection =
-    supplied ?? (await one('select cfg from connections where id=$1', [m.connection]))?.cfg;
-  requireThat(c, '请先配置连接');
   const key = '••••••••',
     prompt = '[示例提示词]';
   const sample = { mime: 'image/png', data: '[图片]' };
@@ -119,13 +116,6 @@ export async function preview(raw: unknown, supplied?: Connection) {
   }
   return reqs;
 }
-export async function saveModel(raw: unknown, edit: boolean) {
-  const m = model.parse(raw);
-  await preview(m);
-  await transaction((db) => writeModel(db, m, edit));
-  return { ok: true };
-}
-
 export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   await db.query('lock table models in share row exclusive mode');
   if (m.primary)
@@ -141,12 +131,23 @@ export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
 }
 
 export async function deleteModel(id: string) {
-  requireThat(
-    !(await one("select id from jobs where model->>'alias'=$1 and ended is null", [id])),
-    '模型仍有任务',
-    409,
-  );
-  await q('delete from models where alias=$1', [id]);
-
-  return {};
+  return transaction(async (db) => {
+    await db.query('lock table connections, models in share row exclusive mode');
+    const row = (await db.query('select cid from models where alias=$1 for update', [id])).rows[0];
+    if (!row) return {};
+    requireThat(
+      !(await db.query("select 1 from jobs where model->>'alias'=$1 and ended is null limit 1", [id]))
+        .rowCount,
+      '模型仍有任务',
+      409,
+      'CONFLICT',
+    );
+    await db.query('delete from models where alias=$1', [id]);
+    await db.query(
+      `delete from connections c where c.id=$1 and not exists(select 1 from models where cid=c.id)
+       and not exists(select 1 from jobs where conn->>'id'=c.id::text and ended is null)`,
+      [row.cid],
+    );
+    return {};
+  });
 }

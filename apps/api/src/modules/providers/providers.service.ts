@@ -5,14 +5,17 @@ import { requireThat, plan, normalize } from '@gateway/ai-core';
 import { alias, connection, isImage } from '@gateway/contracts';
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
-import { q, one, encrypt, transaction } from '@api/database/db.ts';
+import { q, one, encrypt, decrypt } from '@api/database/db.ts';
 
 export async function settings() {
   return {
-    connections: (
-      await q('select cfg,secret is not null as keyed from connections order by cfg->>$$name$$')
-    ).map((x) => ({ ...x.cfg, mask: x.keyed ? '••••••••' : '' })),
-    models: (await q('select cfg from models order by alias')).map((x) => x.cfg),
+    models: (
+      await q(`select m.cfg model, c.cfg endpoint, c.secret is not null as keyed
+               from models m join connections c on c.id=m.cid order by m.alias`)
+    ).map(({ model, endpoint, keyed }) => ({
+      ...model,
+      endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },
+    })),
     tokens: await q('select id,name,enabled,created,scopes from tokens order by created desc'),
   };
 }
@@ -30,16 +33,11 @@ export async function parseConnection(raw: unknown) {
     .parse(raw);
   const { key, ...c } = parsed;
   const url = target(c.base);
-  requireThat(!url.search && !/[{}]/.test(c.base), '连接地址不能含查询参数或占位符');
+  requireThat(!url.search && !/[{}]/.test(c.base), '请求地址不能含查询参数或主机占位符');
   if (key)
     requireThat(key.length >= 8 && !JSON.stringify(c).includes(key), '密钥至少 8 位且只可填在密钥栏');
   await safe(c);
   return parsed;
-}
-
-export async function saveConnection(raw: unknown) {
-  const input = await parseConnection(raw);
-  return transaction((db) => writeConnection(db, input));
 }
 
 export async function writeConnection(
@@ -47,51 +45,52 @@ export async function writeConnection(
   input: Awaited<ReturnType<typeof parseConnection>>,
 ) {
   const { key, clear, ...c } = input;
-  const id = c.id ?? randomUUID();
-  await db.query('lock table connections in share row exclusive mode');
-  const old = (await db.query('select * from connections where id=$1 for update', [id])).rows[0];
-  requireThat(!c.id || old, '找不到连接', 404);
-  if (old) {
-    requireThat(
-      !(await db.query("select 1 from jobs where conn->>'id'=$1 and ended is null limit 1", [id]))
-        .rowCount,
-      '此连接仍有未完成任务，请稍后编辑',
-      409,
-    );
-    if (old.cfg.base !== c.base && old.secret) requireThat(clear || key, '变更地址需重新填写或清除密钥');
-  }
+  // The caller holds both configuration table locks and has checked the model snapshot.
+  const old =
+    c.id &&
+    (
+      await db.query(
+        `select c.secret, c.cfg, (select count(*) > 1 from models where cid=c.id) shared
+       from connections c where id=$1 for update`,
+        [c.id],
+      )
+    ).rows[0];
+  requireThat(!c.id || old, '模型配置已变更，请刷新', 409, 'CONFLICT');
+  if (old?.secret && old.cfg.base !== c.base)
+    requireThat(clear || key, '变更请求站点需重新填写或清除密钥');
   if (clear) requireThat(!key, '清除和替换密钥不能同时操作');
-  const secret = clear ? null : key ? encrypt(key, id) : (old?.secret ?? null);
-  requireThat(!c.enabled || c.auth === 'none' || secret, '请填入密钥或先停用连接');
-  if (c.primary) await db.query('update connections set cfg=cfg||\'{"primary":false}\'::jsonb');
+
+  // Detach an edited model from a legacy shared record. The encrypted key is bound to its row ID.
+  const id = !c.id || old.shared ? randomUUID() : c.id;
+  let secret = old?.secret ?? null;
+  if (clear) secret = null;
+  else if (key) secret = encrypt(key, id);
+  else if (secret && c.id && id !== c.id) secret = encrypt(decrypt(secret, c.id), id);
+  requireThat(!c.enabled || c.auth === 'none' || secret, '请填入密钥或先停用模型');
   await db.query(
     'insert into connections values($1,$2,$3) on conflict(id) do update set cfg=$2,secret=$3',
-    [id, { ...c, id }, secret],
+    [id, { ...c, id, primary: false }, secret],
   );
   return { id };
 }
 
 export async function testConnection(raw: unknown) {
-  const { id, alias: modelAlias } = z.strictObject({ id: z.uuid(), alias: alias.optional() }).parse(raw);
-  const c = await one('select cfg from connections where id=$1', [id]);
-  requireThat(c, '找不到连接', 404);
-  if (modelAlias) {
-    const m = (await one('select cfg from models where cid=$1 and alias=$2', [id, modelAlias]))?.cfg;
-    requireThat(m && isImage(m), '找不到该连接的生图模型', 404, 'NOT_FOUND');
-    // Resolve the saved generation URL only. HEAD never receives a key, headers or a body.
-    const { url } = plan(c.cfg, m, '', normalize(m, { model: modelAlias, prompt: 'preview' }));
-    return checkConnection(url);
-  }
-  return checkConnection(c.cfg.base);
-}
-export async function deleteConnection(id: string) {
-  z.uuid().parse(id);
-  requireThat(
-    !(await one("select id from jobs where conn->>'id'=$1 and ended is null", [id])),
-    '任务仍在使用此连接',
-    409,
+  const input = z.strictObject({ alias, id: z.uuid().optional() }).parse(raw);
+  const row = await one(
+    'select m.cfg model,c.cfg endpoint from models m join connections c on m.cid=c.id where m.alias=$1',
+    [input.alias],
   );
-  await q('delete from connections where id=$1', [id]);
-
-  return {};
+  requireThat(
+    row && isImage(row.model) && (!input.id || input.id === row.endpoint.id),
+    '找不到生图模型',
+    404,
+    'NOT_FOUND',
+  );
+  const { url } = plan(
+    row.endpoint,
+    row.model,
+    '',
+    normalize(row.model, { model: input.alias, prompt: 'preview' }),
+  );
+  return checkConnection(url);
 }

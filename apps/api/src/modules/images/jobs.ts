@@ -54,7 +54,7 @@ export async function create(owner: string, raw: unknown, request: string, idem?
     ).rows[0];
     requireThat(
       config?.model.enabled && config.conn.enabled && isImage(config.model),
-      '模型或连接未启用',
+      '模型未启用',
       422,
       'UNAVAILABLE',
     );

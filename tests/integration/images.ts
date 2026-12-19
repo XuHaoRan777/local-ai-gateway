@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { preset } from '../../packages/contracts/index.ts';
+import { shareEndpoint, sql } from './legacy-fixture.ts';
+import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { previousImageConfig } from '../fixtures/image-config.ts';
 import {
   buildImageConfig,
@@ -54,15 +56,30 @@ const cfg = {
   base: 'http://mock:9090',
   auth: 'bearer',
   timeout: 15,
-  parallel: 2,
+  parallel: 1,
 };
 const key = randomUUID();
-const { id } = await call('connections', { ...cfg, key });
-assert.equal((await call('connect', { id })).status, 401);
+const setup = (model: object) => ({ model, connection: { ...cfg, key } });
+async function saved(alias: string) {
+  const row = (await call('settings')).models.find((m: SavedModel) => m.alias === alias);
+  assert(row);
+  return snapshot(row);
+}
+async function update(alias: string, patch: object, status = 200) {
+  const previous = await saved(alias);
+  const connection = { ...previous.connection, ...patch };
+  return call(
+    'models',
+    { model: { ...previous.model, enabled: connection.enabled }, connection, previous },
+    undefined,
+    undefined,
+    status,
+    'PUT',
+  );
+}
 const def = {
   name: '测试 ' + suffix,
   alias: 'model-' + suffix,
-  connection: id,
   upstream: 'fixture',
   enabled: true,
   primary: false,
@@ -71,17 +88,25 @@ const def = {
   vision: false,
   system: '',
 };
-await call('models', def);
-await call('connections/' + id, undefined, undefined, undefined, 409, 'DELETE');
-await call('connections', { ...cfg, id, base: 'http://mock:9090/replaced' }, undefined, undefined, 400);
+const { id } = await call('models', setup(def));
+assert.equal((await call('connect', { alias: def.alias })).status, 405);
+const removed = await call('connections/' + id, undefined, undefined, undefined, 400, 'DELETE');
+assert.equal(removed.message, '未知类型');
+await call('connections', cfg, undefined, undefined, 404);
+await update(def.alias, { base: cfg.base + '/replaced' }, 400);
+await update(def.alias, { clear: true }, 400);
+await update(def.alias, { clear: true, key: randomUUID() }, 400);
 await call(
   'preview',
-  { ...def, template: { ...def.template, headers: { 'X-Secret': 'plain' } } },
+  {
+    connection: cfg,
+    model: { ...def, template: { ...def.template, headers: { 'X-Secret': 'plain' } } },
+  },
   undefined,
   undefined,
   400,
 );
-assert(!JSON.stringify(await call('preview', def)).includes(key));
+assert(!JSON.stringify(await call('preview', { model: def, connection: cfg })).includes(key));
 const asyncModel = {
   ...def,
   alias: 'async-' + suffix,
@@ -100,10 +125,11 @@ const asyncModel = {
     },
   },
 };
-await call('models', asyncModel);
+await call('models', setup(asyncModel));
 const a = await call('tokens', { name: 'A' }),
   b = await call('tokens', { name: 'B' });
 const settings = await call('settings');
+assert(!('connections' in settings));
 assert(!JSON.stringify(settings).includes(key) && !JSON.stringify(settings).includes(a.secret));
 assert(!JSON.stringify(await call('models', undefined, a.secret)).includes('headers'));
 await call('models', undefined, '', undefined, 401);
@@ -193,61 +219,35 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
     undefined,
     409,
   );
-  assert.deepEqual((await call('settings')).connections, settings.connections);
+  assert.deepEqual((await call('settings')).models, settings.models);
   const created = await call(url, combined);
   const head = await call('connect', { id: created.id, alias: draft.alias });
   assert.equal(head.status, 405);
   await call('connect', { id, alias: draft.alias }, undefined, undefined, 404);
   assert.deepEqual(await stats(), prev);
-  const original = { ...payload.connection, id: created.id };
-  const originalModel = { ...payload.model, connection: created.id };
-  const changed = {
-    ...payload,
-    connection: original,
-    previous: { connection: original, model: originalModel },
-  };
-  await call(url, { ...payload, connection: original }, undefined, undefined, 409, 'PUT');
-  await call(url, changed, undefined, undefined, 200, 'PUT');
-  const renamed = { ...changed.connection, name: '独立厂商 ' + suffix };
-  await call('connections', renamed);
-  await call(url, changed, undefined, undefined, 409, 'PUT');
-  changed.connection = renamed;
-  changed.previous.connection = renamed;
-  await call(url + '/preview', changed);
+  const original = await saved(draft.alias);
+  const changed = { ...original, previous: original };
+  await call(url, original, undefined, undefined, 409, 'PUT');
   await call(url, changed, undefined, undefined, 200, 'PUT');
   const stale = { ...changed, model: { ...changed.model, name: '未保存的模型名称' } };
   for (const patch of [{ enabled: false }, { parallel: 5 }, { auth: 'x-api-key' }]) {
-    await call('connections', { ...renamed, ...patch });
+    await update(draft.alias, patch);
     await call(url, stale, undefined, undefined, 409, 'PUT');
-    const settings = await call('settings');
-    const saved = settings.connections.find((c: { id: string }) => c.id === created.id);
-    assert.deepEqual(saved, { ...renamed, ...patch, mask: '••••••••' });
-    assert.equal(
-      settings.models.find((m: { alias: string }) => m.alias === draft.alias).name,
-      originalModel.name,
-    );
+    const current = await saved(draft.alias);
+    assert.deepEqual(current.connection, { ...original.connection, ...patch });
+    assert.equal(current.model.name, original.model.name);
+    await update(draft.alias, original.connection);
   }
-  await call('connections', renamed);
-  await call('models', { ...originalModel, enabled: false }, undefined, undefined, 200, 'PUT');
-  await call(url, stale, undefined, undefined, 409, 'PUT');
-  assert.equal(
-    (await call('settings')).models.find((m: { alias: string }) => m.alias === draft.alias).enabled,
-    false,
-  );
-  await call('models', originalModel, undefined, undefined, 200, 'PUT');
-  await call(
-    url,
-    { ...changed, connection: { ...changed.connection, base: cfg.base + '/different' } },
-    undefined,
-    undefined,
-    400,
-    'PUT',
-  );
+  await call(url, stale, undefined, undefined, 200, 'PUT');
+  await call(url, changed, undefined, undefined, 409, 'PUT');
+  await call(url, { ...original, previous: await saved(draft.alias) }, undefined, undefined, 200, 'PUT');
+  await update(draft.alias, { base: cfg.base + '/different' }, 400);
   const after = await call('settings');
-  assert.equal(after.connections.find((c: { id: string }) => c.id === created.id).name, renamed.name);
-  assert.equal(after.connections.length, settings.connections.length + 1);
   assert.equal(after.models.length, settings.models.length + 1);
   assert(!JSON.stringify(after).includes(newKey));
+  // Simulate the exact old broken state without opening or saving the model again.
+  assert.match(created.id, /^[0-9a-f-]{36}$/);
+  sql(`update connections set cfg=jsonb_set(cfg,'{auth}','"custom"') where id='${created.id}'`);
   const createdJob = async (prompt: string, status: string) =>
     poll((await gen(prompt, { model: draft.alias })).jobId, undefined, status);
   const rendered = await createdJob('legacy-image', 'succeeded');
@@ -258,14 +258,29 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   assert.match(auth.error, /401.*认证失败/);
   assert.match(channel.error, /503.*无可用渠道/);
   assert(!JSON.stringify([auth, channel]).includes('should-not-escape'));
-  await call('connections', { ...renamed, timeout: 1 });
+  await update(draft.alias, { timeout: 1 });
   const delayed = await createdJob('delayed-auth', 'failed');
   assert.match(delayed.error, /401.*认证失败/);
   assert(!delayed.error.includes('should-not-escape'));
-  await call('connections', renamed);
+  await update(draft.alias, { timeout: original.connection.timeout });
   assert.equal((await stats())['/v1/images/generations'], (prev['/v1/images/generations'] || 0) + 4);
-  await call('models', { ...def, alias: 'other-' + suffix, connection: created.id });
-  await call(url, changed, undefined, undefined, 409, 'PUT');
+  const sibling = 'other-' + suffix;
+  await call('models', setup({ ...def, alias: sibling }));
+  shareEndpoint(draft.alias, sibling);
+  const untouched = await saved(sibling);
+  const old = await saved(draft.alias);
+  const detached = await update(draft.alias, { timeout: 17 });
+  assert.notEqual(detached.id, created.id);
+  assert.deepEqual(await saved(sibling), untouched);
+  await call(url, { ...old, previous: old }, undefined, undefined, 409, 'PUT');
+  await createdJob('legacy-image', 'succeeded');
+  await poll((await gen('shared-key', { model: sibling })).jobId);
+  await update(sibling, { enabled: false, clear: true });
+  await update(sibling, { enabled: true }, 400);
+  await update(sibling, { enabled: true, key: randomUUID() });
+  await call('models/' + sibling, undefined, undefined, undefined, 200, 'DELETE');
+  assert.equal(sql(`select count(*) from connections where id='${created.id}'`), '0');
+  await createdJob('legacy-image', 'succeeded');
   console.log(
     'PASS legacy image wire request, atomic rollback, shared and stale edit protection, filtered 401/503 and delayed 401',
   );
@@ -284,7 +299,7 @@ assert.match((await poll((await gen('partial', { count: 2 })).jobId)).error, /�
 await poll((await gen('reject')).jobId, undefined, 'failed');
 await poll((await gen('disconnect')).jobId, undefined, 'needs_review');
 const gem = { ...def, alias: 'gem-' + suffix, protocol: 'Gemini', template: preset('Gemini') };
-await call('models', gem);
+await call('models', setup(gem));
 assert.equal(
   (await poll((await gen('inline', { model: gem.alias, referenceAssetIds: j.results })).jobId)).usage
     .total,
@@ -292,7 +307,7 @@ assert.equal(
 );
 for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   const alias = (protocol === 'Chat Completions' ? 'chat-' : 'anth-') + suffix;
-  await call('models', { ...def, alias, protocol, template: preset(protocol), vision: true });
+  await call('models', setup({ ...def, alias, protocol, template: preset(protocol), vision: true }));
   const img = Buffer.from(await (await fetch(mock + 'image')).arrayBuffer()).toString('base64');
   assert(
     (
@@ -313,14 +328,16 @@ await call('tokens', { id: token.id, enabled: false });
 await call('models', undefined, a.secret, undefined, 401);
 await call('tokens/' + token.id, undefined, undefined, undefined, 200, 'DELETE');
 await call('models', undefined, a.secret, undefined, 401);
-await call('connections', { ...cfg, id, timeout: 1 });
+await update(def.alias, { timeout: 1 });
 await poll((await gen('slow')).jobId, undefined, 'needs_review');
-await call('connections', { ...cfg, id });
+await update(def.alias, { timeout: cfg.timeout });
 const num = (await stats())['/async'] || 0;
 const asyncJob = await gen('async', { model: asyncModel.alias });
 await poll(asyncJob.jobId, undefined, 'running');
 const slow = await gen('slow');
 await poll(slow.jobId, undefined, 'submitting');
+await update(def.alias, { timeout: 23 }, 409);
+await call('models/' + def.alias, undefined, undefined, undefined, 409, 'DELETE');
 const queued = await gen('after');
 execFileSync('docker', [
   'compose',

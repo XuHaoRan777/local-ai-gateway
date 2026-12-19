@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { sql } from './legacy-fixture.ts';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
@@ -51,12 +51,10 @@ const conn = {
   key,
   vendor: 'OpenAI',
 };
-const { id } = await ok('connections', conn);
 const add = async (protocol: Protocol, alias: string) => {
   const m = {
     name: protocol + ' ' + suffix,
     alias: alias + '-' + suffix,
-    connection: id,
     upstream: 'fixture',
     enabled: true,
     primary: false,
@@ -65,7 +63,7 @@ const add = async (protocol: Protocol, alias: string) => {
     vision: false,
     system: '',
   };
-  await ok('models', m);
+  await ok('models', { model: m, connection: conn });
   return m;
 };
 const model = await add('OpenAI', 'illustration'),
@@ -90,33 +88,8 @@ const stats = async () =>
     ((await (await fetch('http://127.0.0.1:19090/stats')).json()) as any)['/v1/images/generations'] || 0,
   );
 // Simulate an upgrade with a zero budget and a price left behind in this run's QA database.
-const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
-assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
 assert.match(owner, /^[0-9a-f-]{36}$/);
 assert.match(image, /^illustration-[0-9a-f]{8}$/);
-const sql = (input: string) =>
-  execFileSync(
-    'docker',
-    [
-      'compose',
-      '-p',
-      qa,
-      '-f',
-      'tests/compose.yaml',
-      'exec',
-      '-T',
-      'db',
-      'psql',
-      '-XAtq',
-      '-v',
-      'ON_ERROR_STOP=1',
-      '-U',
-      'studio_qa',
-      '-d',
-      'studio_qa',
-    ],
-    { input, encoding: 'utf8' },
-  ).trim();
 sql(`insert into budgets(owner,amount) values('${owner}',0);
      insert into prices(alias,rate) values('${image}','{"unit":"image","price":"0.30"}');`);
 

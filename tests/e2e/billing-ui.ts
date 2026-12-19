@@ -22,7 +22,7 @@ const project = '工作室 ' + uid,
   alias = 'editor-' + uid;
 const { secret } = await post('tokens', { name: project, scopes: ['text'] });
 const enabled = { enabled: true, primary: false };
-const { id } = await post('connections', {
+const connection = {
   ...enabled,
   name: '百炼 ' + uid,
   base: 'http://mock:9090',
@@ -31,17 +31,19 @@ const { id } = await post('connections', {
   parallel: 2,
   key: randomUUID(),
   vendor: '阿里百炼',
-});
+};
 await post('models', {
-  ...enabled,
-  alias,
-  connection: id,
-  upstream: 'fixture',
-  name: '编辑助手',
-  protocol: 'Chat Completions',
-  template: preset('Chat Completions'),
-  vision: false,
-  system: '',
+  connection,
+  model: {
+    ...enabled,
+    alias,
+    upstream: 'fixture',
+    name: '编辑助手',
+    protocol: 'Chat Completions',
+    template: preset('Chat Completions'),
+    vision: false,
+    system: '',
+  },
 });
 const browser = await chromium.launch({ channel: 'chrome', args: ['--no-proxy-server'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

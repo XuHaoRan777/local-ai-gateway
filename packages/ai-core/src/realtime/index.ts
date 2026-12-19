@@ -1,3 +1,4 @@
+import { modelAuth } from '../../../contracts/presets.ts';
 import type { Connection, Model } from '../../../contracts/index.ts';
 import { specs } from '../../../contracts/catalog.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
@@ -34,7 +35,7 @@ export function livePlan(c: Connection, m: Model, key: string, voiceId?: string)
       };
   const url = new URL(req.url);
   if (!gem) url.searchParams.set('model', m.upstream);
-  else if (c.auth === 'x-goog-api-key') {
+  else if (modelAuth(c.auth, m) === 'x-goog-api-key') {
     // API keys in the Gemini Live handshake never appear in the local ticket or browser.
     url.searchParams.set('key', key);
     delete req.headers['x-goog-api-key'];

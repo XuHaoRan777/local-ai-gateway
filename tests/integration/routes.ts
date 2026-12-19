@@ -69,6 +69,11 @@ const token = settings.tokens.find((t: { name: string }) => t.name === name);
 try {
   await check('/studio/settings', 403, 'FORBIDDEN', { ...studio, ...headers });
   for (const [path, method] of [
+    ['models', 'POST'],
+    ['models', 'PUT'],
+    ['models/' + randomUUID(), 'DELETE'],
+    ['preview', 'POST'],
+    ['connect', 'POST'],
     ['image-models', 'POST'],
     ['image-models', 'PUT'],
     ['image-models/preview', 'POST'],

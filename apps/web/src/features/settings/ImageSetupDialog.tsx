@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ClipboardPaste, Eye, FileJson, SlidersHorizontal } from 'lucide-react';
+import { Check, ClipboardPaste, Eye, FileJson, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { connection, type Connection, type Model } from '@gateway/contracts';
+import { protocolAuth } from '@gateway/contracts/presets';
 import type { Protocol } from '@gateway/contracts/catalog';
 import { api } from '../../api/studio';
 import { Modal } from '../../components/Modal';
@@ -8,6 +9,7 @@ import {
   buildImageConfig,
   editImage,
   importImageConfig,
+  makeDraft,
   imagePresets,
   startImage,
   type ImageDraft,
@@ -18,13 +20,15 @@ import './imageSetup.css';
 export type ImageSetup = { connection: Connection; model: Model; copy: boolean };
 type Props = {
   existing?: ImageSetup;
-  editSeparately?: () => void;
+  helper?: Model;
+  hasKey?: boolean;
+  models: Model[];
   first: boolean;
   close: () => void;
   saved: () => Promise<void>;
 };
 
-export function ImageSetupDialog({ existing, editSeparately, first, close, saved }: Props) {
+export function ImageSetupDialog({ existing, models, helper, hasKey, first, close, saved }: Props) {
   const editing = !!existing && !existing.copy;
   const [draft, setDraft] = useState<ImageDraft>(() => {
     if (!existing) return { ...startImage(), primary: first };
@@ -35,6 +39,9 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
   });
   const [tab, setTab] = useState(0);
   const [key, setKey] = useState('');
+  const [clear, setClear] = useState(false);
+  const [docs, setDocs] = useState('');
+  const [generated, setGenerated] = useState(false);
   const [source, setSource] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,10 +56,12 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
   };
   function replaceTemplate(next: ImageDraft) {
     setKey('');
+    setClear(false);
+    setGenerated(false);
     update({
       ...next,
       alias: draft.alias,
-      name: draft.name,
+      name: draft.name || next.name,
       enabled: draft.enabled,
       primary: draft.primary,
       timeout: draft.timeout,
@@ -65,19 +74,48 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
       replaceTemplate(next);
       setSource('');
       setTab(0);
-      setMessage('已载入模板，请核对请求地址和上游模型 ID，再填写密钥。');
+      setMessage('已载入模板，请核对模型快照和 HTTP 模板，再填写密钥。');
     } catch (e) {
       setMessage(
         e instanceof Error && !(e instanceof TypeError) ? e.message : '请检查旧配置的字段与格式',
       );
     }
   }
+  async function generate() {
+    if (!helper || editing || !docs.trim()) return;
+    if (key.trim() && docs.includes(key.trim())) {
+      setMessage('请先移除文档中的 API Key');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      const { template } = await api('assist', { alias: helper.alias, mode: '配置草稿', text: docs });
+      const next = makeDraft('configurable-http', '', draft.upstream, template);
+      if (!next.headers.length) next.headers = startImage().headers;
+      replaceTemplate(next);
+      update({ enabled: false, primary: false });
+      setGenerated(true);
+      setTab(1);
+      setMessage('请补全请求地址和模型快照。核对预览后保存为停用草稿。');
+    } catch (e: any) {
+      setMessage(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(check: boolean) {
     setMessage('');
     setBusy(true);
     try {
-      const payload = buildImageConfig(draft, editing ? existing.connection : undefined);
+      const endpoint = existing?.copy ? { ...existing.connection, id: undefined } : existing?.connection;
+      const payload = buildImageConfig(draft, endpoint, models);
       const { connection: c, model: m } = payload;
+      if (
+        c.auth === 'none' &&
+        (key.trim() || (hasKey && !clear && existing?.connection.auth !== 'none'))
+      )
+        c.auth = protocolAuth(m.protocol);
       if (key.trim() && JSON.stringify(payload).includes(key.trim()))
         throw new Error('请只在密钥栏中填写 API Key');
       if (check) {
@@ -85,7 +123,8 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
         setPreview(JSON.stringify(plans, null, 2));
         return;
       }
-      if (c.auth === 'none' && key.trim()) throw new Error('请在 HTTP 模板中添加含 {{apiKey}} 的认证头');
+      if (generated && (!preview || m.enabled || m.primary))
+        throw new Error('草稿请保持停用，取消默认并先校验预览');
       if (!key.trim() && c.auth !== 'none' && c.enabled && !editing)
         throw new Error('请填写 API Key 或先停用配置');
       const previous = editing
@@ -93,7 +132,7 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
         : undefined;
       await api(
         'image-models',
-        { model: m, connection: { ...c, key }, previous },
+        { model: m, connection: { ...c, key, clear }, previous },
         editing ? 'PUT' : 'POST',
       );
       await saved();
@@ -122,67 +161,28 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
     <Modal wide title={editing ? '编辑生图模型' : '新增生图模型'} close={close}>
       <div className="imageSetup">
         <div className="setupTabs">
-          {[SlidersHorizontal, FileJson, ClipboardPaste].map((Icon, i) => (
-            <button
-              key={i}
-              aria-pressed={i === tab}
-              onClick={() => {
-                setTab(i);
-                setMessage('');
-                setPreview('');
-                document.querySelector('dialog[open]')?.scrollTo(0, 0);
-              }}
-            >
-              <Icon />
-              {['基础配置', 'HTTP 模板', '粘贴配置'][i]}
-            </button>
-          ))}
+          {[SlidersHorizontal, FileJson, ClipboardPaste, ...(!editing ? [Sparkles] : [])].map(
+            (Icon, i) => (
+              <button
+                key={i}
+                aria-pressed={i === tab}
+                onClick={() => {
+                  setTab(i);
+                  setMessage('');
+                  setPreview('');
+                  document.querySelector('dialog[open]')?.scrollTo(0, 0);
+                }}
+              >
+                <Icon />
+                {['基础配置', 'HTTP 模板', '粘贴配置', 'AI 配置'][i]}
+              </button>
+            ),
+          )}
         </div>
         <fieldset disabled={busy}>
           {tab === 0 ? (
             <div className="fields">
               {input('name', '配置名称', '留空使用模型 ID')}
-              <label>
-                协议预设
-                <select
-                  value={draft.protocol}
-                  onChange={(e) => {
-                    const next = startImage(e.target.value as Protocol);
-                    replaceTemplate({ ...next, upstream: draft.upstream });
-                  }}
-                >
-                  {imagePresets.map((p, i) => (
-                    <option key={p} value={p}>
-                      {
-                        [
-                          'OpenAI Images',
-                          'Google Gemini',
-                          '火山 Seedream',
-                          '百炼 Qwen Image',
-                          '自定义 HTTP',
-                        ][i]
-                      }
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {input('url', '请求地址', 'https://api.example.com/v1/images/generations')}
-              <p className="full">填写完整地址，网关不会追加生成路径。更换预设会重置地址和模板。</p>
-              {input('upstream', '上游模型 ID', '厂商提供的完整模型名')}
-              <label>
-                API Key
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={key}
-                  onChange={(e) => {
-                    setKey(e.target.value);
-                    setMessage('');
-                  }}
-                  placeholder={editing ? '留空保留原密钥，换站点需重填' : '只填密钥，不加 Bearer'}
-                />
-              </label>
-              {input('alias', '稳定别名', '项目调用时使用，留空自动生成')}
               <label>
                 交付方式
                 <select
@@ -212,10 +212,26 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
                   <option value="poll">异步轮询</option>
                 </select>
               </label>
+              {input('upstream', '模型快照', '厂商提供的模型 ID')}
+              <label>
+                API Key
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={key}
+                  onChange={(e) => {
+                    setKey(e.target.value);
+                    setMessage('');
+                  }}
+                  disabled={clear}
+                  placeholder={hasKey ? '留空保留原密钥，换站点需重填' : '只填密钥，不加 Bearer'}
+                />
+              </label>
               <div className="row full">
                 <label className="check">
                   <input
                     type="checkbox"
+                    disabled={generated}
                     checked={draft.enabled}
                     onChange={(e) => update({ enabled: e.target.checked })}
                   />
@@ -224,6 +240,7 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
                 <label className="check">
                   <input
                     type="checkbox"
+                    disabled={generated}
                     checked={draft.primary}
                     onChange={(e) => update({ primary: e.target.checked })}
                   />
@@ -231,22 +248,23 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
                 </label>
               </div>
               <details className="full">
-                <summary>连接选项</summary>
-                {editSeparately && (
-                  <p>
-                    {editing && '当前厂商为 ' + existing.connection.name + '。'}
-                    <button
-                      className="inlineSetup"
-                      onClick={() => {
-                        if (confirm('切换到单独配置模型会放弃此窗口未保存的改动，继续？'))
-                          editSeparately();
-                      }}
-                    >
-                      选择其他连接
-                    </button>
-                  </p>
-                )}
+                <summary>高级设置</summary>
                 <div className="fields">
+                  {input('alias', '稳定别名', '留空按模型 ID 自动生成')}
+                  {hasKey && (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={clear}
+                        onChange={(e) => {
+                          setClear(e.target.checked);
+                          setKey('');
+                          setPreview('');
+                        }}
+                      />
+                      清除已保存的密钥
+                    </label>
+                  )}
                   <label>
                     超时（秒）
                     <input
@@ -272,10 +290,39 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
             </div>
           ) : tab === 1 ? (
             <>
-              {input('url', '请求地址', '完整 HTTPS 地址')}
+              <div className="fields">
+                <label>
+                  套用模板
+                  <select
+                    aria-label="套用模板"
+                    value={draft.protocol}
+                    onChange={(e) => {
+                      const next = startImage(e.target.value as Protocol);
+                      replaceTemplate({ ...next, upstream: draft.upstream });
+                    }}
+                  >
+                    {imagePresets.map((p, i) => (
+                      <option key={p} value={p}>
+                        {
+                          [
+                            'OpenAI Images',
+                            'Google Gemini',
+                            '火山 Seedream',
+                            '百炼 Qwen Image',
+                            '自定义 HTTP',
+                          ][i]
+                        }
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <p className="presetNotice">切换模板会替换请求和返回参数。</p>
+                {input('url', '请求地址', '完整 HTTPS 接口地址')}
+              </div>
               <ImageHttpFields draft={draft} update={update} />
             </>
-          ) : (
+          ) : tab === 2 ? (
             <>
               <p>
                 粘贴旧版生图模型的 HTTP 配置，包括 request 和 response。只在本机解析，请移除真实密钥，用{' '}
@@ -296,6 +343,21 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
               </label>
               <p>载入会替换模板、地址和模型 ID，清空本次输入的密钥。参考图最多支持 8 张。</p>
             </>
+          ) : helper ? (
+            <>
+              <label>
+                接口文档
+                <textarea
+                  className="code"
+                  value={docs}
+                  onChange={(e) => setDocs(e.target.value)}
+                  placeholder="粘贴已去除密钥的请求和响应示例"
+                />
+              </label>
+              <p>文档将发送给 {helper.name}，可能产生费用。请先移除密钥和私密内容。</p>
+            </>
+          ) : (
+            <p>需要先添加并启用一个文本模型，才能生成配置草稿。</p>
           )}
         </fieldset>
         {preview && (
@@ -306,7 +368,14 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
         )}
         <footer>
           {message && <strong role="status">{message}</strong>}
-          {tab === 2 ? (
+          {tab === 3 ? (
+            <>
+              <i />
+              <button className="primary" disabled={busy || !helper || !docs.trim()} onClick={generate}>
+                生成停用草稿
+              </button>
+            </>
+          ) : tab === 2 ? (
             <>
               <i />
               <button className="primary" disabled={!source.trim() || busy} onClick={paste}>
@@ -322,7 +391,7 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
               <i />
               <button className="primary" disabled={busy} onClick={() => submit(false)}>
                 <Check />
-                {busy ? '处理中…' : '保存'}
+                {busy ? '处理中…' : generated ? '确认保存草稿' : '保存'}
               </button>
             </>
           )}

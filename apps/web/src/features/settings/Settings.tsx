@@ -1,13 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Plus, Plug, Box, KeyRound, Trash2, ChevronRight, FlaskConical } from 'lucide-react';
+import { Copy, Plus, Box, KeyRound, Trash2, FlaskConical, Pencil, ImagePlus, Radio } from 'lucide-react';
 import { api } from '../../api/studio';
 import { Modal } from '../../components/Modal';
-import { isImage } from '@gateway/contracts/presets';
-import type { Connection, Model } from '@gateway/contracts';
+import { isImage, type Model } from '@gateway/contracts';
 import { capabilitiesList, kindOf, labels, type Capability } from '@gateway/contracts/catalog';
-import { SettingsDialog } from './SettingsDialog';
-import { ImageSetupDialog, type ImageSetup } from './ImageSetupDialog';
-import { tabs, paths, protocolLabel, type DialogOptions } from './useSettingsForm';
+import { ModelDialog, TokenDialog } from './SettingsDialog';
+import { ImageSetupDialog } from './ImageSetupDialog';
+import {
+  enabled,
+  fullUrl,
+  protocolLabel,
+  snapshot,
+  type SavedModel,
+  type TokenRow,
+} from './modelConfig';
+import './settings.css';
 
 export function Settings({
   refresh,
@@ -19,31 +26,15 @@ export function Settings({
   tryModel: (m: Model) => void;
 }) {
   const [filter, setFilter] = useState('');
-  const [preferred, prefer] = useState('');
-  const [tab, setTab] = useState(1),
-    [store, set] = useState<any>({ connections: [], models: [], tokens: [] }),
-    [secret, setSecret] = useState('');
-  const [dialog, show] = useState<DialogOptions>();
-  const [imageSetup, setImageSetup] = useState<ImageSetup | 'new'>();
-  const open = (row?: Record<string, any>, copy = false) => {
-    if (tab === 1 && row) {
-      const model = row as Model;
-      const connection: Connection | undefined = conns.find(
-        (c: Connection) => c.id === model.connection,
-      );
-      if (
-        isImage(model) &&
-        connection &&
-        connection.enabled === model.enabled &&
-        new URL(connection.base).origin === connection.base &&
-        store.models.filter((m: Model) => m.connection === model.connection).length === 1
-      ) {
-        setImageSetup({ model, connection, copy });
-        return;
-      }
-    }
-    show({ row, copy });
-  };
+  const [projects, setProjects] = useState(false);
+  const [store, set] = useState<{ models: SavedModel[]; tokens: TokenRow[] }>({
+    models: [],
+    tokens: [],
+  });
+  const [secret, setSecret] = useState('');
+  const [dialog, show] = useState<{ kind: 'image' | 'other'; row?: SavedModel; copy?: boolean }>();
+  const [token, manage] = useState<TokenRow | 'new'>();
+  const [busy, working] = useState(false);
   const load = () =>
     api('settings')
       .then(set)
@@ -51,26 +42,63 @@ export function Settings({
   useEffect(() => {
     void load();
   }, []);
-  const conns = store.connections;
-  async function saved(result: { secret?: string; id: string }) {
-    if (result.secret) setSecret(result.secret);
-    const createdConnection = tab === 0 && (!dialog?.row || dialog.copy);
+  const close = () => {
     show(undefined);
+    manage(undefined);
+  };
+  async function saved(result?: { secret?: string }) {
+    if (result?.secret) setSecret(result.secret);
+    close();
     await load();
     refresh();
     notify('已保存');
-    if (createdConnection) {
-      prefer(result.id);
-      setTab(1);
-    }
     setFilter('');
   }
   async function remove(id: string) {
-    if (!confirm(tab === 2 ? '撤销后无法再用该令牌访问原项目，确定撤销？' : '确认删除此项？')) return;
+    if (
+      !confirm(
+        projects
+          ? '撤销后无法再用该令牌访问原项目，确定撤销？'
+          : '删除这个模型和它独用的密钥？已生成的作品会保留。',
+      )
+    )
+      return;
     try {
-      await api(paths[tab] + '/' + id, undefined, 'DELETE');
+      await api((projects ? 'tokens/' : 'models/') + encodeURIComponent(id), undefined, 'DELETE');
       await load();
       refresh();
+    } catch (e: any) {
+      notify(e.message);
+    }
+  }
+  async function toggle(row: SavedModel) {
+    const previous = snapshot(row);
+    const next = !enabled(row);
+    working(true);
+    try {
+      await api(
+        'models',
+        {
+          model: { ...previous.model, enabled: next },
+          connection: { ...previous.connection, enabled: next },
+          previous,
+        },
+        'PUT',
+      );
+      await load();
+      refresh();
+      notify(next ? '已启用模型' : '已停用模型');
+    } catch (e: any) {
+      notify(e.message);
+    } finally {
+      working(false);
+    }
+  }
+  async function check(alias: string) {
+    if (!confirm('仅向模型地址发送不含密钥或正文的 HEAD 请求，检查网络连通性。继续？')) return;
+    try {
+      const r = await api('connect', { alias });
+      notify('已收到 HEAD ' + r.status + ' · 未验证密钥或模型');
     } catch (e: any) {
       notify(e.message);
     }
@@ -95,161 +123,143 @@ export function Settings({
       notify(e.message);
     }
   }
-  const rows = store[paths[tab]].filter((x: Model) => tab !== 1 || !filter || kindOf(x) === filter);
+
+  const rows = store.models.filter((m) => !filter || kindOf(m) === filter);
+  const helper = store.models
+    .filter((m) => enabled(m) && kindOf(m) === 'text')
+    .sort((a, b) => Number(b.primary) - Number(a.primary))[0];
   return (
-    <main className="page">
+    <main className="page modelSettings">
       <div className="pageHead">
         <h1>设置</h1>
         <i />
-        {(tab !== 1 || conns.length > 0) && (
-          <button className={tab !== 1 ? 'primary' : ''} onClick={() => open()}>
+        {projects ? (
+          <button className="primary" onClick={() => manage('new')}>
             <Plus />
-            {tab === 2 ? '签发令牌' : '新建' + tabs[tab]}
+            签发令牌
           </button>
-        )}
-        {tab === 1 && (
-          <button className="primary" onClick={() => setImageSetup('new')}>
-            <Plus />
-            新增生图模型
-          </button>
+        ) : (
+          <>
+            <button className="addOther" onClick={() => show({ kind: 'other' })}>
+              <Plus />
+              文本与语音
+            </button>
+            <button className="primary" onClick={() => show({ kind: 'image' })}>
+              <ImagePlus />
+              新增生图模型
+            </button>
+          </>
         )}
       </div>
       <div className="tabs">
-        {[1, 0, 2].map((i) => {
-          const Icon = [Plug, Box, KeyRound][i];
-          return (
-            <button key={i} className={tab === i ? 'active' : ''} onClick={() => setTab(i)}>
-              <Icon />
-              {tabs[i]}
-            </button>
-          );
-        })}
+        <button className={!projects ? 'active' : ''} onClick={() => setProjects(false)}>
+          <Box />
+          模型
+        </button>
+        <button className={projects ? 'active' : ''} onClick={() => setProjects(true)}>
+          <KeyRound />
+          项目接入
+        </button>
       </div>
-      <p>
-        {
-          [
-            '同一连接可供多个模型使用。密钥加密保存在本机。',
-            <>
-              生图可直接填写完整地址和密钥，或粘贴旧配置。文本、语音和共享密钥请先
-              <button
-                className="inlineSetup"
-                onClick={() => {
-                  setTab(0);
-                  show({ copy: false });
-                }}
-              >
-                新建连接
+      {!projects ? (
+        <>
+          <div className="filters modelFilters">
+            {['', ...capabilitiesList].map((k) => (
+              <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>
+                {labels[k as Capability] || '全部'}
               </button>
-              。
-            </>,
-            '每个令牌对应一个独立项目，仅可访问自己的任务、图片和用量。',
-          ][tab]
-        }
-      </p>
-      {tab === 1 && (
-        <div className="filters">
-          {['', ...capabilitiesList].map((k) => (
-            <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>
-              {labels[k as Capability] || '全部'}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="rows">
-        {!rows.length && (
-          <div className="emptyRow">
-            {tab === 2 ? '尚未签发令牌' : '暂无' + tabs[tab]}
-            {tab === 1 && (!filter || filter === 'image') ? (
-              <button onClick={() => setImageSetup('new')}>
-                配置生图接口 <ChevronRight />
-              </button>
-            ) : (
-              <button onClick={() => (tab === 1 && !conns.length ? setTab(0) : open())}>
-                {tab === 1 && !conns.length ? '先添加连接' : tab === 2 ? '签发令牌' : '新建' + tabs[tab]}
-                <ChevronRight />
-              </button>
-            )}
+            ))}
           </div>
-        )}
-        {rows.map((x: any) => (
-          <article key={x.id || x.alias}>
-            <div>
-              <b>{x.name}</b>
-              {x.primary && <small>默认</small>}
-              <p>
-                {
-                  [
-                    x.base + ' ' + x.mask,
-                    tab === 1 &&
-                      labels[kindOf(x)] +
-                        ' · ' +
-                        x.alias +
-                        ' · ' +
-                        protocolLabel(x.protocol) +
-                        ' · ' +
-                        x.upstream,
-                    tab === 2 &&
-                      x.scopes.map((k: Capability) => labels[k]).join(' / ') +
-                        ' · ' +
-                        new Date(x.created).toLocaleString(),
-                  ][tab]
-                }
-              </p>
-            </div>
-            <i />
-            <span>{x.enabled ? '已启用' : '已停用'}</span>
-            {(tab === 0 || (tab === 1 && isImage(x))) && (
-              <button
-                onClick={async () => {
-                  if (
-                    !confirm(
-                      '发送不含密钥、提示词和图片的 HEAD 请求。仅检查网络连通性，不提交生图。继续？',
-                    )
-                  )
-                    return;
-                  try {
-                    const r = await api(
-                      'connect',
-                      tab === 0 ? { id: x.id } : { id: x.connection, alias: x.alias },
-                    );
-                    notify('已收到 HEAD ' + r.status + ' · 未带密钥，不能判断实际调用是否可用');
-                  } catch (e: any) {
-                    notify(e.message);
-                  }
-                }}
-              >
-                测连通
-              </button>
-            )}
-            {tab === 1 && (
-              <button
-                title={isImage(x) ? '实际调用测试' : '打开工作台'}
-                disabled={!x.enabled || !conns.some((c: any) => c.id === x.connection && c.enabled)}
-                onClick={() => (isImage(x) ? test(x) : tryModel(x))}
-              >
-                <FlaskConical />
-                {isImage(x) ? '测试生图' : '试用'}
-              </button>
-            )}
-            {tab !== 2 && (
-              <button title="复制非敏感配置" onClick={() => open(x, true)}>
-                <Copy />
-              </button>
-            )}
-            <button
-              onClick={() =>
-                open(tab === 2 ? { id: x.id, name: x.name, enabled: x.enabled, scopes: x.scopes } : x)
-              }
-            >
-              编辑
-            </button>
-            <button title={tab === 2 ? '撤销' : '删除'} onClick={() => remove(x.id || x.alias)}>
-              <Trash2 />
-            </button>
-          </article>
-        ))}
-      </div>
-      {tab === 2 && (
+          {rows.length === 0 && (
+            <div className="emptyRow">暂无{labels[filter as Capability] || ''}模型</div>
+          )}
+          <div className="modelGrid">
+            {rows.map((m) => {
+              const image = isImage(m),
+                kind = image ? 'image' : 'other';
+              const url = fullUrl(m.endpoint.base, m.template.route);
+              return (
+                <article key={m.alias} className="modelItem">
+                  <div className="row modelKind">
+                    <span>{labels[kindOf(m)]}</span>
+                    {m.primary && <small>默认</small>}
+                    <i />
+                    <button
+                      className="enableModel"
+                      role="switch"
+                      aria-checked={enabled(m)}
+                      aria-label={'启用 ' + m.name}
+                      disabled={busy}
+                      onClick={() => toggle(m)}
+                    >
+                      {enabled(m) ? '已启用' : '已停用'}
+                      <b />
+                    </button>
+                  </div>
+                  <div className="modelInfo">
+                    <h2 title={m.name}>{m.name}</h2>
+                    <p title={url}>{url}</p>
+                    <p title={m.alias}>
+                      {m.alias} · {protocolLabel(m.protocol)}
+                      {image && (m.template.poll ? ' · 轮询' : ' · 同步')}
+                    </p>
+                  </div>
+                  <div className="row modelButtons">
+                    <button
+                      className="tryModel"
+                      disabled={!enabled(m)}
+                      onClick={() => (image ? test(m) : tryModel(m))}
+                    >
+                      <FlaskConical />
+                      {image ? '测试生图' : '试用'}
+                    </button>
+                    {image && (
+                      <button title="测连通" onClick={() => check(m.alias)}>
+                        <Radio />
+                      </button>
+                    )}
+                    <i />
+                    <button title="复制非敏感配置" onClick={() => show({ kind, row: m, copy: true })}>
+                      <Copy />
+                    </button>
+                    <button title="编辑" onClick={() => show({ kind, row: m })}>
+                      <Pencil />
+                    </button>
+                    <button title="删除" onClick={() => remove(m.alias)}>
+                      <Trash2 />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <>
+          <p>每个令牌对应一个独立项目，仅可访问自己的任务、图片和用量。</p>
+          <div className="rows">
+            {!store.tokens.length && <div className="emptyRow">暂无项目令牌</div>}
+            {store.tokens.map((t) => (
+              <article key={t.id}>
+                <div>
+                  <b>{t.name}</b>
+                  <p>
+                    {t.scopes.map((k) => labels[k as Capability]).join(' / ')} ·{' '}
+                    {new Date(t.created).toLocaleString()}
+                  </p>
+                </div>
+                <i />
+                <span>{t.enabled ? '已启用' : '已停用'}</span>
+                <button onClick={() => manage(t)}>编辑</button>
+                <button title="撤销" onClick={() => remove(t.id)}>
+                  <Trash2 />
+                </button>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+      {projects && (
         <>
           <h3>HTTP 和 WebSocket API</h3>
           <p>使用 Bearer 令牌。仅向项目授权所需能力。创建图像任务时提供唯一的 Idempotency-Key。</p>
@@ -281,41 +291,29 @@ export function Settings({
           </button>
         </Modal>
       )}
-      {imageSetup && (
+
+      {dialog?.kind === 'image' && (
         <ImageSetupDialog
-          existing={imageSetup === 'new' ? undefined : imageSetup}
-          editSeparately={
-            imageSetup === 'new'
-              ? undefined
-              : () => {
-                  setImageSetup(undefined);
-                  show({ row: imageSetup.model, copy: imageSetup.copy });
-                }
-          }
-          first={!store.models.some(isImage)}
-          close={() => setImageSetup(undefined)}
-          saved={async () => {
-            setImageSetup(undefined);
-            await load();
-            setTab(1);
-            setFilter('image');
-            refresh();
-            notify('已保存生图模型');
-          }}
-        />
-      )}
-      {dialog && (
-        <SettingsDialog
-          tab={tab}
-          conns={conns}
+          existing={dialog.row ? { ...snapshot(dialog.row), copy: !!dialog.copy } : undefined}
           models={store.models}
-          options={dialog}
-          preferred={preferred}
-          filter={filter}
+          first={!store.models.some(isImage)}
+          hasKey={!!dialog.row?.endpoint.mask && !dialog.copy}
+          helper={helper}
+          close={close}
           saved={saved}
-          close={() => show(undefined)}
         />
       )}
+      {dialog?.kind === 'other' && (
+        <ModelDialog
+          row={dialog.row}
+          copy={dialog.copy}
+          filter={filter}
+          models={store.models}
+          saved={saved}
+          close={close}
+        />
+      )}
+      {token && <TokenDialog row={token === 'new' ? undefined : token} close={close} saved={saved} />}
     </main>
   );
 }

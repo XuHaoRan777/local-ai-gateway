@@ -1,0 +1,95 @@
+import { connection, type Connection, type Model } from '@gateway/contracts';
+import { modelAuth } from '@gateway/contracts/presets';
+import { kindOf, providers, vendors, type Protocol } from '@gateway/contracts/catalog';
+
+export type SavedModel = Model & { endpoint: Connection & { mask: string } };
+export type TokenRow = { id: string; name: string; enabled: boolean; created: string; scopes: string[] };
+export const protocolLabel = (p: Protocol) =>
+  p === 'Gemini' ? 'Gemini · Nano Banana' : p === 'Seedream' ? '豆包 Seedream' : p;
+
+export function snapshot({ endpoint, ...model }: SavedModel) {
+  return { connection: connection.strip().parse(endpoint), model };
+}
+export const enabled = (m: SavedModel) => m.enabled && m.endpoint.enabled;
+export const firstModel = (models: SavedModel[], p: Protocol) =>
+  !models.some((m) => kindOf(m) === kindOf({ protocol: p }));
+
+export function presetBase(protocol: Protocol) {
+  const vendor = vendors.find((v) => providers[v].protocols.includes(protocol));
+  return vendor ? providers[vendor].base : '';
+}
+
+// Keep the old usage label on the same site. New models are grouped by provider or hostname.
+export function providerLabel(base: string, existing?: Connection) {
+  const { origin, hostname } = new URL(base);
+  if (existing && new URL(existing.base).origin === origin)
+    return { name: existing.name, vendor: existing.vendor };
+  const vendor = vendors.find((v) => providers[v].base === origin) ?? '自定义';
+  return { name: hostname.slice(0, 100), vendor };
+}
+
+export function fullUrl(base: string, route: string) {
+  return route ? base.replace(/\/$/, '') + route : base;
+}
+
+export function splitEndpoint(raw: string, existing?: Connection) {
+  const match = /^(https?:\/\/[^/?#\s\\]+)(\/[^?#\s\\]*)?$/.exec(raw.trim());
+  if (!match || match[1].includes('@')) throw new Error('请填完整请求地址，不含账号、查询参数或片段');
+  const url = new URL(match[1]);
+  // Preserve a pre-existing base path so edit and polling routes keep pointing to the same URLs.
+  if (existing) {
+    if (raw.trim() === existing.base) return { base: existing.base, route: '' };
+    const prefix = existing.base.replace(/\/$/, '');
+    if (raw.trim().startsWith(prefix + '/'))
+      return { base: existing.base, route: raw.trim().slice(prefix.length) };
+  }
+  return { base: url.origin, route: match[2] || '' };
+}
+
+export function modelHeaders(c: Connection, m: Model) {
+  const headers = { ...m.template.headers };
+  const auth = modelAuth(c.auth, m);
+  const name = auth === 'bearer' ? 'Authorization' : auth.startsWith('x-') ? auth : '';
+  if (name && !Object.keys(headers).some((k) => k.toLowerCase() === name.toLowerCase()))
+    headers[name] = auth === 'bearer' ? 'Bearer {{apiKey}}' : '{{apiKey}}';
+  return headers;
+}
+
+// A header is represented once, either by a standard credential or by the template itself.
+export function extractAuth(headers: Record<string, string>): Connection['auth'] {
+  for (const [k, v] of Object.entries(headers)) {
+    const id = k.toLowerCase();
+    if (id === 'authorization' && v === 'Bearer {{apiKey}}') {
+      delete headers[k];
+      return 'bearer';
+    }
+    if ((id === 'x-goog-api-key' || id === 'x-api-key') && v === '{{apiKey}}') {
+      delete headers[k];
+      return id;
+    }
+  }
+  return Object.values(headers).some((v) => v.includes('{{apiKey}}')) ? 'custom' : 'none';
+}
+
+export function stableAlias(
+  value: string,
+  upstream: string,
+  models: readonly Pick<Model, 'alias'>[] = [],
+) {
+  const alias =
+    value.trim() ||
+    upstream
+      .replace(/[^A-Za-z0-9_.-]/g, '-')
+      .replace(/^[^a-zA-Z0-9]+/, '')
+      .slice(0, 80);
+  if (!/^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$/.test(alias))
+    throw new Error('请在高级设置填写英文或数字开头的稳定别名');
+  if (value.trim()) return alias;
+  const used = new Set(models.map((m) => m.alias));
+  let candidate = alias;
+  for (let n = 2; used.has(candidate); n++) {
+    const suffix = '-' + n;
+    candidate = alias.slice(0, 80 - suffix.length) + suffix;
+  }
+  return candidate;
+}

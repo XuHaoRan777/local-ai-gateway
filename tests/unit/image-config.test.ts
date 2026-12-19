@@ -11,6 +11,26 @@ import {
 import { model, connection } from '../../packages/contracts/index.ts';
 import { plan, normalize, results } from '../../packages/ai-core/src/index.ts';
 
+test('旧模型标为自定义认证却无模板头时，直接调用和打开编辑都恢复协议认证', () => {
+  for (const protocol of ['OpenAI', 'configurable-http', 'Gemini'] as const) {
+    const draft = startImage(protocol);
+    draft.upstream = 'sample';
+    if (protocol === 'configurable-http') draft.url = 'https://vendor.example/v1/images/generations';
+    const config = buildImageConfig(draft);
+    const id = randomUUID();
+    const c = connection.parse({ ...config.connection, auth: 'custom', id });
+    const m = model.parse({ ...config.model, connection: id });
+    const expected =
+      protocol === 'Gemini' ? { 'x-goog-api-key': 'example' } : { Authorization: 'Bearer example' };
+    assert.deepEqual(
+      plan(c, m, 'example', normalize(m, { model: m.alias, prompt: 'test' })).headers,
+      expected,
+    );
+    const edited = buildImageConfig(editImage(c, m), c);
+    assert.equal(edited.connection.auth, config.connection.auth);
+  }
+});
+
 test('表单编辑和自定义认证头往返不引入第二个认证头或重复的前缀', () => {
   for (const p of ['OpenAI', 'Gemini', 'Seedream', 'Qwen Image', 'configurable-http'] as const) {
     const d = startImage(p);
@@ -62,7 +82,7 @@ test('原生模板覆盖同名认证头时，合并编辑保留实际前缀和�
   }
 });
 
-test('厂商和模型可分别改名，原连接的预设及并发设置不受影响', () => {
+test('改模型名称时保留原厂商标签及并发设置', () => {
   const config = buildImageConfig(importImageConfig(JSON.stringify(previousImageConfig)));
   const id = randomUUID();
   const c = connection.parse({ ...config.connection, id, name: '独立厂商', timeout: 415, parallel: 3 });
@@ -181,5 +201,69 @@ test('旧配置不接受明文凭据、路径歧义和隐式跨域', () => {
     src.replace('application/json', 'text/html'),
   ]) {
     assert.throws(() => buildImageConfig(importImageConfig(value)));
+  }
+});
+
+test('新模型自动避开重复别名，明确指定的别名原样保留，站点按域名区分', () => {
+  const draft = startImage();
+  draft.upstream = 'example';
+  const used = [{ alias: 'example' }, { alias: 'example-2' }];
+  const created = buildImageConfig(draft, undefined, used);
+  assert.equal(created.model.alias, 'example-3');
+  assert.equal(created.connection.vendor, 'OpenAI');
+  draft.url = 'https://vendor.example/images';
+  draft.alias = 'example';
+  const edited = buildImageConfig(draft, created.connection, used);
+  assert.equal(edited.model.alias, 'example');
+  assert.equal(edited.connection.vendor, '自定义');
+  assert.equal(edited.connection.name, 'vendor.example');
+});
+
+test('旧模板可从额外参数或 URL 取模型名，不需要模型参数的模板不注入 model', () => {
+  const draft = startImage();
+  draft.extra.push({ label: 'model', value: 'example' });
+  const fixed = buildImageConfig(draft);
+  assert.equal(fixed.model.upstream, 'example');
+  assert.equal(fixed.model.template.fixed.model, undefined);
+  const url = startImage('Gemini');
+  url.url = url.url.replace('{{model}}', 'gemini-demo');
+  assert.equal(buildImageConfig(url).model.upstream, 'gemini-demo');
+  const draft2 = importImageConfig(
+    JSON.stringify({
+      name: '绘图',
+      httpConfig: {
+        ...previousImageConfig,
+        request: { ...previousImageConfig.request, body: { prompt: { path: 'prompt' } } },
+      },
+    }),
+  );
+  const cfg = buildImageConfig(draft2);
+  const m = model.parse({ ...cfg.model, connection: randomUUID() });
+  assert.equal(m.name, '绘图');
+  assert.deepEqual(
+    plan(cfg.connection, m, 'test', normalize(m, { model: m.alias, prompt: 'sample' })).body,
+    { prompt: 'sample' },
+  );
+  assert.throws(() => buildImageConfig(startImage()), /模型快照/);
+});
+
+test('编辑和复制带前缀的旧站点保留生成和参考图的实际地址', () => {
+  const config = buildImageConfig({ ...startImage(), upstream: 'example' });
+  const id = randomUUID();
+  const c = connection.parse({ ...config.connection, id, base: 'https://provider.example/api/' });
+  const m = model.parse({ ...config.model, connection: id });
+  for (const existing of [c, { ...c, id: undefined }]) {
+    const saved = buildImageConfig(editImage(c, m), existing);
+    assert.equal(saved.connection.id, existing.id);
+    const next = model.parse({ ...saved.model, connection: id });
+    const req = plan(
+      saved.connection,
+      next,
+      'test',
+      normalize(next, { model: next.alias, prompt: 'sample', referenceAssetIds: [randomUUID()] }),
+      [{ mime: 'image/png', data: 'sample' }],
+    );
+    assert.equal(req.url, 'https://provider.example/api/v1/images/edits');
+    assert.equal(saved.model.template.route, '/v1/images/generations');
   }
 });

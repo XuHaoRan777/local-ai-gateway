@@ -1,5 +1,18 @@
-import type { Template, Model } from './index.ts';
+import type { Template, Model, Connection } from './index.ts';
 import { specs, kindOf, providers, type Vendor, type Protocol } from './catalog.ts';
+export function protocolAuth(p: Protocol) {
+  if (p.startsWith('Gemini')) return 'x-goog-api-key';
+  if (p === 'Anthropic Messages') return 'x-api-key';
+  return 'bearer';
+}
+
+// Older installations could select custom authentication independently of the model headers.
+export function modelAuth(auth: Connection['auth'], m: Pick<Model, 'protocol' | 'template'>) {
+  if (auth === 'custom' && !Object.values(m.template.headers).some((v) => v.includes('{{apiKey}}')))
+    return protocolAuth(m.protocol);
+  return auth;
+}
+
 export function isImage(m: Model) {
   return kindOf(m) === 'image';
 }

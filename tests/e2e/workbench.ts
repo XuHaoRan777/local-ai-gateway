@@ -39,7 +39,6 @@ const shot = async (name: string) => {
   );
 };
 const uid = randomUUID().slice(0, 7);
-const conn = '百炼 ' + uid;
 try {
   await page.goto('http://127.0.0.1:18787/');
   await click('设置');
@@ -48,13 +47,14 @@ try {
   await click('粘贴配置');
   await label('旧版 HTTP 配置').fill(JSON.stringify(previousImageConfig));
   await click('载入配置');
-  assert.equal(await label('上游模型 ID').inputValue(), 'gpt-image-2.5-flare');
+  assert.equal(await label('模型快照').inputValue(), 'gpt-image-2.5-flare');
+  await label('配置名称').fill(imageName);
+  await shot('image-setup');
+  await page.locator('dialog summary').click();
+  await label('稳定别名').fill('legacy-' + uid);
+  await click('HTTP 模板');
   assert.equal(await label('请求地址').inputValue(), previousImageConfig.request.url);
   await label('请求地址').fill('http://mock:9090/v1/images/generations');
-  await label('配置名称').fill(imageName);
-  await label('稳定别名').fill('legacy-' + uid);
-  await shot('image-setup');
-  await click('HTTP 模板');
   assert.equal(await label('请求头值 1').inputValue(), 'Bearer {{apiKey}}');
   await page.locator('dialog summary').filter({ hasText: '请求体参数' }).click();
   assert.equal(await label('分辨率路径').inputValue(), 'quality');
@@ -79,91 +79,98 @@ try {
   });
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  await page
-    .locator('article')
-    .filter({ hasText: imageName })
-    .getByRole('button', { name: '编辑', exact: true })
-    .click();
+  const card = page.locator('article').filter({ hasText: imageName });
+  await card.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('API Key').inputValue(), '');
-  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
-  await click('保存');
-  await page.locator('dialog').waitFor({ state: 'hidden' });
-  await click('连接');
-  const editRow = (name: string) =>
-    page
-      .locator('article')
-      .filter({ hasText: name })
-      .getByRole('button', { name: '编辑', exact: true })
-      .click();
-  const vendorName = '独立厂商 ' + uid;
-  await editRow(imageName);
-  assert.equal(await page.locator('dialog input:visible, dialog select:visible').count(), 3);
-  assert.equal(await label('API Key').inputValue(), '');
-  assert.equal(await label('API Key').getAttribute('placeholder'), '留空保留原密钥');
-  await label('厂商名称').fill(vendorName);
-  await shot('connection-edit');
+  assert.match((await label('API Key').getAttribute('placeholder'))!, /留空保留原密钥/);
+  await label('配置名称').fill(imageName + ' 新');
   await page.locator('dialog summary').click();
+  assert(await label('稳定别名').isDisabled());
   await label('超时（秒）').fill('415');
   await label('并发上限').fill('3');
-  await click('保存');
-  await page.locator('dialog').waitFor({ state: 'hidden' });
-  await page.locator('article').filter({ hasText: vendorName }).waitFor();
-  await click('模型');
-  await editRow(imageName);
-  assert.equal(await label('配置名称').inputValue(), imageName);
+  await click('HTTP 模板');
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
-  await label('配置名称').fill(imageName + ' 新');
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  await page
-    .locator('article')
-    .filter({ hasText: imageName + ' 新' })
-    .waitFor();
-  await click('连接');
-  await editRow(vendorName);
-  assert.equal(await label('厂商名称').inputValue(), vendorName);
+  await card.getByText(imageName + ' 新', { exact: true }).waitFor();
+  await card.getByTitle('编辑', { exact: true }).click();
   await page.locator('dialog summary').click();
   assert.equal(await label('超时（秒）').inputValue(), '415');
   assert.equal(await label('并发上限').inputValue(), '3');
-  assert.equal(await label('认证方式').inputValue(), 'bearer');
+  assert.equal(await label('认证方式').count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
-  await shot('connection-advanced-mobile');
+  await shot('model-advanced-mobile');
   assert(await page.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth));
-  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByTitle('关闭', { exact: true }).click();
-  await click('新建连接');
-  await page.locator('dialog summary').click();
-  await label('厂商预设').selectOption('阿里百炼');
-  assert.equal(await label('基础地址').inputValue(), 'https://dashscope.aliyuncs.com');
-  await label('厂商名称').fill(conn);
-  await label('基础地址').fill('http://mock:9090');
-  await label('API Key').fill(randomUUID());
+  await page.locator('.modelSettings').evaluate((d) => d.scrollTo(0, 0));
+  await shot('models-mobile');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await shot('models');
+  for (const on of [false, true]) {
+    await card.getByRole('switch').click();
+    await card.locator('[aria-checked="' + on + '"]').waitFor();
+    assert.equal(await card.getByTitle('测连通').isVisible(), true);
+    assert.equal(await card.getByRole('button', { name: '测试生图' }).isEnabled(), on);
+  }
+  await card.getByTitle('复制非敏感配置').click();
+  assert.equal(await label('API Key').inputValue(), '');
+  assert(!(await label('启用配置').isChecked()));
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
+  const copy = page.locator('article').filter({ hasText: imageName + ' 新 副本' });
+  await copy.getByTitle('编辑', { exact: true }).click();
+  assert.equal(await label('清除已保存的密钥').count(), 0);
+  await page.getByTitle('关闭', { exact: true }).click();
+  await copy.getByTitle('删除', { exact: true }).click();
+  await copy.waitFor({ state: 'detached' });
+  await click('新增生图模型');
+  await label('配置名称').fill('自动草稿 ' + uid);
+  await label('模型快照').fill('sample-' + uid);
+  await click('AI 配置');
+  await label('接口文档').fill('example');
+  await click('生成停用草稿');
+  await label('请求地址').fill('http://mock:9090/v1/images/generations');
+  await click('基础配置');
+  assert(await label('启用配置').isDisabled());
+  await click('确认保存草稿');
+  await page.getByText(/请保持停用|草稿请保持停用/).waitFor();
+  await click('校验并预览');
+  await page.locator('#preview').waitFor();
+  await click('确认保存草稿');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  const generated = page.locator('article').filter({ hasText: '自动草稿 ' + uid });
+  await generated.locator('[aria-checked="false"]').waitFor();
+  await generated.getByTitle('删除', { exact: true }).click();
+  await generated.waitFor({ state: 'detached' });
   const models = [
-    ['Chat Completions', '通义千问'],
-    ['Qwen TTS', '千问语音'],
-    ['Qwen Omni Realtime', '千问实时'],
+    ['Chat Completions', '通义千问', 'text-', '/compatible-mode/v1/chat/completions'],
+    ['Qwen TTS', '千问语音', 'tts-', '/api/v1/services/aigc/multimodal-generation/generation'],
+    ['Qwen Omni Realtime', '千问实时', 'live-', '/api-ws/v1/realtime'],
   ];
-  for (const [p, name] of models) {
-    await click('新建模型');
-    assert.equal(
-      await page.locator('dialog select').first().locator('option:checked').innerText(),
-      conn,
-    );
-    await page.locator('dialog select').nth(1).selectOption(p);
-    await label('显示名称').fill(name);
-    await label('稳定别名').fill(
-      name === models[0][1] ? 'text-' + uid : p === 'Qwen TTS' ? 'tts-' + uid : 'live-' + uid,
-    );
+  for (const [p, name, prefix, route] of models) {
+    await click('文本与语音');
+    await label('协议预设').selectOption(p);
+    await label('配置名称').fill(name);
+    await label('请求地址').fill('http://mock:9090' + route);
     await label('上游模型 ID').fill('sample');
+    const secret = randomUUID();
+    await label('API Key').fill(secret);
     if (p === 'Qwen Omni Realtime') await shot('live-config');
+    await page.locator('dialog summary').click();
+    await label('稳定别名').fill(prefix + uid);
     await click('校验并预览');
     await page.locator('#preview').waitFor();
-    assert(!(await page.locator('#preview').innerText()).includes('?key='));
+    const preview = await page.locator('#preview').innerText();
+    assert(!preview.includes('?key=') && !preview.includes(secret));
     await click('保存');
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
+  const textCard = page.locator('article').filter({ hasText: 'text-' + uid });
+  await textCard.getByTitle('编辑', { exact: true }).click();
+  assert.equal(await label('API Key').inputValue(), '');
+  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090' + models[0][3]);
+  await click('保存');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
   await click('项目接入');
   const sdk = page.getByRole('link', { name: '统一 TypeScript SDK ↓' });
   assert.equal(await sdk.getAttribute('href'), '/gateway.ts');
@@ -225,7 +232,7 @@ try {
   await shot('mobile-image');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS vendor setup, model previews, scopes, text to speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',
+    'PASS standalone model setup, key retention, copy, toggles, model previews, scopes, text to speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',
   );
 } catch (e) {
   console.log(errors, await page.locator('strong').allTextContents());

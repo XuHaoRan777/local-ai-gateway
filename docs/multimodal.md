@@ -1,18 +1,15 @@
 # codexu-ai-gateway · 取景 AI 工作台与项目接入
 
-一个连接可以挂载不同用途的模型。每个模型选择一个协议、一个稳定别名、一个上游模型 ID。四类能力分别设置默认模型。新增模型或轮换密钥后立即生效。上游 ID、音色列表和域名以账号控制台为准。预设只是请求规则，首次安装不会创建示例模型、密钥或历史。
+在「设置 → 模型」直接管理图像、文本、语音合成和实时语音。每类可设一个默认模型。上游 ID、音色列表和域名以自己的厂商控制台为准。首次安装不会创建示例模型、密钥或历史。
 
 ## 接入厂商
 
-只配置生图时，可以直接从「设置 → 新增生图模型」填写完整接口地址或[粘贴旧版 HTTP 配置](templates.md#在一个窗口配置生图)。以下流程适合共用连接、文本和语音。
+1. 生图从「新增生图模型」进入，使用基础配置和 HTTP 模板，或[粘贴旧版配置](templates.md#在一个窗口配置生图)。对话和语音点「文本与语音」，先选协议再填完整接口地址、上游模型 ID 和 API Key。密钥只填原值，认证按协议自动处理。
+2. 需要固定项目调用名时，在首次保存前展开「高级设置」填写稳定别名，留空按上游 ID 自动生成。已有别名不能修改。这里也能调整超时、并发和清除密钥。模型卡片可直接启停，复制只带非敏感配置，副本默认停用。
+3. 「校验并预览」在本机组装样例。保存后点「试用」进入对应工作台，输入内容再调用。「测试生图」会在确认后提交真实请求，可能产生费用。
+4. 编辑已有模型时 API Key 留空保留原值，更换站点需重新填写或清除。过去共用密钥的模型可直接使用，编辑其中一个时会为它单独保存配置，其他模型保持原样。模型有未完成的图像任务时需等任务结束再修改。
 
-在「设置 → 连接 → 新建连接」填写厂商名称、基础地址和 API Key。基础地址通常只填 HTTPS 域名，密钥不用加 Bearer。新建时，地址匹配内置预设就会自动选用对应认证，其余默认用 Bearer。手动选择了预设或认证方式后，依照手动选择。编辑时留空密钥可保留原值，更换地址后需重新填写或清除密钥。
-
-「高级设置」里可选厂商预设和认证方式、调整超时和并发、启停连接、指定默认连接。默认连接只用于新建模型时预选。修改厂商名称不会改变已有模型的名称和上游 ID。
-
-进入「模型」新建模型，选择连接和协议，核对路径、上游 ID、默认参数和音色。校验预览不发请求。「试用」进入对应工作台，可自行输入内容再调用。「测试生图」会在确认后直接发起一次真实生图。
-
-| 连接 | 图像 | 文本 | 合成 | 实时语音 |
+| 厂商 | 图像 | 文本 | 合成 | 实时语音 |
 | --- | --- | --- | --- | --- |
 | OpenAI | Images 生成和编辑 | Responses、Chat Completions | OpenAI Speech | OpenAI Realtime |
 | Google Gemini | Nano Banana | Gemini Text | Gemini TTS | Gemini Live |
@@ -23,11 +20,11 @@
 | MiniMax 中国站 | — | — | T2A | — |
 | Anthropic | — | Messages | — | — |
 
-「—」表示当前没有专用预设。自定义中转仍可指定完整 URL、认证头和受支持协议。连接地址统一填写 HTTPS，实时协议由服务端切换为 WSS。实时协议使用标准认证，不支持自定义握手头。连接与路径只拼接一次，如果填写了完整 URL，路径留空。一个地址挂多个协议时建议填写根域名。
+「—」表示当前没有专用预设。自定义中转仍可指定完整 URL、认证头和受支持协议。地址包含完整 HTTPS 路径，实时协议由服务端切换为 WSS。实时语音使用标准认证，不支持自定义握手头。
 
 - [OpenAI 文本](https://developers.openai.com/api/docs/guides/text)、[语音合成](https://developers.openai.com/api/docs/guides/text-to-speech)、[实时会话](https://developers.openai.com/api/docs/guides/realtime-conversations)。Speech 使用独立的 /v1/audio/speech 协议，限仍提供该接口的服务及模型。Realtime 采用 GA 事件，不能把实时模型 ID 直接用于 Speech。
 - [Gemini 图像](https://ai.google.dev/gemini-api/docs/image-generation)、[文本](https://ai.google.dev/gemini-api/docs/text-generation)、[合成](https://ai.google.dev/gemini-api/docs/speech-generation)、[Live WebSocket](https://ai.google.dev/gemini-api/docs/live-api/get-started-websocket)。前三者使用 generateContent，Live 使用 BidiGenerateContent。认证选 x-goog-api-key，服务端对 Live 单独处理握手。Nano Banana 是图像系列，模型 ID 例如 gemini-2.5-flash-image 或 gemini-3.1-flash-image。不同版本尺寸选项有差异，第一次建议自动比例、自动分辨率。Gemini 模型 ID 直接填名称，省略 models/ 前缀。
-- 百炼的北京通用域名仅用于兼容现有模型。新业务空间和部分实时模型需要把连接域名改为控制台的专属域名，如 https://你的业务空间ID.cn-beijing.maas.aliyuncs.com 。注意 API Key 所属地域。[文本](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[图像](https://help.aliyun.com/zh/model-studio/qwen-image-api)、[参考图](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)、[Qwen TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-api)、[Omni 实时](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)。Qwen Image 预设面向同步接口，可传 1–3 张参考图。Qwen TTS 取回临时地址对应的音频，下载只走 HTTPS，不向下载域名携带认证头。
+- 百炼的北京通用域名仅用于兼容现有模型。新业务空间和部分实时模型需要把请求地址中的域名改为控制台的专属域名，如 https://你的业务空间ID.cn-beijing.maas.aliyuncs.com 。注意 API Key 所属地域。[文本](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[图像](https://help.aliyun.com/zh/model-studio/qwen-image-api)、[参考图](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)、[Qwen TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-api)、[Omni 实时](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)。Qwen Image 预设面向同步接口，可传 1–3 张参考图。Qwen TTS 取回临时地址对应的音频，下载只走 HTTPS，不向下载域名携带认证头。
 - [火山方舟](https://console.volcengine.com/ark/region%3Acn-beijing/docs/base-url-and-authentication) 使用北京数据面，按实际服务填写模型或推理接入点 ID。[Seedream](https://console.volcengine.com/ark/region%3Acn-beijing/docs/image-generation-api) 预设支持内联参考图。另有 [DeepSeek](https://api-docs.deepseek.com/guides/multi_round_chat/)、[智谱](https://docs.bigmodel.cn/cn/guide/start/quick-start) 和 [MiniMax T2A](https://platform.minimaxi.com/document/T2A%20V2) 的独立路径。MiniMax 预设使用 Bearer 和非流式十六进制 MP3，未覆盖要求额外 GroupId 的旧接口。
 
 ## 使用与隐私
@@ -42,7 +39,7 @@
 
 ## 项目 API
 
-在「设置 → 项目接入」签发或编辑项目令牌，分别授予 image、text、speech、realtime。**旧令牌升级后仍仅有 image 权限。** 不同能力共享连接的并发名额，实时会话期间占用一个名额。请设置与账号用量匹配的并发上限。不要把项目令牌交给浏览器或写入版本库。
+在「设置 → 项目接入」签发或编辑项目令牌，分别授予 image、text、speech、realtime。**旧令牌升级后仍仅有 image 权限。** 新模型独立计并发，旧版共用配置的模型在分开保存前仍共享并发名额。实时会话期间占用一个名额。请设置与账号用量匹配的并发上限。不要把项目令牌交给浏览器或写入版本库。
 
 | 地址 | 返回 |
 | --- | --- |

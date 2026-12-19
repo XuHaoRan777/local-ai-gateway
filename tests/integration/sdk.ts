@@ -4,12 +4,10 @@ import { EventEmitter, once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createGateway, GatewayError } from '../../apps/web/public/gateway.ts';
 import { preset } from '../../packages/contracts/index.ts';
-import {
-  capabilitiesList,
-  type Capability,
-  type Protocol,
-} from '../../packages/contracts/catalog.ts';
+import { capabilitiesList, type Capability, type Protocol } from '../../packages/contracts/catalog.ts';
 import { api, checkResponse, matches } from '../unit/public-contract.ts';
+import { shareEndpoint, sql } from './legacy-fixture.ts';
+import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { withGuide } from './sdk-guide.ts';
 import { checkTickets, observe } from './sdk-realtime.ts';
 
@@ -19,7 +17,7 @@ const http = globalThis.fetch;
 const stats = async () => (await http(mock + '/stats')).json();
 const key = randomUUID();
 
-async function studio(path: string, body: object, method = 'POST') {
+async function studio(path: string, body?: object, method = 'POST') {
   const res = await http(baseURL + '/studio/' + path, {
     method,
     body: JSON.stringify(body),
@@ -52,14 +50,13 @@ const conn = {
   parallel: 1,
   key,
 };
-const { id } = await studio('connections', { ...conn, parallel: 2, name: 'SDK' });
-const google = await studio('connections', { ...conn, auth: 'x-goog-api-key', name: 'SDK Google' });
-const disabled = await studio('connections', { ...conn, enabled: false, name: 'SDK disabled' });
+const standard = { ...conn, parallel: 2, name: 'SDK' };
+const google = { ...conn, auth: 'x-goog-api-key', name: 'SDK Google' };
 async function model(
   alias: string,
   protocol: Protocol,
   primary = true,
-  connection = id,
+  connection = standard,
   enabled = true,
 ) {
   const template = preset(protocol);
@@ -72,25 +69,32 @@ async function model(
     alias,
     protocol,
     upstream: alias,
-    connection,
     primary,
     enabled,
     template,
     system: '',
     vision: false,
   };
-  await studio('models', config);
-  return (primary: boolean) => studio('models', { ...config, primary }, 'PUT');
+  await studio('models', { model: config, connection: { ...connection, enabled } });
+  return async (primary: boolean) => {
+    const { models } = await studio('settings', undefined, 'GET');
+    const previous = snapshot(models.find((m: SavedModel) => m.alias === alias));
+    return studio('models', { ...previous, model: { ...previous.model, primary }, previous }, 'PUT');
+  };
 }
 const setImage = await model('illustrator', 'OpenAI');
 const setSecond = await model('alternative', 'OpenAI', false);
 await model('writer', 'Chat Completions');
 await model('narrator', 'OpenAI Speech');
 await model('radio', 'OpenAI Realtime');
-await model('reader', 'Gemini TTS', false, google.id);
-await model('interrupt-fixture', 'Gemini Live', false, google.id);
-await model('inactive', 'Chat Completions', false, id, false);
-await model('offline', 'Chat Completions', false, disabled.id);
+await model('reader', 'Gemini TTS', false, google);
+await model('interrupt-fixture', 'Gemini Live', false, google);
+shareEndpoint('reader', 'interrupt-fixture');
+await model('inactive', 'Chat Completions', false, standard, false);
+await model('offline', 'Chat Completions', false);
+sql(
+  `update connections set cfg=jsonb_set(cfg,'{enabled}','false') where id=(select cid from models where alias='offline')`,
+);
 
 // Only the SDK uses the wrapped transport. Compare its actual QA traffic to OpenAPI.
 const seen = new Set<string>();
@@ -108,9 +112,7 @@ const documentedFetch: typeof fetch = async (url, init) => {
     if (path === '/v1/assets')
       assert(init.body instanceof FormData && init.body.get('file') instanceof Blob);
     else
-      assert(
-        matches(op.requestBody.content['application/json'].schema, JSON.parse(String(init.body))),
-      );
+      assert(matches(op.requestBody.content['application/json'].schema, JSON.parse(String(init.body))));
   }
   const res = await http(url, init);
   const mime = res.headers.get('content-type')!.split(';')[0];
@@ -158,8 +160,7 @@ async function failure(action: Promise<unknown>, code: string, status?: number) 
 const limited = await project(['image']);
 const catalog = await ai.models();
 assert(!JSON.stringify(catalog).includes(key));
-for (const alias of ['inactive', 'offline'])
-  assert(!catalog.catalog.some((m) => m.alias === alias));
+for (const alias of ['inactive', 'offline']) assert(!catalog.catalog.some((m) => m.alias === alias));
 const restricted = await limited.ai.models();
 assert(restricted.catalog.length && restricted.catalog.every((m) => m.kind === 'image'));
 const messages = [{ role: 'user' as const, content: 'test' }];
@@ -187,9 +188,7 @@ for (const alias of ['inactive', 'offline', 'narrator', 'missing-model'])
   await failure(ai.chat.send({ model: alias, messages }), 'UNAVAILABLE', 422);
 await failure(ai.realtime.connect({ model: 'writer', ...callbacks }), 'UNAVAILABLE', 422);
 await failure(createGateway({ token: 'invalid', baseURL }).models(), 'UNAUTHORIZED', 401);
-console.log(
-  'PASS authorized catalog, disabled models/connections, no scope and no alias substitution',
-);
+console.log('PASS authorized catalog, disabled models/connections, no scope and no alias substitution');
 
 async function settled(client = ai) {
   for (let i = 0; i < 100; i++) {
@@ -301,9 +300,7 @@ assert(lostId && lost.model === 'illustrator' && lost.idempotencyKey);
 await setSecond(true);
 const replay = { model: lost.model, prompt: 'slow' };
 const options = { idempotencyKey: lost.idempotencyKey };
-const copies = await Promise.all(
-  Array.from({ length: 4 }, () => ai.images.submit(replay, options)),
-);
+const copies = await Promise.all(Array.from({ length: 4 }, () => ai.images.submit(replay, options)));
 assert(copies.every((row) => row.jobId === lostId));
 await failure(ai.images.submit({ ...replay, prompt: 'different' }, options), 'CONFLICT', 409);
 const submitted = await ai.usage();
@@ -369,10 +366,7 @@ const watching = observe(ai, {
     if (event.type === 'ready') lifecycle.emit('ready');
   },
 });
-await Promise.race([
-  once(lifecycle, 'ready'),
-  watching.then(() => assert.fail('closed before ready')),
-]);
+await Promise.race([once(lifecycle, 'ready'), watching.then(() => assert.fail('closed before ready'))]);
 const busyStart = posts;
 const busy = await failure(ai.speech.create({ model: 'reader', input: 'busy' }), 'BUSY', 429);
 assert.equal(busy.message, '连接繁忙，请稍后再试');

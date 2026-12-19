@@ -1,25 +1,25 @@
 import { Body, Controller, Get, Post, Put, Delete, Param, Req, HttpCode } from '@nestjs/common';
 import type { GatewayRequest } from '@api/common/access.guard.ts';
-import { preview, saveModel, listModels, deleteModel } from './models.service.ts';
-import { imageSetup } from './image-setup.ts';
+import { listModels, deleteModel } from './models.service.ts';
+import { modelSetup } from './model-setup.ts';
 
 @Controller()
 export class ModelsController {
   @Post('studio/image-models/preview')
   @HttpCode(200)
   previewImage(@Body() data: unknown) {
-    return imageSetup(data, 'preview');
+    return modelSetup(data, 'preview', true);
   }
 
   @Post('studio/image-models')
   @HttpCode(200)
   createImage(@Body() data: unknown) {
-    return imageSetup(data, 'create');
+    return modelSetup(data, 'create', true);
   }
 
   @Put('studio/image-models')
   updateImage(@Body() data: unknown) {
-    return imageSetup(data, 'edit');
+    return modelSetup(data, 'edit', true);
   }
 
   @Get(['studio/models', 'v1/models'])
@@ -30,18 +30,18 @@ export class ModelsController {
   @Post('studio/preview')
   @HttpCode(200)
   preview(@Body() data: unknown) {
-    return preview(data);
+    return modelSetup(data, 'preview');
   }
 
   @Post('studio/models')
   @HttpCode(200)
   create(@Body() data: unknown) {
-    return saveModel(data, false);
+    return modelSetup(data, 'create');
   }
 
   @Put('studio/models')
   update(@Body() data: unknown) {
-    return saveModel(data, true);
+    return modelSetup(data, 'edit');
   }
 
   @Delete('studio/models/:alias')

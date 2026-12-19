@@ -1,3 +1,12 @@
+import {
+  extractAuth,
+  fullUrl,
+  modelHeaders,
+  presetBase,
+  providerLabel,
+  splitEndpoint,
+  stableAlias,
+} from './modelConfig';
 import { preset, template, type Connection, type Model, type Template } from '@gateway/contracts';
 import type { Protocol } from '@gateway/contracts/catalog';
 
@@ -56,14 +65,7 @@ function readPairs(rows: Pair[], header = false) {
   );
 }
 
-function splitEndpoint(raw: string) {
-  const match = /^(https?:\/\/[^/?#\s\\]+)(\/[^?#\s\\]*)?$/.exec(raw.trim());
-  if (!match || match[1].includes('@')) fail('请填完整请求地址，不含账号、查询参数或片段');
-  const url = new URL(match[1]);
-  return { base: url.origin, route: match[2] || '' };
-}
-
-function makeDraft(protocol: Protocol, url: string, upstream: string, t: Template) {
+export function makeDraft(protocol: Protocol, url: string, upstream: string, t: Template) {
   const options = (list: Template['aspectRatio']) =>
     list.map((o) => ({ label: o.label, value: jsonText(o.value) }));
   return {
@@ -90,28 +92,19 @@ export function startImage(protocol: Protocol = 'OpenAI') {
   const t = preset(protocol);
   t.headers =
     protocol === 'Gemini' ? { 'x-goog-api-key': '{{apiKey}}' } : { Authorization: 'Bearer {{apiKey}}' };
-  const domains: Partial<Record<Protocol, string>> = {
-    OpenAI: 'https://api.openai.com',
-    Gemini: 'https://generativelanguage.googleapis.com',
-    Seedream: 'https://ark.cn-beijing.volces.com',
-    'Qwen Image': 'https://dashscope.aliyuncs.com',
-  };
   if (protocol === 'OpenAI') {
     t.fields.resolution = 'quality';
     t.resolution = ['auto', 'low', 'medium', 'high'].map((value) => ({ label: value, value }));
     t.fixed.output_format = 'png';
   }
-  return makeDraft(protocol, (domains[protocol] || '') + t.route, '', t);
+  return makeDraft(protocol, presetBase(protocol) + t.route, '', t);
 }
 
 export function editImage(c: Connection, m: Model) {
   const t = structuredClone(m.template);
-  // Model headers take precedence over a connection's default, including case variants.
-  const header = c.auth === 'bearer' ? 'Authorization' : c.auth.startsWith('x-') ? c.auth : '';
-  if (header && !Object.keys(t.headers).some((k) => k.toLowerCase() === header.toLowerCase()))
-    t.headers[header] = c.auth === 'bearer' ? 'Bearer {{apiKey}}' : '{{apiKey}}';
+  t.headers = modelHeaders(c, m);
   return {
-    ...makeDraft(m.protocol, c.base + t.route, m.upstream, t),
+    ...makeDraft(m.protocol, fullUrl(c.base, t.route), m.upstream, t),
     name: m.name,
     alias: m.alias,
     enabled: m.enabled && c.enabled,
@@ -122,26 +115,26 @@ export function editImage(c: Connection, m: Model) {
 }
 
 // Header names and paths are editable rows, not request data. Assemble only on preview/save.
-export function buildImageConfig(d: ImageDraft, existing?: Connection) {
-  const { base, route } = splitEndpoint(d.url);
-  const upstream = d.upstream.trim();
-  const name = d.name.trim() || upstream;
-  if (!upstream) fail('请填写上游模型 ID');
-  const alias = d.alias.trim() || upstream.replace(/[^A-Za-z0-9_.-]/g, '-');
-  const headers: Record<string, string> = readPairs(d.headers, true);
+export function buildImageConfig(
+  d: ImageDraft,
+  existing?: Connection,
+  models: readonly Pick<Model, 'alias'>[] = [],
+) {
+  const { base, route } = splitEndpoint(d.url, existing);
+  const headers = readPairs(d.headers, true);
   const fixed = readPairs(d.extra);
+  const bodyModel = typeof fixed.model === 'string' ? fixed.model.trim() : '';
+  const namedRoute = /\/models\/([\w.-]+):/.exec(route)?.[1];
+  const needsModel =
+    d.t.fields.model || [route, d.t.editRoute, d.t.poll?.route].some((r) => r?.includes('{{model}}'));
+  const upstream =
+    d.upstream.trim() || bodyModel || namedRoute || (needsModel ? '' : 'configurable-http');
+  if (!upstream) fail('请在基础配置填写模型快照（上游模型 ID）');
+  if (d.t.fields.model === 'model' && bodyModel && bodyModel === upstream) delete fixed.model;
+  const name = d.name.trim() || upstream;
+  const alias = stableAlias(d.alias, upstream, models);
   const t = { ...d.t, route, headers, fixed };
-  let auth: Connection['auth'] = Object.values(headers).some((v) => v.includes('{{apiKey}}'))
-    ? 'custom'
-    : 'none';
-  for (const [k, v] of Object.entries(headers)) {
-    const id = k.toLowerCase();
-    if (id === 'authorization' && v === 'Bearer {{apiKey}}') auth = 'bearer';
-    else if ((id === 'x-goog-api-key' || id === 'x-api-key') && v === '{{apiKey}}') auth = id;
-    else continue;
-    delete headers[k];
-    break;
-  }
+  const auth = extractAuth(headers);
   for (const field of ['aspectRatio', 'resolution'] as const) {
     t[field] = d[field].map(({ label, value }) => ({ label: label.trim(), value: valueOf(value) }));
   }
@@ -158,10 +151,9 @@ export function buildImageConfig(d: ImageDraft, existing?: Connection) {
     );
   const connection: Connection = {
     id: existing?.id,
-    name: existing?.name ?? name,
+    ...providerLabel(base, existing),
     enabled: d.enabled,
     primary: existing?.primary ?? false,
-    vendor: existing ? existing.vendor : '自定义',
     base,
     auth,
     timeout: d.timeout,
@@ -227,9 +219,16 @@ export function importImageConfig(source: string) {
   } catch {
     fail('请粘贴有效的 JSON 配置');
   }
-  const { request: r, response, polling: p } = config?.httpConfig || config || {};
+  const sourceConfig = config?.httpConfig || config || {};
+  const { request: r, response, polling: p } = sourceConfig;
   const b = r?.body;
-  if (!r?.url || !b?.prompt?.path || b.prompt.enabled === false || !response?.images || config.bindings)
+  if (
+    !r?.url ||
+    !b?.prompt?.path ||
+    b.prompt.enabled === false ||
+    !response?.images ||
+    sourceConfig.bindings
+  )
     fail('需要旧工作台 request.body 参数配置与 response.images 返回格式');
   const endpoint = splitEndpoint(r.url);
   const t = preset('configurable-http');
@@ -266,7 +265,7 @@ export function importImageConfig(source: string) {
     t.max = q.max ?? 1;
     t.defaultCount = q.defaultValue ?? t.min;
   }
-  const refs = b.referenceImages ?? config.referenceImages;
+  const refs = b.referenceImages ?? sourceConfig.referenceImages;
   if (refs && refs.mode !== 'none') {
     if (!['inlineBase64', 'multipart'].includes(refs.mode))
       fail('网关只支持内联参考图或 multipart 文件');
@@ -311,6 +310,8 @@ export function importImageConfig(source: string) {
         (checked.error.issues[0]?.path.join('.') || '路径与参数范围'),
     );
   const draft = makeDraft('configurable-http', endpoint.base + t.route, upstream, checked.data);
+  if (typeof config?.name === 'string') draft.name = config.name;
+  if (!draft.upstream && typeof config?.modelName === 'string') draft.upstream = config.modelName;
   readPairs(draft.headers, true);
   return draft;
 }

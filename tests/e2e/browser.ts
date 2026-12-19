@@ -22,23 +22,18 @@ const alias = 'studio-' + suffix;
 try {
   await page.goto('http://127.0.0.1:18787/');
   await click('设置');
-  await click('新建连接');
-  await field('厂商名称').fill('本地测试 ' + suffix);
-  await field('基础地址').fill('http://mock:9090');
-  await field('API Key').fill(randomUUID());
-  await click('保存');
-  await page.locator('dialog').waitFor({ state: 'hidden' });
   for (const helper of [false, true]) {
-    await click('新建模型');
-    await field('显示名称').fill((helper ? '文字助手 ' : '山野 ') + suffix);
-    await page
-      .locator('dialog select')
-      .first()
-      .selectOption({ label: '本地测试 ' + suffix });
-    if (helper) await page.locator('dialog select').nth(1).selectOption('Chat Completions');
-    await field('上游模型 ID').fill('fixture');
-    await field('稳定别名').fill(helper ? 'helper-' + suffix : alias);
+    await click(helper ? '文本与语音' : '新增生图模型');
+    await field('配置名称').fill((helper ? '文字助手 ' : '山野 ') + suffix);
+    await field(helper ? '上游模型 ID' : '模型快照').fill('fixture');
+    await field('API Key').fill(randomUUID());
     await field('设为默认').check();
+    await page.locator('dialog summary').click();
+    await field('稳定别名').fill(helper ? 'helper-' + suffix : alias);
+    if (!helper) await click('HTTP 模板');
+    await field('请求地址').fill(
+      'http://mock:9090/v1/' + (helper ? 'chat/completions' : 'images/generations'),
+    );
     await click('校验并预览');
     await page.getByText(/本地校验通过/).waitFor();
     await click('保存');
@@ -134,7 +129,7 @@ try {
   await page.locator('dialog').waitFor({ state: 'hidden' });
   await click('设置');
   await click('模型');
-  await click('新建模型');
+  await click('文本与语音');
   await shot('mobile-form');
   await title('关闭');
   assert.deepEqual(errors, []);

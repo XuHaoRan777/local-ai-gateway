@@ -110,7 +110,7 @@ export function CallLog({ data, page, patch, empty }: Props) {
             {[
               ['项目', detail.project],
               ['厂商 / 模型', detail.vendor + ' · ' + detail.alias],
-              ['连接 / 上游', detail.connection + ' · ' + detail.upstream],
+              ['上游模型', detail.upstream],
               ['状态', statusNames[detail.status] + (detail.code ? ' · ' + detail.code : '')],
               [
                 '开始时间',

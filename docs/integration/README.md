@@ -7,7 +7,7 @@
 ## 准备项目后端
 
 1. 在本机[工作台](http://127.0.0.1:8787/)的「设置 → 项目接入」签发独立令牌，按需勾选图像 `image`、文本 `text`、语音合成 `speech`、实时语音 `realtime`。明文只显示一次，由项目负责人存入后端的密钥存储。缺失时请负责人提供或重新签发，接入代码不得代取。撤销后新令牌不能访问旧项目资产。旧令牌默认只有图像权限。
-2. 启用[连接与模型](../multimodal.md#接入厂商)，每类可设置一个默认模型。在「用量」查看 [Token 统计](../billing.md)。网关不限制花费，请在厂商侧管理额度。厂商凭据只由网关保管。项目后端使用自己的令牌调用网关，负责用户鉴权、资源归属检查、上下文和任务记录。浏览器只和项目后端交换所需内容及音频，不能持有项目令牌、票据或厂商密钥。不要转发任意网关路径、伪造工作台请求头或放开跨域。
+2. 在「设置 → 模型」中[配置并启用模型](../multimodal.md#接入厂商)，每类可设置一个默认模型。在「用量」查看 [Token 统计](../billing.md)。网关不限制花费，请在厂商侧管理额度。厂商凭据只由网关保管。项目后端使用自己的令牌调用网关，负责用户鉴权、资源归属检查、上下文和任务记录。浏览器只和项目后端交换所需内容及音频，不能持有项目令牌、票据或厂商密钥。不要转发任意网关路径、伪造工作台请求头或放开跨域。
 3. 将 [gateway.ts](../../apps/web/public/gateway.ts) 复制到 **Node.js 24 服务端**，也可在「项目接入 → 统一 TypeScript SDK」下载 [同一文件](http://127.0.0.1:8787/gateway.ts)。无需安装包、数据库或网关源码。下面的 `.mts` 文件和它放在同一目录，用 `node` 直接执行。网关默认根地址是 `http://127.0.0.1:8787`，端口改变时一起调整。不要把 `/v1` 拼进根地址。
 
 正式集成从自己的安全存储取 `token`，一次 `createGateway({ token, baseURL, timeoutMs })` 即可复用。示例为便于单独运行，从标准输入读取一次项目令牌。可在 PowerShell 定义以下函数，令牌不会进入命令行参数或文件。
@@ -46,7 +46,7 @@ try {
       const rows = catalog.filter(m => m.kind === kind);
       const defaults = rows.filter(m => m.primary);
       const selected = defaults.length === 1 ? defaults[0] : rows.length === 1 ? rows[0] : undefined;
-      if (!rows.length) console.log(kind, '无可用模型，请检查授权、模型与连接是否启用');
+      if (!rows.length) console.log(kind, '无可用模型，请检查项目授权和模型是否启用');
       else if (!selected) console.log(kind, '请指定别名', rows.map(m => m.alias));
       else console.log(kind, '可选用', selected.alias);
     }

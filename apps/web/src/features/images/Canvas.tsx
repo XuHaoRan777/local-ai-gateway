@@ -42,7 +42,7 @@ export function Empty({ configured, setup }: { configured: boolean; setup: () =>
           <path d="M52 76h57" stroke="#c4c2bd" />
         </g>
       </svg>
-      <h2>{configured ? '从一句描述开始' : '连接你的第一个模型'}</h2>
+      <h2>{configured ? '从一句描述开始' : '添加第一个生图模型'}</h2>
       <p>
         {configured
           ? '在下方写提示词，也可以拖入参考图'
