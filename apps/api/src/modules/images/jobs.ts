@@ -57,7 +57,8 @@ export async function create(
   const jobId = await transaction(async (db) => {
     const { m, c } = await readModel(v.model, 'image', db, operation);
     const params = normalize(m, { ...v, model: m.alias });
-    const refs = v.referenceAssetIds;
+    // PostgreSQL returns lower-case UUIDs. Keep the original spelling in the digest and job params.
+    const refs = v.referenceAssetIds.map((id) => id.toLowerCase());
     const assets = (
       await db.query('select id,bytes from assets where id=any($1) and owner=$2 for share', [
         refs,

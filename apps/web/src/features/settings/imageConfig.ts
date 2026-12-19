@@ -19,7 +19,7 @@ function fail(message: string): never {
 }
 
 function jsonText(value: Json) {
-  if (typeof value !== 'string') return JSON.stringify(value);
+  if (typeof value !== 'string' || /^\s*[[{"]/.test(value)) return JSON.stringify(value);
   try {
     JSON.parse(value);
     return JSON.stringify(value);

@@ -107,7 +107,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     try {
       const { text } = await api('image-models/document', { url: documentUrl.trim() });
       setDocs(text);
-      setMessage('已读取，请检查下方正文。确认无私密信息后再生成。');
+      setMessage('已读取，请检查正文。确认无私密信息后再生成。');
     } catch (e: any) {
       setMessage(e.message);
     } finally {

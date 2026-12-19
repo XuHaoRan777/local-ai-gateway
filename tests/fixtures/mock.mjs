@@ -239,6 +239,11 @@ const server = http
         images: ['data[].b64_json'],
         usage: {},
       };
+      if (raw.includes('GET_WITH_FILE')) {
+        template.method = 'GET';
+        template.refs = { mode: 'multipart', max: 1, path: 'image' };
+      }
+      if (raw.includes('FORBIDDEN_HEADER')) template.headers = { 'Content-Type': 'text/plain' };
       const text = raw.includes('INVALID_IMAGE_CONFIG')
         ? '{"method":"UNKNOWN"}'
         : raw.includes('SECRET_IMAGE_CONFIG')

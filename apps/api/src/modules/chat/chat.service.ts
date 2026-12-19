@@ -5,11 +5,12 @@ import { kindOf } from '@gateway/contracts/catalog.ts';
 import { Fault, requireThat, readText, textPlan, assistant, type Photo } from '@gateway/ai-core';
 import { one, decrypt } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
-import { send, target } from '@api/common/http.ts';
+import { send, target, testOnly } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { inspect } from '../images/storage.ts';
 import { metered, reportedTokens } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
+import { modelSetup } from '../models/model-setup.ts';
 
 export async function chat(owner: string, request: string, raw: unknown) {
   const input =
@@ -58,13 +59,36 @@ async function parseDraft(text: string, document: string) {
     parsed = draftResult.parse(json?.template ? json : { template: json });
     if (parsed.base) {
       const url = target(parsed.base);
-      const origins = document.match(/https?:\/\/[\w.:-]+(?=\/|[\s"'`)]|$)/gi) || [];
-      if (url.origin !== parsed.base || !origins.includes(url.origin)) throw new Error();
+      const origins = document.match(/https?:\/\/[\w.:-]+(?=\/|[\s"'`)]|$)/gi);
+      if (url.origin !== parsed.base || !origins?.includes(url.origin)) throw new Error();
     }
   } catch {
     throw new Fault('草稿结构或站点未通过校验，请补充完整请求与响应样例');
   }
-  await safe(JSON.stringify(parsed));
+  // 与手工预览走同一条本地校验路径。占位站点仅用于组装，不发请求也不回填。
+  const common = { name: '图像草稿', enabled: false, primary: false };
+  await modelSetup(
+    {
+      connection: {
+        ...common,
+        base: parsed.base ?? (testOnly ? 'http://mock:9090' : 'https://preview.invalid'),
+        auth: 'none',
+        parallel: 1,
+        timeout: 300,
+      },
+      model: {
+        ...common,
+        alias: 'image-draft',
+        protocol: 'configurable-http',
+        upstream: parsed.upstream ?? 'configurable-http',
+        vision: false,
+        system: '',
+        template: parsed.template,
+      },
+    },
+    'preview',
+    true,
+  );
   return parsed;
 }
 

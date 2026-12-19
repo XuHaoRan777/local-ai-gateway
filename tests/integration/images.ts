@@ -165,7 +165,7 @@ const stats = async () => (await (await fetch(mock + 'stats')).json()) as any;
 const before = (await stats())['/v1/images/edits'] || 0;
 const request = {
   prompt: 'edit',
-  referenceAssetIds: [assetId, assetId],
+  referenceAssetIds: [assetId, assetId.toUpperCase()],
   operation: 'edit',
 };
 const create = (data: any, space: 'studio' | 'v1' = 'studio', idem?: string) =>
@@ -192,6 +192,7 @@ async function poll(id: string, space: 'studio' | 'v1' = 'studio', status = 'suc
 }
 const edit = await poll(jobs[0].jobId, 'v1');
 assert.equal(edit.params.model, def.alias);
+assert.deepEqual(edit.params.referenceAssetIds, request.referenceAssetIds);
 // The previous public generation route hashed this schema, including its field order.
 const legacy = input.omit({ model: true }).parse(request);
 assert.equal(
@@ -452,7 +453,13 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   await call('assist', draft, 'studio', undefined, 400);
   await update(alias, { enabled: true });
   assert.deepEqual(await stats(), beforeDraft);
-  for (const text of ['INVALID_IMAGE_CONFIG', 'SECRET_IMAGE_CONFIG']) {
+  for (const text of [
+    'INVALID_IMAGE_CONFIG',
+    'SECRET_IMAGE_CONFIG',
+    'GET_WITH_FILE',
+    'FORBIDDEN_HEADER',
+    'DOCS_IMAGE_EXAMPLE', // Returned site is absent from this document.
+  ]) {
     const error = await call('assist', { ...draft, text }, 'studio', undefined, 400);
     assert(!JSON.stringify(error).includes(key));
   }

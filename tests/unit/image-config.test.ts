@@ -7,10 +7,21 @@ import {
   importImageConfig,
   buildImageConfig,
   editImage,
+  makeDraft,
   startImage,
 } from '../../apps/web/src/features/settings/imageConfig.ts';
 import { model, connection } from '../../packages/contracts/index.ts';
 import { plan, normalize, results } from '../../packages/ai-core/src/index.ts';
+
+test('生成草稿能保留纯 Base64 占位字符串和按字面发送的固定参数', () => {
+  const t = startImage().t;
+  t.refs = { mode: 'inline', max: 1, path: 'image', template: '{{base64}}' };
+  t.fixed.style = '[watercolor]';
+  const draft = makeDraft('configurable-http', 'https://vendor.example/images', 'sample', t);
+  const saved = buildImageConfig(draft).model.template;
+  assert.deepEqual(saved.refs, t.refs);
+  assert.deepEqual(saved.fixed, t.fixed);
+});
 
 test('旧模型标为自定义认证却无模板头时，直接调用和打开编辑都恢复协议认证', () => {
   for (const protocol of ['OpenAI', 'configurable-http', 'Gemini'] as const) {
