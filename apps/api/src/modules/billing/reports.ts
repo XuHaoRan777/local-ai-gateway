@@ -1,91 +1,44 @@
 import { z } from 'zod';
 import { alias } from '@gateway/contracts';
-import { kindOf } from '@gateway/contracts/catalog.ts';
-import { options, type Report } from '@gateway/contracts/billing.ts';
+import type { Report } from '@gateway/contracts/billing.ts';
 import { requireThat } from '@gateway/ai-core';
-import { aggregate, balances, monthSql, lockOwner, vendor } from './billing.ts';
-import { amount, price } from './money.ts';
-import { one, q, transaction } from '@api/database/db.ts';
+import { one, transaction } from '@api/database/db.ts';
+
+const monthSql = "to_char(clock_timestamp() at time zone 'Asia/Shanghai','YYYY-MM')";
+// Derive the fallback per call, never from partial totals across different calls.
+// PostgreSQL SUM(bigint) returns decimal strings. A missing measurement stays null.
+const total = "coalesce((units->>'total')::bigint,(units->>'input')::bigint+(units->>'output')::bigint)";
+const aggregate = `
+ count(*) filter(where status<>'blocked')::int calls,
+ count(*) filter(where status='succeeded')::int success,
+ count(*) filter(where status in ('failed','interrupted'))::int failed,
+ count(*) filter(where status='blocked')::int blocked,
+ count(*) filter(where status='active')::int active,
+ count(${total})::int reported,
+ sum((units->>'input')::bigint) as "inputTokens",
+ sum((units->>'output')::bigint) as "outputTokens",
+ sum(${total}) as tokens`;
+
+export async function ownUsage(project: string) {
+  const usage = await one(
+    `with current_month as (select ${monthSql} as month)
+     select t.id as owner,t.name as project,t.enabled,m.month,u.*
+     from tokens t cross join current_month m
+     cross join lateral (select ${aggregate} from calls where owner=t.id::text and month=m.month) u
+     where t.id=$1 and t.enabled`,
+    [project],
+  );
+  requireThat(usage, '项目已停用', 403, 'FORBIDDEN');
+  return usage;
+}
 
 const owner = z.union([z.uuid(), z.literal('studio')]);
-export async function saveRate(raw: unknown) {
-  const v = z.strictObject({ alias, rate: price.nullable() }).parse(raw);
-  return transaction(async (db) => {
-    const m = (await db.query('select cfg from models where alias=$1 for update', [v.alias])).rows[0]
-      ?.cfg;
-    requireThat(m, '找不到模型', 404);
-    if (!v.rate) await db.query('delete from prices where alias=$1', [v.alias]);
-    else {
-      requireThat(options[kindOf(m)].includes(v.rate.unit), '计价方式与模型不匹配');
-      await db.query(
-        `insert into prices(alias,rate) values($1,$2)
-    on conflict(alias) do update set rate=$2,changed=clock_timestamp()`,
-        [v.alias, v.rate],
-      );
-    }
-    return { ok: true };
-  });
-}
-export async function saveBudget(raw: unknown) {
-  const v = z.strictObject({ owner, amount: amount.nullable() }).parse(raw);
-  return transaction(async (db) => {
-    await lockOwner(db, v.owner);
-    if (v.owner !== 'studio')
-      requireThat(
-        (await db.query('select 1 from tokens where id=$1 for share', [v.owner])).rowCount,
-        '找不到项目',
-        404,
-      );
-    if (v.amount == null) await db.query('delete from budgets where owner=$1', [v.owner]);
-    else
-      await db.query('insert into budgets values($1,$2) on conflict(owner) do update set amount=$2', [
-        v.owner,
-        v.amount,
-      ]);
-    return { ok: true };
-  });
-}
-export async function reconcile(raw: unknown) {
-  const v = z.strictObject({ id: z.uuid(), amount, previous: amount.nullable() }).parse(raw);
-  return transaction(async (db) => {
-    const row = (
-      await db.query("select owner from calls where id=$1 and status not in ('active','blocked')", [
-        v.id,
-      ])
-    ).rows[0];
-    requireThat(row, '请选择已结束的调用', 409);
-    await lockOwner(db, row.owner);
-    const result = await db.query(
-      `update calls set cost=$2,reconciled=clock_timestamp() where id=$1 and cost is not distinct from $3::numeric`,
-      [v.id, v.amount, v.previous],
-    );
-    requireThat(result.rowCount, '费用已发生变化，请刷新日志', 409, 'CONFLICT');
-    await db.query('insert into adjustments(call_id,previous,amount) values($1,$2,$3)', [
-      v.id,
-      v.previous,
-      v.amount,
-    ]);
-    return { ok: true };
-  });
-}
-export async function adjustments(raw: unknown) {
-  const { id } = z.strictObject({ id: z.uuid() }).parse(raw);
-  return q('select previous,amount,changed from adjustments where call_id=$1 order by id desc', [id]);
-}
-export async function ownUsage(project: string) {
-  const { month } = await one('select ' + monthSql + ' as month');
-  const balance = await one('select * from (' + balances + ') b where owner=$2', [month, project]);
-  return { ...balance, month, currency: 'CNY' };
-}
-
 const dimensions = { vendor: 'vendor', model: 'alias', project: 'owner' };
 const states = {
-  pending: 'ended is not null and cost is null',
   active: "status='active'",
   succeeded: "status='succeeded'",
   failed: "status in ('failed','interrupted')",
   blocked: "status='blocked'",
-  excess: 'cost>reserved',
 };
 const filters = z.strictObject({
   month: z
@@ -96,7 +49,7 @@ const filters = z.strictObject({
   alias: alias.optional(),
   vendor: z.string().max(100).optional(),
   group: z.enum(['vendor', 'model', 'project']).default('vendor'),
-  status: z.enum(['pending', 'active', 'succeeded', 'failed', 'blocked', 'excess']).optional(),
+  status: z.enum(['active', 'succeeded', 'failed', 'blocked']).optional(),
   page: z.coerce.number().int().min(1).max(10000000).default(1),
   id: z.uuid().optional(),
 });
@@ -116,43 +69,22 @@ export async function report(raw: unknown): Promise<Report> {
       const n = '$' + bind.push(v.id);
       where += ' and (id=' + n + ' or request=' + n + ' or job=' + n + ')';
     }
-    const totals = (
-      await rows(
-        `select ${aggregate},
-    sum(coalesce((units->>'total')::bigint,(units->>'input')::bigint+(units->>'output')::bigint)) as tokens,
-    sum((units->>'images')::bigint) as images,
-    sum((units->>'characters')::bigint) filter(where status='succeeded') as characters,
-    sum((units->>'ms')::bigint) as ms
-    ${where}`,
-        bind,
-      )
-    )[0];
+    const totals = (await rows(`select ${aggregate} ${where}`, bind))[0];
     const by = dimensions[v.group];
     const label = v.group === 'project' ? '(array_agg(project order by started desc))[1]' : by;
     const groups = await rows(
       `select ${by} as key,${label} as label,${aggregate} ${where}
-    group by ${by} order by cost desc,calls desc,key`,
+    group by ${by} order by tokens desc nulls last,calls desc,key`,
       bind,
     );
     const logs = await rows(
-      'select *' + where + ' order by started desc,id desc limit 25 offset $' + (bind.length + 1),
+      `select id,request,job,owner,project,vendor,connection,alias,upstream,kind,source,
+              started,ended,status,code,
+              jsonb_strip_nulls(jsonb_build_object('input',units->'input','output',units->'output',
+                'total',${total})) as units
+       ${where} order by started desc,id desc limit 25 offset $${bind.length + 1}`,
       [...bind, (v.page - 1) * 25],
     );
-    const budgets = await rows(balances + " order by (owner='studio') desc,enabled desc,project,owner", [
-      current,
-    ]);
-    const prices = (
-      await rows(`select m.cfg as model,c.cfg as conn,p.rate,p.changed from models m join connections c on m.cid=c.id
-    left join prices p on p.alias=m.alias order by m.alias`)
-    ).map(({ model: m, conn, rate, changed }) => ({
-      alias: m.alias,
-      name: m.name,
-      kind: kindOf(m),
-      upstream: m.upstream,
-      vendor: vendor(conn),
-      rate,
-      changed,
-    }));
     const projects = await rows(
       'select distinct on(owner) owner,project from calls where month=$1 order by owner,started desc',
       [month],
@@ -169,8 +101,6 @@ export async function report(raw: unknown): Promise<Report> {
       totals,
       groups,
       logs,
-      budgets,
-      prices,
       projects,
       vendors: choices.vendors ?? [],
       aliases: choices.aliases ?? [],

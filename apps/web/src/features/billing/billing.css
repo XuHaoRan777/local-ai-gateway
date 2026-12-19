@@ -6,8 +6,7 @@
   margin-bottom: 18px;
 }
 .billing small,
-.billing .feeFilters p,
-.feeNote p,
+.billing .feeNote p,
 .logHead p {
   font-size: 13px;
   color: var(--muted);
@@ -20,7 +19,6 @@
 .feeNote,
 .logHead,
 .logHead form,
-.feeFilters label,
 .splitHead > div {
   display: flex;
   gap: 9px;
@@ -49,17 +47,6 @@
   max-width: 235px;
   text-overflow: ellipsis;
 }
-.feeFilters label {
-  position: relative;
-}
-.feeFilters label svg {
-  position: absolute;
-  left: 11px;
-  color: var(--muted);
-}
-.feeFilters label input {
-  padding-left: 35px;
-}
 .logHead {
   margin: 0 0 16px;
 }
@@ -68,7 +55,7 @@
 }
 .metrics {
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr 0.76fr;
+  grid-template-columns: repeat(3, 1fr);
   background: white;
   border-radius: 14px;
   padding: 26px 0;
@@ -89,15 +76,7 @@
   font-size: clamp(21px, 2.2vw, 30px);
   letter-spacing: -0.025em;
 }
-.metrics button {
-  min-height: 0;
-  font-size: 13px;
-  padding: 0;
-}
-.metrics button,
 .feeTable button,
-.feeNote > button:not([title]),
-.feeEdit [role='alert'],
 .billing [role='alert'],
 .feeTable .failed,
 .feeTable .blocked,
@@ -178,27 +157,22 @@
 .barCell {
   min-width: 140px;
 }
-.costBar {
+.tokenBar {
   height: 4px;
   margin-top: 7px;
   border-radius: 4px;
   overflow: hidden;
   background: #ecece7;
 }
-.costBar > div {
+.tokenBar > div {
   background: #cf6748;
   height: 100%;
 }
 .feeNote {
   margin: 15px 0;
 }
-.feeEdit {
+.callDetail {
   overflow-wrap: anywhere;
-}
-.feeEdit label {
-  margin: 14px 0 8px;
-}
-.feeEdit dl {
   display: grid;
   grid-template-columns: 78px 1fr;
   gap: 10px;
@@ -207,10 +181,10 @@
   padding: 14px;
   font-size: 13px;
 }
-.feeEdit dt {
+.callDetail dt {
   color: var(--muted);
 }
-.feeEdit dd {
+.callDetail dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -234,22 +208,21 @@
   .metrics > div {
     padding-inline: 14px;
   }
-  .metrics > div:nth-child(3) {
+  .metrics > div:first-child {
+    grid-column: 1/-1;
+  }
+  .metrics > div:nth-child(2) {
     border: 0;
   }
   .metrics small {
     font-size: 12px;
   }
-  .feeFilters:not(.configTop) {
+  .feeFilters {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
   .feeFilters select {
     max-width: none;
-    width: 100%;
-  }
-  .configTop label,
-  .configTop input {
     width: 100%;
   }
   .splitHead h2 {
@@ -282,23 +255,6 @@
   }
 }
 
-.metrics > div:not(:first-child) strong,
-.feeEdit strong {
-  color: #292a25;
-}
-.feeUnits {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  color: var(--muted);
-  padding: 16px 2px 0;
-  font-size: 13px;
-}
-.feeUnits b {
-  font-weight: 500;
-  color: #44453e;
-}
 @media (max-width: 740px) {
   .feeTable,
   .feeTable table,
@@ -358,27 +314,6 @@
   .feeTable td.barCell {
     grid-column: 1/-1;
   }
-  .feeTable td.barCell:has(+ td[data-label]) {
-    grid-column: auto;
-  }
-  .feeTable tr:has(td:nth-child(8)) {
-    grid-template-columns: repeat(4, 1fr);
-  }
-  .feeTable tr:has(td:nth-child(8)) td:first-child {
-    grid-column: 1/4;
-  }
-  .feeTable tr:has(td:nth-child(8)) td:last-child {
-    grid-column: 4;
-  }
-  .feeTable tr:has(td:nth-child(8)) td.barCell {
-    grid-column: 2/-1;
-  }
-  .feeUnits {
-    gap: 7px 15px;
-  }
-  .feeUnits span {
-    width: 100%;
-  }
   .logHead form,
   .logHead input {
     flex: 1;
@@ -386,9 +321,4 @@
   .logHead p {
     width: 100%;
   }
-}
-
-.feeTable .warnBudget {
-  color: var(--ink);
-  font-weight: 500;
 }

@@ -1,9 +1,10 @@
-import { beginCall, endCall } from '../billing/billing.ts';
+import type { Units } from '@gateway/contracts/billing.ts';
+import { beginCall, endCall, reportedTokens } from '../billing/billing.ts';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { sessionInput } from '@gateway/contracts';
-import { events, incoming, livePlan, type LivePlan, Fault, requireThat } from '@gateway/ai-core';
+import { events, incoming, livePlan, type LivePlan, requireThat } from '@gateway/ai-core';
 import { acquire } from '@api/common/concurrency.ts';
 import { resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
@@ -96,7 +97,8 @@ async function bridge(client: WebSocket, t: Ticket) {
   const send = (msg: unknown) => {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(msg));
   };
-  let callId: string | undefined, readyAt: number | undefined, limit: NodeJS.Timeout | undefined;
+  let callId: string | undefined, limit: NodeJS.Timeout | undefined;
+  let units: Units | undefined;
   function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;
@@ -105,12 +107,10 @@ async function bridge(client: WebSocket, t: Ticket) {
     clearTimeout(limit);
     release?.();
     if (callId) {
-      const ms = readyAt == null ? undefined : Math.min(600000, Math.max(1, Date.now() - readyAt));
       void endCall(t.owner, callId, {
-        units: { ms },
-        known: readyAt != null,
-        code: error || !readyAt ? (code ?? 'SESSION') : undefined,
-      }).catch(() => console.error('实时语音记账失败，预占保留至重启核账'));
+        units,
+        code: error || state === 'connect' ? (code ?? 'SESSION') : undefined,
+      }).catch(() => console.error('实时语音调用状态记录失败'));
     }
     if (error) send({ type: 'error', message: error, code });
     client.close(error ? 1011 : 1000);
@@ -142,7 +142,7 @@ async function bridge(client: WebSocket, t: Ticket) {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     callId = await beginCall({ owner: t.owner, request: t.request, m, c, source: 'realtime' });
     if (closed) {
-      await endCall(t.owner, callId, { code: 'CANCELLED', free: true });
+      await endCall(t.owner, callId, { code: 'CANCELLED' });
       return;
     }
     const upstream = (remote = new WebSocket(url, {
@@ -176,7 +176,6 @@ async function bridge(client: WebSocket, t: Ticket) {
           }
           if (e.type === 'ready' && state === 'connect') {
             state = 'ready';
-            readyAt = Date.now();
             limit = setTimeout(() => stop('本次会话已达 10 分钟', 'SESSION_LIMIT'), 600000);
             reset();
             send({ type: 'ready', inputRate: plan.inputRate, outputRate: plan.outputRate });
@@ -191,9 +190,12 @@ async function bridge(client: WebSocket, t: Ticket) {
             requireThat(typeof e.data === 'string' && (!key || !e.data.includes(key)), '转录异常');
             send(e);
           } else if (e.type === 'done' || e.type === 'interrupted') {
+            if (e.type === 'done' && state === 'reply') {
+              units = sessionTokens(units, reportedTokens(e.usage));
+            }
             state = 'ready';
             reset();
-            send(e);
+            send({ type: e.type });
           }
         }
       } catch {
@@ -231,8 +233,20 @@ async function bridge(client: WebSocket, t: Ticket) {
         stop('请在就绪后发送 0.1 到 60 秒单声道 PCM');
       }
     });
-  } catch (e) {
-    if (e instanceof Fault && e.status === 402) return stop(e.message, e.code);
+  } catch {
     stop('无法启动会话，请检查模型配置、并发和项目权限');
   }
+}
+
+// Only sum complete turn counters. Missing fields in different turns must not fill each other in.
+export function sessionTokens(previous: Units | undefined, turn: Units): Units {
+  const next = { ...turn };
+  if (next.total == null && next.input != null && next.output != null)
+    next.total = next.input + next.output;
+  if (!previous) return next;
+  const combined: Units = {};
+  for (const key of ['input', 'output', 'total'] as const) {
+    if (previous[key] != null && next[key] != null) combined[key] = previous[key] + next[key];
+  }
+  return combined;
 }

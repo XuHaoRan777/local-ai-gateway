@@ -1,8 +1,8 @@
 import { speechInput } from '@gateway/contracts';
-import { Fault, requireThat, audioSource, speechPlan } from '@gateway/ai-core';
+import { Fault, requireThat, audioSource, readTokenUsage, speechPlan } from '@gateway/ai-core';
 import { send, downloadAudio, synthesizeBinary } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
-import { metered } from '../billing/billing.ts';
+import { metered, reportedTokens } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
 
 function wave(pcm: Buffer, rate: number) {
@@ -41,12 +41,14 @@ export async function speech(owner: string, request: string, raw: unknown) {
   const stop = acquire(c);
   try {
     return await metered(
-      { owner, request, m, c, source: 'speech', units: { characters: Array.from(v.input).length } },
-      async () => {
+      { owner, request, m, c, source: 'speech' },
+      async (units) => {
         let bytes: Buffer;
         if (m.protocol === 'OpenAI Speech') bytes = await synthesizeBinary(req, c.timeout);
         else {
-          const source = audioSource(m, await send(req, c.timeout));
+          const response = await send(req, c.timeout);
+          Object.assign(units, reportedTokens(readTokenUsage(response)));
+          const source = audioSource(m, response);
           bytes =
             source.kind === 'url'
               ? await downloadAudio(source.data)

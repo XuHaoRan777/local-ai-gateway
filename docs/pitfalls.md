@@ -62,3 +62,8 @@
 - 在 Node.js 24 让 `gateway(token, base)` 直接套用 `createGateway` 默认参数，会给原有对话和合成请求增加 120 秒截止时间。长请求可能仍在计费。共享传输时只由新入口设置默认时限，兼容入口保留原生 `fetch` 等待策略。
 - HTTP 200 不保证 JSON 符合任务结构。收到 202 后若轮询返回 `null`，在请求封装之外读取 `status` 会抛出没有任务号的 `TypeError`。在封装内检查成功响应的必要字段，将读取失败转为带原上下文的 `NETWORK`，按已知任务号查询，避免重新提交。
 - 运行 `python scripts/gate.py unit` 检查[旧入口和异常响应回归](../tests/unit/gateway.test.ts)。移除兼容入口或更换任务恢复协议时分别复核。首次记录于 `AIG-001`。
+
+### 类型检查仍然报告 SDK 已删除的字段
+
+- TypeScript 5.9 会扫描 `apps/web/dist/gateway.ts`。Vite 将单文件 SDK 直接复制到产物目录，若在修复类型错误前构建过，后续类型检查仍会读到旧副本。这次修改用量接口后，旧副本仍在校验 `currency`。
+- 先核对报错路径。修复 [SDK 源文件](../apps/web/public/gateway.ts)后单独运行 `python scripts/gate.py build`，再运行 `python scripts/gate.py types`。同一命令列出多个门时按配置顺序执行，类型检查排在构建之前。不要手改产物。若类型检查已排除构建目录或 SDK 打包方式改变，复核本条。首次确认于 2026-12-19 的 Token 用量修正。

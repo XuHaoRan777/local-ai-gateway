@@ -1,6 +1,8 @@
 # 用量、费用和项目预算
 
-代码（归档时再生成）见 [服务端计费](../../apps/api/src/modules/billing/)、[金额算法](../../apps/api/src/modules/billing/money.ts)、[用量页面](../../apps/web/src/features/billing/)、[共享计价契约](../../packages/contracts/billing.ts) 与 [迁移 003](../../apps/api/migrations/003.sql)。
+> 金额功能和预算拦截已停用。下方为上次合审时的基线，本轮行为与接口变更见 [Token 用量与升级说明](../billing.md)和[待同步修正](../testlog.md)。
+
+代码（归档时再生成）见 [调用记录](../../apps/api/src/modules/billing/)、[Token 汇总](../../apps/api/src/modules/billing/reports.ts)、[用量页面](../../apps/web/src/features/billing/)、[共享用量契约](../../packages/contracts/billing.ts) 与 [迁移 003](../../apps/api/migrations/003.sql)。
 
 ## 定价
 

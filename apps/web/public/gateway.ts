@@ -25,17 +25,14 @@ type Catalog = {
 };
 type Usage = {
   month: string;
-  currency: 'CNY';
   owner: string;
   project: string;
   enabled: boolean;
-  amount: string | null;
-  available: string | null;
-  held: string;
-  cost: string;
-  unknown: number;
-  uncovered: number;
-  excess: number;
+  // 十进制整数文本，null 表示未上报。reported 为有总 Token 的调用数。
+  inputTokens: string | null;
+  outputTokens: string | null;
+  tokens: string | null;
+  reported: number;
   calls: number;
   success: number;
   failed: number;
@@ -273,7 +270,14 @@ function client({ token, baseURL = local, timeoutMs }: Options) {
       request(
         'usage',
         {},
-        json<Usage>((v) => typeof v.owner === 'string' && v.currency === 'CNY'),
+        json<Usage>(
+          (v) =>
+            typeof v.owner === 'string' &&
+            Number.isInteger(v.reported) &&
+            [v.tokens, v.inputTokens, v.outputTokens].every(
+              (n) => n === null || (typeof n === 'string' && /^\d+$/.test(n)),
+            ),
+        ),
       ),
     images: {
       upload(file: Blob) {

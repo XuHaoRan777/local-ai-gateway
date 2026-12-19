@@ -22,8 +22,9 @@ try {
   }
   await page.getByRole('button', { name: '用量', exact: true }).click();
   await page.locator('.metrics').waitFor();
-  await page.getByRole('button', { name: '模型价格', exact: true }).click();
-  await page.getByText('先在设置中添加模型，再配置单价').waitFor({ timeout: 5000 });
+  assert.deepEqual(await page.locator('.metrics strong').allTextContents(), ['—', '—', '—']);
+  assert.equal(await page.getByRole('button', { name: /模型价格|项目预算/ }).count(), 0);
+  await page.getByText('没有匹配的调用记录').waitFor();
   await page.getByRole('button', { name: '图像', exact: true }).click();
   await page.getByText('前往设置').click();
   await page.getByRole('button', { name: '新增生图模型', exact: true }).click();

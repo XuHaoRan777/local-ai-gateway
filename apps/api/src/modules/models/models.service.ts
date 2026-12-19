@@ -128,11 +128,6 @@ export async function saveModel(raw: unknown, edit: boolean) {
 
 export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   await db.query('lock table models in share row exclusive mode');
-  if (edit)
-    await db.query(
-      "delete from prices p using models m where p.alias=m.alias and m.alias=$1 and (m.cid<>$2 or m.cfg->>'upstream'<>$3 or m.cfg->>'protocol'<>$4)",
-      [m.alias, m.connection, m.upstream, m.protocol],
-    );
   if (m.primary)
     await db.query(
       "update models set cfg=cfg||'{\"primary\":false}'::jsonb where cfg->>'protocol'=any($1::text[])",

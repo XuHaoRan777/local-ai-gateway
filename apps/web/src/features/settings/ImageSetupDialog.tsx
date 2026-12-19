@@ -88,14 +88,6 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
       if (c.auth === 'none' && key.trim()) throw new Error('请在 HTTP 模板中添加含 {{apiKey}} 的认证头');
       if (!key.trim() && c.auth !== 'none' && c.enabled && !editing)
         throw new Error('请填写 API Key 或先停用配置');
-      if (
-        editing &&
-        (c.base !== existing.connection.base ||
-          m.upstream !== existing.model.upstream ||
-          m.protocol !== existing.model.protocol) &&
-        !confirm('变更地址、协议或模型 ID 会清除原定价，需重新配置。继续保存？')
-      )
-        return;
       const previous = editing
         ? { connection: connection.strip().parse(existing.connection), model: existing.model }
         : undefined;

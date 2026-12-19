@@ -49,7 +49,7 @@ export function App() {
           }}
         />
       ))}
-      {page === 'billing' && <Billing setup={setup} />}
+      {page === 'billing' && <Billing />}
       {page === 'settings' && (
         <Settings
           refresh={workspace.refresh}

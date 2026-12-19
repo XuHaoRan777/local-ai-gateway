@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "1.2.0",
+    "version": "2.0.0",
     "description": "仅限本机。除健康检查外，HTTP 均使用项目 Bearer 令牌。所有生成请求及领票均需显式填写目录中的模型别名。仅图像任务支持幂等键。错误结构统一，X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -280,9 +280,6 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
-          "402": {
-            "$ref": "#/components/responses/Error402"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -515,9 +512,6 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
-          "402": {
-            "$ref": "#/components/responses/Error402"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -588,9 +582,6 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
-          },
-          "402": {
-            "$ref": "#/components/responses/Error402"
           },
           "403": {
             "$ref": "#/components/responses/Error403"
@@ -682,12 +673,12 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "需要 realtime 权限。建立 WebSocket 时检查项目月预算，拦截时返回 error 事件和预算错误码，随后关闭连接。仅领取票据不会预占。"
+        "description": "需要 realtime 权限。仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。"
       }
     },
     "/v1/usage": {
       "get": {
-        "summary": "仅返回当前项目北京时间本月用量与额度，人民币金额为十进制字符串",
+        "summary": "当前项目北京时间当月的 Token 用量和调用状态",
         "responses": {
           "200": {
             "description": "本月用量",
@@ -701,40 +692,15 @@
                       "example": "2026-12",
                       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
                     },
-                    "currency": {
-                      "const": "CNY"
-                    },
-                    "project": {
-                      "type": "string"
-                    },
                     "owner": {
                       "type": "string",
                       "format": "uuid"
                     },
+                    "project": {
+                      "type": "string"
+                    },
                     "enabled": {
                       "type": "boolean"
-                    },
-                    "amount": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "每月上限，空值为不限"
-                    },
-                    "cost": {
-                      "type": "string",
-                      "description": "已入账金额"
-                    },
-                    "held": {
-                      "type": "string",
-                      "description": "当前预占，包含未决费用"
-                    },
-                    "available": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "上限减已入账和预占，可能为负。不设限时为空，uncovered 大于零时需先核账"
                     },
                     "calls": {
                       "type": "integer",
@@ -754,60 +720,68 @@
                     },
                     "blocked": {
                       "type": "integer",
-                      "description": "预算拦截"
+                      "description": "历史拦截记录数，不计入 calls"
                     },
-                    "unknown": {
+                    "reported": {
                       "type": "integer",
-                      "description": "已结束待核账"
+                      "description": "有总 Token 或完整输入输出 Token 的调用数"
                     },
-                    "uncovered": {
-                      "type": "integer",
-                      "description": "未定价且无预占"
+                    "inputTokens": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9]+$",
+                      "description": "输入 Token。已知值合计为十进制整数字符串，无可用数据时为 null"
                     },
-                    "excess": {
-                      "type": "integer",
-                      "description": "高于预占的笔数"
+                    "outputTokens": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9]+$",
+                      "description": "输出 Token。已知值合计为十进制整数字符串，无可用数据时为 null"
+                    },
+                    "tokens": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9]+$",
+                      "description": "总 Token。逐次优先取厂商总数，缺失时仅在输入与输出齐全时相加。已知值合计为十进制整数字符串，无可用数据时为 null"
                     }
                   },
                   "required": [
                     "month",
-                    "currency",
-                    "project",
                     "owner",
+                    "project",
                     "enabled",
-                    "amount",
-                    "cost",
-                    "held",
-                    "available",
                     "calls",
                     "active",
                     "success",
                     "failed",
                     "blocked",
-                    "unknown",
-                    "uncovered",
-                    "excess"
+                    "reported",
+                    "inputTokens",
+                    "outputTokens",
+                    "tokens"
                   ],
                   "additionalProperties": false
                 },
                 "example": {
                   "month": "2026-12",
-                  "currency": "CNY",
                   "owner": "22222222-2222-4222-8222-222222222222",
                   "project": "插画工具",
                   "enabled": true,
-                  "amount": null,
-                  "available": null,
-                  "cost": "0",
-                  "held": "0",
-                  "calls": 0,
+                  "calls": 2,
                   "active": 0,
-                  "success": 0,
+                  "success": 2,
                   "failed": 0,
                   "blocked": 0,
-                  "unknown": 0,
-                  "uncovered": 0,
-                  "excess": 0
+                  "reported": 1,
+                  "inputTokens": "100",
+                  "outputTokens": "20",
+                  "tokens": "120"
                 }
               }
             }
@@ -1443,22 +1417,6 @@
             "example": {
               "code": "UNAUTHORIZED",
               "message": "项目令牌无效或已停用",
-              "requestId": "22222222-2222-4222-8222-222222222222",
-              "retryable": false
-            }
-          }
-        }
-      },
-      "Error402": {
-        "description": "预算为零或余额不足 BUDGET_EXCEEDED、缺少价格 PRICE_REQUIRED、当月存在未预占的未知费用 COST_UNKNOWN。未发往厂商",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            },
-            "example": {
-              "code": "BUDGET_EXCEEDED",
-              "message": "项目预算为零，已暂停调用",
               "requestId": "22222222-2222-4222-8222-222222222222",
               "retryable": false
             }

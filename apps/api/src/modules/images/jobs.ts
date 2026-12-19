@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { admit, settle } from '../billing/billing.ts';
+import { recordCall, finishCall } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reserve, release } from '@api/common/concurrency.ts';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -45,7 +45,7 @@ export async function create(owner: string, raw: unknown, request: string, idem?
   };
   const prev = idem && (await existing());
   if (prev) return { jobId: prev };
-  const admission = await transaction(async (db) => {
+  const jobId = await transaction(async (db) => {
     const config = (
       await db.query(
         'select m.cfg model,c.cfg conn from models m join connections c on m.cid=c.id where m.alias=$1 for share',
@@ -77,22 +77,12 @@ export async function create(owner: string, raw: unknown, request: string, idem?
         [owner, idem, digest, params, config.model, config.conn, refs],
       )
     ).rows[0]?.id;
-    if (!job) return {};
-    const { error } = await admit(db, {
-      owner,
-      request,
-      job,
-      c: config.conn,
-      m: config.model,
-      source: 'image',
-      units: { requested: params.count },
-    });
-    // Only the uncommitted row inserted by this transaction can be discarded.
-    if (error) await db.query('delete from jobs where id=$1', [job]);
-    return { job, error };
+    if (job) {
+      await recordCall(db, { owner, request, job, c: config.conn, m: config.model, source: 'image' });
+    }
+    return job;
   });
-  if (admission.error) throw admission.error;
-  return { jobId: admission.job ?? (await existing()) };
+  return { jobId: jobId ?? (await existing()) };
 }
 const busy = new Set<string>();
 function finish(id: string) {
@@ -108,18 +98,16 @@ async function execute(j: any) {
     saved = j.results.length,
     issue = '';
   const units: Units = {};
-  const done = (status: string, msg: string | null, code?: string, free = false) =>
+  const done = (status: string, msg: string | null, code?: string) =>
     transaction(async (db) => {
       await db.query('update jobs set ended=now(),status=$2,error=$3 where id=$1', [j.id, status, msg]);
-      await settle(
+      await finishCall(
         db,
         j.owner,
         { job: j.id },
         {
           units,
           code: code ?? (status === 'succeeded' ? undefined : 'RESULT'),
-          free,
-          known: !!units.images,
         },
       );
     });
@@ -172,7 +160,6 @@ async function execute(j: any) {
       input: usage.input,
       output: usage.output,
       total: usage.total,
-      images: usage.images ?? (images.length || undefined),
     });
     await q('update jobs set usage=$2 where id=$1', [j.id, usage]);
     requireThat(images.length, '未提取到图片，请核实上游结果和图片路径');
@@ -197,11 +184,10 @@ async function execute(j: any) {
       sent && !rejected ? 'needs_review' : 'failed',
       e instanceof Fault ? e.message : '执行异常，请检查本地文件和上游记录',
       e instanceof Fault ? e.code : 'INTERNAL',
-      !sent || (rejected && !j.upstream),
     );
   }
 }
-// One PostgreSQL advisory lock per deployment. Persist intent before crossing the billing boundary.
+// One PostgreSQL advisory lock per deployment. Persist intent before contacting the provider.
 export function worker() {
   let ticking = false;
   setInterval(async () => {

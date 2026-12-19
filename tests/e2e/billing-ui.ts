@@ -51,11 +51,8 @@ page.on('pageerror', (e) => errors.push(e.message));
 const click = (name: string) => page.getByRole('button', { name, exact: true }).first().click();
 const label = (name: string) => page.getByLabel(name, { exact: true }).first();
 const shot = (name: string) => page.screenshot({ path: '.local/reports/billing-' + name + '.png' });
-async function save(btn = '保存') {
-  const done = page.waitForResponse((r) => r.url().includes('studio/billing?'));
-  await click(btn);
-  assert((await done).ok());
-  await page.locator('dialog').waitFor({ state: 'hidden' });
+for (const content of ['synthetic', 'no-usage']) {
+  await post('chat/completions', { model: alias, messages: [{ role: 'user', content }] }, secret);
 }
 try {
   await page.goto(base);
@@ -79,57 +76,37 @@ try {
       'overflow ' + width,
     );
   }
-  await click('模型价格');
-  await page.getByPlaceholder('搜索模型、厂商或未定价').fill(alias);
-  await click('设置价格');
-  await label('输入价格（元 / 百万 Token）').fill('2.5');
-  await label('输出价格（元 / 百万 Token）').fill('8');
-  await label('单次 Token 上限（输入与输出合计）').fill('32000');
-  await shot('price');
-  await save();
-  await page.getByText('每百万 Token · 输入 / 输出', { exact: false }).first().waitFor();
-  await click('项目预算');
-  await page.getByPlaceholder('搜索项目名称或 ID').fill(project);
-  await click('设置上限');
-  await label('每月上限（元）').fill('5.50');
-  await save();
-  await post(
-    'chat/completions',
-    { model: alias, messages: [{ role: 'user', content: 'synthetic' }] },
-    secret,
-  );
-  await click('刷新用量');
-  await page.getByText('¥0.00041', { exact: true }).first().waitFor();
-  await shot('budget');
-  await click('调用日志');
   await label('筛选模型').selectOption(alias);
-  await page.locator('.feeTable tbody tr').filter({ hasText: project }).waitFor();
-  await click('详情');
+  await page.getByText('2 次调用，1 次有总量。', { exact: false }).waitFor();
+  assert.deepEqual(await page.locator('.metrics strong').allTextContents(), ['120', '100', '20']);
+  const row = page.locator('.feeTable tbody tr').filter({ hasText: project });
+  await row.waitFor();
+  assert.equal(await row.locator('.barCell b').textContent(), '120');
+  assert(!/价格|费用|预算|核账|人民币|¥/.test(await page.locator('main.billing').innerText()));
+  await row.getByRole('button', { name: '明细' }).click();
+  const logs = page.locator('.feeTable tbody tr').filter({ hasText: project });
+  await page.getByText('输入 100 · 输出 20').waitFor();
+  await page.getByText('输入 — · 输出 —').waitFor();
+  assert.equal(await logs.count(), 2);
+  await logs.filter({ hasText: '输入 100' }).getByRole('button', { name: '详情' }).click();
+  const modal = page.locator('dialog');
+  await modal.getByText('总 Token').waitFor();
+  assert.equal(await modal.locator('input').count(), 0);
+  assert(!/价格|费用|预算|核账|人民币|¥/.test(await modal.innerText()));
   await shot('detail');
-  await label('核实后金额（元）').fill('0.00045');
-  await save('确认核账');
-  await page.getByText('已核账', { exact: true }).waitFor();
-  await click('费用概览');
-  await page.locator('.metrics').getByText('¥0.00045').waitFor();
+  await page.getByTitle('关闭', { exact: true }).click();
+  await click('用量概览');
+  assert.equal(await label('筛选模型').inputValue(), alias);
+  await click('重置');
   await click('设置');
   await click('模型');
-  await page
-    .locator('article')
-    .filter({ hasText: alias })
-    .getByRole('button', { name: '价格', exact: true })
-    .click();
-  assert.equal(await label('输入价格（元 / 百万 Token）').inputValue(), '2.5');
-  await click('取消');
+  await page.locator('article').filter({ hasText: alias }).first().waitFor();
+  assert.equal(await page.getByRole('button', { name: '价格', exact: true }).count(), 0);
   await click('项目接入');
-  await page
-    .locator('article')
-    .filter({ hasText: project })
-    .getByRole('button', { name: '预算', exact: true })
-    .click();
-  assert.equal(await label('每月上限（元）').inputValue(), '5.5');
-  await click('取消');
+  await page.locator('article').filter({ hasText: project }).first().waitFor();
+  assert.equal(await page.getByRole('button', { name: '预算', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log('PASS Chrome billing from model rates to corrected cost, 320-1440px');
+  console.log('PASS Chrome Token overview, grouped totals, logs, settings and 320-1440px');
 } finally {
   await browser.close();
 }

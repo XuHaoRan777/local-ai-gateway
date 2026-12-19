@@ -2,7 +2,7 @@
 
 工作台包含图像、文本、语音合成和实时语音四类模型调用。使用本机现有的 PostgreSQL，网关独立打包。模型均在页面配置，按用途独立选择默认模型。
 
-**[外部项目接入指南与统一 TypeScript SDK](docs/integration/README.md)** · **[价格、调用日志与项目预算](docs/billing.md)** · **[厂商预设、实时语音帧协议与接入示例](docs/multimodal.md)**
+**[外部项目接入指南与统一 TypeScript SDK](docs/integration/README.md)** · **[Token 用量与调用日志](docs/billing.md)** · **[厂商预设、实时语音帧协议与接入示例](docs/multimodal.md)**
 
 - 图像支持 OpenAI、Gemini Nano Banana、千问图像、豆包 Seedream 和通用 HTTP 模板。
 - 文本支持独立多轮请求，按需将回复转为图像提示词或朗读文本。
@@ -16,7 +16,7 @@
 详见 [部署、更新、备份与恢复](deploy/deploy.md)。单一服务 `gateway` 同时提供工作台和 API。本机使用 Docker Desktop 和已有的 PostgreSQL 18。镜像只需打包一次，Compose 不会启动数据库。
 
 1. 使用已创建的专用库 `codexu_ai_gateway`。首次启动时，登录账号需要能在该库的 `public` 模式中建表。
-2. 将 [环境变量模板](deploy/.env.example) 复制为唯一的 `deploy/.env`。按本机默认配置，只需填 `PGUSER` 和 `PGPASSWORD`。厂商、模型、API Key 和价格仍在工作台配置。
+2. 将 [环境变量模板](deploy/.env.example) 复制为唯一的 `deploy/.env`。按本机默认配置，只需填 `PGUSER` 和 `PGPASSWORD`。厂商、模型和 API Key 在工作台配置。
 3. 从项目根目录执行下列命令。已有最新本机镜像时可跳过打包。
 
 ```powershell
@@ -36,7 +36,7 @@ curl.exe --noproxy "*" http://127.0.0.1:8787/health
 2. 共用密钥、接入文本或语音时，先在「连接」填写厂商名称、基础地址和 API Key。基础地址通常只填可信站点的 HTTPS 域名。厂商预设、认证方式、超时与并发在「高级设置」中调整。编辑时留空密钥保留原值，连接仍有未结束的图像任务时暂时不能修改。再到「模型 → 新建模型」选择连接和协议，填上游模型 ID。项目接入建议使用稳定的 ASCII 别名，保存后别名锁定。详见[接入厂商](docs/multimodal.md#接入厂商)。
 3. 「校验并预览」用示例参数在本地组装请求。「测连通」向基础地址或生图模型的生成地址发送无凭据 HEAD，HTTP 401、404、405 等也能说明对端可达。「测试生图」确认后会提交真实请求，可能扣费。在图像页任务记录查看结果。密钥不会显示在列表、预览或客户端示例里。
 4. 在图像页拖入、粘贴或选择图片，点击参考图可排序、替换或删除。Ctrl / Cmd + Enter 提交。使用助手时只会发送明确选择的图，临时识图文件仅在本次请求使用。获取建议会调用辅助服务，采用建议后仍需主动生成。画布双击可以在原图和适应间切换，放大后拖动查看。点作品详情可复用和删除。图库可按模型或提示词筛选已加载作品，底部加载更多。草稿保存在当前浏览器 localStorage，正式任务及结果由服务恢复。
-5. 在「用量 → 模型价格」录入人民币单价，在「项目预算」为个人工作台和各项目设置月上限。价格和上限默认留空。未定价的调用不计为免费。有预算的项目会拦截未定价模型。厂商实际扣款受计价规则和真实用量影响，建议同时设置厂商侧限额。项目可用 `GET /v1/usage` 读取自己的本月余额。
+5. 在「用量」按厂商、模型或项目查看已上报的输入、输出和总 Token。项目可用 `GET /v1/usage` 查询本月统计。旧版金额字段及预算拦截已停用，请阅读[升级说明](docs/billing.md#升级说明)，在厂商侧设置限额。
 6. 「任务记录」能按状态过滤。待核实表示上游可能已经计费，先按模型、时间向供应商查单。服务不会自动重提。部分成功的任务保留已下载作品并提示缺少的数量。
 
 停止和重启请使用 [本机运行命令](deploy/deploy.md#本机运行)。不要删除保存主密钥和图片的卷。
@@ -62,7 +62,7 @@ python scripts/gate.py --status
 
 | 目录 | 维护内容 |
 | --- | --- |
-| [apps/api/src](apps/api/src) | `main.ts` 负责启动，`app.module.ts` 注册控制器。`modules/` 按厂商连接、模型、项目、图像、文本、语音合成、实时语音、计费划分。鉴权、错误和网络访问在 `common/`，数据库连接与初始化在 `database/` |
+| [apps/api/src](apps/api/src) | `main.ts` 负责启动，`app.module.ts` 注册控制器。`modules/` 按厂商连接、模型、项目、图像、文本、语音合成、实时语音、用量统计划分。鉴权、错误和网络访问在 `common/`，数据库连接与初始化在 `database/` |
 | [apps/api/migrations](apps/api/migrations) | 按版本执行的 PostgreSQL 迁移 |
 | [apps/web/src](apps/web/src) | `App.tsx` 组织页面，`features/` 按工作台功能划分。共享请求、组件、状态逻辑、导航和样式分别在 `api/`、`components/`、`hooks/`、`layouts/` 和 `styles/` |
 | [apps/web/public](apps/web/public) | 浏览器录音脚本、OpenAPI 文件与可下载的客户端 |
@@ -85,4 +85,4 @@ python scripts/gate.py --status
 
 ## 本地卷、备份与恢复
 
-外部 PostgreSQL 保存配置、账本、任务和资产索引。`codexu-ai-gateway_images` 保存图片，`codexu-ai-gateway_keys` 保存密钥。请同时备份网关专用库和这两个卷，见 [备份与恢复](deploy/deploy.md#备份与恢复)。
+外部 PostgreSQL 保存配置、调用记录、任务和资产索引。`codexu-ai-gateway_images` 保存图片，`codexu-ai-gateway_keys` 保存密钥。请同时备份网关专用库和这两个卷，见 [备份与恢复](deploy/deploy.md#备份与恢复)。

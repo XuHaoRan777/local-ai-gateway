@@ -125,6 +125,19 @@ export function readText(m: Model, raw: any) {
     502,
     'FORMAT',
   );
+  const reason =
+    raw?.choices?.[0]?.finish_reason ??
+    raw?.candidates?.[0]?.finishReason ??
+    raw?.stop_reason ??
+    raw?.status;
+  return {
+    text,
+    usage: readTokenUsage(raw),
+    reason: ['length', 'MAX_TOKENS', 'max_tokens', 'incomplete'].includes(reason) ? 'length' : 'stop',
+  };
+}
+
+export function readTokenUsage(raw: any) {
   const u = raw?.usageMetadata ?? raw?.usage ?? {};
   const usage: Record<string, number> = {};
   for (const [k, n] of Object.entries({
@@ -134,14 +147,5 @@ export function readText(m: Model, raw: any) {
   })) {
     if (typeof n === 'number' && Number.isFinite(n)) usage[k] = n;
   }
-  const reason =
-    raw?.choices?.[0]?.finish_reason ??
-    raw?.candidates?.[0]?.finishReason ??
-    raw?.stop_reason ??
-    raw?.status;
-  return {
-    text,
-    usage,
-    reason: ['length', 'MAX_TOKENS', 'max_tokens', 'incomplete'].includes(reason) ? 'length' : 'stop',
-  };
+  return usage;
 }

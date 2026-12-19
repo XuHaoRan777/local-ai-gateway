@@ -117,7 +117,8 @@ test('OpenAPI request examples and boundary values agree with the project valida
     delete missing.model;
     assert(!matches(schema, missing));
     assert(responseFor(op, 422));
-    assert(responseFor(op, route === 'realtime/sessions' ? 429 : 402));
+    assert(!op.responses[402]);
+    if (route !== 'images/generations') assert(responseFor(op, 429));
   }
 });
 

@@ -157,17 +157,6 @@ export function useSettingsForm({ tab, conns, models, options, filter, preferred
         return;
       }
       if (generated && (!preview || value.enabled)) throw new Error('请保持停用并先校验预览');
-      if (editing && tab < 2) {
-        const before: Record<string, any> | undefined =
-          tab === 0 ? conns.find((c) => c.id === value.id) : models.find((m) => m.alias === value.alias);
-        const fields = tab === 0 ? ['vendor', 'base'] : ['protocol', 'upstream', 'connection'];
-        if (
-          before &&
-          fields.some((k) => before[k] !== value[k]) &&
-          !confirm('修改后需重新设置关联模型的价格。设有预算的项目会暂停调用这些模型，继续保存？')
-        )
-          return;
-      }
       const result = await api(paths[tab], value, tab === 1 && editing ? 'PUT' : 'POST');
       await saved(result);
     } catch (e: any) {

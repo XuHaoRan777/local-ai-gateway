@@ -41,8 +41,8 @@ QA 由 `python scripts/gate.py qa` 在前台管理整个生命周期。脚本从
 | --- | --- |
 | `python scripts/validate_docs.py` | 工作流文档、链接、配置契约与钩子。更新单元状态时用 `--sync-backlog` |
 | `python scripts/gate.py workflow` | 校验文档，运行模板附带的 Python 测试，含提交钩子、配置、归档及门记录 |
-| `python scripts/gate.py types lint unit build` | TypeScript、ESLint、核心与计费单测、前后端构建 |
-| `python scripts/gate.py qa` | 空实例、HTTP 与 WebSocket、任务恢复、费用、Chrome、TypeScript 和 PowerShell 客户端 |
+| `python scripts/gate.py types lint unit build` | TypeScript、ESLint、核心与 Token 统计单测、前后端构建 |
+| `python scripts/gate.py qa` | 空实例、HTTP 与 WebSocket、任务恢复、用量、Chrome、TypeScript 和 PowerShell 客户端 |
 | `python scripts/gate.py` | 按登记顺序跑全量检查 |
 | `python scripts/gate.py --status` | 只读检查已登记的结果和输入变化 |
 | `python scripts/validate_docs.py --archive-gate` | 提交后检查已跟踪文件是否干净、机器门和文档是否满足归档条件 |

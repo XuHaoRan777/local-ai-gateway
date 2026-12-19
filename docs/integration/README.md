@@ -7,7 +7,7 @@
 ## 准备项目后端
 
 1. 在本机[工作台](http://127.0.0.1:8787/)的「设置 → 项目接入」签发独立令牌，按需勾选图像 `image`、文本 `text`、语音合成 `speech`、实时语音 `realtime`。明文只显示一次，由项目负责人存入后端的密钥存储。缺失时请负责人提供或重新签发，接入代码不得代取。撤销后新令牌不能访问旧项目资产。旧令牌默认只有图像权限。
-2. 启用[连接与模型](../multimodal.md#接入厂商)，每类可设置一个默认模型。在「用量」核对[模型价格与项目预算](../billing.md)。厂商凭据只由网关保管。项目后端使用自己的令牌调用网关，负责用户鉴权、资源归属检查、上下文和任务记录。浏览器只和项目后端交换所需内容及音频，不能持有项目令牌、票据或厂商密钥。不要转发任意网关路径、伪造工作台请求头或放开跨域。
+2. 启用[连接与模型](../multimodal.md#接入厂商)，每类可设置一个默认模型。在「用量」查看 [Token 统计](../billing.md)。网关不限制花费，请在厂商侧管理额度。厂商凭据只由网关保管。项目后端使用自己的令牌调用网关，负责用户鉴权、资源归属检查、上下文和任务记录。浏览器只和项目后端交换所需内容及音频，不能持有项目令牌、票据或厂商密钥。不要转发任意网关路径、伪造工作台请求头或放开跨域。
 3. 将 [gateway.ts](../../apps/web/public/gateway.ts) 复制到 **Node.js 24 服务端**，也可在「项目接入 → 统一 TypeScript SDK」下载 [同一文件](http://127.0.0.1:8787/gateway.ts)。无需安装包、数据库或网关源码。下面的 `.mts` 文件和它放在同一目录，用 `node` 直接执行。网关默认根地址是 `http://127.0.0.1:8787`，端口改变时一起调整。不要把 `/v1` 拼进根地址。
 
 正式集成从自己的安全存储取 `token`，一次 `createGateway({ token, baseURL, timeoutMs })` 即可复用。示例为便于单独运行，从标准输入读取一次项目令牌。可在 PowerShell 定义以下函数，令牌不会进入命令行参数或文件。
@@ -22,7 +22,7 @@ Invoke-ProjectExample .\check.mts
 
 ## 只读自检
 
-保存为 `check.mts`。只调用 `GET /health`、`GET /v1/models` 和 `GET /v1/usage`。不上传、不提交、不领票、不连接厂商，不增加调用或费用记录。
+保存为 `check.mts`。只调用 `GET /health`、`GET /v1/models` 和 `GET /v1/usage`。不上传、不提交、不领票、不连接厂商，不增加调用记录。
 
 ```ts
 // check.mts
@@ -50,11 +50,8 @@ try {
       else if (!selected) console.log(kind, '请指定别名', rows.map(m => m.alias));
       else console.log(kind, '可选用', selected.alias);
     }
-    console.log(u.month, u.currency, '上限', u.amount, '已入账', u.cost, '预占', u.held, '可用', u.available);
-    if (u.amount === null) console.log('未设月上限');
-    else if (Number(u.amount) === 0) console.log('预算为零，已暂停');
-    else if (u.uncovered > 0) console.log('有未预占的未知费用，已定价模型需先核账');
-    else if (Number(u.available) <= 0) console.log('无正余额，请核对本次预占');
+    console.log(u.month, '总 Token', u.tokens ?? '未上报', '输入', u.inputTokens ?? '未上报',
+      '输出', u.outputTokens ?? '未上报', '有总量的调用', u.reported, '/', u.calls);
   }
 } catch (e) {
   process.exitCode = 1;
@@ -64,7 +61,7 @@ try {
 }
 ```
 
-健康检查只说明网关和数据库可达。目录只含令牌可见且已启用的模型，空目录无法说明具体哪项配置被隐藏。用量仅含本项目上海时区当月数据，金额为十进制字符串。自检看不到本次价格和最终预占，不能保证预算准入或厂商可用。
+健康检查只说明网关和数据库可达。目录只含令牌可见且已启用的模型，空目录无法说明具体哪项配置被隐藏。用量仅含本项目上海时区当月数据，Token 汇总使用十进制整数字符串，未上报为 `null`。自检无法确认厂商是否可用。旧版 `usage()` 的金额字段已移除，请更新本地 SDK 和读取代码，详见[升级说明](../billing.md#升级说明)。
 
 ## 选模与错误
 
@@ -76,7 +73,6 @@ try {
 | --- | --- |
 | 400、413、422 | 检查参数、大小、模型用途、音色和语速能力 |
 | 401、403 | 检查项目身份、能力授权和请求来源。项目令牌不能进入管理接口 |
-| 402 | 零上限或余额不足为 `BUDGET_EXCEEDED`。正上限下先检查价格 `PRICE_REQUIRED`，再查未预占的未知费用 `COST_UNKNOWN`，最后检查余额。拦截不发往厂商 |
 | 404、410 | 检查本项目任务或素材 ID，410 表示文件缺失 |
 | 409 | 比对幂等键和原请求体，或按错误码核对模型配置变化 |
 | 429、502、网络中断或超时 | 即使 `retryable` 为真也不自动重发。先核实实际结果和账单。只有生图提供幂等恢复 |
@@ -148,7 +144,7 @@ if (job.status === 'succeeded' && job.results.length) {
 
 已有任务号时用 `ai.images.getJob(jobId)` 继续查，轮询中断时从 `GatewayError.jobId` 取。`generate` 和 `submit` 都可传 `{ idempotencyKey }`，未传时 SDK 自动生成。若提交响应丢失，错误会带 `model` 和 `idempotencyKey`。要防进程退出，请像编辑示例一样在提交前持久保存显式别名、完整请求体和键。
 
-**仅在提交结果不明且没有任务号时**，可以在同一项目执行下面独立的 `recover.mts`，参数为原记录文件，例如 `Invoke-ProjectExample .\recover.mts .\原记录.json`。同键同体返回已有任务，只占一笔预算。若上次未受理，这次会真正提交。不能重选默认、重新上传、改用任务返回的补全参数或重跑整个生成示例。同键异体返回 409。主动新建任务才换键。
+**仅在提交结果不明且没有任务号时**，可以在同一项目执行下面独立的 `recover.mts`，参数为原记录文件，例如 `Invoke-ProjectExample .\recover.mts .\原记录.json`。同键同体返回已有任务，只记一次调用。若上次未受理，这次会真正提交。不能重选默认、重新上传、改用任务返回的补全参数或重跑整个生成示例。同键异体返回 409。主动新建任务才换键。
 
 ```ts
 // recover.mts
@@ -192,9 +188,9 @@ await save('voice-' + randomUUID(), speech);
 
 ## 实时语音
 
-`POST /v1/realtime/sessions` 传 `model` 和可选 `voice`，201 返回一次性票据、路径和音频参数。领票不预占。SDK 按[帧协议](../multimodal.md#websocket-帧约定)连接同主机 `/v1/realtime`，按顺序提供 `gateway.v1`、`ticket.<票据>` 两个子协议。不把票据放入 URL，不用长期令牌替代。
+`POST /v1/realtime/sessions` 传 `model` 和可选 `voice`，201 返回一次性票据、路径和音频参数。仅领取票据不计入调用次数。SDK 按[帧协议](../multimodal.md#websocket-帧约定)连接同主机 `/v1/realtime`，按顺序提供 `gateway.v1`、`ticket.<票据>` 两个子协议。不把票据放入 URL，不用长期令牌替代。
 
-选模或 HTTP 领票失败时 `connect` 的 Promise 拒绝。**返回 WebSocket 只代表创建了套接字，必须等到 `ready` 才能发言。** 无效、已用、超过 30 秒的票据握手返回 403，调用方收到连接错误和关闭事件，未必能取得 HTTP 状态。连接时预算不足会收到含预算错误码的 `error`，随后关闭。撤权或配置变化也会断开，不自动重连。
+选模或 HTTP 领票失败时 `connect` 的 Promise 拒绝。**返回 WebSocket 只代表创建了套接字，必须等到 `ready` 才能发言。** 无效、已用、超过 30 秒的票据握手返回 403，调用方收到连接错误和关闭事件，未必能取得 HTTP 状态。撤权或配置变化也会断开，不自动重连。
 
 以下示例发送两段半秒静音演示时序。真实使用时替换成按 `inputRate` 采集的单声道 PCM16 小端字节，无 WAV 头，每帧非空、偶数字节且最多一秒，每轮 0.1–60 秒。按 `outputRate` 顺序播放返回的同格式数据。实际厂商可能不回答静音。`interrupted` 时停止当前播放，`done` 或 `interrupted` 后才可开始下一轮。
 

@@ -8,7 +8,7 @@ import { safe } from '@api/common/sensitive.ts';
 import { send } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { inspect } from '../images/storage.ts';
-import { metered } from '../billing/billing.ts';
+import { metered, reportedTokens } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
 
 export async function chat(owner: string, request: string, raw: unknown) {
@@ -19,11 +19,7 @@ export async function chat(owner: string, request: string, raw: unknown) {
   try {
     return await metered({ owner, request, m, c, source: 'chat' }, async (units) => {
       const { text, usage, reason } = readText(m, await send(plan, c.timeout));
-      Object.assign(units, {
-        input: usage.prompt_tokens,
-        output: usage.completion_tokens,
-        total: usage.total_tokens,
-      });
+      Object.assign(units, reportedTokens(usage));
       requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
       return {
         id: 'chatcmpl-' + randomUUID(),
@@ -92,11 +88,7 @@ export async function assist(request: string, raw: unknown) {
     );
     return await metered({ owner: 'studio', request, m, c, source: 'assistant' }, async (units) => {
       const { text, usage } = readText(m, await send(plan, c.timeout));
-      Object.assign(units, {
-        input: usage.prompt_tokens,
-        output: usage.completion_tokens,
-        total: usage.total_tokens,
-      });
+      Object.assign(units, reportedTokens(usage));
       await safe(text);
       if (!draft) return { text };
       try {

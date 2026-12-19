@@ -30,15 +30,6 @@ export async function observe(ai: Client, options: Partial<Connect> = {}) {
   }
 }
 
-export async function budgetDenied(ai: Client, code: string) {
-  const events = await observe(ai);
-  assert.deepEqual(
-    events.map((e) => e.type),
-    ['error', 'close'],
-  );
-  assert(events[0].type === 'error' && events[0].code === code && events[0].message);
-}
-
 export async function checkTickets(
   base: string,
   ai: Client,

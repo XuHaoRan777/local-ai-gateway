@@ -11,7 +11,7 @@ import {
 } from '../../packages/contracts/catalog.ts';
 import { api, checkResponse, matches } from '../unit/public-contract.ts';
 import { withGuide } from './sdk-guide.ts';
-import { budgetDenied, checkTickets, observe } from './sdk-realtime.ts';
+import { checkTickets, observe } from './sdk-realtime.ts';
 
 const baseURL = 'http://127.0.0.1:18787';
 const mock = 'http://127.0.0.1:19090';
@@ -40,7 +40,6 @@ async function project(scopes: readonly Capability[] = capabilitiesList) {
     ai,
     token: secret as string,
     owner,
-    cap: (amount: string | null) => studio('billing/budget', { owner, amount }, 'PUT'),
     scopes: (scopes: Capability[]) => studio('tokens', { id: owner, scopes }),
   };
 }
@@ -212,10 +211,8 @@ await withGuide(baseURL, async (execute) => {
   assert.match(execute('check', token), /image 请指定别名/);
   await failure(ai.images.submit({ prompt: 'test' }), 'MODEL_REQUIRED');
   await setImage(true);
-  await main.cap('0');
-  assert.match(execute('check', token), /预算为零/);
-  await main.cap(null);
   const ok = execute('check', token);
+  assert.match(ok, /总 Token 未上报/);
   for (const alias of ['illustrator', 'writer', 'narrator', 'radio']) assert(ok.includes(alias));
   assert.deepEqual(await ai.usage(), start);
   assert.deepEqual(await stats(), before);
@@ -227,6 +224,9 @@ await withGuide(baseURL, async (execute) => {
   assert(edit && record);
   const done = await settled();
   assert.equal(done.calls, 6);
+  assert.equal(done.reported, 5);
+  // Two images, two chats, binary speech without usage and two turns in one live session.
+  assert.equal(Number(done.tokens), 2 * 12 + 2 * 120 + 2 * 11);
   assert.equal((await ai.images.getJob(edit)).params.operation, 'edit');
   await setSecond(true);
   const recovered = execute('recover', token, { record });
@@ -285,14 +285,7 @@ assert.equal((await ai.images.generate({ prompt: 'reject' })).status, 'failed');
 assert.equal((await ai.images.generate({ prompt: 'disconnect' })).status, 'needs_review');
 assert.equal(posts, previous + 2);
 
-// Lose a real 202 after it has crossed the budget boundary. Only the caller replays it.
-const price = (alias: string, value: string | null) =>
-  studio(
-    'billing/price',
-    { alias, rate: value === null ? null : { unit: 'request', price: value } },
-    'PUT',
-  );
-await price('illustrator', '0.5');
+// Lose a real 202 after the task is accepted. Only the caller replays it.
 const start = await ai.usage();
 const before = await stats();
 let lostId = '';
@@ -313,20 +306,24 @@ const copies = await Promise.all(
 );
 assert(copies.every((row) => row.jobId === lostId));
 await failure(ai.images.submit({ ...replay, prompt: 'different' }, options), 'CONFLICT', 409);
-const held = await ai.usage();
-assert.equal(held.calls, start.calls + 1);
-assert.equal(held.held, '0.500000000');
+const submitted = await ai.usage();
+assert.equal(submitted.calls, start.calls + 1);
+assert.equal(submitted.active, 1);
+assert.equal(submitted.tokens, start.tokens);
 const short = createGateway({ token, baseURL, timeoutMs: 400 });
 const timeout = await failure(short.images.generate(replay, options), 'TIMEOUT');
 assert.equal(timeout.jobId, lostId);
 assert.equal(timeout.idempotencyKey, lost.idempotencyKey);
 assert.equal(timeout.model, lost.model);
-assert.equal((await settled()).calls, held.calls);
+const completed = await settled();
+assert.equal(completed.calls, submitted.calls);
+assert.equal(completed.reported, start.reported + 1);
+assert.equal(Number(completed.tokens), Number(start.tokens) + 12);
 assert.equal((await ai.images.getJob(lostId)).status, 'succeeded');
 assert.equal((await stats())['/v1/images/generations'], before['/v1/images/generations'] + 1);
 await setImage(true);
 console.log(
-  'PASS image bytes, headers, cross-project 404s, three terminal states, lost 202, 409 and timeout recovery with one hold',
+  'PASS image bytes, headers, cross-project 404s, three terminal states, lost 202, 409 and timeout recovery with one usage record',
 );
 
 const reply = await ai.chat.send({ messages, temperature: 0, max_tokens: 250, stream: false });
@@ -358,44 +355,11 @@ assert.deepEqual(
 );
 console.log('PASS speech MIME, voice/speed errors, text usage and PCM interruption');
 
-const budget = await project();
-const b = budget.ai;
-async function refusedBudget(code: string) {
-  const prior = await stats();
-  const initial = await b.usage();
-  const count = posts;
-  await failure(b.images.submit({ prompt: 'budget' }), code, 402);
-  await failure(b.chat.send({ messages }), code, 402);
-  await failure(b.speech.create({ input: 'budget' }), code, 402);
-  await budgetDenied(b, code);
-  const final = await b.usage();
-  assert.equal(posts, count + 4);
-  assert.equal(final.calls, initial.calls);
-  assert.equal(final.held, initial.held);
-  assert.equal(final.blocked, initial.blocked + 4);
-  assert.deepEqual(await stats(), prior);
-}
-await price('illustrator', null);
-await budget.cap('0');
-await refusedBudget('BUDGET_EXCEEDED');
-await budget.cap('0.1');
-await refusedBudget('PRICE_REQUIRED');
-const prices = async (value: string) => {
-  for (const alias of ['illustrator', 'writer', 'narrator', 'radio']) await price(alias, value);
-};
-await prices('0.5');
-assert.equal((await b.usage()).uncovered, 0);
-await refusedBudget('BUDGET_EXCEEDED');
-await budget.cap(null);
-await price('writer', null);
-await b.chat.send({ messages });
-assert.equal((await b.usage()).uncovered, 1);
-await price('writer', '0.5');
-await budget.cap('10');
-await refusedBudget('COST_UNKNOWN');
-console.log(
-  'PASS four budget conditions across image/chat/speech and realtime, zero vendor requests and no retries',
-);
+const usage = await settled();
+assert.equal(Number(usage.tokens), Number(completed.tokens) + 120 + 8);
+assert.equal(usage.reported, completed.reported + 2);
+assert.equal(usage.calls, completed.calls + 4);
+assert(!('cost' in usage || 'amount' in usage || 'available' in usage));
 
 await checkTickets(baseURL, ai, issued, issuedAt);
 const lifecycle = new EventEmitter();

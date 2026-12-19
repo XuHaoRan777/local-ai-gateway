@@ -127,6 +127,7 @@ const server = http
       b.generationConfig.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName
     )
       return json({
+        usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 6, totalTokenCount: 8 },
         candidates: [
           {
             content: {
@@ -177,7 +178,15 @@ const server = http
               choices: [{ message: { content: text } }],
               usage: raw.includes('no-usage')
                 ? undefined
-                : { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, private: 'hidden' },
+                : raw.includes('split-only')
+                  ? { prompt_tokens: 3, completion_tokens: 4 }
+                  : raw.includes('input-only')
+                    ? { prompt_tokens: 11 }
+                    : raw.includes('output-only')
+                      ? { completion_tokens: 2 }
+                      : raw.includes('zero-usage')
+                        ? { total_tokens: 0 }
+                        : { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, private: 'hidden' },
             },
       );
     }
@@ -276,7 +285,10 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
         delta: qwen ? 'Qwen live OK' : 'OpenAI live OK',
       });
       send({ type: qwen ? 'response.audio.delta' : 'response.output_audio.delta', delta: pcm });
-      send({ type: 'response.done', response: { status: 'completed' } });
+      send({
+        type: 'response.done',
+        response: { status: 'completed', usage: { input_tokens: 4, output_tokens: 7, total_tokens: 11 } },
+      });
     }
   });
 });

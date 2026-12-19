@@ -1,5 +1,3 @@
-import { Editor, type Edit } from '../billing/Editor';
-import type { Report } from '@gateway/contracts/billing';
 import React, { useEffect, useState } from 'react';
 import { Copy, Plus, Plug, Box, KeyRound, Trash2, ChevronRight, FlaskConical } from 'lucide-react';
 import { api } from '../../api/studio';
@@ -20,19 +18,6 @@ export function Settings({
   notify: (s: string) => void;
   tryModel: (m: Model) => void;
 }) {
-  const [fee, editFee] = useState<Edit>();
-  async function configureFee(alias?: string, owner?: string) {
-    try {
-      const report: Report = await api('billing');
-      const price = report.prices.find((p) => p.alias === alias);
-      const budget = report.budgets.find((b) => b.owner === owner);
-      if (price) editFee({ price });
-      else if (budget) editFee({ budget });
-      else notify('配置已变更，请刷新页面');
-    } catch (e: any) {
-      notify(e.message);
-    }
-  }
   const [filter, setFilter] = useState('');
   const [preferred, prefer] = useState('');
   const [tab, setTab] = useState(1),
@@ -157,7 +142,7 @@ export function Settings({
               </button>
               。
             </>,
-            '每个令牌对应一个独立项目，仅可访问自己的任务、图片和用量。签发后可单独设置月预算。',
+            '每个令牌对应一个独立项目，仅可访问自己的任务、图片和用量。',
           ][tab]
         }
       </p>
@@ -246,9 +231,6 @@ export function Settings({
                 {isImage(x) ? '测试生图' : '试用'}
               </button>
             )}
-            {tab !== 0 && (
-              <button onClick={() => configureFee(x.alias, x.id)}>{tab === 1 ? '价格' : '预算'}</button>
-            )}
             {tab !== 2 && (
               <button title="复制非敏感配置" onClick={() => open(x, true)}>
                 <Copy />
@@ -288,16 +270,6 @@ export function Settings({
             图像 TypeScript ↓
           </a>
         </>
-      )}
-      {fee && (
-        <Editor
-          edit={fee}
-          close={() => editFee(undefined)}
-          saved={() => {
-            editFee(undefined);
-            notify('已保存');
-          }}
-        />
       )}
       {secret && (
         <Modal title="令牌仅展示一次" close={() => setSecret('')}>

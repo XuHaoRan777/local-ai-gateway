@@ -34,7 +34,7 @@ export async function imageSetup(raw: unknown, mode: 'preview' | 'create' | 'edi
     await db.query('lock table connections, models in share row exclusive mode');
     if (edit) {
       // The two records can also be edited separately. Compare the original
-      // non-secret settings while locked, before writing either record or prices.
+      // non-secret settings while locked, before writing either record.
       const before = input.previous;
       requireThat(before, '请刷新后重新编辑生图配置', 409, 'CONFLICT');
       const { rows } = await db.query(

@@ -1,27 +1,26 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { labels } from '@gateway/contracts/catalog';
-import type { Report } from '@gateway/contracts/billing';
-import { usage, timestamp, recorded, statusNames, charge, money, idTail } from './format';
-import type { Edit } from './Editor';
+import type { Call, Report } from '@gateway/contracts/billing';
+import { Modal } from '../../components/Modal';
+import { timestamp, tokens, statusNames, idTail } from './format';
 
 type Props = {
   data: Report;
   page: number;
   patch: (v: { id?: string; page?: string }) => void;
-  search: string;
-  find: (s: string) => void;
-  open: (v: Edit) => void;
   empty: React.ReactNode;
 };
-export function CallLog({ data, page, patch, search, find, open, empty }: Props) {
+export function CallLog({ data, page, patch, empty }: Props) {
+  const [search, find] = useState('');
+  const [detail, open] = useState<Call>();
   const t = data.totals;
   const max = Math.max(1, Math.ceil(((t?.calls || 0) + (t?.blocked || 0)) / 25));
   return (
     <>
       <div className="logHead">
         <p>
-          {t.calls} 次调用 · {t.blocked} 次拦截 · 已入账 {recorded(t)}
+          {t.calls} 次调用 · {tokens(t.tokens)} Token
         </p>
         <i />
         <form
@@ -51,8 +50,7 @@ export function CallLog({ data, page, patch, search, find, open, empty }: Props)
                 <th>项目</th>
                 <th>厂商 / 模型</th>
                 <th>状态</th>
-                <th>用量</th>
-                <th>费用</th>
+                <th>总 Token</th>
                 <th />
               </tr>
             </thead>
@@ -78,21 +76,14 @@ export function CallLog({ data, page, patch, search, find, open, empty }: Props)
                     {statusNames[l.status]}
                     <small>{l.code}</small>
                   </td>
-                  <td data-label="用量">{usage(l)}</td>
-                  <td data-label="费用">
-                    {charge(l)}
+                  <td data-label="总 Token">
+                    {tokens(l.units.total)}
                     <small>
-                      {l.reconciled
-                        ? '已核账'
-                        : l.cost == null && l.reserved != null
-                          ? '预占 ' + money(l.reserved)
-                          : l.cost != null && l.reserved != null && Number(l.cost) > Number(l.reserved)
-                            ? '超出预占'
-                            : ''}
+                      输入 {tokens(l.units.input)} · 输出 {tokens(l.units.output)}
                     </small>
                   </td>
                   <td>
-                    <button onClick={() => open({ call: l })}>详情</button>
+                    <button onClick={() => open(l)}>详情</button>
                   </td>
                 </tr>
               ))}
@@ -113,6 +104,40 @@ export function CallLog({ data, page, patch, search, find, open, empty }: Props)
           <ChevronRight />
         </button>
       </div>
+      {detail && (
+        <Modal close={() => open(undefined)} title="调用详情">
+          <dl className="callDetail">
+            {[
+              ['项目', detail.project],
+              ['厂商 / 模型', detail.vendor + ' · ' + detail.alias],
+              ['连接 / 上游', detail.connection + ' · ' + detail.upstream],
+              ['状态', statusNames[detail.status] + (detail.code ? ' · ' + detail.code : '')],
+              [
+                '开始时间',
+                new Date(detail.started).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) +
+                  ' 北京时间',
+              ],
+              [
+                '耗时',
+                detail.ended
+                  ? ((Date.parse(detail.ended) - Date.parse(detail.started)) / 1000).toFixed(2) + ' 秒'
+                  : '进行中',
+              ],
+              ['总 Token', tokens(detail.units.total)],
+              ['输入 Token', tokens(detail.units.input)],
+              ['输出 Token', tokens(detail.units.output)],
+              ['调用 ID', detail.id],
+              ['请求 ID', detail.request],
+              ...(detail.job ? [['任务 ID', detail.job]] : []),
+            ].map(([k, v]) => (
+              <React.Fragment key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </Modal>
+      )}
     </>
   );
 }

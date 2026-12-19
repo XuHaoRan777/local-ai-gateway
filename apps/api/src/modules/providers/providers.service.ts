@@ -52,8 +52,6 @@ export async function writeConnection(
   const old = (await db.query('select * from connections where id=$1 for update', [id])).rows[0];
   requireThat(!c.id || old, '找不到连接', 404);
   if (old) {
-    if (old.cfg.vendor !== c.vendor || old.cfg.base !== c.base)
-      await db.query('delete from prices where alias in (select alias from models where cid=$1)', [id]);
     requireThat(
       !(await db.query("select 1 from jobs where conn->>'id'=$1 and ended is null limit 1", [id]))
         .rowCount,

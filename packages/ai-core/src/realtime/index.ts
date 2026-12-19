@@ -1,6 +1,7 @@
 import type { Connection, Model } from '../../../contracts/index.ts';
 import { specs } from '../../../contracts/catalog.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
+import { readTokenUsage } from '../text/index.ts';
 import { gemVoice, selectVoice } from '../speech/index.ts';
 
 export function livePlan(c: Connection, m: Model, key: string, voiceId?: string) {
@@ -63,7 +64,8 @@ export function events(plan: LivePlan, type: 'start' | 'audio' | 'commit', audio
   return [{ type: 'input_audio_buffer.commit' }, { type: 'response.create' }];
 }
 export type LiveEvent =
-  | { type: 'configure' | 'ready' | 'done' | 'interrupted' }
+  | { type: 'configure' | 'ready' | 'interrupted' }
+  | { type: 'done'; usage: Record<string, number> }
   | { type: 'audio' | 'transcript'; data: string };
 export function incoming(plan: LivePlan, msg: any): LiveEvent[] {
   requireThat(
@@ -82,7 +84,7 @@ export function incoming(plan: LivePlan, msg: any): LiveEvent[] {
       if (a?.data && a.mimeType?.startsWith('audio/pcm')) out.push({ type: 'audio', data: a.data });
     }
     if (s?.outputTranscription?.text) out.push({ type: 'transcript', data: s.outputTranscription.text });
-    if (s?.turnComplete) out.push({ type: 'done' });
+    if (s?.turnComplete) out.push({ type: 'done', usage: readTokenUsage(msg) });
   } else {
     switch (msg.type) {
       case 'session.created':
@@ -106,7 +108,7 @@ export function incoming(plan: LivePlan, msg: any): LiveEvent[] {
           502,
           'LIVE',
         );
-        out.push({ type: 'done' });
+        out.push({ type: 'done', usage: readTokenUsage(msg.response) });
         break;
     }
   }

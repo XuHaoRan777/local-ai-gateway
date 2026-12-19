@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { preset } from '../../packages/contracts/index.ts';
 import type { Protocol } from '../../packages/contracts/catalog.ts';
-import type { Report, Rate } from '../../packages/contracts/billing.ts';
+import type { Report } from '../../packages/contracts/billing.ts';
 
 const base = 'http://127.0.0.1:18787/',
   suffix = randomUUID().slice(0, 8),
@@ -38,9 +39,6 @@ const name = '视觉工坊 ' + suffix;
 const { secret } = await ok('tokens', { name, scopes: ['image', 'text', 'speech', 'realtime'] });
 const owner = (await ok('usage', undefined, secret)).owner;
 const report = (query = '', who = owner): Promise<Report> => ok('billing?owner=' + who + query);
-const put = (path: string, data: unknown) => ok('billing/' + path, data, undefined, 'PUT');
-const price = (alias: string, rate: Rate | null) => put('price', { alias, rate });
-const cap = (amount: string | null) => put('budget', { owner, amount });
 const usage = () => ok('usage', undefined, secret);
 const conn = {
   name: '模拟厂商 ' + suffix,
@@ -91,122 +89,171 @@ const stats = async () =>
   Number(
     ((await (await fetch('http://127.0.0.1:19090/stats')).json()) as any)['/v1/images/generations'] || 0,
   );
-await cap('0.3');
-assert.equal((await gen(privateText)).data.code, 'PRICE_REQUIRED');
-assert.equal(
-  (
-    await call(
-      'billing/price',
-      { alias: image, rate: { unit: 'minute', price: '2' } },
-      undefined,
-      undefined,
-      'PUT',
-    )
-  ).status,
-  400,
-);
-await price(image, { unit: 'image', price: '0.30' });
-const prev = await stats();
-const results = await Promise.all(Array.from({ length: 10 }, (_, i) => gen('slow', 'item' + i)));
-const accepted = results.filter((x) => x.status === 202);
-assert.equal(accepted.length, 1);
-assert.equal(results.filter((x) => x.status === 402).length, 9);
-assert.equal((await usage()).held, '0.300000000');
-const chosen = accepted[0];
-assert.equal((await gen('slow', 'item' + results.indexOf(chosen))).data.jobId, chosen.data.jobId);
-await price(image, { unit: 'image', price: '0.5' });
-const paid = await untilDone();
-assert.equal(paid.cost, '0.300000000');
-assert.equal(paid.calls, 1);
-assert.equal(paid.blocked, 10);
-assert.equal(await stats(), prev + 1);
-const first = (await report('&id=' + chosen.data.jobId)).logs[0];
-assert.equal(first.request, chosen.request);
-assert.deepEqual(first.rate, { unit: 'image', price: '0.30' });
-console.log('PASS 10 concurrent admissions, 1 upstream call, idempotency, rate snapshot and spend');
-await cap('2');
-await price(chat, { unit: 'tokens', input: '2', output: '8', ceiling: 1000 });
-assert.equal((await text()).status, 200);
-assert.equal((await usage()).cost, '0.300360000');
-assert.equal((await text('no-usage')).status, 200);
-assert.equal((await usage()).held, '0.008000000');
-const unknown = (await report('&status=pending')).logs[0];
-assert.equal(unknown.cost, null);
-await put('cost', { id: unknown.id, previous: null, amount: '0.0005' });
-assert.equal(
-  (
-    await call(
-      'billing/cost',
-      { id: unknown.id, previous: null, amount: '0' },
-      undefined,
-      undefined,
-      'PUT',
-    )
-  ).status,
-  409,
-);
-assert.equal((await ok('billing/adjustments?id=' + unknown.id)).length, 1);
-assert.equal(Number((await usage()).held), 0);
-await price(voice, { unit: 'characters', price: '1' });
-await ok('audio/speech', { model: voice, input: '春🌱' }, secret);
-assert.equal((await usage()).cost, '0.301060000');
-await ok('assist', { alias: chat, mode: '测试', text: privateText });
-const helper = (await report('&alias=' + chat, 'studio')).logs[0];
-assert.equal(helper.cost, '0.000360000');
-assert.equal(helper.source, 'assistant');
-await price(live, { unit: 'minute', price: '0.2' });
-async function connect() {
-  const { ticket } = await ok('realtime/sessions', { model: live }, secret);
-  const socket = new WebSocket('ws://127.0.0.1:18787/v1/realtime', ['gateway.v1', 'ticket.' + ticket]);
-  const [msg] = await once(socket, 'message');
-  return { socket, msg: JSON.parse(msg.toString()) };
+// Simulate an upgrade with a zero budget and a price left behind in this run's QA database.
+const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
+assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
+assert.match(owner, /^[0-9a-f-]{36}$/);
+assert.match(image, /^illustration-[0-9a-f]{8}$/);
+const sql = (input: string) =>
+  execFileSync(
+    'docker',
+    [
+      'compose',
+      '-p',
+      qa,
+      '-f',
+      'tests/compose.yaml',
+      'exec',
+      '-T',
+      'db',
+      'psql',
+      '-XAtq',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'studio_qa',
+      '-d',
+      'studio_qa',
+    ],
+    { input, encoding: 'utf8' },
+  ).trim();
+sql(`insert into budgets(owner,amount) values('${owner}',0);
+     insert into prices(alias,rate) values('${image}','{"unit":"image","price":"0.30"}');`);
+
+const initial = await usage();
+assert.equal(initial.calls, 0);
+assert.equal(initial.tokens, null);
+assert.equal(initial.reported, 0);
+for (const path of ['price', 'budget', 'cost']) {
+  assert.equal((await call('billing/' + path, {}, undefined, undefined, 'PUT')).status, 404);
 }
-const denied = await connect();
-assert.equal(denied.msg.code, 'BUDGET_EXCEEDED');
-await cap('3');
-const liveCall = await connect();
-assert.equal(liveCall.msg.type, 'ready');
-assert.equal((await usage()).held, '2.000000000');
-await wait(130);
-liveCall.socket.close();
-const after = await untilDone();
-assert(Number(after.cost) > 0.30106);
-assert.equal(Number(after.held), 0);
-console.log('PASS tokens, missing usage, audited reconciliation, speech, assistant and realtime budget');
-const group = await report('&group=model');
-assert.equal(group.groups.length, 4);
-assert.equal(group.totals.tokens, '132');
-assert.equal(group.totals.images, '1');
-assert.equal(group.totals.characters, '2');
-assert(Number(group.totals.ms) > 0);
-assert.equal((await report('&group=project')).groups[0].key, owner);
-assert.equal((await report('&vendor=OpenAI')).groups[0].cost, group.totals.cost);
-assert.equal((await report('&month=2000-01')).totals.calls, 0);
-for (const word of [privateText, secret, key, 'hidden']) assert(!JSON.stringify(group).includes(word));
+assert.equal((await call('billing/adjustments?id=' + randomUUID())).status, 404);
 assert.equal((await call('billing', undefined, secret)).status, 404);
 assert.equal(
   (await call('billing/budget', { owner, amount: null }, secret, undefined, 'PUT')).status,
   404,
 );
-await cap('0');
-assert.equal((await text()).status, 402);
-await cap(null);
-await price(chat, null);
-await text();
-await price(chat, { unit: 'request', price: '0' });
-await cap('3');
-assert.equal((await text()).data.code, 'COST_UNKNOWN');
-const uncovered = (await report('&status=pending')).logs[0];
-await put('cost', { id: uncovered.id, previous: null, amount: '0' });
-assert.equal((await text()).status, 200);
+
+const prev = await stats();
+const results = await Promise.all(Array.from({ length: 10 }, () => gen('slow', 'same')));
+assert(results.every((x) => x.status === 202 && x.data.jobId === results[0].data.jobId));
+assert.equal((await usage()).active, 1);
+const first = await untilDone();
+assert.equal(first.calls, 1);
+assert.equal(first.success, 1);
+assert.equal(first.tokens, '12');
+assert.equal(first.inputTokens, '0');
+assert.equal(first.outputTokens, null);
+assert.equal(first.reported, 1);
+assert.equal(await stats(), prev + 1);
+const imageLog = (await report('&id=' + results[0].data.jobId)).logs[0];
+assert(results.some((x) => x.request === imageLog.request));
+assert.deepEqual(imageLog.units, { input: 0, total: 12 });
+console.log('PASS legacy budget ignored, concurrent image replay counted once');
+
+for (const content of [
+  privateText,
+  'no-usage',
+  'split-only',
+  'input-only',
+  'output-only',
+  'zero-usage',
+]) {
+  const res = await text(content);
+  assert.equal(res.status, 200);
+  const row = (await report('&id=' + res.request)).logs[0];
+  if (content === 'split-only') assert.equal(row.units.total, 7);
+  if (content === 'zero-usage') assert.equal(row.units.total, 0);
+  if (content.endsWith('-only') && content !== 'split-only') assert.equal(row.units.total, undefined);
+}
+const afterText = await usage();
+assert.equal(afterText.tokens, '139');
+assert.equal(afterText.inputTokens, '114');
+assert.equal(afterText.outputTokens, '26');
+assert.equal(afterText.reported, 4);
+await ok('audio/speech', { model: voice, input: '春🌱' }, secret);
+await ok('assist', { alias: chat, text: privateText, mode: '优化提示词' });
+const helper = (await report('&alias=' + chat, 'studio')).logs[0];
+assert.equal(helper.source, 'assistant');
+assert.equal(helper.units.total, 120);
+const beforeTicket = await usage();
+const { ticket } = await ok('realtime/sessions', { model: live }, secret);
+assert.deepEqual(await usage(), beforeTicket);
+const socket = new WebSocket('ws://127.0.0.1:18787/v1/realtime', ['gateway.v1', 'ticket.' + ticket]);
+const [msg] = await once(socket, 'message');
+assert.equal(JSON.parse(msg.toString()).type, 'ready');
+socket.close();
+const after = await untilDone();
+assert.equal(after.tokens, '139');
+assert.equal(after.reported, 4);
+assert.equal(after.calls, 9);
+assert.equal(after.success, 9);
+assert.equal(after.blocked, 0);
+console.log('PASS all four modalities, helper isolation, zero, missing and per-call fallback');
+
+const group = await report('&group=model');
+assert.equal(group.groups.length, 4);
+assert.equal(group.totals.tokens, after.tokens);
+assert.equal(group.groups[0].key, chat);
+assert.equal(group.groups[0].tokens, '127');
+assert.equal(group.groups[1].tokens, '12');
+for (const alias of [voice, live]) {
+  assert.equal(group.groups.find((x) => x.key === alias)?.tokens, null);
+  assert.deepEqual(group.logs.find((x) => x.alias === alias)?.units, {});
+}
+assert.equal((await report('&group=project')).groups[0].label, name);
+assert.equal((await report('&group=vendor')).groups[0].tokens, after.tokens);
+assert.equal((await report('&month=2000-01')).totals.tokens, null);
+for (const word of [
+  privateText,
+  secret,
+  key,
+  'hidden',
+  '"cost"',
+  '"rate"',
+  '"held"',
+  '"reserved"',
+  '"amount"',
+  '"currency"',
+  '"original"',
+  '"available"',
+  '"budgets"',
+  '"prices"',
+  '"reconciled"',
+]) {
+  assert(!JSON.stringify([group, after]).includes(word));
+}
+assert.equal(
+  sql(`select count(*) from calls where owner='${owner}' and
+  (cost is not null or rate is not null or reserved is not null or original is not null)`),
+  '0',
+);
+assert.equal(sql(`select count(*) from budgets where owner='${owner}' and amount=0`), '1');
+assert.equal(sql(`select count(*) from prices where alias='${image}'`), '1');
+// A previous month's reconciled charge remains in storage, while reports show only its tokens.
+const legacyId = randomUUID();
+sql(`insert into calls (id,request,owner,project,vendor,connection,alias,upstream,kind,source,
+       started,month,ended,status,units,rate,reserved,original,cost,reconciled)
+     values ('${legacyId}',gen_random_uuid(),'${owner}','legacy','vendor','conn','${image}',
+       'fixture','image','image','2001-01-13','2001-01','2001-01-13','succeeded',
+       '{"total":31,"images":1,"requested":1}','{"unit":"image","price":"0.30"}',0.3,0.3,0.2,now());
+     insert into adjustments(call_id,previous,amount) values('${legacyId}',0.3,0.2);`);
+const past = await report('&month=2001-01');
+assert.equal(past.totals.tokens, '31');
+assert.deepEqual(past.logs[0].units, { total: 31 });
+for (const key of ['cost', 'rate', 'reserved', 'original', 'reconciled', 'adjustments'])
+  assert(!(key in past.logs[0]));
+assert.equal(
+  sql(`select count(*) from calls c join adjustments a on a.call_id=c.id
+       where c.id='${legacyId}' and c.cost=0.2 and a.amount=0.2 and a.previous=0.3`),
+  '1',
+);
 await gen('disconnect');
-assert.equal((await untilDone()).held, '0.500000000');
+await untilDone();
 await gen('reject');
-assert.equal((await untilDone()).held, '0.500000000');
-await ok('models', { ...model, upstream: 'new' }, undefined, 'PUT');
-assert.equal((await gen(privateText)).data.code, 'PRICE_REQUIRED');
+const failed = await untilDone();
+assert.equal(failed.failed, 2);
+assert.equal(failed.tokens, after.tokens);
 await ok('tokens/' + owner, undefined, undefined, 'DELETE');
 assert.equal((await report('&group=project')).groups[0].label, name);
-console.log(
-  'PASS three dimensions, scoped reads, invalidation, private data exclusion, unknown vs free and retained history',
-);
+console.log('PASS usage filters and groups, metadata privacy, disabled price APIs and retained history');
