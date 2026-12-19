@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { isImage, model } from '@gateway/contracts';
+import { connection, isImage, model } from '@gateway/contracts';
 import { requireThat } from '@gateway/ai-core';
 import { transaction } from '@api/database/db.ts';
 import { parseConnection, writeConnection } from '../providers/providers.service.ts';
 import { preview, writeModel } from './models.service.ts';
 
-const setup = z.strictObject({ connection: z.unknown(), model: z.record(z.string(), z.unknown()) });
+const setup = z.strictObject({
+  connection: z.unknown(),
+  model: z.record(z.string(), z.unknown()),
+  previous: z.strictObject({ connection, model }).optional(),
+});
 
 // A single editor owns one connection and one image model. Shared credentials
 // must still be edited explicitly on the connection page.
@@ -29,16 +33,21 @@ export async function imageSetup(raw: unknown, mode: 'preview' | 'create' | 'edi
     // Lock in a consistent order before checking for other references.
     await db.query('lock table connections, models in share row exclusive mode');
     if (edit) {
-      // A connection can be renamed separately. A stale model form must not rename it back.
+      // The two records can also be edited separately. Compare the original
+      // non-secret settings while locked, before writing either record or prices.
+      const before = input.previous;
+      requireThat(before, '请刷新后重新编辑生图配置', 409, 'CONFLICT');
       const { rows } = await db.query(
-        "select m.alias,m.cfg,c.cfg->>'name' as name from models m join connections c on c.id=m.cid where m.cid=$1",
-        [c.id],
+        `select m.alias, c.cfg=$2::jsonb and m.cfg=$3::jsonb as unchanged
+           from models m join connections c on c.id=m.cid where m.cid=$1`,
+        [c.id, before.connection, before.model],
       );
       requireThat(
         rows.length === 1 &&
           rows[0].alias === m.alias &&
-          isImage(rows[0].cfg) &&
-          rows[0].name === c.name,
+          rows[0].unchanged &&
+          isImage(before.model) &&
+          before.connection.name === c.name,
         '连接或模型已变更，请刷新后重新编辑',
         409,
         'CONFLICT',

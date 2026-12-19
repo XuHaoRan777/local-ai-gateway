@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, ClipboardPaste, Eye, FileJson, SlidersHorizontal } from 'lucide-react';
-import type { Connection, Model } from '@gateway/contracts';
+import { connection, type Connection, type Model } from '@gateway/contracts';
 import type { Protocol } from '@gateway/contracts/catalog';
 import { api } from '../../api/studio';
 import { Modal } from '../../components/Modal';
@@ -96,7 +96,14 @@ export function ImageSetupDialog({ existing, editSeparately, first, close, saved
         !confirm('变更地址、协议或模型 ID 会清除原定价，需重新配置。继续保存？')
       )
         return;
-      await api('image-models', { model: m, connection: { ...c, key } }, editing ? 'PUT' : 'POST');
+      const previous = editing
+        ? { connection: connection.strip().parse(existing.connection), model: existing.model }
+        : undefined;
+      await api(
+        'image-models',
+        { model: m, connection: { ...c, key }, previous },
+        editing ? 'PUT' : 'POST',
+      );
       await saved();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : '无法保存配置');

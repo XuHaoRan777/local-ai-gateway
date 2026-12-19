@@ -106,8 +106,10 @@ export function startImage(protocol: Protocol = 'OpenAI') {
 
 export function editImage(c: Connection, m: Model) {
   const t = structuredClone(m.template);
-  if (c.auth === 'bearer') t.headers.Authorization = 'Bearer {{apiKey}}';
-  if (c.auth.startsWith('x-')) t.headers[c.auth] = '{{apiKey}}';
+  // Model headers take precedence over a connection's default, including case variants.
+  const header = c.auth === 'bearer' ? 'Authorization' : c.auth.startsWith('x-') ? c.auth : '';
+  if (header && !Object.keys(t.headers).some((k) => k.toLowerCase() === header.toLowerCase()))
+    t.headers[header] = c.auth === 'bearer' ? 'Bearer {{apiKey}}' : '{{apiKey}}';
   return {
     ...makeDraft(m.protocol, c.base + t.route, m.upstream, t),
     name: m.name,

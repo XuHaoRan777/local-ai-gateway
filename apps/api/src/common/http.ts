@@ -102,7 +102,9 @@ async function transfer(raw: string, timeout: number, req?: RequestPlan, head = 
           return;
         }
         if (code < 200 || code >= 300) {
-          void providerFailure(res, code).then(reject, fail);
+          // Adopt the rejection now. An abort during the optional diagnostic read
+          // must not replace an already received status with a transport failure.
+          resolve(providerFailure(res, code));
           return;
         }
         res.on('error', fail);

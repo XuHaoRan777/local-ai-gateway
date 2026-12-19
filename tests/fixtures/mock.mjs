@@ -78,6 +78,15 @@ const server = http
         res.statusCode = 422;
         return json({ error: { message: 'invalid parameters' } });
       }
+      if (b.prompt === 'delayed-auth') {
+        // Send the status before the 1 s client deadline, but leave less than
+        // the diagnostic read timeout for the unfinished response body.
+        await new Promise((r) => setTimeout(r, 150));
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.write('{"error":{"message":"should-not-escape');
+        await new Promise((r) => setTimeout(r, 1400));
+        return res.end('"}}');
+      }
       if (b.prompt === 'no-channel' || b.prompt === 'bad-auth') {
         res.statusCode = b.prompt === 'no-channel' ? 503 : 401;
         // No part of an arbitrary upstream error may cross into the job or ledger.

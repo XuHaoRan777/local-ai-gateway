@@ -33,7 +33,7 @@ function category(code: number, body: string) {
   return '厂商拒绝了请求，请检查接口文档和调用记录';
 }
 
-export async function providerFailure(res: IncomingMessage, code: number) {
+export async function providerFailure(res: IncomingMessage, code: number): Promise<never> {
   const chunks: Buffer[] = [];
   const timeout = setTimeout(() => res.destroy(), 1000);
   let remaining = 8192;
@@ -49,7 +49,7 @@ export async function providerFailure(res: IncomingMessage, code: number) {
     clearTimeout(timeout);
     res.destroy();
   }
-  return new Fault(
+  throw new Fault(
     '上游 HTTP ' + code + ' · ' + category(code, Buffer.concat(chunks).toString()),
     502,
     code >= 500 || code === 408 ? 'TRANSPORT' : 'REJECTED',

@@ -38,6 +38,30 @@ test('表单编辑和自定义认证头往返不引入第二个认证头或重�
   }
 });
 
+test('原生模板覆盖同名认证头时，合并编辑保留实际前缀和请求头大小写', () => {
+  const config = buildImageConfig(importImageConfig(JSON.stringify(previousImageConfig)));
+  const id = randomUUID();
+  for (const [auth, header] of [
+    ['bearer', 'Authorization'],
+    ['bearer', 'authorization'],
+    ['x-api-key', 'X-Api-Key'],
+    ['x-goog-api-key', 'x-goog-api-key'],
+  ]) {
+    const c = connection.parse({ ...config.connection, auth, id });
+    const m = model.parse({ ...config.model, connection: id });
+    m.template.headers = { [header]: 'Token {{apiKey}}' };
+    const saved = buildImageConfig(editImage(c, m), c);
+    const next = model.parse({ ...saved.model, connection: id });
+    const req = plan(
+      saved.connection,
+      next,
+      'sample',
+      normalize(next, { model: next.alias, prompt: 'text' }),
+    );
+    assert.deepEqual(req.headers, { [header]: 'Token sample' });
+  }
+});
+
 test('厂商和模型可分别改名，原连接的预设及并发设置不受影响', () => {
   const config = buildImageConfig(importImageConfig(JSON.stringify(previousImageConfig)));
   const id = randomUUID();

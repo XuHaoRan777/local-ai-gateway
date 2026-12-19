@@ -199,14 +199,42 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   assert.equal(head.status, 405);
   await call('connect', { id, alias: draft.alias }, undefined, undefined, 404);
   assert.deepEqual(await stats(), prev);
-  const changed = { ...payload, connection: { ...payload.connection, id: created.id } };
+  const original = { ...payload.connection, id: created.id };
+  const originalModel = { ...payload.model, connection: created.id };
+  const changed = {
+    ...payload,
+    connection: original,
+    previous: { connection: original, model: originalModel },
+  };
+  await call(url, { ...payload, connection: original }, undefined, undefined, 409, 'PUT');
   await call(url, changed, undefined, undefined, 200, 'PUT');
   const renamed = { ...changed.connection, name: '独立厂商 ' + suffix };
   await call('connections', renamed);
   await call(url, changed, undefined, undefined, 409, 'PUT');
   changed.connection = renamed;
+  changed.previous.connection = renamed;
   await call(url + '/preview', changed);
   await call(url, changed, undefined, undefined, 200, 'PUT');
+  const stale = { ...changed, model: { ...changed.model, name: '未保存的模型名称' } };
+  for (const patch of [{ enabled: false }, { parallel: 5 }, { auth: 'x-api-key' }]) {
+    await call('connections', { ...renamed, ...patch });
+    await call(url, stale, undefined, undefined, 409, 'PUT');
+    const settings = await call('settings');
+    const saved = settings.connections.find((c: { id: string }) => c.id === created.id);
+    assert.deepEqual(saved, { ...renamed, ...patch, mask: '••••••••' });
+    assert.equal(
+      settings.models.find((m: { alias: string }) => m.alias === draft.alias).name,
+      originalModel.name,
+    );
+  }
+  await call('connections', renamed);
+  await call('models', { ...originalModel, enabled: false }, undefined, undefined, 200, 'PUT');
+  await call(url, stale, undefined, undefined, 409, 'PUT');
+  assert.equal(
+    (await call('settings')).models.find((m: { alias: string }) => m.alias === draft.alias).enabled,
+    false,
+  );
+  await call('models', originalModel, undefined, undefined, 200, 'PUT');
   await call(
     url,
     { ...changed, connection: { ...changed.connection, base: cfg.base + '/different' } },
@@ -230,11 +258,16 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   assert.match(auth.error, /401.*认证失败/);
   assert.match(channel.error, /503.*无可用渠道/);
   assert(!JSON.stringify([auth, channel]).includes('should-not-escape'));
-  assert.equal((await stats())['/v1/images/generations'], (prev['/v1/images/generations'] || 0) + 3);
+  await call('connections', { ...renamed, timeout: 1 });
+  const delayed = await createdJob('delayed-auth', 'failed');
+  assert.match(delayed.error, /401.*认证失败/);
+  assert(!delayed.error.includes('should-not-escape'));
+  await call('connections', renamed);
+  assert.equal((await stats())['/v1/images/generations'], (prev['/v1/images/generations'] || 0) + 4);
   await call('models', { ...def, alias: 'other-' + suffix, connection: created.id });
   await call(url, changed, undefined, undefined, 409, 'PUT');
   console.log(
-    'PASS legacy image wire request, atomic rollback, shared connection protection and filtered 401/503',
+    'PASS legacy image wire request, atomic rollback, shared and stale edit protection, filtered 401/503 and delayed 401',
   );
 }
 const j = await poll((await gen('multi', { count: 2 })).jobId);
