@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { createGateway, gateway, GatewayError } from '../../apps/web/public/gateway.ts';
 import { capabilitiesList } from '../../packages/contracts/catalog.ts';
 
-const token = randomUUID();
-const ai = createGateway({ token });
+const sensitive = randomUUID();
+const ai = createGateway();
 const calls = {
   image: (model?: string) => ai.images.submit({ model, prompt: 'test' }),
   text: (model?: string) => ai.chat.send({ model, messages: [{ role: 'user', content: 'test' }] }),
@@ -14,9 +14,8 @@ const calls = {
     ai.realtime.connect({ model, onAudio: () => assert.fail(), onEvent: () => assert.fail() }),
 };
 
-test('a token is required locally and never forwarded to a non-local service', () => {
-  assert.throws(() => createGateway({ token: ' ' }), { code: 'UNAUTHORIZED' });
-  assert.throws(() => createGateway({ token, baseURL: 'http://localhost@example.invalid' }), {
+test('the local client rejects non-local services', () => {
+  assert.throws(() => createGateway({ baseURL: 'http://localhost@example.invalid' }), {
     code: 'INVALID',
   });
 });
@@ -29,7 +28,7 @@ test('legacy text and speech keep native fetch timeouts, only createGateway adds
       return new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
     return Response.json({ choices: [{ message: { content: 'hello' } }] });
   });
-  const legacy = gateway(token);
+  const legacy = gateway();
   assert.equal(await legacy.text('writer', 'hi'), 'hello');
   assert.equal((await legacy.speech('voice', 'hi')).mime, 'audio/mpeg');
   assert.deepEqual(signals.slice(), [undefined, undefined]);
@@ -72,7 +71,7 @@ test('malformed catalog or job responses keep request and recovery context', asy
 test('a missing job ID and a timed-out POST retain the chosen alias and key without retries', async (t) => {
   const model = 'illustrator',
     idempotencyKey = randomUUID();
-  const client = createGateway({ token, timeoutMs: 50 });
+  const client = createGateway({ timeoutMs: 50 });
   let posts = 0;
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     if (++posts === 1) return Response.json(null, { status: 202 });
@@ -104,7 +103,7 @@ for (const kind of capabilitiesList) {
         assert.equal(init.redirect, 'error');
         const headers = new Headers(init.headers);
         assert(!headers.has('X-Studio') && !headers.has('Sec-Fetch-Site'));
-        assert(headers.get('Authorization') === 'Bearer ' + token);
+        assert(!headers.has('Authorization'));
         assert(url.startsWith('http://127.0.0.1:8787/v1/'));
         if (url.endsWith('/models')) {
           seen.push('models');
@@ -171,12 +170,12 @@ test('network failures discard transport details, preserving the original submis
       posts++;
       if (posts > 1) return Response.json({ jobId });
     } else assert(!new Headers(init.headers).has('idempotency-key'));
-    throw new Error('connection lost ' + token);
+    throw new Error('connection lost ' + sensitive);
   });
   for (const id of [undefined, jobId]) {
     await assert.rejects(ai.images.generate({ prompt: 'test' }), (e: GatewayError) => {
       assert(e instanceof GatewayError && e.code === 'NETWORK' && e.model === model);
-      assert(![e.message, e.stack, JSON.stringify(e)].join().includes(token));
+      assert(![e.message, e.stack, JSON.stringify(e)].join().includes(sensitive));
       assert.equal(e.jobId, id);
       assert(e.idempotencyKey && e.idempotencyKey === keys.at(-1));
       return true;

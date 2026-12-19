@@ -15,14 +15,12 @@ import { q, one, transaction, decrypt } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target } from '@api/common/http.ts';
 
-export async function listModels(scopes: readonly Capability[], admin: boolean) {
+export async function listModels(admin: boolean) {
   const models = (
     await q(
       "select m.cfg from models m join connections c on c.id=m.cid where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean order by m.alias",
     )
-  )
-    .map((x) => x.cfg)
-    .filter((m) => scopes.includes(kindOf(m)));
+  ).map((x) => x.cfg);
   const catalog = models.map(describe);
   return {
     catalog,

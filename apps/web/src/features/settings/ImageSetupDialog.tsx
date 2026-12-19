@@ -158,7 +158,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     );
   }
   return (
-    <Modal wide title={editing ? '编辑生图模型' : '新增生图模型'} close={close}>
+    <Modal wide title={editing ? '编辑图像模型' : '新增图像模型'} close={close}>
       <div className="imageSetup">
         <div className="setupTabs">
           {[SlidersHorizontal, FileJson, ClipboardPaste, ...(!editing ? [Sparkles] : [])].map(

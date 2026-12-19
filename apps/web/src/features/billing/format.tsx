@@ -15,6 +15,5 @@ export const timestamp = (s: string) =>
     minute: '2-digit',
     second: '2-digit',
   });
-export const idTail = (s: string) => (s === 'studio' ? '本机' : s.slice(0, 8));
 export const tokens = (value?: string | number | null) =>
   value == null ? '—' : BigInt(value).toLocaleString('zh-CN');

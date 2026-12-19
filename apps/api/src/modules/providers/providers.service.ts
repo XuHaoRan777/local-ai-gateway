@@ -16,7 +16,6 @@ export async function settings() {
       ...model,
       endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },
     })),
-    tokens: await q('select id,name,enabled,created,scopes from tokens order by created desc'),
   };
 }
 export async function parseConnection(raw: unknown) {

@@ -1,10 +1,9 @@
 import { Controller, Post, Req, Res, HttpCode } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
-import { Requires, type GatewayRequest } from '@api/common/access.guard.ts';
+import type { GatewayRequest } from '@api/common/access.guard.ts';
 import { speech } from './speech.service.ts';
 
 @Controller(['studio', 'v1'])
-@Requires('speech')
 export class SpeechController {
   @Post('audio/speech')
   @HttpCode(200)

@@ -20,20 +20,16 @@ const base = 'http://127.0.0.1:18787/',
 async function call(
   path: string,
   body?: any,
-  token?: string,
+  space: 'studio' | 'v1' = 'studio',
   idem?: string,
   status?: number,
   method = body ? 'POST' : 'GET',
 ) {
   const multi = body instanceof FormData;
-  const response = await fetch(base + (token === undefined ? 'studio/' : 'v1/') + path, {
+  const response = await fetch(base + space + '/' + path, {
     method,
     headers: {
-      ...(token === undefined
-        ? { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' }
-        : token
-          ? { Authorization: 'Bearer ' + token }
-          : {}),
+      ...(space === 'studio' ? { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' } : {}),
       ...(body && !multi ? { 'Content-Type': 'application/json' } : {}),
       ...(idem ? { 'Idempotency-Key': idem } : {}),
     },
@@ -127,29 +123,13 @@ const asyncModel = {
   },
 };
 await call('models', setup(asyncModel));
-const a = await call('tokens', { name: 'A' }),
-  b = await call('tokens', { name: 'B' });
 const settings = await call('settings');
 assert(!('connections' in settings));
-assert(!JSON.stringify(settings).includes(key) && !JSON.stringify(settings).includes(a.secret));
-assert(!JSON.stringify(await call('models', undefined, a.secret)).includes('headers'));
-await call('models', undefined, '', undefined, 401);
-assert.equal(
-  (
-    await fetch(base + 'studio/settings', {
-      headers: { Authorization: 'Bearer ' + a.secret, 'X-Studio': '1' },
-    })
-  ).status,
-  403,
-);
-assert.equal(
-  (await fetch(base + 'studio/settings', { headers: { Origin: 'http://other', 'X-Studio': '1' } }))
-    .status,
-  403,
-);
+assert(!JSON.stringify(settings).includes(key) && !('tokens' in settings));
+assert(!JSON.stringify(await call('models', undefined, 'v1')).includes('headers'));
 const form = new FormData();
 form.append('file', await (await fetch(mock + 'image')).blob(), 'a.png');
-const { assetId } = await call('assets', form, a.secret, undefined, 201);
+const { assetId } = await call('assets', form, 'v1', undefined, 201);
 const stats = async () => (await (await fetch(mock + 'stats')).json()) as any;
 const before = (await stats())['/v1/images/edits'] || 0;
 const request = {
@@ -158,27 +138,27 @@ const request = {
   referenceAssetIds: [assetId, assetId],
   operation: 'edit',
 };
-const create = (data: any, token?: string, idem?: string) =>
-  call('images/generations', data, token, idem, 202);
-const jobs = await Promise.all(Array.from({ length: 10 }, () => create(request, a.secret, 'one')));
+const create = (data: any, space: 'studio' | 'v1' = 'studio', idem?: string) =>
+  call('images/generations', data, space, idem, 202);
+const jobs = await Promise.all(Array.from({ length: 10 }, () => create(request, 'v1', 'one')));
 assert.equal(new Set(jobs.map((x) => x.jobId)).size, 1);
-await call('images/generations', { ...request, prompt: 'other' }, a.secret, 'one', 409);
-await call('images/generations', request, b.secret, 'two', 404);
-await call('images/generations', { ...request, url: 'http://mock' }, a.secret, undefined, 400);
-await call('jobs/' + jobs[0].jobId, undefined, b.secret, undefined, 404);
-await call('assets/' + assetId + '/content', undefined, b.secret, undefined, 404);
-async function poll(id: string, token?: string, status = 'succeeded') {
+await call('images/generations', { ...request, prompt: 'other' }, 'v1', 'one', 409);
+await call('images/generations', request, 'studio', 'two', 404);
+await call('images/generations', { ...request, url: 'http://mock' }, 'v1', undefined, 400);
+await call('jobs/' + jobs[0].jobId, undefined, 'studio', undefined, 404);
+await call('assets/' + assetId + '/content', undefined, 'studio', undefined, 404);
+async function poll(id: string, space: 'studio' | 'v1' = 'studio', status = 'succeeded') {
   for (let i = 0; i < 120; i++) {
-    const job = await call('jobs/' + id, undefined, token);
+    const job = await call('jobs/' + id, undefined, space);
     if (job.status === status) return job;
     if (job.status === 'failed' || job.status === 'needs_review') throw new Error(job.error);
     await wait(250);
   }
   throw new Error('timeout ' + status);
 }
-const edit = await poll(jobs[0].jobId, a.secret);
+const edit = await poll(jobs[0].jobId, 'v1');
 assert.equal((await stats())['/v1/images/edits'], before + 1);
-assert((await call('assets/' + edit.results[0] + '/content', undefined, a.secret)).byteLength > 16);
+assert((await call('assets/' + edit.results[0] + '/content', undefined, 'v1')).byteLength > 16);
 console.log('PASS external multipart, isolation, idempotency, download');
 const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, ...extra });
 {
@@ -342,9 +322,14 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
     'PASS no orphan credentials on conflict, anonymous edit sends no stored key, site change requires explicit replacement',
   );
 }
-const j = await poll((await gen('multi', { count: 2 })).jobId);
+// The API already used this key. The workspace must get its own independent task.
+const j = await poll((await create({ model: def.alias, prompt: 'multi', count: 2 }, 'studio', 'one')).jobId);
+assert.notEqual(j.jobId, edit.jobId);
 assert.equal(j.results.length, 2);
 assert.equal(j.usage.input, 0);
+await call('jobs/' + j.jobId, undefined, 'v1', undefined, 404);
+await call('assets/' + j.results[0] + '/content', undefined, 'v1', undefined, 404);
+await call('images/generations', { ...request, referenceAssetIds: [j.results[0]] }, 'v1', undefined, 404);
 const ref = await gen('reuse', { referenceAssetIds: [j.results[0]] });
 assert.equal(
   (await call('assets/' + j.results[0], undefined, undefined, undefined, 200, 'DELETE')).retained,
@@ -380,11 +365,6 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   await call('assist', { alias, text: key, mode: '配置草稿' }, undefined, undefined, 400);
 }
 console.log('PASS multi, partial, reuse, failure, disconnect, Gemini, text, vision and config');
-const token = settings.tokens.find((x: any) => x.name === 'A');
-await call('tokens', { id: token.id, enabled: false });
-await call('models', undefined, a.secret, undefined, 401);
-await call('tokens/' + token.id, undefined, undefined, undefined, 200, 'DELETE');
-await call('models', undefined, a.secret, undefined, 401);
 await update(def.alias, { timeout: 1 });
 await poll((await gen('slow')).jobId, undefined, 'needs_review');
 await update(def.alias, { timeout: cfg.timeout });
@@ -427,4 +407,4 @@ for (const [job, status] of [
   assert.equal(report.logs[0].status, status);
 }
 assert((await call('assets/' + j.results[0] + '/content')).byteLength);
-console.log('PASS revocation, timeout, interrupted submission, queued and polling recovery, decryption');
+console.log('PASS timeout, interrupted submission, queued and polling recovery, decryption');

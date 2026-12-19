@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { labels } from '@gateway/contracts/catalog';
 import type { Call, Report } from '@gateway/contracts/billing';
 import { Modal } from '../../components/Modal';
-import { timestamp, tokens, statusNames, idTail } from './format';
+import { timestamp, tokens, statusNames } from './format';
 
 type Props = {
   data: Report;
@@ -47,7 +47,6 @@ export function CallLog({ data, page, patch, empty }: Props) {
             <thead>
               <tr>
                 <th>开始时间</th>
-                <th>项目</th>
                 <th>厂商 / 模型</th>
                 <th>状态</th>
                 <th>总 Token</th>
@@ -63,10 +62,6 @@ export function CallLog({ data, page, patch, empty }: Props) {
                       {labels[l.kind]}
                       {l.source === 'assistant' ? '助手' : ''}
                     </small>
-                  </td>
-                  <td data-label="项目">
-                    {l.project}
-                    <small>{idTail(l.owner)}</small>
                   </td>
                   <td data-label="厂商 / 模型">
                     {l.vendor}
@@ -108,7 +103,6 @@ export function CallLog({ data, page, patch, empty }: Props) {
         <Modal close={() => open(undefined)} title="调用详情">
           <dl className="callDetail">
             {[
-              ['项目', detail.project],
               ['厂商 / 模型', detail.vendor + ' · ' + detail.alias],
               ['上游模型', detail.upstream],
               ['状态', statusNames[detail.status] + (detail.code ? ' · ' + detail.code : '')],

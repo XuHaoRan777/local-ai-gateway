@@ -1,5 +1,5 @@
 import React from 'react';
-import { capabilitiesList, labels, protocols, specs, type Protocol } from '@gateway/contracts/catalog';
+import { protocols, specs, type Protocol } from '@gateway/contracts/catalog';
 import { protocolLabel } from './modelConfig';
 import type { useSettingsForm } from './useSettingsForm';
 
@@ -28,18 +28,12 @@ export function ModelFields({
           value={draft.protocol}
           onChange={(e) => applyProtocol(e.target.value as Protocol)}
         >
-          {capabilitiesList
-            .filter((k) => k !== 'image')
-            .map((k) => (
-              <optgroup key={k} label={labels[k]}>
-                {protocols
-                  .filter((x) => specs[x].kind === k)
-                  .map((x) => (
-                    <option key={x} value={x}>
-                      {protocolLabel(x)}
-                    </option>
-                  ))}
-              </optgroup>
+          {protocols
+            .filter((x) => specs[x].kind === kind)
+            .map((x) => (
+              <option key={x} value={x}>
+                {protocolLabel(x)}
+              </option>
             ))}
         </select>
       </label>

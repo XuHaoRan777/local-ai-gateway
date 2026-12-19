@@ -1,4 +1,4 @@
-// Node.js 24+，仅供项目后端使用。单独复制此文件即可运行。
+// Node.js 24+，供本机脚本和后端使用。单独复制此文件即可运行。
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -25,9 +25,6 @@ type Catalog = {
 };
 type Usage = {
   month: string;
-  owner: string;
-  project: string;
-  enabled: boolean;
   // 十进制整数文本，null 表示未上报。reported 为有总 Token 的调用数。
   inputTokens: string | null;
   outputTokens: string | null;
@@ -91,7 +88,11 @@ type Reply = {
     message: { role: 'assistant'; content: string };
     finish_reason: 'length' | 'stop';
   }[];
-  usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  usage: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
 };
 type Voice = { model?: string; voice?: string };
 type LiveEvent =
@@ -105,8 +106,17 @@ type Live = Voice & {
 };
 
 type Context = { model?: string; idempotencyKey?: string; jobId?: string };
-type Details = Context & { status?: number; requestId?: string; retryable?: boolean };
-type Fault = { code: string; message: string; requestId: string; retryable: boolean };
+type Details = Context & {
+  status?: number;
+  requestId?: string;
+  retryable?: boolean;
+};
+type Fault = {
+  code: string;
+  message: string;
+  requestId: string;
+  retryable: boolean;
+};
 
 export class GatewayError extends Error {
   code: string;
@@ -140,16 +150,14 @@ function json<T>(valid: (value: T) => boolean) {
   };
 }
 
-type Options = { token: string; baseURL?: string; timeoutMs?: number };
+type Options = { baseURL?: string; timeoutMs?: number };
 const local = 'http://127.0.0.1:8787';
 
-export function createGateway({ timeoutMs = 120_000, ...options }: Options) {
+export function createGateway({ timeoutMs = 120_000, ...options }: Options = {}) {
   return client({ ...options, timeoutMs });
 }
 
-function client({ token, baseURL = local, timeoutMs }: Options) {
-  if (!token?.trim())
-    throw new GatewayError('UNAUTHORIZED', '请从工作台「设置 → 项目接入」获取项目令牌');
+function client({ baseURL = local, timeoutMs }: Options) {
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(baseURL))
     throw new GatewayError('INVALID', '请提供本机网关根地址');
   if (
@@ -171,7 +179,6 @@ function client({ token, baseURL = local, timeoutMs }: Options) {
     const headers = new Headers();
     let requestId: string | undefined;
     try {
-      headers.set('Authorization', 'Bearer ' + token);
       if (body && !(body instanceof FormData)) headers.set('Content-Type', 'application/json');
       if (body && context.idempotencyKey !== undefined)
         headers.set('Idempotency-Key', context.idempotencyKey);
@@ -272,7 +279,7 @@ function client({ token, baseURL = local, timeoutMs }: Options) {
         {},
         json<Usage>(
           (v) =>
-            typeof v.owner === 'string' &&
+            typeof v.month === 'string' &&
             Number.isInteger(v.reported) &&
             [v.tokens, v.inputTokens, v.outputTokens].every(
               (n) => n === null || (typeof n === 'string' && /^\d+$/.test(n)),
@@ -361,9 +368,9 @@ function client({ token, baseURL = local, timeoutMs }: Options) {
   };
 }
 
-// 保留原有调用签名与 fetch 的原生等待策略，旧入口不额外设置截止时间。
-export function gateway(token: string, base = local) {
-  const ai = client({ token, baseURL: base });
+// 简写入口沿用 fetch 的原生等待策略。
+export function gateway(base = local) {
+  const ai = client({ baseURL: base });
   return {
     models: ai.models,
     usage: ai.usage,

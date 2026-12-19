@@ -1,23 +1,43 @@
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RequestMethod } from '@nestjs/common';
+import { RequestMethod, type ExecutionContext } from '@nestjs/common';
 import {
   HTTP_CODE_METADATA,
   METHOD_METADATA,
   MODULE_METADATA,
   PATH_METADATA,
 } from '@nestjs/common/constants';
+import { AccessGuard } from '../../apps/api/src/common/access.guard.ts';
 import { AppModule } from '../../apps/api/src/app.module.ts';
-import { Requires } from '../../apps/api/src/common/access.guard.ts';
 import { input, chatInput, speechInput, sessionInput } from '../../packages/contracts/index.ts';
 import { api, matches, responseFor } from './public-contract.ts';
 
+test('without local deployment both the API and workspace fail closed', () => {
+  const local = process.env.LOCAL_STUDIO;
+  try {
+    delete process.env.LOCAL_STUDIO;
+    const guard = new AccessGuard();
+    for (const url of ['/v1/models', '/v1/usage', '/studio/settings']) {
+      const req = {
+        routeOptions: { url },
+        method: 'GET',
+        headers: { 'x-studio': '1', 'sec-fetch-site': 'same-origin' },
+      };
+      const context = { switchToHttp: () => ({ getRequest: () => req }) } as ExecutionContext;
+      assert.throws(() => guard.canActivate(context), { code: 'FORBIDDEN' });
+    }
+  } finally {
+    if (local === undefined) delete process.env.LOCAL_STUDIO;
+    else process.env.LOCAL_STUDIO = local;
+  }
+});
+
 const json = 'application/json';
-test('OpenAPI matches every public Nest route, scope, authentication and success status', () => {
+test('OpenAPI matches every public Nest route, local access and success status', () => {
   assert.equal(api.openapi, '3.1.0');
-  assert.deepEqual(api.security, [{ bearer: [] }]);
-  assert.equal(api.components.securitySchemes.bearer.scheme, 'bearer');
+  assert.equal(api.security, undefined);
+  assert.equal(api.components.securitySchemes, undefined);
   const documented = Object.keys(api.paths).flatMap((path) =>
     Object.keys(api.paths[path]).map((method) => method + ' ' + path.replace(/\{[^}]+\}/g, ':id')),
   );
@@ -38,13 +58,9 @@ test('OpenAPI matches every public Nest route, scope, authentication and success
           const success =
             Reflect.getMetadata(HTTP_CODE_METADATA, handler) ?? (method === 'post' ? 201 : 200);
           assert(responseFor(op, success));
-          assert.deepEqual(op.security ?? api.security, path === '/health' ? [] : api.security);
-          if (path !== '/health') assert(responseFor(op, 401));
+          assert.equal(op.security, undefined);
+          assert(!op.responses[401]);
           assert(responseFor(op, 403));
-          const scope =
-            Reflect.getMetadata(Requires.KEY, handler) ??
-            Reflect.getMetadata(Requires.KEY, controller);
-          if (scope) assert(op.description.includes(scope + ' 权限'));
           for (const status of Object.keys(op.responses)) {
             const media = responseFor(op, status).content[json];
             if (media && status !== 'default') {

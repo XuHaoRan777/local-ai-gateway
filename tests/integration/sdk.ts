@@ -4,7 +4,7 @@ import { EventEmitter, once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createGateway, GatewayError } from '../../apps/web/public/gateway.ts';
 import { preset } from '../../packages/contracts/index.ts';
-import { capabilitiesList, type Capability, type Protocol } from '../../packages/contracts/catalog.ts';
+import { capabilitiesList, type Protocol } from '../../packages/contracts/catalog.ts';
 import { api, checkResponse, matches } from '../unit/public-contract.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
@@ -24,22 +24,11 @@ async function studio(path: string, body?: object, method = 'POST') {
     headers: {
       'Sec-Fetch-Site': 'same-origin',
       'X-Studio': '1',
-      'Content-Type': 'application/json',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
   });
   assert(res.ok, method + ' ' + path + ' ' + res.status);
   return res.json();
-}
-async function project(scopes: readonly Capability[] = capabilitiesList) {
-  const { secret } = await studio('tokens', { name: 'SDK ' + randomUUID(), scopes });
-  const ai = createGateway({ token: secret, baseURL });
-  const { owner } = await ai.usage();
-  return {
-    ai,
-    token: secret as string,
-    owner,
-    scopes: (scopes: Capability[]) => studio('tokens', { id: owner, scopes }),
-  };
 }
 const conn = {
   enabled: true,
@@ -104,7 +93,9 @@ const documentedFetch: typeof fetch = async (url, init) => {
     .replace(/\/jobs\/[^/]+/, '/jobs/{jobId}')
     .replace(/\/assets\/[^/]+\//, '/assets/{assetId}/');
   const headers = new Headers(init?.headers);
-  assert(!headers.has('x-studio') && !headers.has('sec-fetch-site'));
+  assert(
+    !headers.has('authorization') && !headers.has('x-studio') && !headers.has('sec-fetch-site'),
+  );
   const op = api.paths[path]?.[init!.method!.toLowerCase()];
   assert(path.startsWith('/v1/') && op);
   if (init?.method === 'POST') {
@@ -124,13 +115,11 @@ const documentedFetch: typeof fetch = async (url, init) => {
   return res;
 };
 globalThis.fetch = documentedFetch;
-const main = await project(),
-  { ai, token } = main;
-const auth = { Authorization: 'Bearer ' + token };
+const ai = createGateway({ baseURL });
 const beforeTicket = await ai.usage();
 const session = await http(baseURL + '/v1/realtime/sessions', {
   method: 'POST',
-  headers: { ...auth, 'Content-Type': 'application/json' },
+  headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ model: 'radio' }),
 });
 assert.equal(session.status, 201);
@@ -151,44 +140,26 @@ async function failure(action: Promise<unknown>, code: string, status?: number) 
       assert(err.message);
     }
     const details = err.stack + JSON.stringify(err);
-    for (const value of [key, token, issued.ticket]) assert(!details.includes(value));
+    for (const value of [key, issued.ticket]) assert(!details.includes(value));
     return err;
   }
   assert.fail('expected ' + code);
 }
 
-const limited = await project(['image']);
 const catalog = await ai.models();
 assert(!JSON.stringify(catalog).includes(key));
-for (const alias of ['inactive', 'offline']) assert(!catalog.catalog.some((m) => m.alias === alias));
-const restricted = await limited.ai.models();
-assert(restricted.catalog.length && restricted.catalog.every((m) => m.kind === 'image'));
+for (const alias of ['inactive', 'offline'])
+  assert(!catalog.catalog.some((m) => m.alias === alias));
+assert.deepEqual(new Set(catalog.catalog.map((m) => m.kind)), new Set(capabilitiesList));
 const messages = [{ role: 'user' as const, content: 'test' }];
-const callbacks = { onEvent: () => assert.fail(), onAudio: () => assert.fail() };
-const invoke = {
-  image: (model?: string) => limited.ai.images.submit({ model, prompt: 'test' }),
-  speech: (model?: string) => limited.ai.speech.create({ model, input: 'test' }),
-  text: (model?: string) => limited.ai.chat.send({ model, messages }),
-  realtime: (model?: string) => limited.ai.realtime.connect({ model, ...callbacks }),
+const callbacks = {
+  onEvent: () => assert.fail(),
+  onAudio: () => assert.fail(),
 };
-for (const [kind, alias] of [
-  ['text', 'writer'],
-  ['speech', 'narrator'],
-  ['realtime', 'radio'],
-  ['image', 'illustrator'],
-] as const) {
-  if (kind === 'image') await limited.scopes(['text']);
-  const count = posts;
-  await failure(invoke[kind](), 'NO_MODEL');
-  assert.equal(posts, count);
-  await failure(invoke[kind](alias), 'SCOPE', 403);
-  assert.equal(posts, count + 1);
-}
 for (const alias of ['inactive', 'offline', 'narrator', 'missing-model'])
   await failure(ai.chat.send({ model: alias, messages }), 'UNAVAILABLE', 422);
 await failure(ai.realtime.connect({ model: 'writer', ...callbacks }), 'UNAVAILABLE', 422);
-await failure(createGateway({ token: 'invalid', baseURL }).models(), 'UNAUTHORIZED', 401);
-console.log('PASS authorized catalog, disabled models/connections, no scope and no alias substitution');
+console.log('PASS shared catalog, disabled models/connections and no alias substitution');
 
 async function settled(client = ai) {
   for (let i = 0; i < 100; i++) {
@@ -202,33 +173,30 @@ async function settled(client = ai) {
 await withGuide(baseURL, async (execute) => {
   const before = await stats();
   const start = await ai.usage();
-  assert.match(execute('check', ''), /获取项目令牌/);
-  assert.match(execute('check', 'invalid', { status: 1 }), /认证失败/);
-  assert.match(execute('check', token, { status: 1, address: 'http://127.0.0.1:0' }), /服务不可达/);
-  assert.match(execute('check', limited.token), /image 无可用模型/);
+  assert.match(execute('check', { status: 1, address: 'http://127.0.0.1:0' }), /服务不可达/);
   await setImage(false);
-  assert.match(execute('check', token), /image 请指定别名/);
+  assert.match(execute('check'), /image 请指定别名/);
   await failure(ai.images.submit({ prompt: 'test' }), 'MODEL_REQUIRED');
   await setImage(true);
-  const ok = execute('check', token);
-  assert.match(ok, /总 Token 未上报/);
+  const ok = execute('check');
+  assert(ok.includes('总 Token ' + (start.tokens ?? '未上报')));
   for (const alias of ['illustrator', 'writer', 'narrator', 'radio']) assert(ok.includes(alias));
   assert.deepEqual(await ai.usage(), start);
   assert.deepEqual(await stats(), before);
-  console.log('PASS guide self-check, same project ledger and vendor counters before and after');
+  console.log('PASS guide self-check, shared local usage and vendor counters before and after');
 
-  const run = execute('run', token);
+  const run = execute('run');
   const edit = /编辑任务 ([\da-f-]+)/.exec(run)?.[1];
   const record = /恢复记录 ([\da-f-]+\.json)/.exec(run)?.[1];
   assert(edit && record);
   const done = await settled();
-  assert.equal(done.calls, 6);
-  assert.equal(done.reported, 5);
+  assert.equal(done.calls, start.calls + 6);
+  assert.equal(done.reported, start.reported + 5);
   // Two images, two chats, binary speech without usage and two turns in one live session.
-  assert.equal(Number(done.tokens), 2 * 12 + 2 * 120 + 2 * 11);
+  assert.equal(Number(done.tokens), Number(start.tokens) + 2 * 12 + 2 * 120 + 2 * 11);
   assert.equal((await ai.images.getJob(edit)).params.operation, 'edit');
   await setSecond(true);
-  const recovered = execute('recover', token, { record });
+  const recovered = execute('recover', { record });
   assert(recovered.includes(edit));
   assert.deepEqual(await ai.usage(), done);
   assert.equal((await ai.images.generate({ prompt: 'new default' })).params.model, 'alternative');
@@ -260,7 +228,7 @@ for (const thumbnail of [false, true]) {
   assert.equal(saved.mime, thumbnail ? 'image/webp' : 'image/png');
   const path = '/v1/assets/' + asset + (thumbnail ? '/thumb' : '/content');
   for (const query of ['', '?download=1']) {
-    const res = await http(baseURL + path + query, { headers: auth });
+    const res = await http(baseURL + path + query);
     assert.equal(
       res.headers.get('content-disposition'),
       query ? 'attachment; filename="' + asset + '.' + saved.mime.split('/')[1] + '"' : null,
@@ -268,13 +236,10 @@ for (const thumbnail of [false, true]) {
     assert.deepEqual(new Uint8Array(await res.arrayBuffer()), saved.bytes);
   }
 }
-await limited.scopes(['image']);
-await failure(limited.ai.images.getJob(edited.jobId), 'NOT_FOUND', 404);
-for (const thumbnail of [false, true])
-  await failure(limited.ai.images.download(asset, { thumbnail }), 'NOT_FOUND', 404);
-await failure(limited.ai.images.submit(input), 'NOT_FOUND', 404);
-const other = await limited.ai.usage();
-assert(other.owner === limited.owner && other.owner !== main.owner && other.calls === 0);
+const other = createGateway({ baseURL });
+assert.equal((await other.images.getJob(edited.jobId)).jobId, edited.jobId);
+assert.deepEqual(await other.images.download(asset), await ai.images.download(asset));
+assert.deepEqual(await other.usage(), await ai.usage());
 const partial = await ai.images.generate({ prompt: 'partial', count: 2 });
 assert.equal(partial.status, 'succeeded');
 assert.equal(partial.results.length, 1);
@@ -307,7 +272,7 @@ const submitted = await ai.usage();
 assert.equal(submitted.calls, start.calls + 1);
 assert.equal(submitted.active, 1);
 assert.equal(submitted.tokens, start.tokens);
-const short = createGateway({ token, baseURL, timeoutMs: 400 });
+const short = createGateway({ baseURL, timeoutMs: 400 });
 const timeout = await failure(short.images.generate(replay, options), 'TIMEOUT');
 assert.equal(timeout.jobId, lostId);
 assert.equal(timeout.idempotencyKey, lost.idempotencyKey);
@@ -320,7 +285,7 @@ assert.equal((await ai.images.getJob(lostId)).status, 'succeeded');
 assert.equal((await stats())['/v1/images/generations'], before['/v1/images/generations'] + 1);
 await setImage(true);
 console.log(
-  'PASS image bytes, headers, cross-project 404s, three terminal states, lost 202, 409 and timeout recovery with one usage record',
+  'PASS image bytes, headers, shared local access, three terminal states, lost 202, 409 and timeout recovery with one usage record',
 );
 
 const reply = await ai.chat.send({ messages, temperature: 0, max_tokens: 250, stream: false });
@@ -371,14 +336,18 @@ const busyStart = posts;
 const busy = await failure(ai.speech.create({ model: 'reader', input: 'busy' }), 'BUSY', 429);
 assert.equal(busy.message, '连接繁忙，请稍后再试');
 assert.equal(posts, busyStart + 1);
-await main.scopes(['text']);
+await studio('models/interrupt-fixture', undefined, 'DELETE');
 const closed = await watching;
 assert.deepEqual(
   closed.map((e) => e.type),
   ['ready', 'error', 'close'],
 );
-assert(closed[1].type === 'error' && closed[1].message.includes('权限'));
-await failure(ai.realtime.connect({ model: 'radio', ...callbacks }), 'SCOPE', 403);
+assert(closed[1].type === 'error' && closed[1].message.includes('模型配置'));
+await failure(
+  ai.realtime.connect({ model: 'interrupt-fixture', ...callbacks }),
+  'UNAVAILABLE',
+  422,
+);
 assert.deepEqual(
   [...seen].sort(),
   Object.keys(api.paths)
@@ -387,5 +356,5 @@ assert.deepEqual(
 );
 globalThis.fetch = http;
 console.log(
-  'PASS 429 no retry, permission removal, all 10 successful HTTP response shapes compared with OpenAPI',
+  'PASS 429 no retry, model removal, all 10 successful HTTP response shapes compared with OpenAPI',
 );

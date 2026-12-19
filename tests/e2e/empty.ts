@@ -10,7 +10,14 @@ try {
   if ((await page.getByText('添加第一个生图模型').count()) === 0)
     throw new Error('Nonempty installation');
   const sidebar = page.getByRole('navigation', { name: '主导航' });
-  for (const name of ['工作台', '历史']) {
+  assert.equal(await page.getByText('本地服务').count(), 0);
+  assert.deepEqual(await sidebar.locator('.navHeading').allTextContents(), [
+    '工作台',
+    '历史',
+    '用量',
+    '设置',
+  ]);
+  for (const name of ['工作台', '历史', '设置']) {
     const menu = sidebar.getByRole('group', { name });
     assert.deepEqual(await menu.getByRole('button').allTextContents(), [
       '图像',
@@ -34,6 +41,7 @@ try {
     await page.setViewportSize({ width, height });
     if (width > 1060) {
       const side = (await sidebar.boundingBox())!;
+      assert(await sidebar.evaluate((el) => el.scrollHeight <= el.clientHeight));
       const main = (await page.locator('.workspace').boundingBox())!;
       assert(side.x + side.width <= main.x && side.height === height && main.y === 0);
     } else {
@@ -61,7 +69,12 @@ try {
     }
     await page.getByText('所选月份暂无' + name + '记录').waitFor();
     await page.getByRole('button', { name: '前往工作台' }).click();
-    assert(await page.getByRole('button', { name: '去设置', exact: true }).isVisible());
+    await page.getByRole('button', { name: '去设置', exact: true }).click();
+    await page.getByRole('heading', { name: name + '模型', exact: true }).waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: /项目接入|签发令牌|文本与语音|^全部$/ }).count(),
+      0,
+    );
   }
   await navigate(page, '用量');
   await page.locator('.metrics').waitFor();
@@ -70,17 +83,20 @@ try {
   await page.getByText('没有匹配的调用记录').waitFor();
   await navigate(page, '图像', '工作台');
   await page.getByText('前往设置').click();
-  await page.getByRole('button', { name: '新增生图模型', exact: true }).click();
+  await page.getByRole('button', { name: '新增图像模型', exact: true }).click();
   assert(await page.getByRole('button', { name: '粘贴配置', exact: true }).isVisible());
   await page.getByTitle('关闭', { exact: true }).click();
   assert.equal(await page.getByRole('button', { name: /^(连接|新建连接)$/ }).count(), 0);
-  await page.getByRole('button', { name: '文本与语音' }).click();
+  await navigate(page, '语音合成', '设置');
+  await page.getByRole('button', { name: '新增语音合成模型' }).click();
   const dialog = page.locator('dialog');
   await dialog.waitFor();
   for (const name of ['配置名称', '上游模型 ID', '请求地址', 'API Key', '协议预设'])
     assert(await dialog.getByLabel(name, { exact: true }).isVisible());
   assert.equal(await dialog.getByLabel('API Key').getAttribute('type'), 'password');
   await page.screenshot({ path: '.local/reports/model-mobile.png' });
+  const protocols = await dialog.getByLabel('协议预设').locator('option').allTextContents();
+  assert(!protocols.some((p) => /Chat Completions|Realtime/.test(p)));
   await dialog.getByLabel('协议预设').selectOption('Gemini TTS');
   assert.match(
     await dialog.getByLabel('请求地址').inputValue(),

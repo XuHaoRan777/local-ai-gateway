@@ -2,7 +2,7 @@
   width: clamp(196px, 15.5vw, 228px);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: clamp(6px, 1.5vh, 16px);
   padding: 20px 14px 14px;
   background: var(--paper);
   border-right: 1px solid var(--line);
@@ -35,8 +35,7 @@
   gap: 11px;
   color: #52534e;
 }
-.sidebar .navHeading,
-.navUtilities button {
+.sidebar .navHeading {
   color: inherit;
   font-weight: 600;
 }
@@ -67,11 +66,6 @@
   height: 22px;
   background: var(--ink);
   border-radius: 2px;
-}
-.navUtilities {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
 }
 .serviceState {
   color: var(--muted);
@@ -127,12 +121,16 @@ dialog.navDrawer {
 .navDrawer .sidebar button {
   min-height: 44px;
 }
-@media (max-height: 760px) {
+@media (max-height: 824px) {
   .sidebar {
     padding-block: 12px;
-    gap: 12px;
+    gap: 6px;
   }
   .sidebar button {
-    min-height: 36px;
+    padding-block: 5px;
+    min-height: clamp(32px, 4.95vh, 38px);
+  }
+  .navGroup [role='group'] button {
+    margin-block: 1px;
   }
 }

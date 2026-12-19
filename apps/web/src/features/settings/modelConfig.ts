@@ -3,7 +3,6 @@ import { modelAuth } from '@gateway/contracts/presets';
 import { kindOf, providers, vendors, type Protocol } from '@gateway/contracts/catalog';
 
 export type SavedModel = Model & { endpoint: Connection & { mask: string } };
-export type TokenRow = { id: string; name: string; enabled: boolean; created: string; scopes: string[] };
 export const protocolLabel = (p: Protocol) =>
   p === 'Gemini' ? 'Gemini · Nano Banana' : p === 'Seedream' ? '豆包 Seedream' : p;
 

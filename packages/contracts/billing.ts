@@ -18,8 +18,6 @@ export type Call = {
   id: string;
   request: string;
   job: string | null;
-  owner: string;
-  project: string;
   vendor: string;
   connection: string;
   alias: string;
@@ -39,7 +37,6 @@ export type Report = {
   totals: Totals;
   groups: (Totals & { key: string; label: string })[];
   logs: Call[];
-  projects: { owner: string; project: string }[];
   vendors: string[];
   aliases: string[];
 };

@@ -24,7 +24,7 @@ export class ModelsController {
 
   @Get(['studio/models', 'v1/models'])
   list(@Req() req: GatewayRequest) {
-    return listModels(req.scopes, req.admin);
+    return listModels(req.admin);
   }
 
   @Post('studio/preview')

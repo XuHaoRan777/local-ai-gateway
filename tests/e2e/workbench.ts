@@ -42,8 +42,8 @@ const shot = async (name: string) => {
 const uid = randomUUID().slice(0, 7);
 try {
   await page.goto('http://127.0.0.1:18787/');
-  await click('设置');
-  await click('新增生图模型');
+  await navigate(page, '图像', '设置');
+  await click('新增图像模型');
   const imageName = '旧配置 ' + uid;
   await click('粘贴配置');
   await label('旧版 HTTP 配置').fill(JSON.stringify(previousImageConfig));
@@ -124,7 +124,7 @@ try {
   await page.getByTitle('关闭', { exact: true }).click();
   await copy.getByTitle('删除', { exact: true }).click();
   await copy.waitFor({ state: 'detached' });
-  await click('新增生图模型');
+  await click('新增图像模型');
   await label('配置名称').fill('自动草稿 ' + uid);
   await label('模型快照').fill('sample-' + uid);
   await click('AI 配置');
@@ -144,12 +144,19 @@ try {
   await generated.getByTitle('删除', { exact: true }).click();
   await generated.waitFor({ state: 'detached' });
   const models = [
-    ['Chat Completions', '通义千问', 'text-', '/compatible-mode/v1/chat/completions'],
-    ['Qwen TTS', '千问语音', 'tts-', '/api/v1/services/aigc/multimodal-generation/generation'],
-    ['Qwen Omni Realtime', '千问实时', 'live-', '/api-ws/v1/realtime'],
+    ['Chat Completions', '通义千问', 'text-', '/compatible-mode/v1/chat/completions', '文本'],
+    [
+      'Qwen TTS',
+      '千问语音',
+      'tts-',
+      '/api/v1/services/aigc/multimodal-generation/generation',
+      '语音合成',
+    ],
+    ['Qwen Omni Realtime', '千问实时', 'live-', '/api-ws/v1/realtime', '实时语音'],
   ];
-  for (const [p, name, prefix, route] of models) {
-    await click('文本与语音');
+  for (const [p, name, prefix, route, category] of models) {
+    await navigate(page, category, '设置');
+    await click('新增' + category + '模型');
     await label('协议预设').selectOption(p);
     await label('配置名称').fill(name);
     await label('请求地址').fill('http://mock:9090' + route);
@@ -166,26 +173,23 @@ try {
     await click('保存');
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
+  await navigate(page, '文本', '设置');
   const textCard = page.locator('article').filter({ hasText: 'text-' + uid });
   await textCard.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('API Key').inputValue(), '');
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090' + models[0][3]);
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  await click('项目接入');
-  const sdk = page.getByRole('link', { name: '统一 TypeScript SDK ↓' });
-  assert.equal(await sdk.getAttribute('href'), '/gateway.ts');
-  await sdk.scrollIntoViewIfNeeded();
-  await shot('project-sdk');
-  const [downloaded] = await Promise.all([page.waitForEvent('download'), sdk.click()]);
-  assert.equal(downloaded.suggestedFilename(), 'gateway.ts');
-  assert.equal(await downloaded.failure(), null);
-  for (const file of ['client.ts', 'client.ps1'])
-    assert(await page.locator('a[download][href="/' + file + '"]').isVisible());
-  await click('签发令牌');
-  for (const name of ['文本', '语音合成', '实时语音'])
-    await page.locator('dialog').getByLabel(name, { exact: true }).check();
-  await page.getByTitle('关闭').click();
+  assert.equal(await page.getByText('项目接入').count(), 0);
+  assert.equal(
+    await page
+      .locator('article')
+      .filter({ hasText: 'tts-' + uid })
+      .count(),
+    0,
+  );
+  await page.locator('.modelSettings').evaluate((el) => el.scrollTo(0, 0));
+  await shot('settings-text');
   await navigate(page, '文本', '工作台');
   await label('文本模型').selectOption('text-' + uid);
   await label('文本消息').fill('描写清晨的山峦');
@@ -273,7 +277,7 @@ try {
   await shot('mobile-image');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS standalone model setup, key retention, copy, toggles, model previews, scopes, text to speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',
+    'PASS standalone model setup, key retention, copy, toggles, model previews, category navigation, text to speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',
   );
 } catch (e) {
   console.log(errors, await page.locator('strong').allTextContents());

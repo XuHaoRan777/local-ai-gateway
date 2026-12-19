@@ -22,9 +22,9 @@ const suffix = randomUUID().slice(0, 6);
 const alias = 'studio-' + suffix;
 try {
   await page.goto('http://127.0.0.1:18787/');
-  await click('设置');
   for (const helper of [false, true]) {
-    await click(helper ? '文本与语音' : '新增生图模型');
+    await navigate(page, helper ? '文本' : '图像', '设置');
+    await click(helper ? '新增文本模型' : '新增图像模型');
     await field('配置名称').fill((helper ? '文字助手 ' : '山野 ') + suffix);
     await field(helper ? '上游模型 ID' : '模型快照').fill('fixture');
     await field('API Key').fill(randomUUID());
@@ -130,9 +130,8 @@ try {
   await title('作品详情');
   await click('删除作品');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  await navigate(page, '设置');
-  await click('模型');
-  await click('文本与语音');
+  await navigate(page, '文本', '设置');
+  await click('新增文本模型');
   await shot('mobile-form');
   await title('关闭');
   assert.deepEqual(errors, []);

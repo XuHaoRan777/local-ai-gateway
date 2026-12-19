@@ -14,12 +14,11 @@ import { createReadStream } from 'node:fs';
 import { z } from 'zod';
 import type { FastifyReply } from 'fastify';
 import { requireThat } from '@gateway/ai-core';
-import { Requires, type GatewayRequest } from '@api/common/access.guard.ts';
+import type { GatewayRequest } from '@api/common/access.guard.ts';
 import { create, getJob, studioJobs } from './jobs.ts';
 import { findFile, removeResult, save } from './storage.ts';
 
 @Controller()
-@Requires('image')
 export class ImagesController {
   @Post(['studio/assets', 'v1/assets'])
   async upload(@Req() req: GatewayRequest) {

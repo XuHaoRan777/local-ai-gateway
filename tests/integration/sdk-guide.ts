@@ -51,21 +51,19 @@ export async function withGuide(base: string, run: (execute: Execute) => Promise
     for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
       assert.fail(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
     }
-    const execute: Execute = (file, token, { status = 0, address = base, record } = {}) => {
+    const execute: Execute = (file, { status = 0, address = base, record } = {}) => {
       const result = spawnSync(
         process.execPath,
         [file + '.mts', address, ...(record ? [record] : [])],
         {
           cwd: dir,
           windowsHide: true,
-          input: token + '\n',
           encoding: 'utf8',
           timeout: 20000,
           env: { SystemRoot: process.env.SystemRoot },
         },
       );
       const out = result.stdout + result.stderr;
-      assert(!token || !out.includes(token));
       assert(!/ticket\.|[a-f0-9]{64}/i.test(out));
       assert.equal(result.status, status, file + ' ' + out);
       if (file === 'run') {
@@ -88,6 +86,5 @@ export async function withGuide(base: string, run: (execute: Execute) => Promise
 
 type Execute = (
   file: 'check' | 'run' | 'recover',
-  token: string,
   options?: { status?: number; address?: string; record?: string },
 ) => string;

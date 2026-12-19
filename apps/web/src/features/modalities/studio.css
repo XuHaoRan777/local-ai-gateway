@@ -20,8 +20,6 @@
 .studioTitle,
 .turnTools,
 .callActions,
-.filters,
-.scopes,
 .liveStatus,
 .signal,
 .script label {
@@ -277,17 +275,6 @@
   font-size: 16px;
   color: inherit;
 }
-.filters,
-.scopes {
-  gap: 3px;
-  margin: 10px 0;
-}
-.filters button {
-  font-size: 13px;
-}
-.scopes label {
-  min-width: 85px;
-}
 @media (max-width: 850px) {
   .modality {
     padding: 16px 14px;
@@ -332,9 +319,6 @@
   }
   .turnTools button {
     padding-inline: 7px;
-  }
-  .filters button {
-    padding-inline: 8px;
   }
   .composer,
   .script,

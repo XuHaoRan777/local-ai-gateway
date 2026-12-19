@@ -46,7 +46,7 @@ export function Empty({ configured, setup }: { configured: boolean; setup: () =>
       <p>
         {configured
           ? '在下方写提示词，也可以拖入参考图'
-          : '在设置中新增生图模型，填写完整地址或粘贴旧配置'}
+          : '在「设置 → 图像」新增模型，填写完整地址或粘贴旧配置'}
       </p>
       {!configured && (
         <button className="ink" onClick={setup}>

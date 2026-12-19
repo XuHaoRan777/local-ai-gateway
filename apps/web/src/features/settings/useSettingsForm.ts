@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { preset, type Connection } from '@gateway/contracts';
 import { protocolAuth, modelAuth } from '@gateway/contracts/presets';
-import { specs, voiceList, type Protocol } from '@gateway/contracts/catalog';
+import { specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
 import { api } from '../../api/studio';
 import {
   enabled,
@@ -19,7 +19,7 @@ import {
 
 export type ModelProps = {
   models: SavedModel[];
-  filter: string;
+  kind: Exclude<Capability, 'image'>;
   row?: SavedModel;
   copy?: boolean;
   saved: () => Promise<void>;
@@ -40,15 +40,15 @@ function defaults(protocol: Protocol) {
   };
 }
 
-export function useSettingsForm({ row, copy, filter, models, saved }: ModelProps) {
+export function useSettingsForm({ row, copy, kind: category, models, saved }: ModelProps) {
   const editing = !!row && !copy;
   const currentAnonymous = editing && row.endpoint.auth === 'none';
   const [draft, set] = useState(() => {
     const protocol =
       row?.protocol ??
-      (filter === 'speech'
+      (category === 'speech'
         ? 'OpenAI Speech'
-        : filter === 'realtime'
+        : category === 'realtime'
           ? 'OpenAI Realtime'
           : 'Chat Completions');
     const d = {

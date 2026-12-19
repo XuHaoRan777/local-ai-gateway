@@ -1,6 +1,6 @@
 # 运行边界、项目与模型
 
-代码（归档时再生成）见 [API 启动](../../apps/api/src/main.ts)、[权限守卫](../../apps/api/src/common/access.guard.ts)、[数据库初始化](../../apps/api/src/database/db.ts)、[厂商凭据](../../apps/api/src/modules/providers/)、[模型](../../apps/api/src/modules/models/)、[项目](../../apps/api/src/modules/projects/)、[设置页](../../apps/web/src/features/settings/) 和 [TypeScript SDK](../../apps/web/public/gateway.ts)。
+代码（归档时再生成）见 [API 启动](../../apps/api/src/main.ts)、[权限守卫](../../apps/api/src/common/access.guard.ts)、[数据库初始化](../../apps/api/src/database/db.ts)、[厂商凭据](../../apps/api/src/modules/providers/)、[模型](../../apps/api/src/modules/models/)、[设置页](../../apps/web/src/features/settings/) 和 [TypeScript SDK](../../apps/web/public/gateway.ts)。
 
 ## 运行边界
 

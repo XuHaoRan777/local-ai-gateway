@@ -12,13 +12,17 @@ const base = 'http://127.0.0.1:18787/',
   suffix = randomUUID().slice(0, 8),
   key = randomUUID();
 const privateText = 'private-' + randomUUID();
-async function call(path: string, body?: unknown, token?: string, idem?: string, method?: string) {
-  const r = await fetch(base + (token ? 'v1/' : 'studio/') + path, {
+async function call(
+  path: string,
+  body?: unknown,
+  space: 'studio' | 'v1' = 'studio',
+  idem?: string,
+  method?: string,
+) {
+  const r = await fetch(base + space + '/' + path, {
     method: method ?? (body ? 'POST' : 'GET'),
     headers: {
-      ...(token
-        ? { authorization: 'Bearer ' + token }
-        : { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' }),
+      ...(space === 'studio' ? { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(idem ? { 'Idempotency-Key': idem } : {}),
     },
@@ -30,16 +34,25 @@ async function call(path: string, body?: unknown, token?: string, idem?: string,
   if (r.status >= 500) throw Error(path + ' ' + JSON.stringify(data));
   return { status: r.status, data, request: r.headers.get('x-request-id')! };
 }
-async function ok(path: string, body?: unknown, token?: string, method?: string) {
-  const r = await call(path, body, token, undefined, method);
+async function ok(
+  path: string,
+  body?: unknown,
+  space: 'studio' | 'v1' = 'studio',
+  method?: string,
+) {
+  const r = await call(path, body, space, undefined, method);
   assert(r.status < 300, path + ' ' + JSON.stringify(r.data));
   return r.data;
 }
-const name = '视觉工坊 ' + suffix;
-const { secret } = await ok('tokens', { name, scopes: ['image', 'text', 'speech', 'realtime'] });
-const owner = (await ok('usage', undefined, secret)).owner;
-const report = (query = '', who = owner): Promise<Report> => ok('billing?owner=' + who + query);
-const usage = () => ok('usage', undefined, secret);
+// 将前一组隔离 QA 的调用模拟成升级前的旧归属，验证不并入本机 API。
+const owner = 'local';
+const legacyOwner = randomUUID();
+sql(`update calls set owner='${legacyOwner}' where owner='local'`);
+const retained = () => Number(sql(`select count(*) from calls where owner='${legacyOwner}'`));
+const previousCount = retained();
+assert(previousCount > 0);
+const report = (query = ''): Promise<Report> => ok('billing?' + query.replace(/^&/, ''));
+const usage = () => ok('usage', undefined, 'v1');
 const conn = {
   name: '模拟厂商 ' + suffix,
   enabled: true,
@@ -49,7 +62,7 @@ const conn = {
   timeout: 18,
   parallel: 6,
   key,
-  vendor: 'OpenAI',
+  vendor: '自定义',
 };
 const add = async (protocol: Protocol, alias: string) => {
   const m = {
@@ -72,9 +85,9 @@ const chat = (await add('Chat Completions', 'dialogue')).alias;
 const voice = (await add('OpenAI Speech', 'narrator')).alias;
 const live = (await add('OpenAI Realtime', 'radio')).alias;
 const gen = (prompt: string, idem?: string) =>
-  call('images/generations', { model: image, prompt }, secret, idem);
+  call('images/generations', { model: image, prompt }, 'v1', idem);
 const text = (content = privateText) =>
-  call('chat/completions', { model: chat, messages: [{ role: 'user', content }] }, secret);
+  call('chat/completions', { model: chat, messages: [{ role: 'user', content }] }, 'v1');
 async function untilDone() {
   for (let i = 0; i < 80; i++) {
     const t = await usage();
@@ -88,7 +101,6 @@ const stats = async () =>
     ((await (await fetch('http://127.0.0.1:19090/stats')).json()) as any)['/v1/images/generations'] || 0,
   );
 // Simulate an upgrade with a zero budget and a price left behind in this run's QA database.
-assert.match(owner, /^[0-9a-f-]{36}$/);
 assert.match(image, /^illustration-[0-9a-f]{8}$/);
 sql(`insert into budgets(owner,amount) values('${owner}',0);
      insert into prices(alias,rate) values('${image}','{"unit":"image","price":"0.30"}');`);
@@ -101,9 +113,9 @@ for (const path of ['price', 'budget', 'cost']) {
   assert.equal((await call('billing/' + path, {}, undefined, undefined, 'PUT')).status, 404);
 }
 assert.equal((await call('billing/adjustments?id=' + randomUUID())).status, 404);
-assert.equal((await call('billing', undefined, secret)).status, 404);
+assert.equal((await call('billing', undefined, 'v1')).status, 404);
 assert.equal(
-  (await call('billing/budget', { owner, amount: null }, secret, undefined, 'PUT')).status,
+  (await call('billing/budget', { owner, amount: null }, 'v1', undefined, 'PUT')).status,
   404,
 );
 
@@ -144,13 +156,13 @@ assert.equal(afterText.tokens, '139');
 assert.equal(afterText.inputTokens, '114');
 assert.equal(afterText.outputTokens, '26');
 assert.equal(afterText.reported, 4);
-await ok('audio/speech', { model: voice, input: '春🌱' }, secret);
+await ok('audio/speech', { model: voice, input: '春🌱' }, 'v1');
 await ok('assist', { alias: chat, text: privateText, mode: '优化提示词' });
-const helper = (await report('&alias=' + chat, 'studio')).logs[0];
+const helper = (await report('&alias=' + chat)).logs[0];
 assert.equal(helper.source, 'assistant');
 assert.equal(helper.units.total, 120);
 const beforeTicket = await usage();
-const { ticket } = await ok('realtime/sessions', { model: live }, secret);
+const { ticket } = await ok('realtime/sessions', { model: live }, 'v1');
 assert.deepEqual(await usage(), beforeTicket);
 const socket = new WebSocket('ws://127.0.0.1:18787/v1/realtime', ['gateway.v1', 'ticket.' + ticket]);
 const [msg] = await once(socket, 'message');
@@ -164,34 +176,29 @@ assert.equal(after.success, 9);
 assert.equal(after.blocked, 0);
 console.log('PASS all four modalities, helper isolation, zero, missing and per-call fallback');
 
-const group = await report('&group=model');
+const vendor = '&vendor=' + encodeURIComponent(conn.name);
+const group = await report('&group=model' + vendor);
 assert.equal(group.groups.length, 4);
-assert.equal(group.totals.tokens, after.tokens);
+assert.equal(group.totals.tokens, '259'); // 本机 139，加工作台助手 120
+assert.equal(group.totals.calls, after.calls + 1);
 assert.equal(group.groups[0].key, chat);
-assert.equal(group.groups[0].tokens, '127');
+assert.equal(group.groups[0].tokens, '247');
 assert.equal(group.groups[1].tokens, '12');
 for (const alias of [voice, live]) {
   assert.equal(group.groups.find((x) => x.key === alias)?.tokens, null);
   assert.deepEqual(group.logs.find((x) => x.alias === alias)?.units, {});
 }
-assert.equal((await report('&group=project')).groups[0].label, name);
-assert.equal((await report('&group=vendor')).groups[0].tokens, after.tokens);
+for (const query of ['group=project', 'owner=studio', 'owner=' + legacyOwner])
+  assert.equal((await call('billing?' + query)).status, 400);
+assert.equal((await report('&group=vendor' + vendor)).groups[0].tokens, '259');
 assert.equal((await report('&month=2000-01')).totals.tokens, null);
-for (const [source, count] of [
-  ['chat', 6],
-  ['speech', 1],
-  ['realtime', 1],
-] as const) {
-  const filtered = await report('&source=' + source);
-  assert.equal(filtered.totals.calls, count);
-  assert.deepEqual(
-    filtered.logs,
-    group.logs.filter((log) => log.source === source),
-  );
-  assert.equal(filtered.groups.length, 1);
+for (const source of ['chat', 'speech', 'realtime']) {
+  const filtered = await report('&source=' + source + vendor);
+  assert.equal(filtered.totals.calls, 0);
+  assert.deepEqual(filtered.logs, []);
+  assert.deepEqual(filtered.groups, []);
 }
-assert.equal((await report('&source=chat&alias=' + chat, 'studio')).logs.length, 0);
-assert.deepEqual(await report('&group=model'), group);
+assert.deepEqual(await report('&group=model' + vendor), group);
 
 // A full page of newer assistant calls must not hide the older personal chat turns.
 sql(`insert into calls(request,owner,project,vendor,connection,alias,upstream,kind,source,
@@ -201,21 +208,23 @@ sql(`insert into calls(request,owner,project,vendor,connection,alias,upstream,ki
      from generate_series(1,51) n, lateral
        (select timestamptz '2002-03-05 00:00:00+08' + n * interval '1 minute' t) times`);
 const history = '&month=2002-03&source=chat';
-const recent = await report(history, 'studio');
-const older = await report(history + '&page=2', 'studio');
+const recent = await report(history);
+const older = await report(history + '&page=2');
 assert.equal(recent.totals.calls, 26);
 assert.equal(recent.groups[0].tokens, '26');
 assert.equal(recent.logs.length, 25);
 assert.equal(older.logs.length, 1);
 assert.equal(new Set([...recent.logs, ...older.logs].map((r) => r.id)).size, 26);
-assert([...recent.logs, ...older.logs].every((r) => r.owner === 'studio' && r.source === 'chat'));
-assert.equal((await report('&month=2002-03', 'studio')).totals.calls, 51);
+assert([...recent.logs, ...older.logs].every((r) => r.source === 'chat'));
+assert.equal((await report('&month=2002-03')).totals.calls, 51);
 console.log(
   'PASS source filters before pagination, unchanged unfiltered reports and owner isolation',
 );
 for (const word of [
   privateText,
-  secret,
+  '"owner"',
+  '"project"',
+  '"projects"',
   key,
   'hidden',
   '"cost"',
@@ -263,6 +272,7 @@ await gen('reject');
 const failed = await untilDone();
 assert.equal(failed.failed, 2);
 assert.equal(failed.tokens, after.tokens);
-await ok('tokens/' + owner, undefined, undefined, 'DELETE');
-assert.equal((await report('&group=project')).groups[0].label, name);
-console.log('PASS usage filters and groups, metadata privacy, disabled price APIs and retained history');
+assert.equal(retained(), previousCount);
+console.log(
+  'PASS usage filters and groups, metadata privacy, disabled price APIs and retained history',
+);

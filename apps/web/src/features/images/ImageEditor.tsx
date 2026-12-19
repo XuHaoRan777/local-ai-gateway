@@ -123,7 +123,7 @@ export function ImageEditor({ editor, notify, setup }: Props) {
                         onClick={() =>
                           helpers.length
                             ? setHelper(type)
-                            : notify('请在设置中添加辅助模型，手写提示词可直接生成')
+                            : notify('请在「设置 → 文本」添加辅助模型，手写提示词可直接生成')
                         }
                       >
                         <Icon />

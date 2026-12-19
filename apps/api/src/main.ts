@@ -38,8 +38,9 @@ async function main() {
     const h = req.headers;
     if (
       !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h.host ?? '') ||
-      (h.origin && h.origin !== 'http://' + h.host) ||
-      h['sec-fetch-site'] === 'cross-site'
+      (h.origin !== undefined && h.origin !== 'http://' + h.host) ||
+      (h['sec-fetch-site'] !== undefined &&
+        !['same-origin', 'none'].includes(String(h['sec-fetch-site'])))
     )
       return reply
         .code(403)

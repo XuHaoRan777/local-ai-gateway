@@ -1,9 +1,8 @@
 import { Controller, Post, Req, HttpCode } from '@nestjs/common';
-import { Requires, type GatewayRequest } from '@api/common/access.guard.ts';
+import type { GatewayRequest } from '@api/common/access.guard.ts';
 import { assist, chat } from './chat.service.ts';
 
 @Controller()
-@Requires('text')
 export class ChatController {
   @Post(['studio/chat/completions', 'v1/chat/completions'])
   @HttpCode(200)

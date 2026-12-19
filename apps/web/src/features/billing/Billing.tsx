@@ -2,16 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { api } from '../../api/studio';
 import type { Report } from '@gateway/contracts/billing';
-import { idTail, tokens } from './format';
+import { tokens } from './format';
 import { CallLog } from './CallLog';
 
 const tabs = ['用量概览', '调用日志'];
-const groupNames = { vendor: '厂商', model: '模型', project: '项目' };
-const dimensions = { vendor: 'vendor', model: 'alias', project: 'owner' } as const;
+const groupNames = { vendor: '厂商', model: '模型' };
+const dimensions = { vendor: 'vendor', model: 'alias' } as const;
 const defaults = {
   vendor: '',
   alias: '',
-  owner: '',
   month: '',
   status: '',
   group: 'vendor' as keyof typeof groupNames,
@@ -86,21 +85,6 @@ export function Billing() {
               value={q.month || data.current}
               onChange={(e) => patch({ month: e.target.value })}
             />
-            <select
-              aria-label="筛选项目"
-              value={q.owner}
-              onChange={(e) => patch({ owner: e.target.value })}
-            >
-              <option value="">全部项目</option>
-              {data.projects.map((p) => (
-                <option key={p.owner} value={p.owner}>
-                  {p.project} · {idTail(p.owner)}
-                </option>
-              ))}
-              {q.owner && !data.projects.some((p) => p.owner === q.owner) && (
-                <option value={q.owner}>{idTail(q.owner)}</option>
-              )}
-            </select>
             {(['vendor', 'alias'] as const).map((k) => (
               <select
                 key={k}
@@ -188,7 +172,6 @@ export function Billing() {
                         <tr key={g.key}>
                           <td>
                             <b>{g.label}</b>
-                            {q.group === 'project' && <small>{idTail(g.key)}</small>}
                           </td>
                           <td data-label="调用次数">{g.calls}</td>
                           <td data-label="输入 Token">{tokens(g.inputTokens)}</td>

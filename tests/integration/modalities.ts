@@ -14,13 +14,11 @@ import {
 } from '../../packages/contracts/catalog.ts';
 const root = 'http://127.0.0.1:18787';
 const uid = randomUUID().slice(0, 7);
-async function call(url: string, data?: unknown, token?: string, status = 200) {
-  const r = await fetch(root + (token ? '/v1/' : '/studio/') + url, {
+async function call(url: string, data?: unknown, space: 'studio' | 'v1' = 'studio', status = 200) {
+  const r = await fetch(root + '/' + space + '/' + url, {
     method: data ? 'POST' : 'GET',
     headers: {
-      ...(token
-        ? { Authorization: 'Bearer ' + token }
-        : { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1' }),
+      ...(space === 'studio' ? { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1' } : {}),
       ...(data ? { 'Content-Type': 'application/json' } : {}),
     },
     body: data ? JSON.stringify(data) : undefined,
@@ -29,11 +27,6 @@ async function call(url: string, data?: unknown, token?: string, status = 200) {
   if (r.headers.get('content-type')?.startsWith('audio/')) return Buffer.from(await r.arrayBuffer());
   return (await r.json()) as any;
 }
-const { secret } = await call('tokens', {
-  name: '多模态 ' + uid,
-  scopes: ['image', 'speech', 'text', 'realtime'],
-});
-const { secret: legacy } = await call('tokens', { name: '旧版 ' + uid });
 const aliases = new Map<string, string>();
 const enabled = { enabled: true, primary: false };
 let index = 0;
@@ -82,29 +75,34 @@ form.append('file', await (await fetch('http://127.0.0.1:19090/image')).blob(), 
 const { assetId } = (await (
   await fetch(root + '/v1/assets', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + secret },
     body: form,
   })
 ).json()) as any;
 for (const protocol of ['Seedream', 'Qwen Image']) {
   const { jobId } = await call(
     'images/generations',
-    { model: aliases.get(protocol), prompt: 'sample', referenceAssetIds: [assetId] },
-    secret,
+    {
+      model: aliases.get(protocol),
+      prompt: 'sample',
+      referenceAssetIds: [assetId],
+    },
+    'v1',
     202,
   );
   let job;
   for (let i = 0; i < 40; i++) {
     await new Promise((resolve) => setTimeout(resolve, 250));
-    job = await call('jobs/' + jobId, undefined, secret);
+    job = await call('jobs/' + jobId, undefined, 'v1');
     if (job.status === 'succeeded') break;
   }
   assert.equal(job.results.length, 1, protocol);
 }
 console.log('PASS Seedream and Qwen Image inline edits');
-const catalog = await call('models', undefined, secret);
-const old = await call('models', undefined, legacy);
-assert(old.catalog.every((x: any) => x.kind === 'image'));
+const catalog = await call('models', undefined, 'v1');
+assert.deepEqual(
+  new Set(catalog.catalog.map((m: any) => m.kind)),
+  new Set(['image', 'text', 'speech', 'realtime']),
+);
 assert(!JSON.stringify(catalog).includes('upstream'));
 const speech = 'audio/speech',
   chat = 'chat/completions',
@@ -121,36 +119,39 @@ const genText = (model: string) => ({
 for (const vendor of ['火山方舟', '阿里百炼', 'DeepSeek', '智谱 GLM'] as const) {
   const alias = await add('Chat Completions', vendor);
   assert(providers[vendor].chat?.endsWith('/chat/completions'));
-  assert((await call(chat, genText(alias), secret)).choices[0].message.content);
+  assert((await call(chat, genText(alias), 'v1')).choices[0].message.content);
 }
 for (const [protocol, alias] of aliases) {
   const spec = specs[protocol as Protocol];
   if (!spec) continue;
   if (spec.kind === 'text') {
-    const output = await call(chat, genText(alias), secret);
+    const output = await call(chat, genText(alias), 'v1');
     assert(output.choices[0].message.content);
     assert.equal(output.model, alias);
   } else if (spec.kind === 'speech') {
-    const bytes = await call(speech, { model: alias, input: '合成' }, secret);
+    const bytes = await call(speech, { model: alias, input: '合成' }, 'v1');
     if (['Gemini TTS', 'Qwen TTS'].includes(protocol))
       assert.equal(bytes.subarray(0, 4).toString(), 'RIFF');
     else assert.equal(bytes.readUInt16BE(), 0xfffb);
-    await call(speech, { model: alias, input: '合成', voice: 'unknown' }, secret, 422);
+    await call(speech, { model: alias, input: '合成', voice: 'unknown' }, 'v1', 422);
   }
 }
-await call(chat, genText(aliases.get('Qwen TTS')!), secret, 422);
+await call(chat, genText(aliases.get('Qwen TTS')!), 'v1', 422);
 await call(
   speech,
-  { model: aliases.get('OpenAI Speech'), input: 'test', url: 'http://mock:9090' },
-  secret,
+  {
+    model: aliases.get('OpenAI Speech'),
+    input: 'test',
+    url: 'http://mock:9090',
+  },
+  'v1',
   400,
 );
-for (const path of [chat, speech, sessions]) await call(path, {}, legacy, 403);
-console.log('PASS text, speech, vendor routes, legacy scope isolation, strict parameters');
-const connect = (ticket: string) =>
-  new WebSocket(root.replace('http:', 'ws:') + '/v1/realtime', ['gateway.v1', 'ticket.' + ticket]);
-async function refused(ticket: string) {
-  const socket = connect(ticket);
+console.log('PASS text, speech, vendor routes, strict parameters');
+const connect = (ticket: string, origin?: string) =>
+  new WebSocket(root.replace('http:', 'ws:') + '/v1/realtime', ['gateway.v1', 'ticket.' + ticket], { origin });
+async function refused(ticket: string, origin?: string) {
+  const socket = connect(ticket, origin);
   socket.on('error', () => {});
   const [, res] = await once(socket, 'unexpected-response');
   assert.equal(res.statusCode, 403);
@@ -158,9 +159,13 @@ async function refused(ticket: string) {
   socket.terminate();
 }
 await refused('0'.repeat(64));
+const sameOriginOnly = await call(sessions, { model: aliases.get('Gemini Live') }, 'studio', 201);
+await refused(sameOriginOnly.ticket);
+await refused(sameOriginOnly.ticket, 'http://127.0.0.1:5173');
 for (const [p, model] of aliases)
   if (specs[p as Protocol]?.kind === 'realtime') {
-    const session = await call(sessions, { model }, secret, 201);
+    const session = await call(sessions, { model }, 'v1', 201);
+    await refused(session.ticket, 'http://127.0.0.1:5173');
     const socket = connect(session.ticket);
     const timer = setTimeout(() => socket.terminate(), 8000);
     let turns = 0,
@@ -190,7 +195,7 @@ for (const [p, model] of aliases)
     await refused(session.ticket);
     console.log('PASS ' + p + ' two bidirectional turns and ticket replay rejection');
   }
-const client = gateway(secret, root);
+const client = gateway(root);
 assert(await client.text(aliases.get('Gemini Text')!, 'test'));
 assert.equal((await client.speech(aliases.get('Qwen TTS')!, 'test')).mime, 'audio/wav');
 let received = 0;
@@ -216,19 +221,21 @@ await new Promise<void>((resolve, reject) => {
 });
 assert.equal(received, 6400);
 console.log('PASS standalone unified client');
-const current = await call('settings');
-const token = current.tokens.find((x: any) => x.name === '多模态 ' + uid);
-const watching = await call(sessions, { model: aliases.get('Gemini Live') }, secret, 201);
+const watching = await call(sessions, { model: aliases.get('Gemini Live') }, 'v1', 201);
 const live = connect(watching.ticket);
 const [ready] = await once(live, 'message');
 assert.equal(JSON.parse(ready.toString()).type, 'ready');
 const ended = once(live, 'close');
 const deadline = setTimeout(() => live.terminate(), 6500);
-await call('tokens', { id: token.id, scopes: ['text'] });
+const deleted = await fetch(root + '/studio/models/' + aliases.get('Gemini Live'), {
+  method: 'DELETE',
+  headers: { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1' },
+});
+assert.equal(deleted.status, 200);
 const [code] = await ended;
 clearTimeout(deadline);
 assert.equal(code, 1011);
-console.log('PASS permission removal terminates active socket');
-await call(sessions, { model: aliases.get('Gemini Live') }, secret, 403);
-await call(chat, genText(aliases.get('Responses')!), secret);
-console.log('PASS project scopes update');
+console.log('PASS model removal terminates active socket');
+await call(sessions, { model: aliases.get('Gemini Live') }, 'v1', 422);
+await call(chat, genText(aliases.get('Responses')!), 'v1');
+console.log('PASS other models remain available');

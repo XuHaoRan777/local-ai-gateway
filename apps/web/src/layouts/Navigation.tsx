@@ -17,17 +17,19 @@ import {
 } from 'lucide-react';
 import { capabilitiesList, labels, type Capability } from '@gateway/contracts/catalog';
 
-const utilities = [
-  ['billing', '用量', ChartNoAxesCombined],
-  ['settings', '设置', Settings2],
-] as const;
-export type Page = Capability | `history-${Capability}` | (typeof utilities)[number][0];
+export type Page = Capability | `history-${Capability}` | `settings-${Capability}` | 'billing';
 
-const icons = { image: ImagePlus, text: MessagesSquare, speech: Speech, realtime: AudioLines };
-const groups = [
-  { name: '工作台', icon: LayoutGrid, prefix: '' },
-  { name: '历史', icon: History, prefix: 'history-' },
-] as const;
+const icons = {
+  image: ImagePlus,
+  text: MessagesSquare,
+  speech: Speech,
+  realtime: AudioLines,
+};
+const groups = {
+  studio: { name: '工作台', icon: LayoutGrid, prefix: '' },
+  history: { name: '历史', icon: History, prefix: 'history-' },
+  settings: { name: '设置', icon: Settings2, prefix: 'settings-' },
+} as const;
 const compactScreen = window.matchMedia('(max-width: 1060px)');
 
 type Props = { page: Page; go: (page: Page) => void; offline: boolean };
@@ -36,7 +38,7 @@ function MenuGroup({
   group,
   page,
   go,
-}: Pick<Props, 'page' | 'go'> & { group: (typeof groups)[number] }) {
+}: Pick<Props, 'page' | 'go'> & { group: (typeof groups)[keyof typeof groups] }) {
   const { name, icon: Icon, prefix } = group;
   const [expanded, expand] = useState(true);
   const current = capabilitiesList.find((kind) => page === prefix + kind);
@@ -93,10 +95,10 @@ export function Navigation({ page, go, offline }: Props) {
     drawer.current?.close();
     go(id);
   }
-  const status = (
+  const status = offline && (
     <div className="serviceState" role="status">
-      <em className={offline ? 'off' : ''} />
-      {offline ? '连接中断' : '本地服务'}
+      <em className="off" />
+      连接中断
     </div>
   );
   const sidebar = (
@@ -110,26 +112,22 @@ export function Navigation({ page, go, offline }: Props) {
           </button>
         )}
       </div>
-      {groups.map((group) => (
-        <MenuGroup key={group.name} group={group} page={page} go={select} />
-      ))}
-      <div className="navUtilities">
-        {utilities.map(([id, label, Icon]) => (
-          <button
-            key={id}
-            aria-current={page === id ? 'page' : undefined}
-            onClick={() => select(id)}
-          >
-            <Icon />
-            {label}
-          </button>
-        ))}
-        {status}
-      </div>
+      <MenuGroup group={groups.studio} page={page} go={select} />
+      <MenuGroup group={groups.history} page={page} go={select} />
+      <button
+        className="navHeading"
+        aria-current={page === 'billing' ? 'page' : undefined}
+        onClick={() => select('billing')}
+      >
+        <ChartNoAxesCombined />
+        用量
+      </button>
+      <MenuGroup group={groups.settings} page={page} go={select} />
+      {!compact && status}
     </nav>
   );
   if (!compact) return sidebar;
-  const group = groups.find(({ prefix }) =>
+  const group = Object.values(groups).find(({ prefix }) =>
     capabilitiesList.some((kind) => prefix + kind === page),
   );
   const kind = capabilitiesList.find((kind) => group && group.prefix + kind === page);
@@ -146,7 +144,7 @@ export function Navigation({ page, go, offline }: Props) {
             {labels[kind]}
           </>
         ) : (
-          utilities.find(([id]) => id === page)?.[1]
+          '用量'
         )}
         <i />
         {status}

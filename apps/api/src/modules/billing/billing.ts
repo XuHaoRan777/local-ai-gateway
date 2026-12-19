@@ -31,7 +31,7 @@ export function tokenUnits(raw: Units) {
   return clean;
 }
 
-// Keep the model and project snapshot in the same transaction as the image job.
+// 图像任务和模型快照在同一事务中写入。
 export async function recordCall(db: PoolClient, { owner, request, m, c, source, job }: Intent) {
   const config = await db.query(
     `select 1 from models m join connections c on c.id=m.cid
@@ -39,19 +39,15 @@ export async function recordCall(db: PoolClient, { owner, request, m, c, source,
     [m.alias, m, c],
   );
   requireThat(config.rowCount, '模型配置已更新，请重新提交', 409, 'UNAVAILABLE');
-  const project =
-    owner === 'studio'
-      ? '个人工作台'
-      : (await db.query('select name from tokens where id=$1 and enabled for share', [owner])).rows[0]
-          ?.name;
-  requireThat(project, '项目已停用', 403, 'FORBIDDEN');
+  // 兼容旧表中非空的 project 快照列，现有记录保持原样。
+  const space = owner === 'studio' ? '个人工作台' : '本机 API';
   const vendor = c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(
     `insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
                        started,month,status,units)
      select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,t,to_char(t at time zone 'Asia/Shanghai','YYYY-MM'),'active','{}'
      from (select clock_timestamp() as t) s returning id`,
-    [request, job, owner, project, vendor, c.name, m.alias, m.upstream, kindOf(m), source],
+    [request, job, owner, space, vendor, c.name, m.alias, m.upstream, kindOf(m), source],
   );
   return rows[0].id as string;
 }

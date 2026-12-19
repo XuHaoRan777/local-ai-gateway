@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 
 // Scope repeated labels to their parent menu on both desktop and narrow screens.
-export async function navigate(page: Page, name: string, group?: '工作台' | '历史') {
+export async function navigate(page: Page, name: string, group?: '工作台' | '历史' | '设置') {
   const open = page.getByRole('button', { name: '打开导航' });
   if (await open.isVisible()) await open.click();
   const nav = page.getByRole('navigation', { name: '主导航' });

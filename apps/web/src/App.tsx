@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { kindOf } from '@gateway/contracts/catalog';
+import { capabilitiesList, kindOf } from '@gateway/contracts/catalog';
 import { Navigation, type Page } from './layouts/Navigation';
 import { useWorkspace } from './hooks/useWorkspace';
 import { Settings } from './features/settings/Settings';
@@ -25,7 +25,8 @@ export function App() {
     timer.current = window.setTimeout(() => setToast(''), 3600);
   }
   const workspace = useWorkspace();
-  const setup = () => go('settings');
+  const settings = capabilitiesList.find((kind) => page === `settings-${kind}`);
+  const setup = () => go('settings-image');
   const openImage = () => go('image');
   const history = modes.find((mode) => page === `history-${mode}`);
   const editor = useImageEditor(workspace, page === 'image', notify, setup);
@@ -38,7 +39,7 @@ export function App() {
           key={mode}
           mode={mode}
           active={page === mode}
-          setup={setup}
+          setup={() => go(`settings-${mode}`)}
           catalog={workspace.configs.catalog}
           preferred={trial[mode]}
           notify={notify}
@@ -54,8 +55,10 @@ export function App() {
         />
       ))}
       {page === 'billing' && <Billing />}
-      {page === 'settings' && (
+      {settings && (
         <Settings
+          key={settings}
+          kind={settings}
           refresh={workspace.refresh}
           notify={notify}
           tryModel={(m) => {

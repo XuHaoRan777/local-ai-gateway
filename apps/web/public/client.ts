@@ -1,9 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-// Node 24. Inject a project token at the calling application's boundary.
+// Node.js 24+，供本机脚本和后端使用。
 export async function generate(
-  token: string,
   model: string,
   prompt: string,
   reference?: string,
@@ -14,12 +13,13 @@ export async function generate(
     const res = await fetch(base + '/v1/' + path, {
       method: body ? 'POST' : 'GET',
       body,
-      headers: {
-        Authorization: 'Bearer ' + token,
-        ...(typeof body === 'string'
-          ? { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey }
-          : {}),
-      },
+      headers:
+        typeof body === 'string'
+          ? {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': idempotencyKey,
+            }
+          : undefined,
     });
     if (!res.ok) throw new Error(await res.text());
     return res;

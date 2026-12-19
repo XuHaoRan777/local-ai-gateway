@@ -3,23 +3,17 @@
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
     "version": "2.0.0",
-    "description": "仅限本机。除健康检查外，HTTP 均使用项目 Bearer 令牌。所有生成请求及领票均需显式填写目录中的模型别名。仅图像任务支持幂等键。错误结构统一，X-Request-Id 可用于定位请求。"
+    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。生成请求及领票需显式填写模型别名。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
     {
       "url": "/"
     }
   ],
-  "security": [
-    {
-      "bearer": []
-    }
-  ],
   "paths": {
     "/health": {
       "get": {
         "summary": "服务和数据库健康检查",
-        "security": [],
         "responses": {
           "200": {
             "description": "成功",
@@ -57,7 +51,7 @@
     },
     "/v1/models": {
       "get": {
-        "summary": "返回令牌可用的 catalog 和兼容旧版的图像模型 models",
+        "summary": "返回已启用的 catalog 和兼容旧版的图像模型 models",
         "responses": {
           "200": {
             "description": "成功",
@@ -119,9 +113,6 @@
                 }
               }
             }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -198,9 +189,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -217,7 +205,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "需要 image 权限。最多 3200 万像素，仅静态图片，上传不计费。"
+        "description": "最多 3200 万像素，仅静态图片，上传不计费。"
       }
     },
     "/v1/images/generations": {
@@ -227,7 +215,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "同一项目与请求复用相同键，载荷变更返回 409",
+            "description": "同一请求重试时复用相同键，不同调用方需使用不同键，载荷变更返回 409",
             "schema": {
               "type": "string",
               "maxLength": 128,
@@ -277,9 +265,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -302,7 +287,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "需要 image 权限。按参考图是否为空推断 generate 或 edit，显式 operation 必须一致。参考图按序使用，最多 8 张，含重复引用合计不超过 24 MiB。比例、分辨率、张数及参考图数量还须符合 models 列出的能力。"
+        "description": "按参考图是否为空推断 generate 或 edit，显式 operation 必须一致。参考图按序使用，最多 8 张，含重复引用合计不超过 24 MiB。比例、分辨率、张数及参考图数量还须符合 models 列出的能力。"
       }
     },
     "/v1/jobs/{jobId}": {
@@ -355,9 +340,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -371,7 +353,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "需要 image 权限。succeeded、failed、needs_review 都是终态。部分成功时 results 给出已保存的素材，error 说明缺图。待核实不可自动重提。"
+        "description": "succeeded、failed、needs_review 都是终态。部分成功时 results 给出已保存的素材，error 说明缺图。待核实不可自动重提。"
       }
     },
     "/v1/assets/{assetId}/content": {
@@ -432,9 +414,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -450,8 +429,7 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        },
-        "description": "需要 image 权限。"
+        }
       }
     },
     "/v1/chat/completions": {
@@ -509,9 +487,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -536,8 +511,7 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        },
-        "description": "需要 text 权限。"
+        }
       }
     },
     "/v1/audio/speech": {
@@ -580,9 +554,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -607,8 +578,7 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        },
-        "description": "需要 speech 权限。"
+        }
       }
     },
     "/v1/realtime/sessions": {
@@ -651,9 +621,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -673,12 +640,12 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "需要 realtime 权限。仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。"
+        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。"
       }
     },
     "/v1/usage": {
       "get": {
-        "summary": "当前项目北京时间当月的 Token 用量和调用状态",
+        "summary": "本机 API 北京时间当月的 Token 用量和调用状态",
         "responses": {
           "200": {
             "description": "本月用量",
@@ -691,16 +658,6 @@
                       "type": "string",
                       "example": "2026-12",
                       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
-                    },
-                    "owner": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "project": {
-                      "type": "string"
-                    },
-                    "enabled": {
-                      "type": "boolean"
                     },
                     "calls": {
                       "type": "integer",
@@ -753,9 +710,6 @@
                   },
                   "required": [
                     "month",
-                    "owner",
-                    "project",
-                    "enabled",
                     "calls",
                     "active",
                     "success",
@@ -770,9 +724,6 @@
                 },
                 "example": {
                   "month": "2026-12",
-                  "owner": "22222222-2222-4222-8222-222222222222",
-                  "project": "插画工具",
-                  "enabled": true,
                   "calls": 2,
                   "active": 0,
                   "success": 2,
@@ -785,9 +736,6 @@
                 }
               }
             }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error401"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -847,9 +795,6 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -865,19 +810,11 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        },
-        "description": "需要 image 权限。"
+        }
       }
     }
   },
   "components": {
-    "securitySchemes": {
-      "bearer": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "在工作台「设置 → 项目接入」签发，明文仅显示一次。只供项目后端使用。"
-      }
-    },
     "schemas": {
       "Input": {
         "type": "object",
@@ -1407,32 +1344,16 @@
           }
         }
       },
-      "Error401": {
-        "description": "缺少、无效、停用或已撤销的项目令牌",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            },
-            "example": {
-              "code": "UNAUTHORIZED",
-              "message": "项目令牌无效或已停用",
-              "requestId": "22222222-2222-4222-8222-222222222222",
-              "retryable": false
-            }
-          }
-        }
-      },
       "Error403": {
-        "description": "请求来源受限 FORBIDDEN，或项目缺少所需能力 SCOPE",
+        "description": "本机服务未启用、请求来源受限或携带了 Authorization 请求头",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
             },
             "example": {
-              "code": "SCOPE",
-              "message": "项目令牌缺少此能力的权限",
+              "code": "FORBIDDEN",
+              "message": "来源受限",
               "requestId": "22222222-2222-4222-8222-222222222222",
               "retryable": false
             }
@@ -1440,7 +1361,7 @@
         }
       },
       "Error404": {
-        "description": "资源不存在或不属于本项目",
+        "description": "资源不存在或不属于本机 API 空间",
         "content": {
           "application/json": {
             "schema": {
@@ -1448,7 +1369,7 @@
             },
             "example": {
               "code": "NOT_FOUND",
-              "message": "资源不存在或不属于本项目",
+              "message": "资源不存在或不属于本机 API 空间",
               "requestId": "22222222-2222-4222-8222-222222222222",
               "retryable": false
             }

@@ -31,7 +31,6 @@ export function CallHistory({ mode, openStudio }: Props) {
     let active = true;
     let timer: number | undefined;
     const params = new URLSearchParams({
-      owner: 'studio',
       source: sources[mode],
       page: String(page),
     });

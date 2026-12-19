@@ -45,11 +45,10 @@ export async function issueTicket(owner: string, request: string, raw: unknown) 
     channels: 1,
   };
 }
-async function permitted(t: Ticket) {
+async function modelUnchanged(t: Ticket) {
   const row = await one(
-    `select m.cfg model,c.cfg conn from models m join connections c on m.cid=c.id where m.alias=$1
- and ($2::text='studio' or exists (select 1 from tokens where enabled and id::text=$2 and 'realtime'=any(scopes)))`,
-    [t.model, t.owner],
+    `select m.cfg model,c.cfg conn from models m join connections c on m.cid=c.id where m.alias=$1`,
+    [t.model],
   );
   return !!row && hash(JSON.stringify([row.model, row.conn])) === t.version;
 }
@@ -68,7 +67,7 @@ export function attachLive(server: Server) {
     if (
       req.url !== '/v1/realtime' ||
       !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h.host ?? '') ||
-      (h.origin && h.origin !== 'http://' + h.host) ||
+      (h.origin !== undefined && h.origin !== 'http://' + h.host) ||
       offered.length !== 2 ||
       offered[0] !== 'gateway.v1' ||
       !/^ticket\.[a-f0-9]{64}$/.test(offered[1])
@@ -124,15 +123,14 @@ async function bridge(client: WebSocket, t: Ticket) {
 
   const watch = setInterval(async () => {
     try {
-      if (!(await permitted(t))) stop('项目权限或模型配置已变更');
+      if (!(await modelUnchanged(t))) stop('模型配置已变更');
     } catch {
-      stop('权限验证失败');
+      stop('无法检查模型配置');
     }
   }, 3000);
   client.on('close', () => stop());
   client.on('error', () => stop());
   try {
-    requireThat(await permitted(t), '无权限');
     const { c, m, key } = await resolveModel(t.model, 'realtime');
     requireThat(hash(JSON.stringify([m, c])) === t.version, '模型已变更');
     if (closed) return;
@@ -234,7 +232,7 @@ async function bridge(client: WebSocket, t: Ticket) {
       }
     });
   } catch {
-    stop('无法启动会话，请检查模型配置、并发和项目权限');
+    stop('无法启动会话，请检查模型配置和并发上限');
   }
 }
 
