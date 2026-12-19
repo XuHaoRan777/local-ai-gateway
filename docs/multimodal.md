@@ -77,6 +77,6 @@ await writeFile(audio.mime === 'audio/wav' ? 'voice.wav' : 'voice.mp3', audio.by
 
 ## 复验结果
 
-多模态权限由迁移 002 增加，迁移 003 加入用量与费用。参见 [网关部署说明](../deploy/deploy.md)。测试栈依旧使用本地 mock，启动前先按 [原验收步骤](acceptance.md) 构建，执行 pnpm integration 和 pnpm browser 会同时验证图像和多模态。
+多模态权限由迁移 002 增加，迁移 003 加入用量与费用。参见 [网关部署说明](../deploy/deploy.md)。按[验收步骤](acceptance.md#复验)运行 `python scripts/gate.py qa`，会在本地模拟环境中同时验证图像、文本和语音。
 
 支持范围见上表。测试项包含 Chat Completions 的区域路径、Responses、Messages、Gemini 文本、千问和 Seedream 参考图、四种音频返回形式、三种实时协议两轮对话、票据防重放、权限收回、Chrome 模拟麦克风、播放及下载、手机视口与图像链路回归。未对真实厂商发出调用，未测试物理麦克风、实际音质、真实费用、厂商时延、真实区域可用性或账号限制。

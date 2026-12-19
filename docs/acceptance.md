@@ -24,7 +24,7 @@
 Windows 宿主，Node 24、pnpm 12、Docker Desktop、PostgreSQL 18、真实 Chrome 无头模式。使用一次性 PostgreSQL 18 环境模拟外部数据库，单独验证本机覆盖文件。所有模型请求均发往隔离模拟容器。[本机部署](../deploy/deploy.md) 由用户配置数据库连接。
 
 - 网关仅绑定本机 127.0.0.1。专用空库自动执行迁移 001 至 003，主密钥保存在单独的 keys 卷。
-- 类型检查、ESLint、11 项单元测试、Vite 和服务端构建通过。单元测试包含脱离 Nest 的核心示例、映射及边界、两种辅助协议。
+- 类型检查、ESLint、单元测试、Vite 和服务端构建通过。单元测试包含脱离 Nest 的核心示例、映射及边界、两种辅助协议。
 - 独立模拟上游通过 JSON、multipart、多参考图、内联数据、多图、Base64、Data URL、异步查询、URL 下载、过期链接、网络中断、拒绝、超时、配置草稿和视觉请求。检查了实际用量零值与缺失情况。
 - Chrome 验证连接、两类模型、请求预览、提示词助手采用与撤销、快捷键提交、缩放、多图切换、复用、下载、刷新、任务筛选和删除。检查 1440×900、1280×720 和 390×844。手机视口实测选图、排序、生成和下载。截图在本地 `.local/reports/` 目录，未提交到仓库。
 - TypeScript 和 Windows PowerShell 独立客户端完成上传、提交、轮询、下载。10 个并发同键请求只提交一次，同键异体返回 409。验证跨项目访问、无令牌、管理越权、令牌禁用与撤销。
@@ -43,26 +43,19 @@ Windows 宿主，Node 24、pnpm 12、Docker Desktop、PostgreSQL 18、真实 Chr
 
 ## 复验
 
-在项目根目录执行。测试使用独立 Compose 文件、模拟厂商和容器内数据库，完全不需要部署用的连接凭据。构建命令见 [打包说明](../deploy/deploy.md)。测试容器中的应用直接使用打包出的镜像，修改代码后请重新打包。Chrome 脚本通过 playwright-core 使用已安装的 Chrome。集成测试会强制重启测试应用，禁止改用正式服务地址。
+首次检出按[开发环境说明](context/dev-environment.md)安装依赖和钩子。以下命令在项目根目录执行。无需真实的数据库连接和模型密钥。
 
 ```powershell
-pnpm install --frozen-lockfile
-pnpm check
-pnpm lint
-pnpm test
-pnpm build
-.\deploy\package.ps1
-$env:COMPOSE_DISABLE_ENV_FILE='1'
-$env:QA_PG_PASSWORD=[guid]::NewGuid().ToString('N')
-docker compose -f tests/compose.yaml up -d --wait
-curl.exe --noproxy "*" http://127.0.0.1:18787/health
-pnpm integration
-pnpm browser
-pnpm exec tsx tests/integration/client.ts
-powershell.exe -NoProfile -File tests/integration/client.ps1
-# 仅清除隔离测试数据，避免下次运行时随机密码与旧卷不匹配。
-docker compose -f tests/compose.yaml down --volumes
-Remove-Item Env:QA_PG_PASSWORD,Env:COMPOSE_DISABLE_ENV_FILE
+python scripts/validate_docs.py
+python scripts/gate.py
+python scripts/gate.py --status
 ```
 
-测试模式只允许 http://mock:9090。配置模板仍通过同一个核心和工作进程运行。`tests/e2e/empty.ts` 仅适用于尚未配置、监听本机 8787 的临时空实例，不要在已有个人历史的实例使用截图脚本。
+只重跑浏览器和接口回归时执行 `python scripts/gate.py qa`。门会运行[隔离测试脚本](../scripts/qa.ps1)，先构建当前源码对应的 QA 镜像，再按[测试 Compose](../tests/compose.yaml)启动 PostgreSQL 18、模拟厂商与测试网关。测试使用 18787、19090 两个本地端口，不能与其他 QA 任务并行运行。
+
+1. 用 Chrome 检查空实例、首次配置入口和客户端资源。空实例脚本在门内使用 `--qa` 指向隔离端口。
+2. 运行 HTTP 与 WebSocket 集成测试，覆盖权限、幂等、任务重启恢复、多模态、账本与预算。图像用例会强制重启本次测试项目的应用。
+3. 运行桌面与小屏浏览器回归，包括图像助手、语音合成、模拟麦克风和计费编辑。
+4. 顺序验证 TypeScript 和 PowerShell 客户端。后者复用前者准备的样图。最后清理本次测试栈与镜像标签。
+
+门日志位于 Git 目录的 `workflow/`，截图和下载样本在 `.local/reports/`。模拟厂商地址仅在测试模式使用。个人库升级、实际商业调用、正式镜像导出及备份恢复均不在自动化门内。

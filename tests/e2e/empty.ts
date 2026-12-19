@@ -1,9 +1,10 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+const base = process.argv.includes('--qa') ? 'http://127.0.0.1:18787/' : 'http://127.0.0.1:8787/';
 const browser = await chromium.launch({ channel: 'chrome', args: ['--no-proxy-server'] });
 const page = await browser.newPage();
 try {
-  await page.goto('http://127.0.0.1:8787/');
+  await page.goto(base);
   await page.waitForLoadState('networkidle');
   if ((await page.getByText('连接你的第一个模型').count()) === 0)
     throw new Error('Nonempty installation');
@@ -28,7 +29,7 @@ try {
   await page.getByText('新建连接').first().click();
   assert(await page.locator('dialog').isVisible());
   for (const path of ['health', 'openapi.json', 'client.ts', 'client.ps1', 'gateway.ts', 'capture.js'])
-    assert((await page.request.get('http://127.0.0.1:8787/' + path)).ok());
+    assert((await page.request.get(base + path)).ok());
   console.log('PASS empty install, onboarding and docs');
 } finally {
   await browser.close();

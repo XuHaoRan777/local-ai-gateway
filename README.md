@@ -69,6 +69,17 @@ Invoke-RestMethod 'http://127.0.0.1:8787/v1/models' -Headers $headers
 
 每次逻辑提交生成唯一 Idempotency-Key 并记录请求体。若应答中断，在同一项目使用同一键和完全相同的请求体重试，保留原有资产 ID。不同请求复用同一键返回 409。主动再次生成使用新键。不要为重试重新运行整份示例脚本，它会创建新提交。失败响应包含 code、message、requestId 和 retryable。GET /v1/jobs/{jobId} 返回 params、results、elapsed（秒）、usage 和 error。轮询至 succeeded、failed 或 needs_review，再读取已有 results。POST /v1/assets 和 GET /v1/assets/{assetId}/content 使用同一项目身份。
 
+## 开发工作流
+
+从 [文档入口](docs/index.md) 查看项目资料，从 [工作单元索引](docs/backlog.md) 确认当前进度。开发约定见 [AGENTS.md](AGENTS.md)，单元前缀为 `AIG`。首次检出请按[开发环境说明](docs/context/dev-environment.md#环境)安装依赖并启用本仓库的 Git 钩子。
+
+```powershell
+python scripts/validate_docs.py
+python scripts/gate.py --status
+```
+
+执行全量验证使用 `python scripts/gate.py`。本地测试会使用独立的模拟厂商与测试数据库，无需填写个人数据库密码或厂商密钥。
+
 ## 代码结构
 
 | 目录 | 维护内容 |
@@ -80,6 +91,8 @@ Invoke-RestMethod 'http://127.0.0.1:8787/v1/models' -Headers $headers
 | [packages/ai-core](packages/ai-core/src/index.ts) | 四类模型的请求构造、响应解析和实时事件转换 |
 | [packages/contracts](packages/contracts) | 前后端共用的类型、参数校验、模型与厂商预设 |
 | [deploy](deploy/deploy.md) | 镜像打包、Compose、唯一的环境变量模板、备份和恢复 |
+| [docs](docs/index.md) | 正式规格、工作单元、操作指南和现有接入文档 |
+| [scripts](scripts/workflow.conf) | 工作流配置、文档校验、提交钩子和测试入口 |
 | [tests](docs/acceptance.md#复验) | `unit/` 单元测试、`integration/` 接口和客户端、`e2e/` 浏览器、`fixtures/` 模拟厂商 |
 
 构建产物分别写入 `apps/api/dist` 和 `apps/web/dist`。测试截图与下载样本写入 `.local/reports`，可在测试结束后移除。

@@ -17,3 +17,6 @@ data/
 *.jpg
 *.jpeg
 *.local
+.claude/worktrees/
+__pycache__/
+*.py[cod]
