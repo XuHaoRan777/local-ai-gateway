@@ -110,7 +110,12 @@ test('OpenAPI request examples and boundary values agree with the project valida
       { speed: 0.5, input: 'x'.repeat(4000), voice: 'Ono Anna' },
       [{ input: 'x'.repeat(4001) }, { speed: 2.1 }, { voice: 'bad voice' }],
     ],
-    ['realtime/sessions', sessionInput, { voice: '中文-1' }, [{ voice: 'x'.repeat(101) }, { voice: 'Ono Anna' }]],
+    [
+      'realtime/sessions',
+      sessionInput,
+      { voice: 'Liora Mira' },
+      [{ voice: 'x'.repeat(101) }, { voice: 'Eldric Sage' }, { voice: 'Liora  Mira' }],
+    ],
   ] as const;
   for (const [route, validator, valid, invalid] of samples) {
     const op = api.paths['/v1/' + route].post;

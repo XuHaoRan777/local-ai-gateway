@@ -1,5 +1,5 @@
 import { connection, type Connection, type Model } from '@gateway/contracts';
-import { qwenEndpoint } from '@gateway/contracts/qwen-tts';
+import { qwenAudio } from '@gateway/contracts/qwen-audio';
 import { modelAuth } from '@gateway/contracts/presets';
 import { kindOf, providers, vendors, type Protocol } from '@gateway/contracts/catalog';
 
@@ -32,15 +32,22 @@ export function fullUrl(base: string, route: string) {
   return route ? base.replace(/\/$/, '') + route : base;
 }
 
-export function qwenFormUrl(upstream: string, raw: string) {
-  const url = raw.trim();
+export function qwenFormUrl(protocol: Protocol, upstream: string, raw: string) {
+  const audio = qwenAudio(protocol);
+  if (!audio) return raw;
+  const live = protocol === 'Qwen Omni Realtime';
+  let url = raw.trim();
+  if (live) {
+    // 官方示例带 ?model=...，实际连接只按模型栏生成一次查询参数。
+    url = url.replace(/^wss:\/\//i, 'https://').replace(/\?model=[\w.-]+$/, '');
+  }
   const bare = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^?#\s\\]*)?$/i.test(url);
-  return qwenEndpoint(upstream, bare ? 'https://' + url : url);
+  const endpoint = audio.endpoint(upstream, bare ? 'https://' + url : url);
+  return live ? endpoint.replace(/^https:\/\//, 'wss://') : endpoint;
 }
 
 export function modelUrl(row: SavedModel) {
-  const url = fullUrl(row.endpoint.base, row.template.route);
-  return row.protocol === 'Qwen TTS' ? qwenEndpoint(row.upstream, url) : url;
+  return qwenFormUrl(row.protocol, row.upstream, fullUrl(row.endpoint.base, row.template.route));
 }
 
 export function splitEndpoint(raw: string, existing?: Connection) {

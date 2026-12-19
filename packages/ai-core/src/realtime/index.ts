@@ -1,17 +1,37 @@
 import { modelAuth } from '../../../contracts/presets.ts';
 import type { Connection, Model } from '../../../contracts/index.ts';
 import { specs } from '../../../contracts/catalog.ts';
+import { qwenOmni } from '../../../contracts/qwen-audio.ts';
+import { omni38 } from '../../../contracts/qwen-omni.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
 import { readTokenUsage } from '../text/index.ts';
 import { gemVoice, selectVoice } from '../speech/index.ts';
 
 export function livePlan(c: Connection, m: Model, key: string, voiceId?: string) {
   const req = requestBase(c, m, key),
-    voice = selectVoice(m, voiceId),
+    voice = selectVoice(m, voiceId, c.base),
     instructions = m.system || undefined;
   const gem = m.protocol === 'Gemini Live',
     qwen = m.protocol === 'Qwen Omni Realtime';
   const format = { type: 'audio/pcm', rate: 24000 };
+  const qwenVoice =
+    m.upstream === omni38
+      ? {
+          audio: {
+            input: {
+              format: {
+                type: 'pcm',
+                sample_rate: 16000,
+                sample_format: 's16le',
+                channels: 1,
+                packing: 'interleaved',
+                channel_layout: 'mono',
+              },
+            },
+            output: { voice, format: { type: 'pcm', sample_rate: 24000 } },
+          },
+        }
+      : { voice };
   const setup = gem
     ? {
         setup: {
@@ -25,7 +45,7 @@ export function livePlan(c: Connection, m: Model, key: string, voiceId?: string)
     : {
         type: 'session.update',
         session: qwen
-          ? { modalities: ['text', 'audio'], voice, turn_detection: null, instructions }
+          ? { modalities: ['text', 'audio'], ...qwenVoice, turn_detection: null, instructions }
           : {
               type: 'realtime',
               output_modalities: ['audio'],
@@ -33,7 +53,7 @@ export function livePlan(c: Connection, m: Model, key: string, voiceId?: string)
               instructions,
             },
       };
-  const url = new URL(req.url);
+  const url = new URL(qwen ? qwenOmni.endpoint(m.upstream, req.url) : req.url);
   if (!gem) url.searchParams.set('model', m.upstream);
   else if (modelAuth(c.auth, m) === 'x-goog-api-key') {
     // API keys in the Gemini Live handshake never appear in the local ticket or browser.

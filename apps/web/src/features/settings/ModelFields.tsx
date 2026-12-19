@@ -1,6 +1,6 @@
 import React from 'react';
 import { protocols, specs, type Protocol } from '@gateway/contracts/catalog';
-import { qwenTtsModels } from '@gateway/contracts/qwen-tts';
+import { omni38 } from '@gateway/contracts/qwen-omni';
 import { protocolLabel } from './modelConfig';
 import type { useSettingsForm } from './useSettingsForm';
 
@@ -12,6 +12,13 @@ export function ModelFields({
   hasKey: boolean;
 }) {
   const { draft, editing, kind, update, applyProtocol, qwenVoices, requestUrl } = form;
+  const live = kind === 'realtime';
+  const needsWorkspace =
+    live &&
+    qwenVoices &&
+    draft.upstream.trim() === omni38 &&
+    URL.canParse(requestUrl) &&
+    /^dashscope(?:-intl|-us)?\.aliyuncs\.com$/.test(new URL(requestUrl).hostname);
   return (
     <div className="fields">
       <label>
@@ -54,8 +61,14 @@ export function ModelFields({
         上游模型 ID
         <input
           value={draft.upstream}
-          list={qwenVoices ? 'qwenTtsModels' : undefined}
-          placeholder={qwenVoices ? '选择或输入千问合成模型 ID' : '厂商提供的模型名称'}
+          list={qwenVoices ? 'qwenAudioModels' : undefined}
+          placeholder={
+            qwenVoices
+              ? live
+                ? '选择或输入千问实时模型 ID'
+                : '选择或输入千问合成模型 ID'
+              : '厂商提供的模型名称'
+          }
           onChange={(e) => update({ upstream: e.target.value })}
         />
       </label>
@@ -78,8 +91,8 @@ export function ModelFields({
       </label>
       {qwenVoices ? (
         <>
-          <datalist id="qwenTtsModels">
-            {qwenTtsModels.map((id) => (
+          <datalist id="qwenAudioModels">
+            {qwenVoices.models.map((id) => (
               <option key={id} value={id} />
             ))}
           </datalist>
@@ -104,9 +117,13 @@ export function ModelFields({
             </select>
           </label>
           <p className="full">
-            {qwenVoices.choices.length
-              ? '共 ' + qwenVoices.choices.length + ' 种音色，合成时可以切换。'
-              : '粘贴工作空间域名后，接口路径和音色会随型号自动匹配。'}
+            {needsWorkspace
+              ? 'Omni 3.8 需要专属域名，请在请求地址粘贴百炼工作空间域名。'
+              : qwenVoices.choices.length
+                ? '共 ' +
+                  qwenVoices.choices.length +
+                  (live ? ' 种音色，连接前可以切换。' : ' 种音色，合成时可以切换。')
+                : '粘贴工作空间域名后，接口路径和音色会随型号自动匹配。'}
           </p>
         </>
       ) : (
@@ -124,7 +141,11 @@ export function ModelFields({
       {(kind === 'text' || kind === 'realtime') && (
         <label className="full">
           {kind === 'text' ? '图像助手系统提示词（不影响独立对话）' : '实时语音系统提示词'}
-          <textarea rows={2} value={draft.system} onChange={(e) => update({ system: e.target.value })} />
+          <textarea
+            rows={2}
+            value={draft.system}
+            onChange={(e) => update({ system: e.target.value })}
+          />
         </label>
       )}
       <div className="full row">

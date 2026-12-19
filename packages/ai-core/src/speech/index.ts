@@ -1,6 +1,6 @@
 import type { Connection, Model, SpeechInput } from '../../../contracts/index.ts';
 import { specs, voiceList } from '../../../contracts/catalog.ts';
-import { qwenEndpoint } from '../../../contracts/qwen-tts.ts';
+import { qwenTts } from '../../../contracts/qwen-audio.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
 
 export function selectVoice(m: Model, voice?: string, base?: string) {
@@ -27,7 +27,7 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput)
       };
       break;
     case 'Qwen TTS':
-      req.url = qwenEndpoint(model, req.url);
+      req.url = qwenTts.endpoint(model, req.url);
       req.body = { model, input: { text, voice } };
       break;
     case 'MiniMax T2A':

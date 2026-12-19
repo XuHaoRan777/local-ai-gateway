@@ -28,7 +28,10 @@
 - **百炼语音合成**在「设置 → 语音合成」选择「Qwen TTS」，粘贴业务空间域名或完整地址，选择或输入上游模型 ID。页面保留工作空间域名，按型号切换接口路径。展开「默认音色」直接选中文名，工作台合成时可临时切换。「校验并预览」只组装本地请求，不验证厂商账号权限。
   - `qwen-audio-3.1-tts-plus`、`qwen-audio-3.1-tts-flash` 和 3.0 对应型号使用 [Qwen-Audio-TTS 接口](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)。3.1 Plus 可选龙安灵心、许南川、龙安欢、龙安风悦。3.1 Flash 在新加坡工作空间隐藏北京限定音色。参见[系统音色列表](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)。
   - `qwen3-tts-flash` 等已识别的旧版型号使用 [Qwen-TTS 接口](https://help.aliyun.com/zh/model-studio/qwen-tts-api)和[对应音色](https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list)。已保存的自定义音色跟随原型号。切换型号时检查默认音色。未识别的已有中转配置保留地址和已存音色。
-  - 工作台与本机 API 共用[随版本更新的本地音色表](../packages/contracts/qwen-tts.ts)。不会自动查询厂商账号或写回原配置。脚本从 `GET /v1/models` 返回的 `catalog[].voices` 取完整 ID，省略 `voice` 时用第一项。音色名可包含空格，例如 `Ono Anna` 是一个 ID。能否实际使用还受业务空间地域、模型权限和厂商下线安排影响。
+- **百炼实时语音**在「设置 → 实时语音」选择「Qwen Omni Realtime」，粘贴工作空间域名、HTTPS 地址或 WSS 地址，选择上游模型 ID 和中文默认音色。连接时自动使用 `/api-ws/v1/realtime`，以模型栏为准生成一次 `model` 参数。工作台可在连接前临时换音色，已连接时需先断开。
+  - [Omni 实时对话](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)的 3.8 Flash 要用工作空间专属域名，页面会提示替换百炼通用域名。3.5 Plus、Flash 和它们的 2026-03-15 快照可继续使用原域名。3.8 和 3.5 默认「甜甜」，3 代 Flash 的 2025-09-15 快照默认「芊悦」。
+  - 音色按[官方 Omni 音色表](https://help.aliyun.com/zh/model-studio/omni-voice-list)匹配。3.8 实时对话的「龙安灵心」与 3.1 Plus 合成版使用不同 ID。已有自定义音色随原型号保留。实时合成和同声传译模型不在此对话列表中。
+- **千问音色管理**适用于语音合成和实时语音。工作台与本机 API 共用[随版本更新的本地音色表](../packages/contracts/qwen-audio.ts)。不会自动查询厂商账号或写回原配置。脚本从 `GET /v1/models` 返回的 `catalog[].voices` 取完整 ID，省略 `voice` 时用第一项。音色名可包含空格，例如 `Ono Anna` 是一个 ID。能否实际使用还受业务空间地域、模型权限和厂商下线安排影响。
 - [火山方舟](https://console.volcengine.com/ark/region%3Acn-beijing/docs/base-url-and-authentication) 使用北京数据面，按实际服务填写模型或推理接入点 ID。[Seedream](https://console.volcengine.com/ark/region%3Acn-beijing/docs/image-generation-api) 预设支持内联参考图。另有 [DeepSeek](https://api-docs.deepseek.com/guides/multi_round_chat/)、[智谱](https://docs.bigmodel.cn/cn/guide/start/quick-start) 和 [MiniMax T2A](https://platform.minimaxi.com/document/T2A%20V2) 的独立路径。MiniMax 预设使用 Bearer 和非流式十六进制 MP3，未覆盖要求额外 GroupId 的旧接口。
 
 ## 使用与隐私

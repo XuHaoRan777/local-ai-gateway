@@ -1269,7 +1269,11 @@
             "$ref": "#/components/schemas/Alias"
           },
           "voice": {
-            "$ref": "#/components/schemas/Voice"
+            "anyOf": [
+              { "$ref": "#/components/schemas/Voice" },
+              { "type": "string", "enum": ["Liora Mira", "Theo Calm", "Li Cassian", "Joseph Chen", "Ono Anna", "Radio Gol"] }
+            ],
+            "description": "按实时模型目录中的完整音色 ID 传入，省略使用首项"
           }
         },
         "required": [

@@ -256,6 +256,9 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
   counts[route] = (counts[route] || 0) + 1;
   const gem = url.pathname.endsWith('.BidiGenerateContent');
   const qwen = url.pathname === '/api-ws/v1/realtime';
+  const model = url.searchParams.get('model');
+  if (model?.startsWith('qwen') && (!qwen || url.searchParams.getAll('model').length !== 1))
+    return ws.close();
   const send = (e) => ws.send(JSON.stringify(e));
   if (gem ? !url.searchParams.has('key') : !req.headers.authorization || !url.searchParams.has('model'))
     return ws.close();
@@ -295,6 +298,21 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
       return;
     }
     if (x.type === 'session.update') {
+      if (model === 'qwen3.8-omni-flash-realtime') {
+        const audio = x.session.audio;
+        if (
+          x.session.voice !== undefined ||
+          audio?.output?.voice !== 'Theo Calm' ||
+          audio.input?.format?.sample_rate !== 16000 ||
+          audio.output.format?.sample_rate !== 24000
+        )
+          return ws.close();
+      }
+      if (
+        model === 'qwen3.5-omni-plus-realtime' &&
+        !['Liora Mira', 'Theo Calm'].includes(x.session.voice)
+      )
+        return ws.close();
       if (
         qwen
           ? x.session.turn_detection !== null || !x.session.modalities

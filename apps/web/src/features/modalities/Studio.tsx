@@ -49,7 +49,7 @@ export function Studio({
   const chosen = entry?.voices.includes(voice) ? voice : entry?.voices[0] || '';
   const voiceName = entry?.voiceLabels?.[entry.voices.indexOf(chosen)] ?? chosen;
   const defaultSpeaker = entry?.voiceLabels && entry.voices[0];
-  // 更新千问默认音色后，先前一次合成的临时选择不再覆盖新默认值。
+  // 更新千问默认音色后，工作台之前的临时选择不再覆盖新默认值。
   useEffect(() => {
     if (defaultSpeaker) setVoice('');
   }, [defaultSpeaker]);

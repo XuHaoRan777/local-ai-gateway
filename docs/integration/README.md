@@ -172,7 +172,7 @@ await save('voice-' + randomUUID(), speech);
 
 ## 实时语音
 
-`POST /v1/realtime/sessions` 传 `model` 和可选 `voice`，201 返回一次性票据、路径和音频参数。仅领取票据不计入调用次数。SDK 按[帧协议](../multimodal.md#websocket-帧约定)连接同主机 `/v1/realtime`，按顺序提供 `gateway.v1`、`ticket.<票据>` 两个子协议。不把票据放入 URL。
+`POST /v1/realtime/sessions` 传 `model` 和可选 `voice`，201 返回一次性票据、路径和音频参数。从 `GET /v1/models` 的 `catalog` 取对应实时模型的 `voices`，省略 `voice` 时使用首项。按原样传入 ID，保留大小写和空格，例如千问实时音色「清欢」传 `Liora Mira`。仅领取票据不计入调用次数。SDK 按[帧协议](../multimodal.md#websocket-帧约定)连接同主机 `/v1/realtime`，按顺序提供 `gateway.v1`、`ticket.<票据>` 两个子协议。不把票据放入 URL。
 
 选模或 HTTP 领票失败时 `connect` 的 Promise 拒绝。**返回 WebSocket 只代表创建了套接字，必须等到 `ready` 才能发言。** 无效、已用、超过 30 秒的票据握手返回 403，调用方收到连接错误和关闭事件，未必能取得 HTTP 状态。撤权或配置变化也会断开，不自动重连。
 

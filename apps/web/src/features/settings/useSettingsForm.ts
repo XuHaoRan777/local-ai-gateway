@@ -2,12 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { preset, type Connection } from '@gateway/contracts';
 import { protocolAuth, modelAuth } from '@gateway/contracts/presets';
 import { specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
-import {
-  qwenVoiceChoices,
-  qwenVoiceLabels,
-  qwenTtsModels,
-  customQwenVoices,
-} from '@gateway/contracts/qwen-tts';
+import { qwenAudio } from '@gateway/contracts/qwen-audio';
 import { api } from '../../api/studio';
 import {
   enabled,
@@ -83,7 +78,7 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       template: row.template,
       url: modelUrl(row),
       headers: JSON.stringify(modelHeaders(c, row), null, 2),
-      voices: protocol === 'Qwen TTS' ? '' : voiceList(row).join(', '),
+      voices: qwenAudio(protocol) ? '' : voiceList(row).join(', '),
       timeout: c.timeout,
       parallel: c.parallel,
       enabled: !copy && enabled(row),
@@ -94,16 +89,16 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
   const [preview, display] = useState('');
   const [busy, working] = useState(false);
   const kind = specs[draft.protocol].kind;
-  const qwen = draft.protocol === 'Qwen TTS';
-  const requestUrl = qwen ? qwenFormUrl(draft.upstream, draft.url) : draft.url;
+  const qwen = qwenAudio(draft.protocol);
+  const requestUrl = qwenFormUrl(draft.protocol, draft.upstream, draft.url);
   // 仅继承原模型的已存音色。切换型号时，自定义音色不能跨模型复用。
   const savedVoices =
-    qwen && row?.protocol === 'Qwen TTS' && row.upstream === draft.upstream.trim()
+    qwen && row?.protocol === draft.protocol && row.upstream === draft.upstream.trim()
       ? row.voices?.length
         ? row.voices
-        : specs['Qwen TTS'].voices!
+        : specs[draft.protocol].voices!
       : [];
-  const choices = qwen ? qwenVoiceChoices(draft.upstream, requestUrl, savedVoices) : [];
+  const choices = qwen?.choices(draft.upstream, requestUrl, savedVoices) ?? [];
   const chosen = choices.includes(draft.voices) ? draft.voices : choices[0] || '';
 
   useEffect(() => {
@@ -111,8 +106,8 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
   }, [preview]);
   function update(change: Partial<typeof draft>) {
     const next = { ...draft, ...change };
-    if (next.protocol === 'Qwen TTS' && (change.upstream !== undefined || change.protocol)) {
-      next.url = qwenFormUrl(next.upstream, next.url);
+    if (qwenAudio(next.protocol) && (change.upstream !== undefined || change.protocol)) {
+      next.url = qwenFormUrl(next.protocol, next.upstream, next.url);
       next.voices = '';
     }
     set(next);
@@ -123,8 +118,8 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
     if (protocol === draft.protocol) return;
     if (qwen) previousQwenUrl.current = draft.url;
     const next = defaults(protocol);
-    if (protocol === 'Qwen TTS') {
-      const url = qwenFormUrl('', draft.url);
+    if (qwenAudio(protocol)) {
+      const url = qwenFormUrl(protocol, '', draft.url);
       if (URL.canParse(url) && new URL(url).hostname.endsWith('.maas.aliyuncs.com')) next.url = url;
       else if (previousQwenUrl.current) next.url = previousQwenUrl.current;
     }
@@ -144,9 +139,7 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       const name = draft.name.trim() || upstream;
       const alias = stableAlias(draft.alias, upstream, models);
       if (qwen && !chosen) throw new Error('未匹配到系统音色，请从上游模型 ID 列表选择支持的型号');
-      const retained = qwenTtsModels.includes(upstream)
-        ? customQwenVoices(savedVoices)
-        : savedVoices;
+      const retained = qwen?.ids.includes(upstream) ? qwen.custom(savedVoices) : savedVoices;
       const voices = qwen
         ? [...new Set([chosen, ...retained])]
         : [...new Set(draft.voices.split(/[,，\s]+/).filter(Boolean))];
@@ -222,7 +215,9 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
   return {
     draft,
     requestUrl,
-    qwenVoices: qwen ? { choices, labels: qwenVoiceLabels(choices), chosen } : undefined,
+    qwenVoices: qwen
+      ? { models: qwen.ids, choices, labels: qwen.labels(choices), chosen }
+      : undefined,
     editing,
     anonymous: currentAnonymous,
     update,

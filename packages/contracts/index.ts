@@ -1,4 +1,5 @@
 import { protocols, vendors } from './catalog.ts';
+import { qwenAudio, qwenOmni, qwenTts } from './qwen-audio.ts';
 import { z } from 'zod';
 const label = z.string().trim().min(1).max(100);
 export const alias = z.string().regex(/^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$/);
@@ -114,11 +115,11 @@ export const voice = z
   .min(1)
   .max(100)
   .regex(/^[\p{L}\d_.:-]+$/u);
-// 百炼的三个系统音色 ID 自带空格，按完整 ID 匹配，实时语音仍用原规则。
-const speechVoice = z
-  .string()
-  .trim()
-  .pipe(z.union([voice, z.enum(['Eldric Sage', 'Ono Anna', 'Radio Gol'])]));
+// 只允许百炼系统音色表中确有空格的完整 ID，选模后再核对是否属于该型号。
+const voiceWithSpaces = (ids: string[]) => z.string().trim().pipe(z.union([voice, z.enum(ids)]));
+const savedVoice = voiceWithSpaces([...qwenTts.spaced, ...qwenOmni.spaced]);
+const speechVoice = voiceWithSpaces(qwenTts.spaced);
+const realtimeVoice = voiceWithSpaces(qwenOmni.spaced);
 export const model = z
   .strictObject({
     ...common,
@@ -126,13 +127,13 @@ export const model = z
     connection: z.uuid(),
     upstream: label.regex(/^[\w.:/-]+$/),
     protocol: z.enum(protocols),
-    voices: z.array(speechVoice).max(64).optional(),
+    voices: z.array(savedVoice).max(64).optional(),
     system: z.string().max(5000),
     vision: z.boolean(),
     template,
   })
   .refine((m) => !m.upstream.includes('..'))
-  .refine((m) => m.protocol === 'Qwen TTS' || !m.voices?.some((id) => id.includes(' ')));
+  .refine((m) => !m.voices?.some((id) => id.includes(' ') && !qwenAudio(m.protocol)?.spaced.includes(id)));
 export type Model = z.infer<typeof model>;
 export { isImage, preset } from './presets.ts';
 export function capabilities(m: Model) {
@@ -199,4 +200,4 @@ export const speechInput = z.strictObject({
   speed: z.number().min(0.5).max(2).optional(),
 });
 export type SpeechInput = z.infer<typeof speechInput>;
-export const sessionInput = z.strictObject({ model: alias, voice: voice.optional() });
+export const sessionInput = z.strictObject({ model: alias, voice: realtimeVoice.optional() });

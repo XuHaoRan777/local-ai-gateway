@@ -1,4 +1,6 @@
-import { classicTtsRoute, qwenVoiceChoices, qwenVoiceLabels } from './qwen-tts.ts';
+import { classicTtsRoute } from './qwen-tts.ts';
+import { omniRoute } from './qwen-omni.ts';
+import { qwenAudio } from './qwen-audio.ts';
 
 export const capabilitiesList = ['image', 'text', 'speech', 'realtime'] as const;
 export type Capability = (typeof capabilitiesList)[number];
@@ -67,7 +69,7 @@ export const specs: Record<Protocol, Spec> = {
   },
   'Qwen Omni Realtime': {
     kind: 'realtime',
-    route: '/api-ws/v1/realtime',
+    route: omniRoute,
     voices: ['Tina'],
     inputRate: 16000,
   },
@@ -75,8 +77,9 @@ export const specs: Record<Protocol, Spec> = {
 export const kindOf = (m: { protocol: Protocol }) => specs[m.protocol].kind;
 type VoiceModel = { protocol: Protocol; upstream?: string; voices?: string[] };
 export function voiceList(m: VoiceModel, base = '') {
-  if (m.protocol === 'Qwen TTS' && m.upstream) {
-    const voices = qwenVoiceChoices(m.upstream, base, m.voices);
+  const audio = qwenAudio(m.protocol);
+  if (audio && m.upstream) {
+    const voices = audio.choices(m.upstream, base, m.voices);
     if (voices.length) return voices;
   }
   return m.voices?.length ? m.voices : (specs[m.protocol].voices ?? []);
@@ -92,6 +95,7 @@ export function describe(
   studio = false,
 ) {
   const voices = voiceList(m, base);
+  const audio = studio && qwenAudio(m.protocol);
   const { kind, speed, inputRate } = specs[m.protocol];
   return {
     name: m.name,
@@ -100,7 +104,7 @@ export function describe(
     kind,
     vision: kind === 'text' && m.vision,
     voices,
-    ...(studio && m.protocol === 'Qwen TTS' ? { voiceLabels: qwenVoiceLabels(voices) } : {}),
+    ...(audio ? { voiceLabels: audio.labels(voices) } : {}),
     speed: !!speed,
     inputRate,
     outputRate: inputRate ? 24000 : undefined,

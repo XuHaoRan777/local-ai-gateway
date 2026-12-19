@@ -202,6 +202,48 @@ try {
       await url.blur();
       assert.equal(await url.inputValue(), 'http://mock:9090' + route);
       await shot('qwen-tts');
+    } else if (p === 'Qwen Omni Realtime') {
+      const upstream = label('上游模型 ID');
+      const url = label('请求地址');
+      const voice = label('默认音色');
+      const workspace = 'test.cn-beijing.maas.aliyuncs.com';
+      const latest = 'qwen3.8-omni-flash-realtime';
+      assert.equal(await label('音色列表').count(), 0);
+      assert(await voice.isDisabled());
+      assert.equal(await page.locator('#qwenAudioModels option').count(), 6);
+      await url.fill('https://dashscope.aliyuncs.com');
+      await upstream.fill(latest);
+      await page.getByText(/Omni 3.8 需要专属域名/).waitFor();
+      await url.fill(workspace + '/compatible-mode/v1');
+      await url.blur();
+      assert.equal(await url.inputValue(), 'wss://' + workspace + route);
+      assert.equal(await voice.locator('option').count(), 56);
+      assert.equal(await voice.locator('option:checked').innerText(), '甜甜');
+      await voice.selectOption({ label: '龙安灵心' });
+      assert.equal(await voice.inputValue(), 'longanlingxin');
+      await upstream.fill('qwen3.5-omni-plus-realtime');
+      assert.equal(await url.inputValue(), 'wss://' + workspace + route);
+      assert.equal(await voice.inputValue(), 'Tina');
+      assert.equal(await voice.locator('option[value="longanlingxin"]').count(), 0);
+      await voice.selectOption({ label: '清欢' });
+      assert.equal(await voice.inputValue(), 'Liora Mira');
+      await upstream.fill('qwen3-omni-flash-realtime-2025-09-15');
+      assert.equal(await voice.locator('option').count(), 17);
+      assert.equal(await voice.locator('option:checked').innerText(), '芊悦');
+      await upstream.fill('qwen3-tts-flash-realtime');
+      assert(await voice.isDisabled());
+      await upstream.fill(latest);
+      await label('协议预设').selectOption('OpenAI Realtime');
+      assert(await label('音色列表').isVisible());
+      await label('协议预设').selectOption(p);
+      assert.equal(await url.inputValue(), 'wss://' + workspace + route);
+      await url.fill('wss://' + workspace + route + '?model=qwen3.5-omni-flash-realtime');
+      await url.blur();
+      assert.equal(await url.inputValue(), 'wss://' + workspace + route);
+      await url.fill('http://mock:9090/compatible-mode/v1');
+      await voice.selectOption({ label: '龙安灵心' });
+      await url.blur();
+      assert.equal(await url.inputValue(), 'http://mock:9090' + route);
     } else await label('上游模型 ID').fill('sample');
     const secret = randomUUID();
     await label('API Key').fill(secret);
@@ -216,6 +258,10 @@ try {
       const [req] = JSON.parse(preview);
       assert.equal(req.url, 'http://mock:9090' + route);
       assert.equal(req.body.input.voice, 'xunanchuan_v3.1');
+    } else if (p === 'Qwen Omni Realtime') {
+      const [req] = JSON.parse(preview);
+      assert.equal(req.url, 'ws://mock:9090' + route + '?model=qwen3.8-omni-flash-realtime');
+      assert.equal(req.setup.session.audio.output.voice, 'longanlingxin');
     }
     const write = page.waitForRequest(
       (req) => req.url().endsWith('/studio/models') && req.method() === 'POST',
@@ -226,9 +272,33 @@ try {
       assert.deepEqual(data.model.voices, ['xunanchuan_v3.1']);
       assert.equal(data.connection.base, 'http://mock:9090');
       assert.equal(data.model.template.route, route);
+    } else if (p === 'Qwen Omni Realtime') {
+      assert.deepEqual(data.model.voices, ['longanlingxin']);
+      assert.equal(data.connection.base, 'http://mock:9090');
+      assert.equal(data.model.template.route, route);
     }
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
+  const liveModel = page.locator('article').filter({ hasText: 'live-' + uid });
+  await liveModel.getByTitle('编辑', { exact: true }).click();
+  assert.equal(await label('默认音色').inputValue(), 'longanlingxin');
+  assert.equal(await label('API Key').inputValue(), '');
+  await label('请求地址').fill('test.ap-southeast-1.maas.aliyuncs.com');
+  await page.getByText(/原密钥发送到 https:\/\/test.ap-southeast-1.maas.aliyuncs.com/).waitFor();
+  await page.getByTitle('关闭', { exact: true }).click();
+  const oldLive = page
+    .locator('article')
+    .filter({ has: page.getByRole('heading', { name: /^Qwen Omni Realtime / }) });
+  await oldLive.getByTitle('编辑', { exact: true }).click();
+  assert.equal(await label('默认音色').inputValue(), 'Liora Mira');
+  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/api-ws/v1/realtime');
+  await label('默认音色').selectOption({ label: '晨煦' });
+  const saveLive = page.waitForRequest(
+    (r) => r.url().endsWith('/studio/models') && r.method() === 'PUT',
+  );
+  await click('保存');
+  assert.deepEqual((await saveLive).postDataJSON().model.voices, ['Ethan', 'kept-omni']);
+  await page.locator('dialog').waitFor({ state: 'hidden' });
   await navigate(page, '语音合成', '设置');
   const qwen = page.locator('article').filter({ hasText: 'tts-' + uid });
   await qwen.getByTitle('编辑', { exact: true }).click();
@@ -335,9 +405,16 @@ try {
   assert.equal(await history.locator('audio').count(), 0);
   await navigate(page, '实时语音', '工作台');
   await label('实时语音模型').selectOption('live-' + uid);
+  const liveVoice = page.getByRole('combobox', { name: '选择音色' });
+  assert.equal(await liveVoice.locator('option:checked').innerText(), '龙安灵心');
+  await liveVoice.selectOption({ label: '予安' });
+  await shot('omni-voice');
+  const ticket = page.waitForRequest('**/studio/realtime/sessions');
   const connected = page.waitForEvent('websocket');
   await click('连接会话');
+  assert.equal((await ticket).postDataJSON().voice, 'Theo Calm');
   const liveSocket = await connected;
+  assert(await liveVoice.isDisabled());
   await click('开始说话');
   await btn('结束发言').waitFor();
   await page.waitForTimeout(650);

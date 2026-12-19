@@ -49,7 +49,7 @@ const instruct = classic(
 );
 
 // 只匹配已知的非实时型号。实时、音色设计、复刻和未识别的转发模型不套用相近型号。
-const models = new Map<string, Record<string, string>>([
+export const ttsModels = new Map<string, Record<string, string>>([
   ['qwen-audio-3.1-tts-plus', plus31],
   ['qwen-audio-3.1-tts-flash', flashBeijing],
   ['qwen-audio-3.0-tts-plus', plus30],
@@ -85,65 +85,13 @@ const models = new Map<string, Record<string, string>>([
   ['qwen-tts-latest', dialects],
   ['qwen-tts-2025-05-22', dialects],
 ]);
-export const qwenTtsModels = [...models.keys()];
-const systemNames = new Map([...models.values()].flatMap((voices) => Object.entries(voices)));
-const defaultPaths = new Set([
-  '',
-  '/api/v1',
-  '/v1',
-  '/v1/audio/speech',
-  '/compatible-mode/v1',
-  '/compatible-mode/v1/chat/completions',
-  classicTtsRoute,
-  audioTtsRoute,
-]);
 
-function hostname(raw: string) {
-  return URL.canParse(raw) ? new URL(raw).hostname : '';
-}
-
-// 仅替换路径。保留中转站显式指定的非标准路径，不改写带账号、查询串等非法地址。
-export function qwenEndpoint(upstream: string, raw: string) {
-  const url = raw.trim();
-  const id = upstream.trim();
-  if (
-    !models.has(id) ||
-    !/^https?:\/\/[^/?#@\s\\]+(?:\/[^?#\s\\]*)?$/.test(url) ||
-    !URL.canParse(url)
-  )
-    return raw;
-  const { origin, pathname, hostname } = new URL(url);
-  if (
-    !hostname.endsWith('.maas.aliyuncs.com') &&
-    !/^dashscope(?:-intl|-us)?\.aliyuncs\.com$/.test(hostname) &&
-    !defaultPaths.has(pathname.replace(/\/$/, ''))
-  )
-    return raw;
-  return origin + (id.startsWith('qwen-audio-') ? audioTtsRoute : classicTtsRoute);
-}
-
-export function customQwenVoices(saved: readonly string[]) {
-  return saved.filter((id) => !systemNames.has(id));
-}
-
-export function qwenVoiceChoices(upstream: string, url: string, saved: readonly string[] = []) {
-  let voices = models.get(upstream.trim());
-  if (!voices) return [...saved];
-  const host = hostname(url.trim());
-  if (
-    voices === flashBeijing &&
-    (host === 'dashscope-intl.aliyuncs.com' ||
-      /\.(?:ap-southeast-1|eu-central-1)\.maas\.aliyuncs\.com$/.test(host))
-  ) {
-    voices = flashGlobal;
-  }
-  const ids = Object.keys(voices);
-  const preferred = saved.filter((id) => Object.hasOwn(voices, id) || !systemNames.has(id));
-  return [...new Set([...preferred, ...ids])];
-}
-
-export function qwenVoiceLabels(voices: readonly string[]) {
-  // 切换默认音色会重排列表，自定义音色的显示序号要保持稳定。
-  const custom = customQwenVoices(voices).sort();
-  return voices.map((id) => systemNames.get(id) ?? '自定义音色 ' + (custom.indexOf(id) + 1));
+export function ttsVoices(upstream: string, url: string) {
+  const voices = ttsModels.get(upstream);
+  if (voices !== flashBeijing) return voices;
+  const host = URL.canParse(url) ? new URL(url).hostname : '';
+  return host === 'dashscope-intl.aliyuncs.com' ||
+    /\.(?:ap-southeast-1|eu-central-1)\.maas\.aliyuncs\.com$/.test(host)
+    ? flashGlobal
+    : flashBeijing;
 }

@@ -10,15 +10,8 @@ import {
   speechInput,
 } from '../../packages/contracts/index.ts';
 import { describe, voiceList } from '../../packages/contracts/catalog.ts';
-import {
-  audioTtsRoute,
-  classicTtsRoute,
-  customQwenVoices,
-  qwenEndpoint,
-  qwenTtsModels,
-  qwenVoiceChoices,
-  qwenVoiceLabels,
-} from '../../packages/contracts/qwen-tts.ts';
+import { audioTtsRoute, classicTtsRoute } from '../../packages/contracts/qwen-tts.ts';
+import { qwenTts } from '../../packages/contracts/qwen-audio.ts';
 import { qwenFormUrl } from '../../apps/web/src/features/settings/modelConfig.ts';
 
 const host = 'https://test.cn-beijing.maas.aliyuncs.com';
@@ -53,9 +46,9 @@ test('Qwen endpoint matching preserves the workspace, validation and explicit re
       classicTtsRoute,
       audioTtsRoute,
     ]) {
-      assert.equal(qwenEndpoint(plus, base + path), base + audioTtsRoute);
-      assert.equal(qwenEndpoint(classic, base + path), base + classicTtsRoute);
-      assert.equal(qwenFormUrl(plus, base.slice(8) + path), base + audioTtsRoute);
+      assert.equal(qwenTts.endpoint(plus, base + path), base + audioTtsRoute);
+      assert.equal(qwenTts.endpoint(classic, base + path), base + classicTtsRoute);
+      assert.equal(qwenFormUrl('Qwen TTS', plus, base.slice(8) + path), base + audioTtsRoute);
     }
   }
   for (const url of [
@@ -65,7 +58,7 @@ test('Qwen endpoint matching preserves the workspace, validation and explicit re
     host + '/test#hash',
     'https://',
   ]) {
-    assert.equal(qwenEndpoint(plus, url), url);
+    assert.equal(qwenTts.endpoint(plus, url), url);
   }
   for (const id of [
     'unknown',
@@ -73,14 +66,14 @@ test('Qwen endpoint matching preserves the workspace, validation and explicit re
     'qwen-audio-3.1-tts-plus-copy',
     'constructor',
   ]) {
-    assert.equal(qwenEndpoint(id, host), host);
-    assert.deepEqual(qwenVoiceChoices(id, host), []);
+    assert.equal(qwenTts.endpoint(id, host), host);
+    assert.deepEqual(qwenTts.choices(id, host), []);
     assert.deepEqual(voiceList(reader(id, ['existing'])), ['existing']);
   }
 });
 
 test('Qwen catalog and the speech request accept the same IDs, with Chinese labels confined to Studio', () => {
-  for (const upstream of qwenTtsModels) {
+  for (const upstream of qwenTts.ids) {
     const m = reader(upstream);
     const api = describe(m, host);
     const studio = describe(m, host, true);
@@ -101,7 +94,7 @@ test('Qwen catalog and the speech request accept the same IDs, with Chinese labe
       assert.deepEqual(reader(upstream, [id]).voices, [id]);
     }
   }
-  assert.deepEqual(qwenVoiceLabels(voiceList(reader(plus))), [
+  assert.deepEqual(qwenTts.labels(voiceList(reader(plus))), [
     '龙安灵心',
     '许南川',
     '龙安欢',
@@ -111,16 +104,16 @@ test('Qwen catalog and the speech request accept the same IDs, with Chinese labe
   assert.equal(voiceList(reader('qwen-audio-3.0-tts-flash')).length, 12);
   assert.equal(voiceList(reader(classic)).length, 48);
   assert.equal(voiceList(reader('qwen3-tts-flash-2025-09-18')).length, 17);
-  assert(!sessionInput.safeParse({ model: 'live', voice: 'Ono Anna' }).success);
+  assert(!sessionInput.safeParse({ model: 'live', voice: 'Eldric Sage' }).success);
   assert(!speechInput.safeParse({ ...input, voice: 'Ono  Anna' }).success);
 });
 
 test('default, custom and incompatible voices stay separate without changing the saved row', () => {
   const saved = ['xunanchuan_v3.1', 'my-custom', 'Cherry', 'longanlingxin_v3.1'];
   const m = reader(plus, saved);
-  assert.deepEqual(customQwenVoices(saved), ['my-custom']);
-  const labels = qwenVoiceLabels(['custom-b', 'custom-a']);
-  assert.deepEqual(qwenVoiceLabels(['custom-a', 'custom-b']), labels.reverse());
+  assert.deepEqual(qwenTts.custom(saved), ['my-custom']);
+  const labels = qwenTts.labels(['custom-b', 'custom-a']);
+  assert.deepEqual(qwenTts.labels(['custom-a', 'custom-b']), labels.reverse());
   assert.deepEqual(voiceList(m), [
     'xunanchuan_v3.1',
     'my-custom',

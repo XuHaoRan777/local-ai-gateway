@@ -50,20 +50,31 @@ const other = {
 };
 async function add(protocol: Protocol, vendor: Vendor = '自定义') {
   const alias = 'mm-' + uid + '-' + index++;
+  const omni = protocol === 'Qwen Omni Realtime';
   const cfg = {
     ...enabled,
     name: protocol + ' ' + uid,
     alias,
-    upstream: 'sample',
+    upstream: omni ? 'qwen3.5-omni-plus-realtime' : 'sample',
     protocol,
     system: '',
-    template: preset(protocol, vendor),
+    template: omni
+      ? { ...preset(protocol, vendor), route: '/compatible-mode/v1' }
+      : preset(protocol, vendor),
+    ...(omni ? { voices: ['Liora Mira', 'kept-omni'] } : {}),
     vision: false,
   };
   const connection = protocol.startsWith('Gemini') ? google : other;
-  const preview = await call('preview', { model: cfg, connection: { ...connection, key: undefined } });
+  const preview = await call('preview', {
+    model: cfg,
+    connection: { ...connection, key: undefined },
+  });
   assert(!JSON.stringify(preview).includes(connection.key));
   assert(!JSON.stringify(preview).includes('?key='));
+  if (omni) {
+    assert.equal(preview[0].url, 'ws://mock:9090/api-ws/v1/realtime?model=' + cfg.upstream);
+    assert.equal(preview[0].setup.session.voice, 'Liora Mira');
+  }
   await call('models', { model: cfg, connection });
   aliases.set(vendor === '自定义' ? protocol : vendor, alias);
   return alias;
@@ -209,12 +220,41 @@ async function refused(ticket: string, origin?: string) {
   socket.terminate();
 }
 await refused('0'.repeat(64));
+{
+  const model = aliases.get('Qwen Omni Realtime')!;
+  for (const space of ['studio', 'v1'] as const) {
+    const row = (await call('models', undefined, space)).catalog.find(
+      (m: any) => m.alias === model,
+    );
+    assert.equal(row.voices.length, 57);
+    assert.deepEqual(row.voices.slice(0, 3), ['Liora Mira', 'kept-omni', 'Tina']);
+    assert(row.voices.includes('Theo Calm') && row.voices.includes('Ethan'));
+    assert(!row.voices.includes('longanlingxin') && !('base' in row) && !('upstream' in row));
+    if (space === 'studio') assert.equal(row.voiceLabels[0], '清欢');
+    else assert(!('voiceLabels' in row));
+    for (const voice of ['longanlingxin', 'Cherry', '清欢', 'unknown']) {
+      const rejected = await call(sessions, { model, voice }, space, 422);
+      assert.equal(rejected.code, 'VOICE');
+      assert(!('ticket' in rejected));
+    }
+    await call(sessions, { model, voice: 'Liora  Mira' }, space, 400);
+    await call(sessions, { model, voice: 'kept-omni' }, space, 201);
+  }
+  assert.deepEqual((await call('settings')).models.find((m: any) => m.alias === model).voices, [
+    'Liora Mira',
+    'kept-omni',
+  ]);
+  console.log(
+    'PASS Omni voice lists, preserved default and custom ID, incompatible voices denied before tickets',
+  );
+}
 const sameOriginOnly = await call(sessions, { model: aliases.get('Gemini Live') }, 'studio', 201);
 await refused(sameOriginOnly.ticket);
 await refused(sameOriginOnly.ticket, 'http://127.0.0.1:5173');
 for (const [p, model] of aliases)
   if (specs[p as Protocol]?.kind === 'realtime') {
-    const session = await call(sessions, { model }, 'v1', 201);
+    const voice = p === 'Qwen Omni Realtime' ? 'Theo Calm' : undefined;
+    const session = await call(sessions, { model, voice }, 'v1', 201);
     await refused(session.ticket, 'http://127.0.0.1:5173');
     const socket = connect(session.ticket);
     const timer = setTimeout(() => socket.terminate(), 8000);
