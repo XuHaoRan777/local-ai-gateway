@@ -53,6 +53,14 @@ type ImageInput = {
   count?: number;
 };
 type Submission = { idempotencyKey?: string };
+const jobStates = [
+  'queued',
+  'submitting',
+  'running',
+  'succeeded',
+  'failed',
+  'needs_review',
+] as const;
 type Job = {
   jobId: string;
   name: string;
@@ -62,7 +70,7 @@ type Job = {
     count: number;
     operation: 'generate' | 'edit';
   };
-  status: 'queued' | 'submitting' | 'running' | 'succeeded' | 'failed' | 'needs_review';
+  status: (typeof jobStates)[number];
   error: string | null;
   results: string[];
   usage: Record<string, number>;
@@ -126,25 +134,41 @@ async function binary(res: Response) {
   return { mime, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
 
+// 解析和必要字段检查都在 request 内执行，损坏的成功响应也要保留恢复信息。
+function json<T>(valid: (value: T) => boolean) {
+  return async (res: Response) => {
+    const value = (await res.json()) as T;
+    if (!value || !valid(value)) throw new Error('网关响应格式错误');
+    return value;
+  };
+}
+
 type Options = { token: string; baseURL?: string; timeoutMs?: number };
 const local = 'http://127.0.0.1:8787';
 
-export function createGateway({ token, baseURL = local, timeoutMs = 120_000 }: Options) {
+export function createGateway({ timeoutMs = 120_000, ...options }: Options) {
+  return client({ ...options, timeoutMs });
+}
+
+function client({ token, baseURL = local, timeoutMs }: Options) {
   if (!token?.trim())
     throw new GatewayError('UNAUTHORIZED', '请从工作台「设置 → 项目接入」获取项目令牌');
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(baseURL))
     throw new GatewayError('INVALID', '请提供本机网关根地址');
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647)
+  if (
+    timeoutMs !== undefined &&
+    (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647)
+  )
     throw new GatewayError('INVALID', 'timeoutMs 应为有效的正整数毫秒数');
   const base = baseURL.replace(/\/$/, '');
-  const deadline = () => AbortSignal.timeout(timeoutMs);
+  const deadline = () => (timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs));
   const timeout = (context: Context) =>
     new GatewayError('TIMEOUT', '网关请求或任务等待超时', context);
 
   async function request<T>(
     path: string,
-    options: { body?: object; context?: Context; signal?: AbortSignal } = {},
-    read: (res: Response) => Promise<T> = (res) => res.json() as Promise<T>,
+    options: { body?: object; context?: Context; signal?: AbortSignal },
+    read: (res: Response) => Promise<T>,
   ): Promise<T> {
     const { body, context = {}, signal = deadline() } = options;
     const headers = new Headers();
@@ -164,7 +188,7 @@ export function createGateway({ token, baseURL = local, timeoutMs = 120_000 }: O
       requestId = res.headers.get('x-request-id') ?? undefined;
       if (!res.ok) {
         const fault = (await res.json().catch(() => null)) as Fault | null;
-        if (signal.aborted) throw timeout(context);
+        if (signal?.aborted) throw timeout(context);
         throw new GatewayError(fault?.code ?? 'HTTP', fault?.message ?? '网关拒绝请求', {
           ...context,
           status: res.status,
@@ -175,15 +199,34 @@ export function createGateway({ token, baseURL = local, timeoutMs = 120_000 }: O
       return await read(res);
     } catch (e) {
       if (e instanceof GatewayError) throw e;
-      if (signal.aborted) throw timeout(context);
+      if (signal?.aborted) throw timeout(context);
       // 不传播底层异常、请求头、响应正文或握手参数。
       throw new GatewayError('NETWORK', '网关连接或响应读取失败', { ...context, requestId });
     }
   }
 
+  function models(signal?: AbortSignal) {
+    return request(
+      'models',
+      { signal },
+      json<Catalog>(
+        (value) =>
+          Array.isArray(value.models) &&
+          Array.isArray(value.catalog) &&
+          value.catalog.every(
+            (entry) =>
+              typeof entry.alias === 'string' &&
+              !!entry.alias &&
+              typeof entry.kind === 'string' &&
+              typeof entry.primary === 'boolean',
+          ),
+      ),
+    );
+  }
+
   async function select(kind: Kind, model?: string, signal?: AbortSignal) {
     if (model !== undefined) return model;
-    const { catalog } = await request<Catalog>('models', { signal });
+    const { catalog } = await models(signal);
     const candidates = catalog.filter((entry) => entry.kind === kind);
     if (!candidates.length)
       throw new GatewayError('NO_MODEL', kind + ' 无可用模型，请检查授权及模型和连接是否启用');
@@ -199,28 +242,48 @@ export function createGateway({ token, baseURL = local, timeoutMs = 120_000 }: O
   async function submit(input: ImageInput, options: Submission = {}, signal = deadline()) {
     const model = await select('image', input.model, signal);
     const context = { model, idempotencyKey: options.idempotencyKey ?? randomUUID() };
-    const result = await request<{ jobId: string }>('images/generations', {
-      body: { ...input, model },
-      context,
-      signal,
-    });
-    if (!result?.jobId || typeof result.jobId !== 'string')
-      throw new GatewayError('NETWORK', '未收到任务号，请保留原请求核对', context);
-    return { jobId: result.jobId, ...context };
+    const { jobId } = await request(
+      'images/generations',
+      {
+        body: { ...input, model },
+        context,
+        signal,
+      },
+      json<{ jobId: string }>((v) => typeof v.jobId === 'string' && !!v.jobId),
+    );
+    return { jobId, ...context };
   }
 
   function query(context: Context & { jobId: string }, signal?: AbortSignal) {
-    return request<Job>('jobs/' + encodeURIComponent(context.jobId), { context, signal });
+    return request(
+      'jobs/' + encodeURIComponent(context.jobId),
+      { context, signal },
+      json<Job>(
+        (job) =>
+          job.jobId.toLowerCase() === context.jobId.toLowerCase() &&
+          jobStates.includes(job.status) &&
+          Array.isArray(job.results),
+      ),
+    );
   }
 
   return {
-    models: () => request<Catalog>('models'),
-    usage: () => request<Usage>('usage'),
+    models: () => models(),
+    usage: () =>
+      request(
+        'usage',
+        {},
+        json<Usage>((v) => typeof v.owner === 'string' && v.currency === 'CNY'),
+      ),
     images: {
       upload(file: Blob) {
         const body = new FormData();
         body.append('file', file, 'reference');
-        return request<{ assetId: string; mime: string }>('assets', { body });
+        return request(
+          'assets',
+          { body },
+          json<{ assetId: string; mime: string }>((v) => !!v.assetId && !!v.mime),
+        );
       },
       async submit(input: ImageInput, options?: Submission) {
         const { jobId } = await submit(input, options);
@@ -249,14 +312,12 @@ export function createGateway({ token, baseURL = local, timeoutMs = 120_000 }: O
     chat: {
       async send(input: ChatInput) {
         const model = await select('text', input.model);
-        return request(
+        const reply = await request(
           'chat/completions',
           { body: { ...input, model }, context: { model } },
-          async (res) => {
-            const reply = (await res.json()) as Reply;
-            return { ...reply, text: reply.choices[0].message.content };
-          },
+          json<Reply>((v) => typeof v.choices?.[0]?.message?.content === 'string'),
         );
+        return { ...reply, text: reply.choices[0].message.content };
       },
     },
     speech: {
@@ -268,13 +329,16 @@ export function createGateway({ token, baseURL = local, timeoutMs = 120_000 }: O
     realtime: {
       async connect({ model: alias, voice, onEvent, onAudio }: Live) {
         const model = await select('realtime', alias);
-        const session = await request<{ ticket: string; path: string }>('realtime/sessions', {
-          body: { model, voice },
-          context: { model },
-        });
+        const session = await request(
+          'realtime/sessions',
+          {
+            body: { model, voice },
+            context: { model },
+          },
+          json<{ ticket: string; path: string }>((v) => v.path === '/v1/realtime' && !!v.ticket),
+        );
         let socket: WebSocket;
         try {
-          if (session.path !== '/v1/realtime' || !session.ticket) throw new Error();
           socket = new WebSocket(base.replace(/^http/i, 'ws') + session.path, [
             'gateway.v1',
             'ticket.' + session.ticket,
@@ -293,9 +357,9 @@ export function createGateway({ token, baseURL = local, timeoutMs = 120_000 }: O
   };
 }
 
-// 保留原有调用签名。
+// 保留原有调用签名与 fetch 的原生等待策略，旧入口不额外设置截止时间。
 export function gateway(token: string, base = local) {
-  const ai = createGateway({ token, baseURL: base });
+  const ai = client({ token, baseURL: base });
   return {
     models: ai.models,
     usage: ai.usage,

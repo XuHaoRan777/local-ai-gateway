@@ -8,7 +8,7 @@
 - 归档状态：`active`
 - 当前任务：T05
 - 阻塞：无
-- 下一步：由独立上下文核对全部验收标准、最终差异和机器门证据，再同步正式规格与归档
+- 下一步：复验旧入口等待策略和损坏响应的错误上下文，独立补审通过后同步正式规格并归档
 
 ## 任务表
 
@@ -31,6 +31,9 @@
 | T02 | passed | 同上 `unit`、`qa` | [SDK 单测](../../../tests/unit/gateway.test.ts)、[鉴权](../../../tests/integration/routes.ts)、`.local/reports/project-sdk.png` | AC-04 至 AC-06、AC-11 至 AC-14。项目接入页实测文案和下载，仓库外的 Node 24 调用方只依赖下载文件。旧入口及图像双客户端通过。四类按目录选择，新默认生效，零候选、歧义和冲突无 POST。10 个接口各测四种 401，覆盖能力 403、管理及来源拒绝、停用模型和连接过滤。 |
 | T03 | passed | `python scripts/gate.py qa` | [图像](../../../tests/integration/images.ts)、[计费](../../../tests/integration/billing.ts)、[SDK](../../../tests/integration/sdk.ts) | AC-07、AC-08、AC-11、AC-15。顺序引用、三类终态、缺图与结果、原图和 WebP 缩略图取证。丢弃真实 202，切默认后同键同体仅一个任务、一笔 0.5 元预占、一次模拟调用，异体 409。超时保留任务号，跨项目任务、两种取图及引用均 404，用量隔离。 |
 | T04 | passed | `python scripts/gate.py qa` | [SDK](../../../tests/integration/sdk.ts)、[握手](../../../tests/integration/sdk-realtime.ts)、[旧接口](../../../tests/integration/modalities.ts) | AC-09 至 AC-11、AC-16 至 AC-20。多轮回复和计量、MP3 和 WAV、两轮 PCM 共 12800 字节、转录和中断。三种 HTTP 调用与实时会话各测零上限、缺价、余额不足、未知费用，无模拟上游计数增长。领票用量不变，三种握手 403 与 SDK 错误和关闭事件、撤权断开及 429 不重发均通过。 |
+| T05 | failed | `b5edb7e..1427b1d` | 独立 Subagent 首审 | 核对 AC-01 至 AC-20 及六门证据。AC-04 旧入口意外增加 120 秒超时，AC-07、AC-11 异常成功响应可能抛 TypeError 并丢失任务号。用内存模拟复现，见[已知陷阱](../../pitfalls.md#sdk-兼容入口的超时与任务恢复)。 |
+| T05 | failed | `python scripts/gate.py types lint unit build` | `types`，`066723cae1a309fe` | 新测试的深比较将后续数组类型收窄到 undefined，改为比较当时的快照。 |
+| T05 | passed | `python scripts/gate.py types lint unit build`、`python scripts/gate.py workflow`、`python scripts/gate.py qa` | `91442b6dceb9903a`，`.git/workflow/` 六门日志 | 首审修复后全量复验，187 项流程测试和 24 项单测。新增断言核对旧入口无额外截止时间、损坏目录不提交、异常任务按 NETWORK 保留请求与恢复信息。隔离 QA 重跑上述行为全部通过，测试栈与外部调用目录已清理。 |
 
 ## 回修
 
@@ -39,7 +42,7 @@
 
 ## 决策与偏差
 
-- 默认等待为 120 秒，`generate` 从选模起共用截止时间。调用方需要更长等待时可以指定 `timeoutMs` 或按任务号继续查。SDK 只接受网关支持的本机根地址，禁止 HTTP 重定向。
+- `createGateway` 默认等待为 120 秒，`generate` 从选模起共用截止时间。调用方需要更长等待时可以指定 `timeoutMs` 或按任务号继续查。旧 `gateway` 保持原生等待方式。SDK 只接受网关支持的本机根地址，禁止 HTTP 重定向。
 - Ajv 及其格式扩展沿用锁文件已有版本，仅供仓库测试使用。测试按 Nest 元数据核对公开路径，再用 JSON Schema 校验示例、边界参数和隔离网关实际响应。指南的 TypeScript 代码块按首行文件名拼接，在独立目录检查 Node 类型并直接执行。
 - 用户首次提供仓库路径。示例口令为“使用我的 AI 网关（`F:\project\codexu-ai-gateway`）接入生图、对话、语音”。只维护仓库入口，根 README 和 `docs/index.md` 链到唯一的接入指南。现有多模态、费用和图像资料按职责引用，避免复制协议。
 - 现有 [gateway.ts](../../../apps/web/public/gateway.ts) 与 [client.ts](../../../apps/web/public/client.ts) 分开承担文本语音和图像。新 SDK 保持单文件可带走，回归原调用方式。服务端仍要求显式别名，SDK 只在新请求省略模型时选择。同一任务恢复沿用原请求与幂等键。

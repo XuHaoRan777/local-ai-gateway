@@ -241,4 +241,6 @@ await ai.realtime.connect({
 
 [OpenAPI 3.1](../../apps/web/public/openapi.json) 列出健康检查和全部项目 HTTP 请求、成功响应、限制及错误示例。除健康检查外，发送 `Authorization: Bearer <项目令牌>`。JSON 请求带 `Content-Type: application/json`，上传让客户端生成 multipart 边界。图像幂等键使用 `Idempotency-Key` 请求头，限 1–128 个无空格可打印 ASCII 字符。
 
-原 `gateway(token, base)` 仍支持 `models()`、`usage()`、`text(model, prompt)`、`speech(model, input, voice?)` 和 `live(model, onEvent, onAudio, voice?)`。旧图像 [client.ts](../../apps/web/public/client.ts) 和 [client.ps1](../../apps/web/public/client.ps1) 下载路径不变。PowerShell 可用 `.\client.ps1 -Model 'my-image-model' -Prompt '山间的晨雾'`，编辑追加 `-Image 'C:\images\input.png'`，运行会提交请求。
+原 `gateway(token, base)` 仍支持 `models()`、`usage()`、`text(model, prompt)`、`speech(model, input, voice?)` 和 `live(model, onEvent, onAudio, voice?)`。这个入口沿用原生 `fetch` 的等待策略。迁移到 `createGateway` 时，若对话或合成通常超过 120 秒，请相应设置 `timeoutMs`，避免请求已计费但客户端提前停止等待。
+
+旧图像 [client.ts](../../apps/web/public/client.ts) 和 [client.ps1](../../apps/web/public/client.ps1) 下载路径不变。PowerShell 可用 `.\client.ps1 -Model 'my-image-model' -Prompt '山间的晨雾'`，编辑追加 `-Image 'C:\images\input.png'`，运行会提交请求。

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createGateway, GatewayError } from '../../apps/web/public/gateway.ts';
+import { createGateway, gateway, GatewayError } from '../../apps/web/public/gateway.ts';
 import { capabilitiesList } from '../../packages/contracts/catalog.ts';
 
 const token = randomUUID();
@@ -19,6 +19,54 @@ test('a token is required locally and never forwarded to a non-local service', (
   assert.throws(() => createGateway({ token, baseURL: 'http://localhost@example.invalid' }), {
     code: 'INVALID',
   });
+});
+
+test('legacy text and speech keep native fetch timeouts, only createGateway adds a deadline', async (t) => {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    signals.push(init.signal);
+    if (url.endsWith('/speech'))
+      return new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+    return Response.json({ choices: [{ message: { content: 'hello' } }] });
+  });
+  const legacy = gateway(token);
+  assert.equal(await legacy.text('writer', 'hi'), 'hello');
+  assert.equal((await legacy.speech('voice', 'hi')).mime, 'audio/mpeg');
+  assert.deepEqual(signals.slice(), [undefined, undefined]);
+  await ai.speech.create({ model: 'voice', input: 'hi' });
+  assert(signals[2] instanceof AbortSignal);
+});
+
+test('malformed catalog or job responses keep request and recovery context', async (t) => {
+  const requestId = randomUUID(),
+    model = 'illustrator',
+    jobId = randomUUID(),
+    idempotencyKey = randomUUID();
+  let posts = 0;
+  let response: unknown = null;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      posts++;
+      return Response.json({ jobId }, { status: 202 });
+    }
+    return Response.json(response, { headers: { 'X-Request-Id': requestId } });
+  });
+  await assert.rejects(ai.images.generate({ prompt: 'test' }), { code: 'NETWORK', requestId });
+  assert.equal(posts, 0);
+  for (response of [
+    null,
+    { jobId, status: 'unknown', results: [] },
+    { jobId, status: 'succeeded' },
+  ]) {
+    await assert.rejects(ai.images.generate({ model, prompt: 'test' }, { idempotencyKey }), {
+      code: 'NETWORK',
+      requestId,
+      model,
+      jobId,
+      idempotencyKey,
+    });
+  }
+  assert.equal(posts, 3);
 });
 
 test('a missing job ID and a timed-out POST retain the chosen alias and key without retries', async (t) => {
@@ -114,7 +162,10 @@ test('network failures discard transport details, preserving the original submis
   const keys: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('/models'))
-      return Response.json({ catalog: [{ alias: model, kind: 'image' }] });
+      return Response.json({
+        models: [],
+        catalog: [{ alias: model, kind: 'image', primary: false }],
+      });
     if (init.method === 'POST') {
       keys.push(new Headers(init.headers).get('idempotency-key')!);
       posts++;
