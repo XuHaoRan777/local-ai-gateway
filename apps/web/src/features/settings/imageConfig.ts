@@ -119,6 +119,7 @@ export function buildImageConfig(
   d: ImageDraft,
   existing?: Connection,
   models: readonly Pick<Model, 'alias'>[] = [],
+  enteredKey = false,
 ) {
   const { base, route } = splitEndpoint(d.url, existing);
   const headers = readPairs(d.headers, true);
@@ -134,7 +135,7 @@ export function buildImageConfig(
   const name = d.name.trim() || upstream;
   const alias = stableAlias(d.alias, upstream, models);
   const t = { ...d.t, route, headers, fixed };
-  const auth = extractAuth(headers);
+  const auth = extractAuth(headers, existing, enteredKey);
   for (const field of ['aspectRatio', 'resolution'] as const) {
     t[field] = d[field].map(({ label, value }) => ({ label: label.trim(), value: valueOf(value) }));
   }

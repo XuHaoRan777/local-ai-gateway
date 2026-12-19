@@ -42,6 +42,7 @@ function defaults(protocol: Protocol) {
 
 export function useSettingsForm({ row, copy, filter, models, saved }: ModelProps) {
   const editing = !!row && !copy;
+  const currentAnonymous = editing && row.endpoint.auth === 'none';
   const [draft, set] = useState(() => {
     const protocol =
       row?.protocol ??
@@ -114,12 +115,10 @@ export function useSettingsForm({ row, copy, filter, models, saved }: ModelProps
       if (kind !== 'text' && voices.length === 0) throw new Error('请配置至少一种音色');
       let headers: Record<string, string> = {};
       let auth: Connection['auth'] = protocolAuth(draft.protocol);
+      const enteredKey = !!draft.key.trim();
       if (kind === 'realtime') {
-        if (
-          row &&
-          row.protocol === draft.protocol &&
-          (row.endpoint.auth !== 'none' || !draft.key.trim())
-        )
+        if (current?.auth === 'none' && !enteredKey) auth = 'none';
+        else if (row && row.protocol === draft.protocol && row.endpoint.auth !== 'none')
           auth = modelAuth(row.endpoint.auth, row);
       } else {
         try {
@@ -134,10 +133,7 @@ export function useSettingsForm({ row, copy, filter, models, saved }: ModelProps
         } catch {
           throw new Error('请求头需为 JSON 对象，值必须为字符串');
         }
-        const fromHeaders = extractAuth(headers);
-        if (fromHeaders !== 'none') auth = fromHeaders;
-        else if (current?.auth === 'none' && !draft.key && row?.protocol === draft.protocol)
-          auth = 'none';
+        auth = extractAuth(headers, current, enteredKey, auth);
       }
       const model = {
         name,
@@ -183,5 +179,16 @@ export function useSettingsForm({ row, copy, filter, models, saved }: ModelProps
       working(false);
     }
   }
-  return { draft, editing, update, applyProtocol, kind, preview, message, busy, submit };
+  return {
+    draft,
+    editing,
+    anonymous: currentAnonymous,
+    update,
+    applyProtocol,
+    kind,
+    preview,
+    message,
+    busy,
+    submit,
+  };
 }

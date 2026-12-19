@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { extractAuth } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { previousImageConfig } from '../fixtures/image-config.ts';
 import {
   importImageConfig,
@@ -265,5 +266,32 @@ test('编辑和复制带前缀的旧站点保留生成和参考图的实际地�
     );
     assert.equal(req.url, 'https://provider.example/api/v1/images/edits');
     assert.equal(saved.model.template.route, '/v1/images/generations');
+  }
+});
+
+test('旧免认证模板只改名时，标准头和自定义头都沿用免认证并保留模板', () => {
+  const id = randomUUID();
+  const cfg = buildImageConfig({ ...startImage(), upstream: 'sample' });
+  const c = connection.parse({ ...cfg.connection, id, auth: 'none' });
+  for (const [name, value] of [
+    ['Authorization', 'Bearer {{apiKey}}'],
+    ['X-Access', '{{apiKey}}'],
+  ]) {
+    const headers = { [name]: value };
+    const m = model.parse({
+      ...cfg.model,
+      connection: id,
+      template: { ...cfg.model.template, headers },
+    });
+    const draft = editImage(c, m);
+    draft.name = '改名';
+    const saved = buildImageConfig(draft, c);
+    assert.equal(saved.connection.auth, 'none');
+    assert.deepEqual(saved.model.template.headers, headers);
+    const textHeaders = { ...headers };
+    assert.equal(extractAuth(textHeaders, c, false, 'bearer'), 'none');
+    assert.deepEqual(textHeaders, headers);
+    const withNewKey = buildImageConfig(draft, c, [], true);
+    assert.equal(withNewKey.connection.auth, name === 'Authorization' ? 'bearer' : 'custom');
   }
 });

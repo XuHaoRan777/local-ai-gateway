@@ -56,7 +56,15 @@ export function modelHeaders(c: Connection, m: Model) {
 }
 
 // A header is represented once, either by a standard credential or by the template itself.
-export function extractAuth(headers: Record<string, string>): Connection['auth'] {
+export function extractAuth(
+  headers: Record<string, string>,
+  current: Connection | undefined,
+  enteredKey: boolean,
+  fallback: Connection['auth'] = 'none',
+): Connection['auth'] {
+  // A dormant credential and a placeholder can coexist in old anonymous models.
+  // Leave both the mode and the header template intact until a new key is entered.
+  if (current?.auth === 'none' && !enteredKey) return 'none';
   for (const [k, v] of Object.entries(headers)) {
     const id = k.toLowerCase();
     if (id === 'authorization' && v === 'Bearer {{apiKey}}') {
@@ -68,7 +76,7 @@ export function extractAuth(headers: Record<string, string>): Connection['auth']
       return id;
     }
   }
-  return Object.values(headers).some((v) => v.includes('{{apiKey}}')) ? 'custom' : 'none';
+  return Object.values(headers).some((v) => v.includes('{{apiKey}}')) ? 'custom' : fallback;
 }
 
 export function stableAlias(

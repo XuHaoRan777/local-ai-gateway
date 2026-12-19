@@ -67,7 +67,13 @@ export function ModelFields({
           autoComplete="new-password"
           disabled={draft.clear}
           value={draft.key}
-          placeholder={hasKey ? '留空保留原密钥，换站点需重填' : '只填密钥，不加 Bearer'}
+          placeholder={
+            form.anonymous
+              ? '留空保持免认证，启用认证请填密钥'
+              : hasKey
+                ? '留空保留原密钥，换站点需重填'
+                : '只填密钥，不加 Bearer'
+          }
           onChange={(e) => update({ key: e.target.value })}
         />
       </label>

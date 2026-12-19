@@ -6,4 +6,3 @@
 
 | 日期 | 场景 | 改动 | 验证 | specs | 审查 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-19 | 模型配置 | 用户确认去掉独立连接管理，生图按旧版基础配置与 HTTP 模板录入，文本语音直填地址和密钥。旧自定义认证缺占位符时按协议补齐，编辑共享配置只影响当前模型，保留已有别名和项目 API。收尾复核 ADR 0001 与 Backlog。 | `python scripts/gate.py types lint unit build qa`，隔离模拟厂商验证原配置直接生图、加密密钥沿用与清除、换站点保护、共享隔离、冲突回滚、越权拒绝、四类调用和 SDK，Chrome 桌面与小屏实测。QA 库卷由脚本清理。 | 待同步 `specs/gateway.md#连接与模型` ← `context/product.md#产品边界`；`specs/gateway.md#没有的`；`specs/gateway.md#数据契约归档时再生成`；`specs/billing.md#token-用量` | 待审查 |

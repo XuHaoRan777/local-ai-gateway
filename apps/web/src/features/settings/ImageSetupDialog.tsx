@@ -109,7 +109,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     setBusy(true);
     try {
       const endpoint = existing?.copy ? { ...existing.connection, id: undefined } : existing?.connection;
-      const payload = buildImageConfig(draft, endpoint, models);
+      const payload = buildImageConfig(draft, endpoint, models, !!key.trim());
       const { connection: c, model: m } = payload;
       if (
         c.auth === 'none' &&
@@ -224,7 +224,13 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                     setMessage('');
                   }}
                   disabled={clear}
-                  placeholder={hasKey ? '留空保留原密钥，换站点需重填' : '只填密钥，不加 Bearer'}
+                  placeholder={
+                    editing && existing.connection.auth === 'none'
+                      ? '留空保持免认证，启用认证请填密钥'
+                      : hasKey
+                        ? '留空保留原密钥，换站点需重填'
+                        : '只填密钥，不加 Bearer'
+                  }
                 />
               </label>
               <div className="row full">

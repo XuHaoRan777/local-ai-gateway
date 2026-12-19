@@ -1,6 +1,6 @@
 # 运行边界、项目与模型
 
-代码（归档时再生成）见 [API 启动](../../apps/api/src/main.ts)、[权限守卫](../../apps/api/src/common/access.guard.ts)、[数据库初始化](../../apps/api/src/database/db.ts)、[连接](../../apps/api/src/modules/providers/)、[模型](../../apps/api/src/modules/models/)、[项目](../../apps/api/src/modules/projects/)、[设置页](../../apps/web/src/features/settings/) 和 [TypeScript SDK](../../apps/web/public/gateway.ts)。
+代码（归档时再生成）见 [API 启动](../../apps/api/src/main.ts)、[权限守卫](../../apps/api/src/common/access.guard.ts)、[数据库初始化](../../apps/api/src/database/db.ts)、[厂商凭据](../../apps/api/src/modules/providers/)、[模型](../../apps/api/src/modules/models/)、[项目](../../apps/api/src/modules/projects/)、[设置页](../../apps/web/src/features/settings/) 和 [TypeScript SDK](../../apps/web/public/gateway.ts)。
 
 ## 运行边界
 
@@ -17,19 +17,22 @@
 
 ## 连接与模型
 
-工作台设置默认打开「模型」。每个模型都有稳定别名、上游 ID、协议、连接和启用状态。每类能力可分别指定默认模型。调用目录只列同时启用连接和模型且符合调用方权限的项。
+「设置」默认打开「模型」，另一个入口为「项目接入」。每个模型直接配置完整请求地址、协议、上游模型 ID 和 API Key。可按能力筛选、启停、编辑、复制或删除模型。各类能力分别指定默认模型。调用目录仅列出该项目有权使用的模型，模型及其底层配置均须启用。
 
-### 连接
+- 「新增生图模型」在「基础配置」填写名称、交付方式、模型快照和密钥，在「HTTP 模板」核对完整地址、请求头、请求体、参考图、返回路径和轮询。「文本与语音」选择协议后直接填写完整地址和上游 ID，语音模型可配音色。
+- 「高级设置」可调整超时和并发上限。新建时可填写稳定别名，留空由工作台根据上游 ID 生成，重名时追加数字后缀。保存后别名固定。指定同类的另一个默认模型会取消原默认项，项目选模见[外部项目接入](#外部项目接入)。
 
-- 连接表单默认显示厂商名称、基础地址和 API Key。新建时按基础地址匹配内置预设，忽略末尾的一个斜杠，未命中时使用自定义厂商和 Bearer。手动选定预设或认证方式后，继续输入地址不再自动匹配。编辑和复制沿用原预设和认证方式，复制的连接默认停用，不带密钥。
-- 高级设置保留厂商预设、认证方式、超时、并发、启停、默认连接和清除密钥。默认连接只用于新建模型时预选。厂商名称和模型名称可以分别修改。修改连接、协议或上游模型 ID 不影响已记录的[历史用量](billing.md#token-用量)。
-- 密钥加密保存在本机，工作台只返回掩码。编辑时留空保留原密钥，更换地址须重填或清除原密钥。多个模型可共用一个连接，各能力共用并发名额。连接仍有未结束图像任务时不能修改或删除，仍有任务的模型不能删除。
+### 密钥与保存
+
+- 密钥单独填写并加密保存在本机。工作台只返回掩码。编辑时留空沿用原值，替换与清除不能同时操作。更换站点或把旧接口改到已保存的基础路径之外时，须重新填写或清除密钥。需要认证的模型须有密钥才能启用。复制只带非敏感配置，副本默认停用且不设为默认。
+- 按协议处理认证，模板显式指定的同名头优先，头名不区分大小写。自定义认证头使用 `{{apiKey}}`。旧配置标为自定义认证但模板缺少占位符时，直接调用也按协议补齐认证，无需重新保存。旧免认证模型即使留有密文和占位符，留空编辑仍保持免认证。启用凭据须显式重填密钥。
+- 地址、模板、密钥与模型在同一事务中保存。编辑时锁内核对原模型、地址配置和归属，快照不含密钥。快照过期或缺失返回 409。该模型仍有未完成图像任务时，编辑和删除也返回 409。
+- 新模型各自保存凭据，分别计算并发。旧版共享配置的模型在分开保存前仍共用并发名额。编辑或启停其中一个模型时，只为当前模型分出独立配置，保留原密钥时按新记录重新加密。删除模型只清理不再被其他模型或未结束任务引用的配置和密钥。升级前未绑定模型的旧配置仍留在本地，不出现在模型列表中。历史调用见[Token 用量](billing.md#token-用量)。
 
 ### 生图配置与验证
 
-- 「新增生图模型」支持填写完整生成地址、上游模型 ID 和密钥，按需调整 HTTP 请求头、参数映射、参考图、返回路径和轮询。完整地址拆成站点和路径保存，默认生成路径不会重复追加。工作台可在本机载入[旧版参数模板](../templates.md#在一个窗口配置生图)，把请求与响应映射转换成网关模板。认证头使用 `{{apiKey}}`，密钥单独填写。编辑时保留模板显式指定的同名认证头和认证前缀。轮询与提交使用同一站点和认证。
-- 生图表单在同一事务内保存连接与模型，任一失败都回滚。连接仅绑定一个模型且该模型用于生图，基础地址为站点根地址，连接和模型启用状态一致时，工作台提供合并编辑。保存时在事务锁内比对打开表单时的连接与模型配置（不含密钥），复查模型归属和共享情况。配置已变化或连接被其他模型共用时拒绝合并保存，返回 409。共享时分开编辑连接和模型。
-- 「校验并预览」只在本机组装样例，隐藏认证内容。「测连通」只发不带凭据和正文的 HEAD，连接列表检查基础地址，生图模型列表检查解析后的生成地址。收到 HTTP 响应只说明对端可达。「测试生图」确认后会按默认数量提交真实请求，保留任务并可能计费。
+- 工作台可在本机载入[旧版参数模板](../templates.md#在一个窗口配置生图)，把请求与响应映射转换成网关模板。完整地址只拼接一次，已有站点前缀保留。轮询与提交使用同一站点和认证。新增模型时可使用「AI 配置」，将去除凭据的文档发给页面注明的文本模型，生成的[草稿](conversations.md#对话与助手)须先预览并以停用状态保存。
+- 「校验并预览」在本机组装样例，隐藏认证内容。「测连通」只向生图模型的生成地址发送不带密钥和正文的 HEAD，收到 HTTP 响应只说明对端可达。「测试生图」确认后按默认数量提交真实请求，保留任务并可能计费。其他能力的「试用」只打开对应工作台并选择该模型。
 - [调用核心](../../packages/ai-core/src/index.ts) 使用[共享契约](../../packages/contracts/)组装请求和转换结果。网络、凭据、数据库、限流和文件访问由宿主提供。[独立集成示例](../../examples/core.ts)展示同步图像请求。上游 HTTP 错误只返回状态和固定分类提示，不转发错误正文。图像任务的失败处理见[任务与幂等](images.md#任务与幂等)。
 
 ## 外部项目接入
@@ -42,7 +45,7 @@
 
 ## 没有的
 
-没有本地模型推理、独立用户登录、面向公网的管理服务或集群任务调度。厂商、模型和 API Key 均在页面管理。
+没有本地模型推理、独立用户登录、面向公网的管理服务或集群任务调度。工作台没有独立连接管理、默认连接或跨模型批量更改密钥的入口。
 
 ## 数据契约（归档时再生成）
 
@@ -51,15 +54,17 @@
 | `GET /health` | 服务和数据库健康检查，免项目令牌 |
 | `GET /gateway.ts`、`GET /client.ts`、`GET /client.ps1`、`GET /openapi.json` | 统一 SDK、两个原图像客户端与项目 HTTP 契约 |
 | `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，工作台另有 `helpers` |
-| `GET /studio/settings` | 连接、模型、项目列表 |
-| `POST /studio/connections`、`POST /studio/connect` | 新建或编辑连接、按连接 ID 检查基础地址，附带生图模型别名时核对归属并检查生成地址 |
-| `POST /studio/image-models/preview` | 在本机预览尚未保存的生图连接和模型 |
-| `POST /studio/image-models`、`PUT /studio/image-models` | 同时新建或编辑独用的生图连接和模型，PUT 需携带原配置 `previous`，成功返回连接 ID 和模型别名 |
-| `POST /studio/preview`、`POST /studio/models`、`PUT /studio/models` | 本地预览、新建和修改模型 |
+| `GET /studio/settings` | 返回 `models` 和 `tokens`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
+| `POST /studio/connect` | 按生图模型 `alias` 检查生成地址，附带 `id` 时校验归属 |
+| `POST /studio/preview`、`POST /studio/image-models/preview` | 本机预览模型请求，后者限生图 |
+| `POST /studio/models`、`PUT /studio/models` | 按模型新建、编辑完整配置，成功返回 `id` 与 `alias` |
+| `POST /studio/image-models`、`PUT /studio/image-models` | 生图表单专用，沿用同一保存契约 |
 | `POST /studio/tokens` | 签发或更新项目令牌 |
-| `DELETE /studio/connections/:id`、`DELETE /studio/models/:alias`、`DELETE /studio/tokens/:id` | 删除连接、删除模型、撤销令牌 |
+| `DELETE /studio/models/:alias`、`DELETE /studio/tokens/:id` | 删除模型、撤销令牌 |
 
-[迁移](../../apps/api/migrations/) 中的 `connections` 保存连接配置和密文，`models` 按别名关联连接，`tokens` 保存摘要、启用状态和能力数组。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 10 个项目 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本项目用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../multimodal.md#websocket-帧约定)。
+[模型表单](../../apps/api/src/modules/models/model-setup.ts)用 `model` 和 `connection` 一起预览、保存。新建不指定配置 ID。编辑携带 `connection.id` 和 `previous`，后者包含原 `model` 与原 `connection`，不含掩码或密钥。保存时可用 `connection.key` 设置新密钥或用 `connection.clear` 清除。项目 API 不提供这组管理操作。
+
+[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置，`tokens` 保存摘要、启用状态和能力数组。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 10 个项目 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本项目用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../multimodal.md#websocket-帧约定)。
 
 ## 修订记录
 
@@ -68,3 +73,4 @@
 - 2026-12-19 · AIG-001 提供单文件统一 SDK、按能力自动选模、只读自检和图像恢复示例，补齐公开 HTTP 契约。
 - 2026-12-19 · 连接表单默认显示三项，支持单独修改厂商名称。生图可在一个窗口载入旧模板、预览并保存，按模型测连通与真实生图分开操作。
 - 2026-12-19 · 移除设置页的价格和预算入口。SDK 和只读自检改用 Token 用量字段。
+- 2026-12-19 · 移除独立连接管理，生图、文本和语音直接按模型设置地址与密钥。旧自定义认证缺少占位符时按协议补齐，修改旧共享配置只影响当前模型。

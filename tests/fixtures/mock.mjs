@@ -45,6 +45,13 @@ const server = http
       res.setHeader('content-type', 'image/png');
       return res.end(pic);
     }
+    if (url === '/anonymous-image') {
+      if (req.headers.authorization || req.headers['x-access']) {
+        res.writeHead(403);
+        return res.end();
+      }
+      return json({ data: [{ b64_json: data }] });
+    }
     if (url === '/expired') {
       res.writeHead(410);
       return res.end();

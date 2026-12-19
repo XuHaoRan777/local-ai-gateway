@@ -8,6 +8,7 @@ import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/
 import { previousImageConfig } from '../fixtures/image-config.ts';
 import {
   buildImageConfig,
+  editImage,
   importImageConfig,
 } from '../../apps/web/src/features/settings/imageConfig.ts';
 // The recovery test must only ever restart the QA project for this run.
@@ -212,6 +213,8 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
     undefined,
     400,
   );
+  const credentialCounts = () => sql('select count(*),count(secret) from connections');
+  const beforeConflict = credentialCounts();
   await call(
     url,
     { ...combined, model: { ...combined.model, alias: def.alias } },
@@ -219,6 +222,7 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
     undefined,
     409,
   );
+  assert.equal(credentialCounts(), beforeConflict);
   assert.deepEqual((await call('settings')).models, settings.models);
   const created = await call(url, combined);
   const head = await call('connect', { id: created.id, alias: draft.alias });
@@ -283,6 +287,59 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   await createdJob('legacy-image', 'succeeded');
   console.log(
     'PASS legacy image wire request, atomic rollback, shared and stale edit protection, filtered 401/503 and delayed 401',
+  );
+}
+{
+  const alias = 'anonymous-' + suffix;
+  const { id } = await call('models', {
+    connection: { ...cfg, auth: 'custom', key: randomUUID() },
+    model: {
+      ...def,
+      alias,
+      template: { ...def.template, route: '/anonymous-image', headers: { 'X-Access': '{{apiKey}}' } },
+    },
+  });
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  await update(alias, { auth: 'none' });
+  const previous = await saved(alias);
+  const draft = editImage(previous.connection, previous.model);
+  draft.name = '只改名称';
+  const renamed = buildImageConfig(draft, previous.connection);
+  await call('image-models', { ...renamed, previous }, undefined, undefined, 200, 'PUT');
+  const anonymous = await saved(alias);
+  assert.equal(anonymous.connection.auth, 'none');
+  assert.equal(sql(`select count(secret) from connections where id='${id}'`), '1');
+  const refused = await update(alias, { auth: 'custom', key: '  ' }, 400);
+  assert.match(refused.message, /重新填写密钥/);
+  assert.deepEqual(await saved(alias), anonymous);
+  await poll((await gen('anonymous', { model: alias })).jobId);
+
+  // Only the previous snapshot uses a synthetic host. No request is made to it.
+  sql(`update connections set cfg=jsonb_set(cfg,'{base}','"https://old.invalid"') where id='${id}'`);
+  const outside = await saved(alias);
+  const blocked = await update(alias, { base: cfg.base }, 400);
+  assert.match(blocked.message, /站点/);
+  assert.deepEqual(await saved(alias), outside);
+  const replacement = randomUUID();
+  const next = editImage(outside.connection, outside.model);
+  next.headers = [{ label: 'Authorization', value: 'Bearer {{apiKey}}' }];
+  next.url = cfg.base + '/v1/images/generations';
+  const renewed = buildImageConfig(next, outside.connection, [], true);
+  await call(
+    'models',
+    { ...renewed, connection: { ...renewed.connection, key: replacement }, previous: outside },
+    undefined,
+    undefined,
+    200,
+    'PUT',
+  );
+  const active = await saved(alias);
+  assert.equal(active.connection.auth, 'bearer');
+  assert(!JSON.stringify(active).includes(replacement));
+  await poll((await gen('renewed', { model: alias })).jobId);
+  await call('models/' + alias, undefined, undefined, undefined, 200, 'DELETE');
+  console.log(
+    'PASS no orphan credentials on conflict, anonymous edit sends no stored key, site change requires explicit replacement',
   );
 }
 const j = await poll((await gen('multi', { count: 2 })).jobId);
