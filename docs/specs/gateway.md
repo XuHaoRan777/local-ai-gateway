@@ -1,6 +1,6 @@
 # 运行边界、项目与模型
 
-代码（归档时再生成）见 [API 启动](../../apps/api/src/main.ts)、[权限守卫](../../apps/api/src/common/access.guard.ts)、[数据库初始化](../../apps/api/src/database/db.ts)、[连接](../../apps/api/src/modules/providers/)、[模型](../../apps/api/src/modules/models/)、[项目](../../apps/api/src/modules/projects/) 与 [设置页](../../apps/web/src/features/settings/)。
+代码（归档时再生成）见 [API 启动](../../apps/api/src/main.ts)、[权限守卫](../../apps/api/src/common/access.guard.ts)、[数据库初始化](../../apps/api/src/database/db.ts)、[连接](../../apps/api/src/modules/providers/)、[模型](../../apps/api/src/modules/models/)、[项目](../../apps/api/src/modules/projects/)、[设置页](../../apps/web/src/features/settings/) 和 [TypeScript SDK](../../apps/web/public/gateway.ts)。
 
 ## 运行边界
 
@@ -22,6 +22,14 @@
 3. 连接的并发名额由各能力共用。仍有未结束图像任务的连接不能直接修改或删除，仍有任务的模型不能删除。更换上游后的价格失效规则见[定价](billing.md#定价)。
 4. [调用核心](../../packages/ai-core/src/index.ts) 负责请求组装和结果转换，使用[共享契约](../../packages/contracts/)。网络、凭据、数据库、限流和文件访问由宿主提供。[独立集成示例](../../examples/core.ts)展示同步图像请求。
 
+## 外部项目接入
+
+- [接入指南](../integration/README.md)面向提供本仓库路径的本机项目。Node.js 24 后端可单独复制 `gateway.ts`，用 `createGateway` 访问四种能力、授权目录和本项目当月用量。令牌由项目提供，浏览器不接触令牌和实时票据。原 `gateway(token, base)` 和两个图像客户端仍可用。
+- 只读自检依次查询健康状态、目录和用量，不领票或调用模型。目录为空时不能推断隐藏的配置，当前余额也不保证[预算准入](billing.md#预算与预占)。
+- 仅 SDK 允许省略 `model`。每次新调用按最新 `catalog` 的能力类别选唯一默认，没有默认时仅允许唯一候选。无候选报 `NO_MODEL`，选择不明确报 `MODEL_REQUIRED` 并只列同类可见别名。显式指定时直接使用原别名。服务端仍要求别名，没有自动换模或重复提交。
+- `images.generate` 在总时限内查询到[任务终态](images.md#任务与幂等)，保留部分结果和缺图信息。提交结果不明时 `GatewayError` 带已选别名和幂等键，轮询失败时还带任务号。已知任务号时继续查，未知时仅能用同项目、原键和原请求体恢复。
+- `GatewayError` 保留网关错误码、消息、状态、请求 ID 和可重试标记。连接或响应读取失败报 `NETWORK`，超时报 `TIMEOUT`。`createGateway` 默认 120 秒，可通过 `timeoutMs` 调整。原 `gateway` 保持原生 `fetch` 等待策略。实时通道的选模、领票失败会拒绝 Promise，套接字创建后通过事件反馈握手和会话结果。等待 `ready` 后再发言，时限按[实时语音](conversations.md#实时语音)执行。
+
 ## 没有的
 
 没有本地模型推理、独立用户登录、面向公网的管理服务或集群任务调度。厂商、模型和 API Key 均在页面管理。
@@ -30,6 +38,8 @@
 
 | 入口 | 用途 |
 | --- | --- |
+| `GET /health` | 服务和数据库健康检查，免项目令牌 |
+| `GET /gateway.ts`、`GET /client.ts`、`GET /client.ps1`、`GET /openapi.json` | 统一 SDK、两个原图像客户端与项目 HTTP 契约 |
 | `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，工作台另有 `helpers` |
 | `GET /studio/settings` | 连接、模型、项目列表 |
 | `POST /studio/connections`、`POST /studio/connect` | 新建或编辑连接、检查连通性 |
@@ -37,8 +47,10 @@
 | `POST /studio/tokens` | 签发或更新项目令牌 |
 | `DELETE /studio/connections/:id`、`DELETE /studio/models/:alias`、`DELETE /studio/tokens/:id` | 删除连接、删除模型、撤销令牌 |
 
-[迁移](../../apps/api/migrations/) 中的 `connections` 保存连接配置和密文，`models` 按别名关联连接，`tokens` 保存摘要、启用状态和能力数组。错误对象含 `code`、`message`、`requestId` 和 `retryable`。公开调用接口详见 [OpenAPI](../../apps/web/public/openapi.json)。
+[迁移](../../apps/api/migrations/) 中的 `connections` 保存连接配置和密文，`models` 按别名关联连接，`tokens` 保存摘要、启用状态和能力数组。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 10 个项目 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本项目用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../multimodal.md#websocket-帧约定)。
 
 ## 修订记录
 
 接入工作流时建立基线。
+
+- 2026-12-19 · AIG-001 提供单文件统一 SDK、按能力自动选模、只读自检和图像恢复示例，补齐公开 HTTP 契约。

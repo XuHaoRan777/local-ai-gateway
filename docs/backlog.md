@@ -9,6 +9,7 @@
 | 能力 | 现状 `有\|部分\|无` | 依据 / 缺口 |
 | --- | --- | --- |
 | 本机工作台与统一 API | 有 | [运行边界](specs/gateway.md#运行边界)和[项目权限](specs/gateway.md#项目权限) |
+| 项目后端统一 TypeScript SDK、自动选模与只读自检 | 有 | [外部项目接入](specs/gateway.md#外部项目接入)与[接入指南](integration/README.md) |
 | 厂商、模型、凭据的可视化配置与独立调用核心 | 有 | [连接与模型](specs/gateway.md#连接与模型) |
 | 图像生成、参考图编辑、任务恢复与图库 | 有 | [图像和素材](specs/images.md) |
 | 文本、提示词助手、语音合成与实时语音 | 有 | [文本与语音](specs/conversations.md) |
@@ -23,7 +24,6 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-001 | [外部项目接入指南与统一 TypeScript SDK](work/AIG-001-project-integration/spec.md) | `in_progress` | 无 | 复验旧入口等待策略和损坏响应的错误上下文，独立补审通过后同步正式规格并归档 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -43,3 +43,4 @@
 
 | ID | 工作单元 | 归档日期 | 提交 |
 | --- | --- | --- | --- |
+| AIG-001 | [外部项目接入指南与统一 TypeScript SDK](work/AIG-001-project-integration/spec.md) | 2026-12-19 | `1427b1d`、`35e7525` |
