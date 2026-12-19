@@ -9,22 +9,23 @@
 ### 准备连接
 
 1. 本机已发现普通 PostgreSQL 18 容器 `local-pg18`，宿主机端口为 5433。模板用 `host.docker.internal:5433`，容器里的 `localhost` 会指向网关自身。无需使用向量实例。网关不管理外部 PG 的生命周期。
-2. 使用专用空库和有建表权限的普通账号。若已具备，直接填写。模板名仅为建议，项目没有在共享实例上替你创建数据库或角色。数据库管理员如需新建，可用下列命令进入 psql，替换管理员角色名。
+2. 本机已创建专用库 `codexu_ai_gateway`。数据库名和登录账号可以不同。已有能连接该库并在 `public` 中建表、读写的普通账号时，直接使用该账号。若还没有合适的账号，可由管理员按以下示例为现有空库创建专用登录角色。
 
 ```powershell
 docker exec -it local-pg18 psql -X -U <管理员角色名> -d postgres
 ```
 
-只在库和角色均不存在时执行。`\password` 会交互式提示输入密码。
+仅当示例角色尚不存在时执行。`\password` 会交互式提示输入密码。请先确认连接的数据库是目标库，再授予模式权限。
 
 ```sql
-CREATE ROLE codexu_ai_gateway LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
-\password codexu_ai_gateway
-CREATE DATABASE codexu_ai_gateway OWNER codexu_ai_gateway;
-REVOKE CONNECT ON DATABASE codexu_ai_gateway FROM PUBLIC;
+\connect codexu_ai_gateway
+CREATE ROLE gateway_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+\password gateway_app
+GRANT CONNECT ON DATABASE codexu_ai_gateway TO gateway_app;
+GRANT USAGE, CREATE ON SCHEMA public TO gateway_app;
 ```
 
-3. 自行将 [模板](.env.example) 复制为同目录下唯一的 `.env`，填写 PGHOST、PGPORT、PGDATABASE、PGUSER、PGPASSWORD。STUDIO_PORT 默认为 8787。只在首次创建时复制，切勿覆盖已有配置。密码含 `$`、空格或 `#` 时可用单引号包裹。不要把实际配置放进版本库、镜像或聊天记录。厂商 API Key、模型及价格仍在可视化页面配置。
+3. 首次使用时，将 [模板](.env.example) 复制为同目录下唯一的 `.env`，不要覆盖已有配置。本机只需填写 `PGUSER` 和 `PGPASSWORD`。若执行了上面的示例，用户名填 `gateway_app`。密码含 `$`、空格或 `#` 时可用单引号包裹。不要把实际配置放进版本库、镜像或聊天记录。厂商 API Key、模型及价格仍在可视化页面配置。
 4. 同名进程环境变量会优先于 Compose 文件插值。若连接与填写不符，请先检查当前终端的 PG 变量。检查配置使用 `config --quiet`，避免在终端打印密码。首次启动在专用库的 public 模式创建表并写入密钥指纹。系统库、已有其他业务表的 public 模式和密钥不匹配的库会被拒绝。启动前确认连接目标，禁止将共享实例中其他项目的数据库作为本项目数据库。
 
 ### 启动和检查

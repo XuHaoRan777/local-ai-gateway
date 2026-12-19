@@ -15,8 +15,8 @@
 
 详见 [部署、更新、备份与恢复](deploy/deploy.md)。单一服务 `gateway` 同时提供工作台和 API。本机使用 Docker Desktop 和已有的 PostgreSQL 18。镜像只需打包一次，Compose 不会启动数据库。
 
-1. 确认专用数据库和账号已创建。应用会创建表，不会代建数据库或账号。
-2. 参照 [环境变量模板](deploy/.env.example) 自行创建唯一的 `deploy/.env` 并填写连接信息。厂商、模型、API Key 和价格仍在工作台配置。
+1. 使用已创建的专用库 `codexu_ai_gateway`。首次启动时，登录账号需要能在该库的 `public` 模式中建表。
+2. 将 [环境变量模板](deploy/.env.example) 复制为唯一的 `deploy/.env`。按本机默认配置，只需填 `PGUSER` 和 `PGPASSWORD`。厂商、模型、API Key 和价格仍在工作台配置。
 3. 从项目根目录执行下列命令。已有最新本机镜像时可跳过打包。
 
 ```powershell
