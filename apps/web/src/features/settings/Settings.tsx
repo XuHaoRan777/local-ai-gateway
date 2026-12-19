@@ -221,8 +221,9 @@ export function Settings({
           </a>
           　
           <a href="/gateway.ts" download>
-            文本和语音 TypeScript ↓
+            统一 TypeScript SDK ↓
           </a>
+          　
           <a href="/client.ps1" download>
             图像 PowerShell ↓
           </a>

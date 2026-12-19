@@ -75,6 +75,15 @@ try {
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
   await click('项目接入');
+  const sdk = page.getByRole('link', { name: '统一 TypeScript SDK ↓' });
+  assert.equal(await sdk.getAttribute('href'), '/gateway.ts');
+  await sdk.scrollIntoViewIfNeeded();
+  await shot('project-sdk');
+  const [downloaded] = await Promise.all([page.waitForEvent('download'), sdk.click()]);
+  assert.equal(downloaded.suggestedFilename(), 'gateway.ts');
+  assert.equal(await downloaded.failure(), null);
+  for (const file of ['client.ts', 'client.ps1'])
+    assert(await page.locator('a[download][href="/' + file + '"]').isVisible());
   await click('签发令牌');
   for (const name of ['文本', '语音合成', '实时语音'])
     await page.locator('dialog').getByLabel(name, { exact: true }).check();

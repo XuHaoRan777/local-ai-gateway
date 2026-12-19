@@ -1,0 +1,152 @@
+import 'reflect-metadata';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { RequestMethod } from '@nestjs/common';
+import {
+  HTTP_CODE_METADATA,
+  METHOD_METADATA,
+  MODULE_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants';
+import { AppModule } from '../../apps/api/src/app.module.ts';
+import { Requires } from '../../apps/api/src/common/access.guard.ts';
+import { input, chatInput, speechInput, sessionInput } from '../../packages/contracts/index.ts';
+import { api, matches, responseFor } from './public-contract.ts';
+
+const json = 'application/json';
+test('OpenAPI matches every public Nest route, scope, authentication and success status', () => {
+  assert.equal(api.openapi, '3.1.0');
+  assert.deepEqual(api.security, [{ bearer: [] }]);
+  assert.equal(api.components.securitySchemes.bearer.scheme, 'bearer');
+  const documented = Object.keys(api.paths).flatMap((path) =>
+    Object.keys(api.paths[path]).map((method) => method + ' ' + path.replace(/\{[^}]+\}/g, ':id')),
+  );
+  const found = [];
+  for (const controller of Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AppModule)) {
+    for (const name of Object.getOwnPropertyNames(controller.prototype)) {
+      const handler = controller.prototype[name];
+      const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler)]?.toLowerCase();
+      if (!method || method === 'all') continue;
+      for (const prefix of [Reflect.getMetadata(PATH_METADATA, controller)].flat()) {
+        for (const route of [Reflect.getMetadata(PATH_METADATA, handler)].flat()) {
+          const path = ('/' + prefix + '/' + route).replace(/\/+/g, '/');
+          if (path !== '/health' && !path.startsWith('/v1/')) continue;
+          found.push(method + ' ' + path);
+          const key = path.replace(':id', path.includes('/jobs/') ? '{jobId}' : '{assetId}');
+          const op = api.paths[key]?.[method];
+          assert(op, method + ' ' + key);
+          const success =
+            Reflect.getMetadata(HTTP_CODE_METADATA, handler) ?? (method === 'post' ? 201 : 200);
+          assert(responseFor(op, success));
+          assert.deepEqual(op.security ?? api.security, path === '/health' ? [] : api.security);
+          if (path !== '/health') assert(responseFor(op, 401));
+          assert(responseFor(op, 403));
+          const scope =
+            Reflect.getMetadata(Requires.KEY, handler) ??
+            Reflect.getMetadata(Requires.KEY, controller);
+          if (scope) assert(op.description.includes(scope + ' 权限'));
+          for (const status of Object.keys(op.responses)) {
+            const media = responseFor(op, status).content[json];
+            if (media && status !== 'default') {
+              assert(media.example && matches(media.schema, media.example), key + ' ' + status);
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(found.length, 11);
+  assert.deepEqual(documented.sort(), found.sort());
+});
+
+test('OpenAPI request examples and boundary values agree with the project validators', () => {
+  const samples = [
+    [
+      'images/generations',
+      input,
+      { prompt: 'x'.repeat(16000), count: 8 },
+      [
+        { count: 9 },
+        { count: 0 },
+        { prompt: ' ' },
+        { originalPrompt: 'x'.repeat(16001) },
+        { referenceAssetIds: Array(9).fill('11111111-1111-4111-8111-111111111111') },
+        { aspectRatio: '' },
+        { resolution: 'x'.repeat(101) },
+      ],
+    ],
+    [
+      'chat/completions',
+      chatInput,
+      { max_tokens: 16384, temperature: 0, stream: false },
+      [
+        { messages: [] },
+        { messages: [{ role: 'user', content: ' ' }] },
+        { stream: true },
+        { max_tokens: 16385 },
+        { temperature: 2.1 },
+        { messages: Array(65).fill({ role: 'user', content: 'x' }) },
+      ],
+    ],
+    [
+      'audio/speech',
+      speechInput,
+      { speed: 0.5, input: 'x'.repeat(4000) },
+      [{ input: 'x'.repeat(4001) }, { speed: 2.1 }, { voice: 'bad voice' }],
+    ],
+    ['realtime/sessions', sessionInput, { voice: '中文-1' }, [{ voice: 'x'.repeat(101) }]],
+  ] as const;
+  for (const [route, validator, valid, invalid] of samples) {
+    const op = api.paths['/v1/' + route].post;
+    assert.equal(op.requestBody.required, true);
+    const { schema, example } = op.requestBody.content[json];
+    for (const changes of [
+      {},
+      valid,
+      ...invalid,
+      { model: '' },
+      { model: 'x'.repeat(81) },
+      { unknown: true },
+    ]) {
+      const data = { ...example, ...changes };
+      const ok = validator.safeParse(data).success;
+      assert.equal(matches(schema, data), ok, route + ' ' + Object.keys(changes));
+      assert.equal(ok, changes === valid || !Object.keys(changes).length);
+    }
+    const missing = { ...example };
+    delete missing.model;
+    assert(!matches(schema, missing));
+    assert(responseFor(op, 422));
+    assert(responseFor(op, route === 'realtime/sessions' ? 429 : 402));
+  }
+});
+
+test('upload, idempotency, download parameters and media types are explicit', () => {
+  const post = api.paths['/v1/assets'].post;
+  const form = post.requestBody.content['multipart/form-data'].schema;
+  assert.deepEqual(form.required, ['file']);
+  assert.equal(form.properties.file.format, 'binary');
+  const generation = api.paths['/v1/images/generations'].post;
+  const [key] = generation.parameters;
+  assert.equal(key.name, 'Idempotency-Key');
+  assert.equal(key.in, 'header');
+  assert(matches(key.schema, 'a'.repeat(128)));
+  for (const invalid of ['', 'a b', 'a'.repeat(129)]) assert(!matches(key.schema, invalid));
+  assert(responseFor(generation, 409));
+  for (const part of ['content', 'thumb']) {
+    const op = api.paths['/v1/assets/{assetId}/' + part].get;
+    const [id, download] = op.parameters;
+    assert(id.required && id.name === 'assetId' && id.schema.format === 'uuid');
+    assert(download.in === 'query' && download.name === 'download' && !download.required);
+    assert(responseFor(op, 404));
+    assert(op.responses[200].headers['Content-Disposition']);
+    assert.deepEqual(
+      Object.keys(op.responses[200].content).sort(),
+      part === 'thumb' ? ['image/webp'] : ['image/jpeg', 'image/png', 'image/webp'],
+    );
+  }
+  assert.deepEqual(Object.keys(api.paths['/v1/audio/speech'].post.responses[200].content).sort(), [
+    'audio/mpeg',
+    'audio/wav',
+  ]);
+});

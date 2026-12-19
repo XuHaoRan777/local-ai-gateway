@@ -23,7 +23,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-001 | [外部项目接入指南与统一 TypeScript SDK](work/AIG-001-project-integration/spec.md) | `approved` | 无 | 新会话从 T01 开始，完成接入指南、只读自检和公开接口契约核对 |
+| AIG-001 | [外部项目接入指南与统一 TypeScript SDK](work/AIG-001-project-integration/spec.md) | `in_progress` | 无 | 由独立上下文核对全部验收标准、最终差异和机器门证据，再同步正式规格与归档 |
 
 ## 待开单元（未批准，按建议顺序）
 

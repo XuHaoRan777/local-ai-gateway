@@ -34,6 +34,7 @@ try {
     # Only use this host's built-in modules for the standalone client test.
     $env:PSModulePath = Join-Path $PSHOME 'Modules'
     Invoke-GatewayQaCommand powershell.exe @('-NoProfile', '-File', 'tests/integration/client.ps1')
+    Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/integration/sdk.ts')
 } finally {
     # Scope cleanup to the generated project and image, even after a failed test.
     Invoke-GatewayQaCommand docker ($compose + @('down', '--volumes'))

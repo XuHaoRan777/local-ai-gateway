@@ -175,19 +175,23 @@ const server = http
 
 new WebSocketServer({ server }).on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://mock:9090');
+  const route = 'WS ' + url.pathname;
+  counts[route] = (counts[route] || 0) + 1;
   const gem = url.pathname.endsWith('.BidiGenerateContent');
   const qwen = url.pathname === '/api-ws/v1/realtime';
   const send = (e) => ws.send(JSON.stringify(e));
   if (gem ? !url.searchParams.has('key') : !req.headers.authorization || !url.searchParams.has('model'))
     return ws.close();
   if (!gem) send({ type: 'session.created' });
-  let bytes = 0,
+  let interrupt = false,
+    bytes = 0,
     commit = false,
     active = false;
   ws.on('message', (data) => {
     const x = JSON.parse(data.toString());
     const pcm = audio.subarray(0, 6400).toString('base64');
     if (gem) {
+      if (x.setup?.model === 'models/interrupt-fixture') interrupt = true;
       if (
         x.setup?.model?.startsWith('models/') &&
         x.setup.realtimeInputConfig?.automaticActivityDetection?.disabled
@@ -202,6 +206,7 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
         bytes += Buffer.from(input.audio.data, 'base64').length;
       if (input?.activityEnd && bytes > 0) {
         active = false;
+        if (interrupt) return send({ serverContent: { interrupted: true } });
         send({
           serverContent: {
             modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm } }] },

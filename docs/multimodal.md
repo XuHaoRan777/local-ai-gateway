@@ -51,18 +51,7 @@
 
 ### Node 24 调用示例
 
-[完整客户端](../apps/web/public/gateway.ts) 支持全部新增能力。示例中的 token 来自项目后端的安全存储，模型别名需替换为自己的配置。下面每次生成和连接均可能计费。
-
-```ts
-import { gateway } from './apps/web/public/gateway.ts'
-import { writeFile } from 'node:fs/promises'
-
-const ai = gateway(token)
-console.log(await ai.models())
-const text = await ai.text('my-text', '写一段 30 字以内的中文开场白')
-const audio = await ai.speech('my-speech', text)
-await writeFile(audio.mime === 'audio/wav' ? 'voice.wav' : 'voice.mp3', audio.bytes)
-```
+参照[外部项目接入指南](integration/README.md)完成只读自检、生图、对话和语音。原 `gateway(token, base)` 入口仍可用。
 
 ### WebSocket 帧约定
 
@@ -70,8 +59,8 @@ await writeFile(audio.mime === 'audio/wav' ? 'voice.wav' : 'voice.mp3', audio.by
 
 1. 等待 `{"type":"ready","inputRate":16000,"outputRate":24000}`。以实际返回为准。OpenAI 预设输入 24 kHz，Gemini 和千问输入 16 kHz。
 2. 发送 JSON 文本帧 `{"type":"start"}`，持续发送二进制帧。每帧为不带 WAV 头的 PCM16 小端单声道，推荐每 40 毫秒一帧，单帧不超过 1 秒。
-3. 发送 `{"type":"commit"}`。按顺序播放返回的二进制 PCM 帧，输出 24 kHz。文本帧 transcript 的 data 为增量转录。收到 done 或 interrupted 后才开始下一轮。遇到 error 读取 message，关闭连接。
-4. 使用完毕主动关闭。每次重连需重新申请票据。已连接的会话每 3 秒复核权限和模型配置，令牌撤销或权限缩减时结束会话。
+3. 发送 `{"type":"commit"}`。按顺序播放返回的二进制 PCM 帧，输出采样率以 ready 的 outputRate 为准。文本帧 transcript 的 data 为增量转录。收到 done 或 interrupted 后才开始下一轮。遇到 error 读取 message 和可选 code，随后关闭连接。
+4. 使用完毕发送 `{"type":"close"}` 或主动关闭套接字。每次重连需重新申请票据。已连接的会话每 3 秒复核权限和模型配置，令牌撤销或权限缩减时结束会话。
 
 接口细节见 [OpenAPI](../apps/web/public/openapi.json)，独立样例的实际测试见 [tests/integration/modalities.ts](../tests/integration/modalities.ts)。
 

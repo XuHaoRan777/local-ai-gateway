@@ -2,7 +2,7 @@
 
 工作台包含图像、文本、语音合成和实时语音四类模型调用。使用本机现有的 PostgreSQL，网关独立打包。模型均在页面配置，按用途独立选择默认模型。
 
-**[价格、调用日志与项目预算](docs/billing.md)** · **[厂商预设、实时语音帧协议与接入示例](docs/multimodal.md)** · [统一 TypeScript 客户端](apps/web/public/gateway.ts)
+**[外部项目接入指南与统一 TypeScript SDK](docs/integration/README.md)** · **[价格、调用日志与项目预算](docs/billing.md)** · **[厂商预设、实时语音帧协议与接入示例](docs/multimodal.md)**
 
 - 图像支持 OpenAI、Gemini Nano Banana、千问图像、豆包 Seedream 和通用 HTTP 模板。
 - 文本支持独立多轮请求，按需将回复转为图像提示词或朗读文本。
@@ -43,31 +43,9 @@ curl.exe --noproxy "*" http://127.0.0.1:8787/health
 
 ## 外部项目
 
-在「设置 → 项目接入」签发独立的 Bearer 令牌，明文只显示一次。每个令牌就是一个项目。停用后可再启用，撤销会永久失去该令牌对旧资产的访问能力。令牌只保存在调用方后端。工作台只展示个人图像任务，项目任务通过 API 获取。GET /v1/models 同时提供全能力 catalog 和原图像 models。文本与合成语音直接返回结果，实时会话通过一次性票据连接，三者不写入图库。
+使用我的 AI 网关（`F:\project\codexu-ai-gateway`）接入生图、对话、语音。
 
-[OpenAPI 3.1](http://127.0.0.1:8787/openapi.json) · [PowerShell 客户端](apps/web/public/client.ps1) · [TypeScript 客户端](apps/web/public/client.ts)
-
-```powershell
-# 示例按提示安全输入项目令牌。替换为已启用的真实别名。提交会调用厂商。
-.\apps\web\public\client.ps1 -Model 'my-image-model' -Prompt '山间的晨雾'
-# 编辑时追加 -Image 'C:\images\input.png'
-```
-
-脚本列出可用模型、按需上传、提交、轮询并按真实 MIME 保存到当前目录。仅查看模型时可以执行下面的只读命令。
-
-```powershell
-$projectToken = Read-Host 'Project token' -AsSecureString
-$headers = @{ Authorization = 'Bearer ' + [Net.NetworkCredential]::new('', $projectToken).Password }
-Invoke-RestMethod 'http://127.0.0.1:8787/v1/models' -Headers $headers
-```
-
-项目 API 使用 `/v1` 前缀。模型列表中的比例和分辨率为提交值，省略时取默认。上传使用 multipart 的 file 字段。创建返回 202 和 jobId。无图可省略 operation，存在 referenceAssetIds 时推断为 edit。提示词默认原样提交。
-
-```json
-{"model":"my-image-model","operation":"generate","prompt":"山间的晨雾","count":1}
-```
-
-每次逻辑提交生成唯一 Idempotency-Key 并记录请求体。若应答中断，在同一项目使用同一键和完全相同的请求体重试，保留原有资产 ID。不同请求复用同一键返回 409。主动再次生成使用新键。不要为重试重新运行整份示例脚本，它会创建新提交。失败响应包含 code、message、requestId 和 retryable。GET /v1/jobs/{jobId} 返回 params、results、elapsed（秒）、usage 和 error。轮询至 succeeded、failed 或 needs_review，再读取已有 results。POST /v1/assets 和 GET /v1/assets/{assetId}/content 使用同一项目身份。
+把这句话和实际仓库路径交给接入项目，按[接入指南](docs/integration/README.md)复制 [gateway.ts](apps/web/public/gateway.ts)，先做只读自检。项目令牌只保存在项目后端。真实调用须另行授权，可能计费。
 
 ## 开发工作流
 
@@ -99,7 +77,7 @@ python scripts/gate.py --status
 
 ## 配置协议与边界
 
-详见 [模板参考](docs/templates.md) 和 [迁移与验收](docs/acceptance.md)。独立集成时保留 `packages/ai-core` 和 `packages/contracts` 的相对位置，安装 `zod` 4，从 [统一入口](packages/ai-core/src/index.ts) 导入所需函数。核心无须 NestJS、PostgreSQL 或工作台运行环境。[脱离 Nest 的示例](examples/core.ts) 注入 HTTP、凭据和文件读取。单元测试实际调用该示例。
+详见 [模板参考](docs/templates.md) 和 [迁移与验收](docs/acceptance.md)。仅在直接复用厂商调用核心时，保留 `packages/ai-core` 和 `packages/contracts` 的相对位置，安装 `zod` 4，从 [统一入口](packages/ai-core/src/index.ts) 导入所需函数。核心无须 NestJS、PostgreSQL 或工作台运行环境。[脱离 Nest 的示例](examples/core.ts) 注入 HTTP、凭据和文件读取。单元测试实际调用该示例。
 
 生产网络仅支持可解析为公网 IPv4 的 HTTPS 域名和标准端口。禁用重定向，在建立连接时绑定经过校验的地址。图片下载不携带厂商认证。上传和下载单张上限 12 MiB、3200 万像素，静态 PNG / JPEG / WebP，每次最多 8 张，参考图合计最多 24 MiB。JSON 响应最多 64 MiB。为检查图像及响应结构，当前在限额内缓冲后写入临时文件并原子改名。辅助上传最多 4 张，整个 JSON 请求需小于 24.5 MB。未被任务引用的上传文件满 7 天后定时清理，长期草稿可能需要重新选图。删除图库作品会移除相应文件，仍有持久任务引用时保留。任务审计和幂等记录仍保留在数据库。
 

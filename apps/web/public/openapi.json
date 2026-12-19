@@ -3,7 +3,7 @@
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
     "version": "1.2.0",
-    "description": "使用按能力授权的项目令牌。图像任务支持 Idempotency-Key。文本、合成和实时语音按次直接请求，不自动重试。"
+    "description": "仅限本机。除健康检查外，HTTP 均使用项目 Bearer 令牌。所有生成请求及领票均需显式填写目录中的模型别名。仅图像任务支持幂等键。错误结构统一，X-Request-Id 可用于定位请求。"
   },
   "servers": [
     {
@@ -29,25 +29,28 @@
                   "type": "object",
                   "properties": {
                     "ok": {
-                      "type": "boolean"
+                      "const": true
                     }
                   },
                   "required": [
                     "ok"
-                  ]
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "ok": true
                 }
               }
             }
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
         }
       }
@@ -79,20 +82,55 @@
                   "required": [
                     "models",
                     "catalog"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "catalog": [
+                    {
+                      "name": "插画",
+                      "alias": "illustrator",
+                      "kind": "image",
+                      "primary": true,
+                      "voices": [],
+                      "speed": false,
+                      "vision": false
+                    }
+                  ],
+                  "models": [
+                    {
+                      "name": "插画",
+                      "alias": "illustrator",
+                      "primary": true,
+                      "aspectRatio": [
+                        "1:1"
+                      ],
+                      "resolution": [],
+                      "defaultCount": 1,
+                      "min": 1,
+                      "max": 4,
+                      "maxReferences": 4,
+                      "defaults": {
+                        "count": 1,
+                        "aspectRatio": "1:1"
+                      }
+                    }
                   ]
                 }
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
         }
       }
@@ -115,6 +153,11 @@
                 "required": [
                   "file"
                 ]
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "image/png, image/jpeg, image/webp"
+                }
               }
             }
           }
@@ -132,28 +175,49 @@
                       "format": "uuid"
                     },
                     "mime": {
-                      "type": "string"
+                      "enum": [
+                        "image/png",
+                        "image/jpeg",
+                        "image/webp"
+                      ]
                     }
                   },
                   "required": [
                     "assetId",
                     "mime"
-                  ]
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "assetId": "55555555-5555-4555-8555-555555555555",
+                  "mime": "image/png"
                 }
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "507": {
+            "$ref": "#/components/responses/Error507"
+          },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "description": "需要 image 权限。最多 3200 万像素，仅静态图片，上传不计费。"
       }
     },
     "/v1/images/generations": {
@@ -166,7 +230,9 @@
             "description": "同一项目与请求复用相同键，载荷变更返回 409",
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[!-~]{1,128}$"
             }
           }
         ],
@@ -176,6 +242,10 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Input"
+              },
+              "example": {
+                "model": "illustrator",
+                "prompt": "山间的晨雾"
               }
             }
           }
@@ -195,32 +265,47 @@
                   },
                   "required": [
                     "jobId"
-                  ]
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "jobId": "11111111-1111-4111-8111-111111111111"
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
           },
           "402": {
-            "description": "预算不足 BUDGET_EXCEEDED、模型未定价 PRICE_REQUIRED 或存在未预占的未知费用 COST_UNKNOWN，未发往厂商",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Error402"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
           },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "description": "需要 image 权限。按参考图是否为空推断 generate 或 edit，显式 operation 必须一致。参考图按序使用，最多 8 张，含重复引用合计不超过 24 MiB。比例、分辨率、张数及参考图数量还须符合 models 列出的能力。"
       }
     },
     "/v1/jobs/{jobId}": {
@@ -244,21 +329,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Job"
+                },
+                "example": {
+                  "jobId": "11111111-1111-4111-8111-111111111111",
+                  "name": "插画",
+                  "params": {
+                    "model": "illustrator",
+                    "prompt": "山间的晨雾",
+                    "referenceAssetIds": [],
+                    "count": 1,
+                    "operation": "generate",
+                    "aspectRatio": "1:1"
+                  },
+                  "status": "succeeded",
+                  "results": [
+                    "55555555-5555-4555-8555-555555555555"
+                  ],
+                  "usage": {
+                    "total": 12
+                  },
+                  "elapsed": 3,
+                  "created": "2026-12-19T02:00:00Z",
+                  "error": null
                 }
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "description": "需要 image 权限。succeeded、failed、needs_review 都是终态。部分成功时 results 给出已保存的素材，error 说明缺图。待核实不可自动重提。"
       }
     },
     "/v1/assets/{assetId}/content": {
@@ -273,31 +389,72 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "download",
+            "description": "传任意非空字符串（包括 0）时返回附件响应头，省略或空串时直接返回内容",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
           }
         ],
         "responses": {
           "200": {
             "description": "图片二进制",
             "content": {
-              "image/*": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
                 }
               }
-            }
-          },
-          "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
+            },
+            "headers": {
+              "Content-Disposition": {
+                "description": "指定非空 download 时提供附件文件名",
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "type": "string"
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "description": "需要 image 权限。"
       }
     },
     "/v1/chat/completions": {
@@ -309,6 +466,15 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ChatInput"
+              },
+              "example": {
+                "model": "writer",
+                "messages": [
+                  {
+                    "role": "user",
+                    "content": "描写清晨"
+                  }
+                ]
               }
             }
           }
@@ -320,31 +486,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChatResult"
+                },
+                "example": {
+                  "id": "chatcmpl-22222222-2222-4222-8222-222222222222",
+                  "model": "writer",
+                  "created": 1797645600,
+                  "object": "chat.completion",
+                  "choices": [
+                    {
+                      "index": 0,
+                      "message": {
+                        "role": "assistant",
+                        "content": "薄雾沿山脊散开。"
+                      },
+                      "finish_reason": "stop"
+                    }
+                  ],
+                  "usage": {
+                    "total_tokens": 30
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
           },
           "402": {
-            "description": "预算不足 BUDGET_EXCEEDED、模型未定价 PRICE_REQUIRED 或存在未预占的未知费用 COST_UNKNOWN，未发往厂商",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Error402"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Changed"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
           },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "description": "需要 text 权限。"
       }
     },
     "/v1/audio/speech": {
@@ -356,6 +555,12 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SpeechInput"
+              },
+              "example": {
+                "model": "narrator",
+                "input": "早上好",
+                "voice": "alloy",
+                "speed": 1
               }
             }
           }
@@ -378,27 +583,41 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
           "402": {
-            "description": "预算不足 BUDGET_EXCEEDED、模型未定价 PRICE_REQUIRED 或存在未预占的未知费用 COST_UNKNOWN，未发往厂商",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Error402"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Changed"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
           },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "description": "需要 speech 权限。"
       }
     },
     "/v1/realtime/sessions": {
@@ -410,6 +629,10 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LiveInput"
+              },
+              "example": {
+                "model": "radio",
+                "voice": "alloy"
               }
             }
           }
@@ -421,22 +644,45 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LiveSession"
+                },
+                "example": {
+                  "ticket": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "path": "/v1/realtime",
+                  "expiresIn": 30,
+                  "inputRate": 24000,
+                  "outputRate": 24000,
+                  "format": "pcm_s16le",
+                  "channels": 1
                 }
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/BusyTickets"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
           "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Other"
           }
         },
-        "description": "建立 WebSocket 时检查项目月预算，拦截时返回 error 事件和预算错误码，随后关闭连接。仅领取票据不会预占。"
+        "description": "需要 realtime 权限。建立 WebSocket 时检查项目月预算，拦截时返回 error 事件和预算错误码，随后关闭连接。仅领取票据不会预占。"
       }
     },
     "/v1/usage": {
@@ -452,7 +698,8 @@
                   "properties": {
                     "month": {
                       "type": "string",
-                      "example": "2026-12"
+                      "example": "2026-12",
+                      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
                     },
                     "currency": {
                       "const": "CNY"
@@ -461,7 +708,8 @@
                       "type": "string"
                     },
                     "owner": {
-                      "type": "string"
+                      "type": "string",
+                      "format": "uuid"
                     },
                     "enabled": {
                       "type": "boolean"
@@ -539,22 +787,112 @@
                     "unknown",
                     "uncovered",
                     "excess"
-                  ]
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "month": "2026-12",
+                  "currency": "CNY",
+                  "owner": "22222222-2222-4222-8222-222222222222",
+                  "project": "插画工具",
+                  "enabled": true,
+                  "amount": null,
+                  "available": null,
+                  "cost": "0",
+                  "held": "0",
+                  "calls": 0,
+                  "active": 0,
+                  "success": 0,
+                  "failed": 0,
+                  "blocked": 0,
+                  "unknown": 0,
+                  "uncovered": 0,
+                  "excess": 0
                 }
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
           "default": {
-            "description": "错误",
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      }
+    },
+    "/v1/assets/{assetId}/thumb": {
+      "get": {
+        "summary": "下载自己的 WebP 缩略图",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "download",
+            "description": "传任意非空字符串（包括 0）时返回附件响应头，省略或空串时直接返回内容",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "缩略图二进制，最长边不超过 480 像素",
             "content": {
-              "application/json": {
+              "image/webp": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "description": "指定非空 download 时提供附件文件名",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "description": "需要 image 权限。"
       }
     }
   },
@@ -562,7 +900,8 @@
     "securitySchemes": {
       "bearer": {
         "type": "http",
-        "scheme": "bearer"
+        "scheme": "bearer",
+        "description": "在工作台「设置 → 项目接入」签发，明文仅显示一次。只供项目后端使用。"
       }
     },
     "schemas": {
@@ -570,7 +909,7 @@
         "type": "object",
         "properties": {
           "model": {
-            "type": "string"
+            "$ref": "#/components/schemas/Alias"
           },
           "operation": {
             "enum": [
@@ -580,10 +919,13 @@
           },
           "prompt": {
             "type": "string",
-            "maxLength": 16000
+            "maxLength": 16000,
+            "minLength": 1,
+            "pattern": "\\S"
           },
           "originalPrompt": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 16000
           },
           "referenceAssetIds": {
             "type": "array",
@@ -591,13 +933,22 @@
               "type": "string",
               "format": "uuid"
             },
-            "maxItems": 8
+            "maxItems": 8,
+            "default": []
           },
           "aspectRatio": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S",
+            "description": "使用 models 中的选项标签"
           },
           "resolution": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S",
+            "description": "使用 models 中的选项标签"
           },
           "count": {
             "type": "integer",
@@ -615,7 +966,7 @@
         "type": "object",
         "properties": {
           "alias": {
-            "type": "string"
+            "$ref": "#/components/schemas/Alias"
           },
           "name": {
             "type": "string"
@@ -662,7 +1013,8 @@
             },
             "required": [
               "count"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -676,7 +1028,8 @@
           "defaultCount",
           "maxReferences",
           "defaults"
-        ]
+        ],
+        "additionalProperties": false
       },
       "Job": {
         "type": "object",
@@ -689,7 +1042,19 @@
             "type": "string"
           },
           "params": {
-            "$ref": "#/components/schemas/Input"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Input"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "referenceAssetIds",
+                  "operation",
+                  "count"
+                ]
+              }
+            ]
           },
           "status": {
             "enum": [
@@ -739,7 +1104,8 @@
           "usage",
           "created",
           "elapsed"
-        ]
+        ],
+        "additionalProperties": false
       },
       "Error": {
         "type": "object",
@@ -762,13 +1128,14 @@
           "message",
           "retryable",
           "requestId"
-        ]
+        ],
+        "additionalProperties": false
       },
       "Entry": {
         "type": "object",
         "properties": {
           "alias": {
-            "type": "string"
+            "$ref": "#/components/schemas/Alias"
           },
           "name": {
             "type": "string"
@@ -818,7 +1185,7 @@
         "type": "object",
         "properties": {
           "model": {
-            "type": "string"
+            "$ref": "#/components/schemas/Alias"
           },
           "messages": {
             "type": "array",
@@ -834,7 +1201,9 @@
                 },
                 "content": {
                   "type": "string",
-                  "maxLength": 48000
+                  "maxLength": 48000,
+                  "minLength": 1,
+                  "pattern": "\\S"
                 }
               },
               "required": [
@@ -874,7 +1243,7 @@
             "type": "string"
           },
           "model": {
-            "type": "string"
+            "$ref": "#/components/schemas/Alias"
           },
           "created": {
             "type": "integer"
@@ -907,7 +1276,11 @@
                   "additionalProperties": false
                 },
                 "finish_reason": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "length",
+                    "stop"
+                  ]
                 }
               },
               "required": [
@@ -916,13 +1289,24 @@
                 "finish_reason"
               ],
               "additionalProperties": false
-            }
+            },
+            "minItems": 1
           },
           "usage": {
             "type": "object",
-            "additionalProperties": {
-              "type": "integer"
-            }
+            "properties": {
+              "prompt_tokens": {
+                "type": "number"
+              },
+              "completion_tokens": {
+                "type": "number"
+              },
+              "total_tokens": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "description": "只包含已知计量，可能为空对象"
           }
         },
         "required": [
@@ -939,14 +1323,16 @@
         "type": "object",
         "properties": {
           "model": {
-            "type": "string"
+            "$ref": "#/components/schemas/Alias"
           },
           "input": {
             "type": "string",
-            "maxLength": 4000
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S"
           },
           "voice": {
-            "type": "string"
+            "$ref": "#/components/schemas/Voice"
           },
           "speed": {
             "type": "number",
@@ -965,10 +1351,10 @@
         "type": "object",
         "properties": {
           "model": {
-            "type": "string"
+            "$ref": "#/components/schemas/Alias"
           },
           "voice": {
-            "type": "string"
+            "$ref": "#/components/schemas/Voice"
           }
         },
         "required": [
@@ -981,7 +1367,8 @@
         "properties": {
           "ticket": {
             "type": "string",
-            "description": "30 秒内一次性使用，禁止记录。连接同主机 WebSocket，子协议依次传 gateway.v1 和 ticket.<票据>"
+            "description": "30 秒内一次性使用，禁止记录。连接同主机 WebSocket，子协议依次传 gateway.v1 和 ticket.<票据>",
+            "pattern": "^[a-f0-9]{64}$"
           },
           "path": {
             "const": "/v1/realtime"
@@ -990,7 +1377,8 @@
             "const": "pcm_s16le"
           },
           "expiresIn": {
-            "type": "integer"
+            "type": "integer",
+            "const": 30
           },
           "channels": {
             "const": 1
@@ -1012,6 +1400,288 @@
           "outputRate"
         ],
         "additionalProperties": false
+      },
+      "Alias": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "pattern": "^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$",
+        "description": "本机目录中的稳定别名，非上游 ID"
+      },
+      "Voice": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[\\p{L}\\d_.:-]+$",
+        "description": "去掉首尾空白后须在该模型 voices 列表中，省略时使用首项"
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "参数或图片格式不符合要求",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INVALID",
+              "message": "参数或图片格式不符合要求",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "缺少、无效、停用或已撤销的项目令牌",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "UNAUTHORIZED",
+              "message": "项目令牌无效或已停用",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error402": {
+        "description": "预算为零或余额不足 BUDGET_EXCEEDED、缺少价格 PRICE_REQUIRED、当月存在未预占的未知费用 COST_UNKNOWN。未发往厂商",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "BUDGET_EXCEEDED",
+              "message": "项目预算为零，已暂停调用",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "请求来源受限 FORBIDDEN，或项目缺少所需能力 SCOPE",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "SCOPE",
+              "message": "项目令牌缺少此能力的权限",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "资源不存在或不属于本项目",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "NOT_FOUND",
+              "message": "资源不存在或不属于本项目",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "幂等键对应不同请求体 CONFLICT，或准入时模型配置发生变化 UNAVAILABLE",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "CONFLICT",
+              "message": "幂等键已用于其他请求",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error410": {
+        "description": "本地文件缺失，请检查图片卷",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "MISSING",
+              "message": "本地文件缺失，请检查图片卷",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error413": {
+        "description": "文件或请求过大",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "TOO_LARGE",
+              "message": "文件或请求过大",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "模型或连接不可用、用途不符 UNAVAILABLE，音色不匹配 VOICE 或语速不受支持 SPEED",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "UNAVAILABLE",
+              "message": "未找到该用途的可用模型",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "连接名额或待连接票据已满。不要自动重发",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "BUSY",
+              "message": "连接繁忙，请稍后再试",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": true
+            }
+          }
+        }
+      },
+      "Error500": {
+        "description": "服务异常，请检查数据库和磁盘",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INTERNAL",
+              "message": "服务异常，请检查数据库和磁盘",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error502": {
+        "description": "上游拒绝、连接失败、超时或响应格式不正确，需核实调用结果",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "TRANSPORT",
+              "message": "上游连接中断或超时，请核对记录",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Error507": {
+        "description": "磁盘空间不足",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "DISK_FULL",
+              "message": "磁盘空间不足",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "请求来源受限",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "FORBIDDEN",
+              "message": "来源受限",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Changed": {
+        "description": "准入时模型配置已更新",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "UNAVAILABLE",
+              "message": "模型配置已更新，请重新提交",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "BusyTickets": {
+        "description": "待连接会话过多",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "BUSY",
+              "message": "待连接会话过多",
+              "requestId": "22222222-2222-4222-8222-222222222222",
+              "retryable": false
+            }
+          }
+        }
+      },
+      "Other": {
+        "description": "其他网关错误",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     }
   }
