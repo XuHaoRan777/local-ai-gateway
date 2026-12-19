@@ -4,30 +4,38 @@
 
 ## 当前状态
 
-- 工作单元状态：`in_progress`
+- 工作单元状态：`blocked`
 - 归档状态：`active`
-- 当前任务：T02、T03
-- 阻塞：无
-- 下一步：完成隔离回归、全量门和独立硬线审查
+- 当前任务：等待 A 类人工验收
+- 阻塞：待用户确认整个单元
+- 下一步：用户确认通过后同步现行规格、归档并推送
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 拆分入口、默认模型和目录，保持历史恢复 | `in_progress` | AC-01 至 AC-04，契约与隔离接口回归 |
-| T02 | 配置、选模、文档读取与草稿生成 | `in_progress` | AC-01、AC-05 至 AC-08，浏览器、接口与单测 |
-| T03 | 同步接入指南与验证，最终代码审查 | `in_progress` | AC-01 至 AC-08，全量门与独立硬线审查 |
+| T01 | 拆分入口、默认模型和目录，保持历史恢复 | `done` | AC-01 至 AC-04，契约与隔离接口回归 |
+| T02 | 配置、选模、文档读取与草稿生成 | `done` | AC-01、AC-05 至 AC-08，浏览器、接口与单测 |
+| T03 | 同步接入指南与验证，最终代码审查 | `done` | AC-01 至 AC-08，全量门与独立硬线审查 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
 | T01、T02 | failed | `python scripts/gate.py qa` | 隔离 QA 日志 | 首轮浏览器误选同名列表按钮，已限定为弹窗内复选框。复测中出现一次连接重置，补充失败请求定位。两轮测试资源均自动清理。 |
+| T02、T03 | failed | `python scripts/gate.py qa`、`python scripts/gate.py types lint unit build qa workflow` | 隔离 QA、类型检查 | 修正正文回填后的标签定位、空站点列表的类型推断和纯 `{{base64}}` 占位字符串被当成 JSON 对象的问题。测试资源已清理。 |
+| T03 | passed | `python scripts/gate.py workflow` | `.git/workflow/workflow.log` | 187 项工作流测试和文档校验通过。 |
+| T01、T02、T03 | passed | `python scripts/gate.py types lint unit build qa` | `7264adf2e613ae5a`，`.git/workflow/qa.log` | 37 项单测，12 个 HTTP 接口的请求示例及实际响应。AC-01 至 AC-04 验证分设与兼任、停用、拒绝越权和错用入口、混合大小写与重复素材、旧摘要、并发去重、切换默认后重放及计量。AC-06 至 AC-08 覆盖无辅助模型、地址、来源、敏感内容和模板拒绝路径。仅使用模拟厂商，隔离容器、镜像、网络和卷已清理。 |
+| T02 | passed | `python scripts/gate.py qa` 的 Chrome 回归 | `.local/reports/image-models-1061.png`、`.local/reports/image-document.png` | AC-01、AC-05 至 AC-08 在「设置 → 图像」核对星标、停用、复制和可编辑正文。工作台增删参考图切换默认，手选保持，缺省不借用其他模型。粘贴及网址两种来源均经预览保存为停用草稿。重开核对头、方法、请求体、编辑、返回和轮询路径。 |
+| T03 | passed | `.\package.ps1 gateway`、`.\package.ps1 gateway -SkipBuild`、`docker compose`、`curl.exe` | `deploy/codexu-ai-gateway.tar`、`127.0.0.1:8787` | 旧实例曾重启，部署前已恢复。首次导出遇文件占用，复核 ID 后重导成功。连续采样未见活动 HTTPS 连接。仅重建 gateway，镜像 `4352577e9b2e`，healthy、重启 0 次、/health 正常，OpenAPI 4.0.0 含两个入口。已删除旧镜像 `699a1dd434bd`，只留 latest。 |
+| 人工验收 | blocked | 等待用户确认 | 见交接 | 未调用真实厂商，未使用个人数据做业务验证。 |
+| T03 | failed | `95ee01d` | 最终代码审查 | 独立 Subagent 按 A 类核对默认模型事务、隔离、幂等、文档读取和草稿安全。发现 UUID 大小写匹配和生成模板未复用预览校验两处问题。 |
+| T03 | passed | `9252439` | 硬线补审 | 独立 Subagent 复核上述两项、模板字符串往返及拒绝路径，未发现遗留问题。 |
 
 ## 交接
 
-- 和讨论时不一样的：待交接
-- 需要你测的：待交接
+- 和讨论时不一样的：无
+- 需要你测的：用你的厂商文档核对 AI 草稿里的接口站点、请求和返回映射，再确认两种默认模型符合预期。真实模型调用可能计费。
 
 ## 回修
 
