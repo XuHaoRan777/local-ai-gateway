@@ -1,3 +1,7 @@
+import { capabilitiesList, kindOf, protocols, specs } from '../../packages/contracts/catalog.ts';
+import { speechPlan } from '../../packages/model-core/audio.ts';
+import { livePlan } from '../../packages/model-core/live.ts';
+import { readText, textPlan } from '../../packages/model-core/text.ts';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -18,7 +22,7 @@ import {
 } from '../../packages/image-core/index.ts';
 import { q, one, hash, encrypt, decrypt, transaction } from './db.ts';
 import { target, send } from './http.ts';
-import { release, reserve } from './jobs.ts';
+import { release, reserve } from './concurrency.ts';
 import { inspect } from './storage.ts';
 const sensitive =
   /(?:sk-|AIza|ig_)[\w-]{10,}|Bearer\s+(?!\{\{apiKey\}\})[a-zA-Z\d._-]{6,}|(?:api[-_]?key|secret|access_token|password|authorization)["']?\s*[:=]\s*["']?(?!Bearer \{\{apiKey\}\}|\{\{apiKey\}\})[\w-]{6,}|[?&](?:key|token|sig|signature|x-amz-signature)=|data:image\//i;
@@ -36,7 +40,7 @@ export async function settings() {
       await q('select cfg,secret is not null as keyed from connections order by cfg->>$$name$$')
     ).map((x) => ({ ...x.cfg, mask: x.keyed ? '••••••••' : '' })),
     models: (await q('select cfg from models order by alias')).map((x) => x.cfg),
-    tokens: await q('select id,name,enabled,created from tokens order by created desc'),
+    tokens: await q('select id,name,enabled,created,scopes from tokens order by created desc'),
   };
 }
 export async function saveConnection(raw: unknown) {
@@ -84,7 +88,14 @@ export async function saveConnection(raw: unknown) {
 }
 export async function preview(raw: unknown) {
   const m = model.parse(raw);
-  await safe(m);
+  await safe(JSON.stringify(m).replaceAll('data:{{mimeType}};base64,{{base64}}', '[inline]'));
+  if (!isImage(m))
+    requireThat(
+      m.template.method === 'POST' && m.template.format === 'json' && !m.template.poll,
+      '文本与音频协议使用标准的 JSON 配置',
+    );
+  if (kindOf(m) === 'realtime')
+    requireThat(!Object.keys(m.template.headers).length, '实时语音仅允许标准认证，不能附带自定义请求头');
   requireThat(
     !Object.keys(m.template.fixed).some((k) =>
       /api_?key|authorization|(?:^|\.)password|secret|token$/i.test(k),
@@ -97,6 +108,21 @@ export async function preview(raw: unknown) {
     key = '••••••••',
     prompt = '[示例提示词]';
   const sample = { mime: 'image/png', data: '[图片]' };
+  if (kindOf(m) === 'realtime') {
+    requireThat(c.auth !== 'custom', '实时语音请选择标准认证');
+    const live = livePlan(c, { ...m, system: m.system ? '[系统提示词]' : '' }, key);
+    const u = target(live.url);
+    u.searchParams.delete('key');
+    return [
+      {
+        url: u.href.replace(/^http/, 'ws'),
+        auth: c.auth,
+        setup: live.setup,
+        inputRate: live.inputRate,
+        outputRate: live.outputRate,
+      },
+    ];
+  }
   const reqs = isImage(m)
     ? [
         plan(c, m, key, normalize(m, { model: m.alias, prompt })),
@@ -113,7 +139,12 @@ export async function preview(raw: unknown) {
           : []),
         ...(m.template.poll ? [plan(c, m, key, undefined, [], 'TASK_ID')] : []),
       ]
-    : [assistant(c, m, key, prompt, [], '[系统提示词]')];
+    : kindOf(m) === 'speech'
+      ? [speechPlan(c, m, key, { model: m.alias, input: '[示例文本]' })]
+      : [
+          textPlan(c, m, key, { model: m.alias, messages: [{ role: 'user', content: prompt }] }),
+          assistant(c, m, key, prompt, [], '[助手系统提示词]'),
+        ];
   for (const r of reqs) {
     target(r.url);
     requireThat(!(r.method === 'GET' && r.files.length), 'GET 不支持 multipart');
@@ -128,8 +159,8 @@ export async function saveModel(raw: unknown, edit: boolean) {
     await db.query('lock table models in share row exclusive mode');
     if (m.primary)
       await db.query(
-        "update models set cfg=cfg||'{\"primary\":false}'::jsonb where (cfg->>'protocol' in ('Chat Completions','Anthropic Messages'))=$1",
-        [!isImage(m)],
+        "update models set cfg=cfg||'{\"primary\":false}'::jsonb where cfg->>'protocol'=any($1::text[])",
+        [protocols.filter((p) => specs[p].kind === kindOf(m))],
       );
     const r = await db.query(
       edit ? 'update models set cid=$2,cfg=$3 where alias=$1' : 'insert into models values($1,$2,$3)',
@@ -145,19 +176,23 @@ export async function token(raw: unknown) {
       id: z.uuid().optional(),
       name: z.string().trim().min(1).max(80).optional(),
       enabled: z.boolean().optional(),
+      scopes: z.array(z.enum(capabilitiesList)).min(1).max(4).optional(),
     })
     .parse(raw);
   if (v.id) {
-    await q('update tokens set enabled=coalesce($1,enabled),name=coalesce($2,name) where id=$3', [
-      v.enabled,
-      v.name,
-      v.id,
-    ]);
+    await q(
+      'update tokens set enabled=coalesce($1,enabled),name=coalesce($2,name),scopes=coalesce($4,scopes) where id=$3',
+      [v.enabled, v.name, v.id, v.scopes],
+    );
     return {};
   }
   const secret = 'ig_' + randomBytes(32).toString('hex');
   requireThat(v.name, '请输入项目名称');
-  await q('insert into tokens(name,digest) values($1,$2)', [v.name, hash(secret)]);
+  await q('insert into tokens(name,digest,scopes) values($1,$2,$3)', [
+    v.name,
+    hash(secret),
+    v.scopes ?? ['image'],
+  ]);
   return { secret };
 }
 export async function drop(kind: string, id: string) {
@@ -195,7 +230,7 @@ export async function assist(raw: unknown) {
   );
   const m: Model = row?.model,
     c = row?.conn;
-  requireThat(m?.enabled && !isImage(m) && c.enabled, '辅助模型不可用');
+  requireThat(m?.enabled && kindOf(m) === 'text' && c.enabled, '辅助模型不可用');
   const draft = v.mode === '配置草稿';
   await safe(v.text);
   requireThat(!draft || !v.images.length, '文档仅限文本');
@@ -235,9 +270,7 @@ export async function assist(raw: unknown) {
       ),
       c.timeout,
     );
-    const text =
-      res?.choices?.[0]?.message?.content ?? res?.content?.find((x: any) => x.type === 'text')?.text;
-    requireThat(typeof text === 'string' && text.trim(), '辅助模型没有返回文本', 502);
+    const { text } = readText(m, res);
     await safe(text);
     if (!draft) return { text };
     try {

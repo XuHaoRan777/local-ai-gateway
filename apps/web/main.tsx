@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   History,
+  MessagesSquare,
+  Speech,
+  AudioLines,
   Aperture,
   PenLine,
   Images,
@@ -35,6 +38,8 @@ import { Canvas } from './Canvas';
 import { Helper } from './Helper';
 import type { Job, Cap } from '../../packages/contracts';
 import './style.css';
+import { Studio } from './modalities/Studio';
+import { kindOf, type Entry } from '../../packages/contracts/catalog';
 const blank = {
   prompt: '',
   originalPrompt: '',
@@ -55,7 +60,13 @@ function App() {
   const [history, showHistory] = useState(false),
     [status, setStatus] = useState('');
   const [page, go] = useState(0),
-    [configs, setConfigs] = useState<{ models: Cap[]; helpers: any[] }>({ models: [], helpers: [] }),
+    [trial, setTrial] = useState<Record<string, string>>({}),
+    [seed, setSeed] = useState<{ text: string }>(),
+    [configs, setConfigs] = useState<{ models: Cap[]; helpers: any[]; catalog: Entry[] }>({
+      models: [],
+      helpers: [],
+      catalog: [],
+    }),
     [jobs, setJobs] = useState<Job[]>([]),
     [current, setCurrent] = useState(sessionStorage.getItem('job') || ''),
     [index, choose] = useState(0),
@@ -90,6 +101,7 @@ function App() {
   useEffect(() => {
     if (!current && job) select(job.jobId);
   }, [current, job]);
+  useEffect(() => setToast(''), [page]);
   function notify(s: string) {
     setToast(s);
     clearTimeout(timer.current);
@@ -324,20 +336,56 @@ function App() {
           取景
         </div>
         <div>
-          {[PenLine, Images, Settings2].map((Icon, i) => (
-            <button key={i} className={i === page ? 'active' : ''} onClick={() => go(i)}>
-              <Icon />
-              {['创作', '图库', '设置'][i]}
-            </button>
-          ))}
+          {[0, 3, 4, 5, 1, 2].map((i) => {
+            const Icon = [PenLine, Images, Settings2, MessagesSquare, Speech, AudioLines][i];
+            return (
+              <button key={i} className={i === page ? 'active' : ''} onClick={() => go(i)}>
+                <Icon />
+                {['图像', '图库', '设置', '文本', '语音合成', '实时语音'][i]}
+              </button>
+            );
+          })}
         </div>
         <div className="state">
           <em className={offline ? 'off' : ''} />
           {offline ? '连接中断' : '本地服务'}
         </div>
       </nav>
-      {page === 2 ? (
-        <Settings refresh={refresh} notify={notify} />
+      {(['text', 'speech', 'realtime'] as const).map((mode, i) => (
+        <Studio
+          key={mode}
+          mode={mode}
+          active={page === i + 3}
+          setup={() => go(2)}
+          catalog={configs.catalog}
+          preferred={trial[mode]}
+          notify={notify}
+          sendImage={(s) => {
+            if (s.length > 16000) return notify('文本超过提示词长度上限，请选取部分内容');
+            if (draft.prompt && !confirm('将替换当前图像提示词，可撤销。继续？')) return;
+            setUndo(draft);
+            patch({ prompt: s, originalPrompt: '' });
+            setFold(false);
+            go(0);
+          }}
+          seed={seed}
+          speak={(text) => {
+            if (text.length > 4000) return notify('文本超过 4000 字，请分段合成');
+            setSeed({ text });
+            go(4);
+          }}
+        />
+      ))}
+      {page >= 3 ? null : page === 2 ? (
+        <Settings
+          refresh={refresh}
+          notify={notify}
+          tryModel={(m) => {
+            const kind = kindOf(m);
+            setTrial((t) => ({ ...t, [kind]: m.alias }));
+            go(kind === 'text' ? 3 : kind === 'speech' ? 4 : 5);
+          }}
+        />
       ) : page === 1 ? (
         <main className="page gallery">
           <div className="pageHead">

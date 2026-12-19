@@ -166,7 +166,7 @@ assert.equal(
     .total,
   10,
 );
-for (const protocol of ['Chat Completions', 'Anthropic Messages']) {
+for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   const alias = (protocol === 'Chat Completions' ? 'chat-' : 'anth-') + suffix;
   await call('models', { ...def, alias, protocol, template: preset(protocol), vision: true });
   const img = Buffer.from(await (await fetch(mock + 'image')).arrayBuffer()).toString('base64');

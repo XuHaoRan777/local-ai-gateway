@@ -1,3 +1,4 @@
+import { protocols, vendors } from './catalog.ts';
 import { z } from 'zod';
 const label = z.string().trim().min(1).max(100);
 export const alias = z.string().regex(/^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$/);
@@ -20,6 +21,7 @@ export const common = { name: label, enabled: z.boolean(), primary: z.boolean() 
 export const connection = z.strictObject({
   ...common,
   id: z.uuid().optional(),
+  vendor: z.enum(vendors).optional(),
   base: z.string().trim().max(500).url(),
   auth: z.enum(['bearer', 'x-api-key', 'x-goog-api-key', 'custom', 'none']),
   timeout: z.int().min(1).max(600),
@@ -106,94 +108,27 @@ export const template = z
           t.poll.done !== t.poll.failed)),
   );
 export type Template = z.infer<typeof template>;
+export const voice = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[\p{L}\d_.:-]+$/u);
 export const model = z
   .strictObject({
     ...common,
     alias,
     connection: z.uuid(),
     upstream: label.regex(/^[\w.:/-]+$/),
-    protocol: z.enum([
-      'OpenAI',
-      'Gemini',
-      'configurable-http',
-      'Chat Completions',
-      'Anthropic Messages',
-    ]),
+    protocol: z.enum(protocols),
+    voices: z.array(voice).max(64).optional(),
     system: z.string().max(5000),
     vision: z.boolean(),
     template,
   })
   .refine((m) => !m.upstream.includes('..'));
 export type Model = z.infer<typeof model>;
-export function isImage(m: Model) {
-  return ['OpenAI', 'Gemini', 'configurable-http'].includes(m.protocol);
-}
-const auto = { label: '自动', value: null };
-export function preset(p: string): Template {
-  const base: Template = {
-    method: 'POST',
-    route: '',
-    format: 'json',
-    headers: {},
-    fields: { prompt: 'prompt', model: 'model' },
-    fixed: {},
-    aspectRatio: [],
-    resolution: [],
-    min: 1,
-    max: 1,
-    defaultCount: 1,
-    refs: { mode: 'none', max: 0, path: 'image' },
-    images: ['data[].b64_json', 'data[].url'],
-    usage: { total: 'usage.total_tokens', input: 'usage.input_tokens', output: 'usage.output_tokens' },
-    error: 'error.message',
-  };
-  if (p === 'OpenAI')
-    return {
-      ...base,
-      route: '/v1/images/generations',
-      editRoute: '/v1/images/edits',
-      fields: { ...base.fields, aspectRatio: 'size', count: 'n' },
-      aspectRatio: [
-        auto,
-        { label: '1:1', value: '1024x1024' },
-        { label: '3:2', value: '1536x1024' },
-        { label: '2:3', value: '1024x1536' },
-      ],
-      max: 4,
-      refs: { mode: 'multipart', max: 4, path: 'image[]' },
-    };
-  if (p === 'Gemini')
-    return {
-      ...base,
-      route: '/v1beta/models/{{model}}:generateContent',
-      fields: {
-        prompt: 'contents[0].parts[0].text',
-        aspectRatio: 'generationConfig.imageConfig.aspectRatio',
-        resolution: 'generationConfig.imageConfig.imageSize',
-      },
-      fixed: { 'generationConfig.responseModalities': ['IMAGE'] },
-      aspectRatio: [
-        auto,
-        ...['1:1', '3:4', '4:3', '9:16', '16:9'].map((value) => ({ label: value, value })),
-      ],
-      resolution: [auto, ...['1K', '2K', '4K'].map((value) => ({ label: value.toLowerCase(), value }))],
-      refs: {
-        mode: 'inline',
-        max: 4,
-        path: 'contents[0].parts[]',
-        template: { inlineData: { mimeType: '{{mimeType}}', data: '{{base64}}' } },
-      },
-      images: ['candidates[].content.parts[].inlineData.data'],
-      usage: {
-        total: 'usageMetadata.totalTokenCount',
-        input: 'usageMetadata.promptTokenCount',
-        output: 'usageMetadata.candidatesTokenCount',
-      },
-    };
-  if (p === 'Chat Completions') base.route = '/v1/chat/completions';
-  if (p === 'Anthropic Messages') base.route = '/v1/messages';
-  return base;
-}
+export { isImage, preset } from './presets.ts';
 export function capabilities(m: Model) {
   const t = m.template;
   return {
@@ -225,3 +160,37 @@ export type Job = {
   created: string;
   elapsed: number;
 };
+
+const content = z
+  .string()
+  .max(48000)
+  .refine((s) => !!s.trim());
+export const chatInput = z
+  .strictObject({
+    model: alias,
+    messages: z
+      .array(z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content }))
+      .min(1)
+      .max(64),
+    temperature: z.number().min(0).max(2).optional(),
+    max_tokens: z.int().min(1).max(16384).optional(),
+    stream: z.literal(false).optional(),
+  })
+  .refine(
+    (x) =>
+      x.messages.at(-1)?.role === 'user' &&
+      x.messages.every((m, i) => m.role !== 'system' || i === 0) &&
+      x.messages.reduce((n, m) => n + m.content.length, 0) <= 96000,
+  );
+export type ChatInput = z.infer<typeof chatInput>;
+export const speechInput = z.strictObject({
+  model: alias,
+  input: z
+    .string()
+    .max(4000)
+    .refine((x) => !!x.trim()),
+  voice: voice.optional(),
+  speed: z.number().min(0.5).max(2).optional(),
+});
+export type SpeechInput = z.infer<typeof speechInput>;
+export const sessionInput = z.strictObject({ model: alias, voice: voice.optional() });

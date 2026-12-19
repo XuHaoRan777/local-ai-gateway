@@ -1,0 +1,408 @@
+nav button {
+  padding: 9px 15px;
+}
+.modality[hidden] {
+  display: none;
+}
+.modality {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: #f2f1ee;
+  padding: 28px 32px;
+}
+.studioBody {
+  max-width: 920px;
+  height: 100%;
+  min-height: 470px;
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  gap: 16px;
+}
+.studioTitle,
+.turnTools,
+.callActions,
+.filters,
+.scopes,
+.liveStatus,
+.signal,
+.script label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.studioTitle h1 {
+  font-size: 23px;
+  font-weight: 600;
+}
+.studioTitle select {
+  font: inherit;
+  max-width: min(230px, 35vw);
+  background: white;
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+  border-radius: 9px;
+}
+.notice {
+  padding: 5px 14px;
+  border-radius: 10px;
+  background: #eceae5;
+  font-size: 13px;
+  color: var(--muted);
+}
+.notice button {
+  color: var(--ink);
+  padding-inline: 0;
+}
+.turns {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  scrollbar-width: thin;
+}
+.intent {
+  display: flex;
+  min-height: 155px;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+.intent svg {
+  color: var(--ink);
+  width: 36px;
+  height: 36px;
+  margin-bottom: 12px;
+}
+.turn {
+  margin: 12px auto 22px;
+  overflow-wrap: anywhere;
+  padding: 3px 16px;
+}
+.byline {
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.answer {
+  white-space: pre-wrap;
+  font-size: 16px;
+  line-height: 1.85;
+}
+.turn.user {
+  background: #fff;
+  padding: 13px 20px;
+  border-radius: 12px;
+}
+.user .byline {
+  color: var(--muted);
+}
+.turnTools {
+  margin-top: 9px;
+  margin-left: -10px;
+}
+.turnTools button {
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 32px;
+}
+.turnTools svg {
+  width: 15px;
+}
+.composer,
+.script,
+.livePanel,
+.clip,
+.system {
+  background: white;
+  border: 1px solid var(--line);
+  padding: 20px;
+  border-radius: 17px;
+}
+.script {
+  flex: 1;
+  display: flex;
+  min-height: 200px;
+  max-height: 55vh;
+  flex-direction: column;
+  gap: 16px;
+}
+.script label {
+  font-weight: 500;
+  justify-content: space-between;
+}
+.script label span,
+.composer p,
+.synth p,
+.liveStatus {
+  color: var(--muted);
+  font-size: 13px;
+}
+.script textarea,
+.composer textarea,
+.system textarea {
+  border: 0;
+  resize: none;
+  outline: 0;
+  line-height: 1.8;
+  font-size: 16px;
+  padding: 0;
+  min-height: 76px;
+}
+.script textarea {
+  flex: 1;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.script input {
+  flex: 1;
+  accent-color: var(--ink);
+  margin-inline: 12px;
+}
+.script:focus-within,
+.composer:focus-within,
+.system:focus-within {
+  border-color: #aaa69d;
+}
+.composer {
+  padding: 15px 18px;
+  box-shadow: 0 5px 25px #2b160409;
+}
+.composer textarea {
+  height: 84px;
+}
+.system {
+  padding-block: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.system textarea {
+  display: block;
+  margin-top: 8px;
+  height: 64px;
+  min-height: 50px;
+  font-size: 14px;
+}
+.clip {
+  padding-block: 14px;
+}
+.clip audio {
+  width: 100%;
+  height: 44px;
+  display: block;
+  margin-top: 10px;
+}
+.clip b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.livePanel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 390px;
+  max-height: 730px;
+  padding: 22px 28px;
+}
+.liveStatus {
+  font:
+    13px 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+}
+.liveStatus .muted {
+  background: #b5b4ae;
+}
+.liveCenter {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  justify-content: safe center;
+  gap: 10px;
+}
+.micMark {
+  display: grid;
+  place-items: center;
+  background: #f9eee9;
+  color: var(--ink);
+  border-radius: 50%;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  margin-bottom: 18px;
+}
+.micMark svg {
+  height: 40px;
+  width: 40px;
+}
+.micMark.live-record,
+.micMark.live-playing {
+  color: #fff;
+  background: var(--ink);
+}
+.signal {
+  height: 43px;
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+.signal span {
+  height: 3px;
+  width: 3px;
+  transition: height 80ms;
+  background: var(--ink);
+  border-radius: 3px;
+}
+.callActions {
+  justify-content: center;
+  padding: 18px 0 4px;
+  border-top: 1px solid var(--line);
+}
+.callActions button,
+.composer .primary,
+.synth .primary {
+  height: 44px;
+  min-width: 106px;
+  border-radius: 11px;
+}
+.transcript {
+  overflow: auto;
+  flex-shrink: 0;
+  max-height: 124px;
+  width: min(100%, 640px);
+  font-size: 16px;
+  color: inherit;
+}
+.filters,
+.scopes {
+  gap: 3px;
+  margin: 10px 0;
+}
+.filters button {
+  font-size: 13px;
+}
+.scopes label {
+  min-width: 85px;
+}
+@media (max-width: 1050px) {
+  nav button {
+    padding-inline: 9px;
+  }
+  nav {
+    padding-inline: 14px;
+  }
+  nav > div {
+    gap: 3px;
+  }
+}
+@media (max-width: 850px) {
+  nav .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  nav > div:nth-child(2) {
+    flex: 1;
+    justify-content: space-evenly;
+  }
+  nav button {
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+    padding: 5px 6px;
+  }
+  nav {
+    height: 62px;
+    gap: 8px;
+  }
+  .modality {
+    padding: 16px 14px;
+  }
+  .studioBody {
+    gap: 12px;
+  }
+  .studioTitle h1 {
+    font-size: 18px;
+  }
+  .studioTitle button span {
+    display: none;
+  }
+  .studioTitle select {
+    max-width: 34vw;
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  .studioTitle {
+    gap: 4px;
+  }
+  .livePanel {
+    padding: 16px 12px;
+  }
+  .liveStatus,
+  .synth p,
+  .composer p {
+    font-size: 12px;
+  }
+  .notice {
+    font-size: 12px;
+  }
+  .micMark {
+    height: 78px;
+    width: 78px;
+  }
+  .turn {
+    padding-inline: 6px;
+  }
+  .turnTools {
+    gap: 0;
+  }
+  .turnTools button {
+    padding-inline: 7px;
+  }
+  .filters button {
+    padding-inline: 8px;
+  }
+  .composer,
+  .script,
+  .clip {
+    padding: 14px;
+  }
+  .intent p {
+    font-size: 13px;
+  }
+}
+@media (max-width: 560px) {
+  nav .brand {
+    display: none;
+  }
+  nav {
+    padding-inline: 2px;
+  }
+  nav button {
+    padding-inline: 4px;
+  }
+  nav > div:nth-child(2) {
+    gap: 0;
+  }
+  .studioTitle select {
+    max-width: 32vw;
+  }
+  .script {
+    max-height: 48vh;
+  }
+}
+@media (max-width: 355px) {
+  nav button {
+    font-size: 11px;
+    padding-inline: 2px;
+  }
+  .studioTitle select {
+    max-width: 105px;
+  }
+}

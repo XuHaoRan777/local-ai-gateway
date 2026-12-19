@@ -15,10 +15,15 @@ try {
     await page.setViewportSize({ width, height });
     await page.screenshot({ path: 'reports/empty-' + width + '.png' });
   }
+  for (const name of ['文本', '语音合成', '实时语音']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    assert(await page.getByRole('button', { name: '去设置', exact: true }).isVisible());
+  }
+  await page.getByRole('button', { name: '图像', exact: true }).click();
   await page.getByText('前往设置').click();
   await page.getByText('新建连接').first().click();
   assert(await page.locator('dialog').isVisible());
-  for (const path of ['health', 'openapi.json', 'client.ts', 'client.ps1'])
+  for (const path of ['health', 'openapi.json', 'client.ts', 'client.ps1', 'gateway.ts', 'capture.js'])
     assert((await page.request.get('http://127.0.0.1:8787/' + path)).ok());
   console.log('PASS empty install, onboarding and docs');
 } finally {

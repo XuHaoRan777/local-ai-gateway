@@ -1,3 +1,4 @@
+import { reserve, release } from './concurrency.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 import { input, isImage, type Model, type Connection } from '../../packages/contracts/index.ts';
 import {
@@ -60,14 +61,10 @@ export async function create(owner: string, raw: unknown, idem?: string) {
   });
   return { jobId: id ?? (await existing()) };
 }
-const busy = new Map<string, string>();
-export function reserve(id: string, cid: string, max: number) {
-  if ([...busy.values()].filter((x) => x === cid).length >= max) return false;
-  busy.set(id, cid);
-  return true;
-}
-export function release(id: string) {
+const busy = new Set<string>();
+function finish(id: string) {
   busy.delete(id);
+  release(id);
 }
 async function execute(j: any) {
   const c: Connection = j.conn,
@@ -162,20 +159,21 @@ export function worker() {
       );
       for (const { id, conn } of candidates) {
         if (busy.size >= 8 || !reserve(id, conn.id, conn.parallel)) continue;
+        busy.add(id);
         try {
           const job = await one(
             "update jobs set status=case when upstream is null then 'submitting' else 'running' end,started=coalesce(started,now()) where id=$1 and (status='queued' or (status='running' and upstream is not null)) returning *",
             [id],
           );
           if (!job) {
-            release(id);
+            finish(id);
             continue;
           }
           void execute(job)
             .catch(() => process.exit(1))
-            .finally(() => release(id));
+            .finally(() => finish(id));
         } catch {
-          release(id);
+          finish(id);
           throw new Error();
         }
       }

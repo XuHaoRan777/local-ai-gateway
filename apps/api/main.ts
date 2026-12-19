@@ -1,5 +1,13 @@
 import 'reflect-metadata';
 import {
+  capabilitiesList,
+  describe,
+  kindOf,
+  type Capability,
+} from '../../packages/contracts/catalog.ts';
+import { chat, speech } from './modalities.ts';
+import { issueTicket, attachLive } from './live.ts';
+import {
   All,
   Controller,
   Module,
@@ -49,14 +57,12 @@ class Errors implements ExceptionFilter {
       err = new Fault('文件或请求过大', 413, 'TOO_LARGE');
     else if (e instanceof HttpException) err = new Fault('路径或请求格式错误', e.getStatus(), 'REQUEST');
     else err = new Fault('服务异常，请检查数据库和磁盘', 500, 'INTERNAL');
-    reply
-      .status(err.status)
-      .send({
-        code: err.code,
-        message: err.message,
-        retryable: err.retryable,
-        requestId: ctx.getRequest().id,
-      });
+    reply.status(err.status).send({
+      code: err.code,
+      message: err.message,
+      retryable: err.retryable,
+      requestId: ctx.getRequest().id,
+    });
   }
 }
 @Controller()
@@ -71,7 +77,8 @@ class Gateway {
       r = method + ' ' + uri;
     const send = (x: any, status = 200) => reply.status(status).send(x);
     if (r === 'GET /health' && path === '/health') return send(await one('select true as ok'));
-    let owner = 'studio';
+    let owner = 'studio',
+      scopes: readonly Capability[] = capabilitiesList;
     if (admin) {
       const binary = method === 'GET' && /^\/assets\/[\w-]+\/(content|thumb)$/.test(uri);
       requireThat(
@@ -85,9 +92,10 @@ class Gateway {
       const auth = req.headers.authorization;
       const t =
         auth?.startsWith('Bearer ') &&
-        (await one('select id from tokens where digest=$1 and enabled', [hash(auth.slice(7))]));
+        (await one('select id,scopes from tokens where digest=$1 and enabled', [hash(auth.slice(7))]));
       requireThat(t?.id, '项目令牌无效或已停用', 401, 'UNAUTHORIZED');
       owner = t.id;
+      scopes = t.scopes;
     }
     const [, group, id, action] = uri.split('/');
     if (r === 'GET /models') {
@@ -95,18 +103,37 @@ class Gateway {
         await q(
           "select m.cfg from models m join connections c on c.id=m.cid where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean order by m.alias",
         )
-      ).map((x) => x.cfg);
+      )
+        .map((x) => x.cfg)
+        .filter((m) => scopes.includes(kindOf(m)));
+      const catalog = models.map(describe);
       return send({
+        catalog,
         models: models.filter(isImage).map(capabilities),
         ...(admin
           ? {
               helpers: models
-                .filter((x) => !isImage(x))
+                .filter((x) => kindOf(x) === 'text')
                 .map(({ name, alias, vision, primary }) => ({ name, alias, vision, primary })),
             }
           : {}),
       });
     }
+    const needed: Capability =
+      r === 'POST /chat/completions'
+        ? 'text'
+        : r === 'POST /audio/speech'
+          ? 'speech'
+          : r === 'POST /realtime/sessions'
+            ? 'realtime'
+            : 'image';
+    requireThat(scopes.includes(needed), '项目令牌缺少此能力的权限', 403, 'SCOPE');
+    if (needed === 'text') return send(await chat(b));
+    if (needed === 'speech') {
+      const audio = await speech(b);
+      return reply.type(audio.mime).send(audio.bytes);
+    }
+    if (needed === 'realtime') return send(await issueTicket(owner, b), 201);
     if (r === 'POST /assets') {
       requireThat(req.isMultipart(), '请使用 multipart 上传');
       const f = await req.file();
@@ -189,7 +216,7 @@ async function main() {
       .header('Cross-Origin-Resource-Policy', 'same-origin')
       .header(
         'Content-Security-Policy',
-        "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'self'; script-src 'self'; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
       );
     const h = req.headers;
     if (
@@ -207,6 +234,7 @@ async function main() {
     wildcard: false,
     index: 'index.html',
   });
+  attachLive(app.getHttpServer());
   await app.listen(8080, '0.0.0.0');
   worker();
   setInterval(() => void collect().catch(() => console.error('临时素材清理失败')), 3600000);

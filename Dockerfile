@@ -10,5 +10,5 @@ WORKDIR /srv
 COPY --from=builder /srv/node_modules ./node_modules
 COPY --from=builder /srv/dist ./dist
 COPY --from=builder /srv/apps/web/dist ./apps/web/dist
-COPY apps/api/001.sql ./apps/api/
+COPY apps/api/*.sql ./apps/api/
 CMD ["node","dist/main.mjs"]

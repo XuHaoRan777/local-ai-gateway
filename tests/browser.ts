@@ -44,7 +44,7 @@ try {
     await click('保存');
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
-  await click('创作');
+  await click('图像');
   await field('生图模型').selectOption(alias);
   await field('提示词').fill('山雾 ' + suffix);
   await click('优化提示词');

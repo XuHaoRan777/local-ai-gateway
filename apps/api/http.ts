@@ -1,3 +1,4 @@
+import type { LookupFunction } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { request as https } from 'node:https';
 import { request as http } from 'node:http';
@@ -26,6 +27,16 @@ export function target(raw: string) {
   );
   return u;
 }
+export const publicLookup: LookupFunction = (host, _opts, cb) => {
+  lookup(host, { family: 4 })
+    .then(({ address }) => {
+      if (testOnly && host === 'mock') return cb(null, address, 4);
+      if (ipaddr.parse(address).range() !== 'unicast' || address.startsWith('168.63.129.'))
+        return cb(new Error('禁止内网'), '', 4);
+      cb(null, address, 4);
+    })
+    .catch((e) => cb(e, '', 4));
+};
 const submitLimit = limit(5),
   pollLimit = limit(6),
   downloadLimit = limit(3);
@@ -75,16 +86,7 @@ async function transfer(raw: string, timeout: number, req?: RequestPlan, head = 
         signal,
         headers,
         family: 4,
-        lookup: (host, _opts, cb) => {
-          lookup(host, { family: 4 })
-            .then(({ address }) => {
-              if (testOnly && host === 'mock') return cb(null, address, 4);
-              if (ipaddr.parse(address).range() !== 'unicast' || address.startsWith('168.63.129.'))
-                return cb(new Error('禁止内网'), '', 4);
-              cb(null, address, 4);
-            })
-            .catch((e) => cb(e, '', 4));
-        },
+        lookup: publicLookup,
       },
       (res) => {
         const code = res.statusCode ?? 500;
@@ -151,4 +153,12 @@ export function download(raw: string) {
     );
     return Buffer.from(data, 'base64');
   });
+}
+
+export const synthesizeBinary = (req: RequestPlan, seconds: number) =>
+  submitLimit(() => transfer(req.url, seconds * 1000, req));
+export function downloadAudio(raw: string) {
+  // Some DashScope examples use HTTP for OSS. Only attempt a TLS connection with the same host and path.
+  const url = testOnly ? raw : raw.replace(/^http:\/\//i, 'https://');
+  return downloadLimit(() => retryRead(() => transfer(url, 30000)));
 }

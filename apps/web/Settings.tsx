@@ -11,12 +11,51 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import { api, Modal } from './ui';
-import { isImage, preset, type Model } from '../../packages/contracts';
+import { isImage, preset } from '../../packages/contracts/presets';
+import type { Model } from '../../packages/contracts';
 const tabs = ['连接', '模型', '项目接入'],
   paths = ['connections', 'models', 'tokens'];
-const protocols = ['OpenAI', 'Gemini', 'configurable-http', 'Chat Completions', 'Anthropic Messages'];
+import {
+  capabilitiesList,
+  kindOf,
+  labels,
+  specs,
+  protocols,
+  providers,
+  vendors,
+  voiceList,
+  type Vendor,
+  type Protocol,
+  type Capability,
+} from '../../packages/contracts/catalog';
+const writing =
+  '按要求写作或优化图像提示词，保留原意和指定细节，只输出建议文本。自由识图时直接回答问题。';
+const protocolLabel = (p: Protocol) =>
+  p === 'Gemini' ? 'Gemini · Nano Banana' : p === 'Seedream' ? '豆包 Seedream' : p;
+function defaults(protocol: Protocol, vendor: Vendor) {
+  const kind = specs[protocol].kind;
+  return {
+    protocol,
+    system: kind === 'text' ? writing : '',
+    vision: false,
+    template: preset(protocol, vendor),
+    voices: specs[protocol].voices,
+  };
+}
 const pretty = (v: unknown) => JSON.stringify(v, null, 2);
-export function Settings({ refresh, notify }: { refresh: () => void; notify: (s: string) => void }) {
+export function Settings({
+  refresh,
+  notify,
+  tryModel,
+}: {
+  refresh: () => void;
+  notify: (s: string) => void;
+  tryModel: (m: Model) => void;
+}) {
+  const [headerText, setHeaderText] = useState('{}');
+  const [voices, setVoices] = useState(''),
+    [filter, setFilter] = useState(''),
+    [preferred, prefer] = useState('');
   const [tab, setTab] = useState(0),
     [store, set] = useState<any>({ connections: [], models: [], tokens: [] }),
     [draft, setDraft] = useState<any>(),
@@ -42,7 +81,10 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
     models: Model[] = store.models,
     helper = models
       .filter(
-        (x) => !isImage(x) && x.enabled && conns.some((c: any) => c.id === x.connection && c.enabled),
+        (x) =>
+          kindOf(x) === 'text' &&
+          x.enabled &&
+          conns.some((c: any) => c.id === x.connection && c.enabled),
       )
       .sort((a, b) => Number(b.primary) - Number(a.primary))[0];
   const update = (patch: any) => {
@@ -51,12 +93,18 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
     setMessage('');
   };
   function open(row?: any, copy = false) {
-    const c = conns.find((x: any) => x.primary) || conns[0];
+    const c =
+      conns.find((x: any) => x.id === preferred) || conns.find((x: any) => x.primary) || conns[0];
+    const vendor: Vendor = c?.vendor ?? '自定义';
+    const initial =
+      providers[vendor].protocols.find((p) => specs[p].kind === filter) ??
+      providers[vendor].protocols[0];
     const d = row
       ? { ...row }
       : tab === 0
         ? {
             name: '',
+            vendor: '自定义',
             base: '',
             auth: 'bearer',
             timeout: 300,
@@ -69,16 +117,12 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
               name: '',
               alias: '',
               upstream: '',
-              protocol: 'OpenAI',
+              ...defaults(initial, vendor),
               connection: c?.id || '',
               enabled: true,
-              primary: !models.length,
-              system:
-                '按要求写作或优化图像提示词，保留原意和指定细节，只输出建议文本。自由识图时直接回答问题。',
-              vision: false,
-              template: preset('OpenAI'),
+              primary: !models.some((m) => kindOf(m) === specs[initial].kind),
             }
-          : { name: '' };
+          : { name: '', scopes: ['image'] };
     delete d.mask;
     if (copy) {
       delete d.id;
@@ -87,13 +131,29 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
       d.primary = false;
       d.enabled = false;
     }
+    if (tab === 1) setVoices(voiceList(d).join(', '));
     setEditing(!!row && !copy);
     setDraft(d);
+    setHeaderText(pretty(d.template?.headers || {}));
     setRaw(pretty(d.template));
     setMessage('');
     setPreview('');
     setDocs('');
     setGenerated(false);
+  }
+  const currentVendor: Vendor = conns.find((c: any) => c.id === draft?.connection)?.vendor ?? '自定义';
+  const kind: Capability | undefined = tab === 1 && draft ? kindOf(draft) : undefined;
+  function applyProtocol(protocol: Protocol, connection = draft.connection) {
+    const vendor: Vendor = conns.find((x: any) => x.id === connection)?.vendor ?? '自定义';
+    const next = defaults(protocol, vendor);
+    update({
+      ...next,
+      connection,
+      primary: !models.some((m) => m.alias !== draft.alias && kindOf(m) === specs[protocol].kind),
+    });
+    setVoices(next.voices?.join(', ') || '');
+    setHeaderText('{}');
+    setRaw(pretty(next.template));
   }
   function field(k: string, label: string, placeholder = '', type = 'text', disabled = false) {
     return (
@@ -128,6 +188,13 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
     setMessage('');
     try {
       const value = { ...draft };
+      if (tab === 1) {
+        delete value.voices;
+        if (kind === 'speech' || kind === 'realtime') {
+          value.voices = [...new Set(voices.split(/[,，\s]+/).filter(Boolean))];
+          if (!value.voices.length) throw new Error('请配置至少一种音色');
+        }
+      }
       if (tab === 1 && !value.alias && !editing)
         value.alias = value.upstream.replace(/[^A-Za-z0-9_.-]/g, '-');
       if (tab === 1 && !value.name) value.name = value.upstream;
@@ -135,6 +202,7 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
       if (tab === 1) {
         try {
           value.template = JSON.parse(raw);
+          if (kind !== 'image') value.template.headers = JSON.parse(headerText);
         } catch {
           throw new Error('请检查高级模板 JSON 语法');
         }
@@ -158,7 +226,11 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
       await load();
       refresh();
       notify('已保存');
-      if (tab === 0 && !editing) setTab(1);
+      if (tab === 0 && !editing) {
+        prefer(result.id);
+        setTab(1);
+      }
+      setFilter('');
     } catch (e: any) {
       setMessage(e.message);
     } finally {
@@ -178,31 +250,24 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
   async function test(m: Model) {
     if (
       !confirm(
-        '将发送固定文本「一只蓝色纸船」至已保存的模型。' +
-          (isImage(m) ? '将按默认数量真实生图并保留任务。' : '将调用辅助模型。') +
-          '可能产生费用，继续？',
+        '将发送固定文本「一只蓝色纸船」至已保存的模型，按默认数量真实生图并保留任务。可能产生费用，继续？',
       )
     )
       return;
     try {
-      if (isImage(m)) {
-        await api(
-          'images/generations',
-          { model: m.alias, prompt: '一只蓝色纸船' },
-          'POST',
-          crypto.randomUUID(),
-        );
-        notify('已提交测试，请在创作任务中查看实际结果');
-        refresh();
-      } else {
-        await api('assist', { alias: m.alias, text: '一只蓝色纸船', mode: '测试' });
-        notify('辅助模型调用成功');
-      }
+      await api(
+        'images/generations',
+        { model: m.alias, prompt: '一只蓝色纸船' },
+        'POST',
+        crypto.randomUUID(),
+      );
+      notify('已提交测试，请在图像任务中查看实际结果');
+      refresh();
     } catch (e: any) {
       notify(e.message);
     }
   }
-  const rows = store[paths[tab]];
+  const rows = store[paths[tab]].filter((x: Model) => tab !== 1 || !filter || kindOf(x) === filter);
   return (
     <main className="page">
       <div className="pageHead">
@@ -225,11 +290,20 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
         {
           [
             '同一连接可供多个模型使用。密钥加密保存在本机。',
-            '生图和辅助模型可以独立配置。保存后可单独测试实际调用。',
+            '每类能力可独立设置默认模型。文本模型也可用于图像提示词助手。',
             '每个令牌对应一个独立项目，仅允许访问自己的任务和图片。',
           ][tab]
         }
       </p>
+      {tab === 1 && (
+        <div className="filters">
+          {['', ...capabilitiesList].map((k) => (
+            <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>
+              {labels[k as Capability] || '全部'}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="rows">
         {!rows.length && (
           <div className="emptyRow">
@@ -249,8 +323,18 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
                 {
                   [
                     x.base + ' ' + x.mask,
-                    x.alias + ' · ' + x.protocol + ' · ' + x.upstream,
-                    new Date(x.created).toLocaleString(),
+                    tab === 1 &&
+                      labels[kindOf(x)] +
+                        ' · ' +
+                        x.alias +
+                        ' · ' +
+                        protocolLabel(x.protocol) +
+                        ' · ' +
+                        x.upstream,
+                    tab === 2 &&
+                      x.scopes.map((k: Capability) => labels[k]).join(' / ') +
+                        ' · ' +
+                        new Date(x.created).toLocaleString(),
                   ][tab]
                 }
               </p>
@@ -274,9 +358,13 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
               </button>
             )}
             {tab === 1 && (
-              <button title="实际调用测试" disabled={!x.enabled} onClick={() => test(x)}>
+              <button
+                title={isImage(x) ? '实际调用测试' : '打开工作台'}
+                disabled={!x.enabled || !conns.some((c: any) => c.id === x.connection && c.enabled)}
+                onClick={() => (isImage(x) ? test(x) : tryModel(x))}
+              >
                 <FlaskConical />
-                测试
+                {isImage(x) ? '测试' : '试用'}
               </button>
             )}
             {tab !== 2 && (
@@ -284,7 +372,11 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
                 <Copy />
               </button>
             )}
-            <button onClick={() => open(tab === 2 ? { id: x.id, name: x.name, enabled: x.enabled } : x)}>
+            <button
+              onClick={() =>
+                open(tab === 2 ? { id: x.id, name: x.name, enabled: x.enabled, scopes: x.scopes } : x)
+              }
+            >
               编辑
             </button>
             <button title={tab === 2 ? '撤销' : '删除'} onClick={() => remove(x.id || x.alias)}>
@@ -295,19 +387,22 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
       </div>
       {tab === 2 && (
         <>
-          <h3>HTTP API</h3>
-          <p>使用 Bearer 令牌。每次创建任务时提供唯一的 Idempotency-Key。</p>
+          <h3>HTTP 和 WebSocket API</h3>
+          <p>使用 Bearer 令牌。仅向项目授权所需能力。创建图像任务时提供唯一的 Idempotency-Key。</p>
           <pre>{'curl.exe ' + location.origin + '/v1/models -H "Authorization: Bearer <项目令牌>"'}</pre>
           <a href="/openapi.json" target="_blank">
             OpenAPI 文档 ↗
           </a>
           　
+          <a href="/gateway.ts" download>
+            文本和语音 TypeScript ↓
+          </a>
           <a href="/client.ps1" download>
-            PowerShell 完整示例 ↓
+            图像 PowerShell ↓
           </a>
           　
           <a href="/client.ts" download>
-            TypeScript 完整示例 ↓
+            图像 TypeScript ↓
           </a>
         </>
       )}
@@ -328,6 +423,34 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
           wide={tab === 1}
         >
           <div className="fields">
+            {tab === 0 && (
+              <label className="full">
+                厂商预设
+                <select
+                  aria-label="厂商预设"
+                  value={draft.vendor ?? '自定义'}
+                  onChange={(e) => {
+                    const vendor = e.target.value as Vendor;
+                    const { base, auth } = providers[vendor];
+                    update({
+                      vendor,
+                      base,
+                      auth,
+                      name:
+                        !draft.name || draft.name === draft.vendor
+                          ? vendor === '自定义'
+                            ? ''
+                            : vendor
+                          : draft.name,
+                    });
+                  }}
+                >
+                  {vendors.map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             {field('name', tab === 2 ? '项目名称' : '显示名称')}
             {tab === 0 && (
               <>
@@ -351,6 +474,12 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
                 </label>
                 <div className="full">
                   {field('base', '服务地址', 'https://api.openai.com')}
+                  {draft.vendor === '阿里百炼' && (
+                    <p>
+                      北京旧版域名仅供兼容。新模型请换成控制台的业务空间专属 HTTPS
+                      域名，实时语音自动切换到 WSS。
+                    </p>
+                  )}
                   <p>建议填写域名。若填完整请求地址，模型路径请选择留空。更换地址需要重填密钥。</p>
                 </div>
                 {field('key', 'API Key', editing ? '留空保留原密钥' : '仅保存在本机', 'password')}
@@ -365,7 +494,12 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
                   连接
                   <select
                     value={draft.connection}
-                    onChange={(e) => update({ connection: e.target.value })}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      const vendor: Vendor = conns.find((c: any) => c.id === id)?.vendor ?? '自定义';
+                      if (!editing && !draft.upstream) applyProtocol(providers[vendor].protocols[0], id);
+                      else update({ connection: id });
+                    }}
                   >
                     {conns.map((c: any) => (
                       <option key={c.id} value={c.id}>
@@ -379,19 +513,40 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
                   <select
                     value={draft.protocol}
                     onChange={(e) => {
-                      const protocol = e.target.value;
-                      update({ protocol });
-                      setRaw(pretty(preset(protocol)));
+                      applyProtocol(e.target.value as Protocol);
                     }}
                   >
-                    {protocols.map((x, i) => (
-                      <option key={x} value={x}>
-                        {i < 3 ? '生图' : '辅助'} · {x}
-                      </option>
+                    {capabilitiesList.map((k) => (
+                      <optgroup key={k} label={labels[k]}>
+                        {protocols
+                          .filter((x) => specs[x].kind === k)
+                          .map((x) => (
+                            <option key={x} value={x}>
+                              {labels[k]} · {protocolLabel(x)}
+                              {currentVendor !== '自定义' &&
+                              providers[currentVendor].protocols.includes(x)
+                                ? ' ✓'
+                                : ''}
+                            </option>
+                          ))}
+                      </optgroup>
                     ))}
                   </select>
                 </label>
-                {field('upstream', '上游模型 ID', '厂商提供的模型名')}
+                {field(
+                  'upstream',
+                  '上游模型 ID',
+                  draft.protocol === 'Gemini' ? '例如 gemini-3.1-flash-image' : '厂商提供的模型名',
+                )}
+                {draft.protocol === 'Gemini' && (
+                  <p className="full">
+                    Nano Banana 请填写对应的 Gemini 模型 ID。不同版本支持的尺寸有差异，可在高级配置调整。
+                  </p>
+                )}
+                {currentVendor !== '自定义' &&
+                  !providers[currentVendor].protocols.includes(draft.protocol) && (
+                    <p className="warning full">该协议不在当前厂商的推荐列表，请检查认证与路径。</p>
+                  )}
                 {field('alias', '稳定别名', '留空按模型 ID 自动命名', 'text', editing)}
                 <label>
                   请求路径
@@ -414,16 +569,32 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
                     }}
                   />
                 </label>
-                {!isImage(draft) && (
+                {(kind === 'speech' || kind === 'realtime') && (
+                  <label className="full">
+                    可用音色 ID · 第一项为默认
+                    <input
+                      aria-label="音色列表"
+                      value={voices}
+                      onChange={(e) => {
+                        setVoices(e.target.value);
+                        setPreview('');
+                      }}
+                    />
+                    <p>以逗号分隔。按所选模型实际支持的音色调整。</p>
+                  </label>
+                )}
+                {(kind === 'text' || kind === 'realtime') && (
                   <>
                     <label className="full">
-                      系统提示词
+                      {kind === 'text'
+                        ? '图像助手系统提示词（独立文本调用不附加）'
+                        : '实时语音系统提示词'}
                       <textarea
                         value={draft.system}
                         onChange={(e) => update({ system: e.target.value })}
                       />
                     </label>
-                    {check('vision', '开启视觉能力')}
+                    {kind === 'text' && check('vision', '开启视觉能力')}
                   </>
                 )}
                 {draft.protocol === 'OpenAI' && (
@@ -463,23 +634,62 @@ export function Settings({ refresh, notify }: { refresh: () => void; notify: (s:
                     </button>
                   </details>
                 )}
-                <details className="full" open={generated || undefined}>
-                  <summary>高级配置 · HTTP 模板</summary>
-                  <p>
-                    路径从连接地址后追加。选项第一项为默认值，null 省略。认证头仅使用 {'{{apiKey}}'}
-                    。仅支持本地文件或内联参考图，无法提供公网图片链接。
-                  </p>
-                  <textarea
-                    className="code"
-                    spellCheck={false}
-                    value={raw}
-                    onChange={(e) => {
-                      setRaw(e.target.value);
-                      setPreview('');
-                    }}
-                  />
-                </details>
+                {kind === 'image' ? (
+                  <details className="full" open={generated || undefined}>
+                    <summary>高级配置 · HTTP 模板</summary>
+                    <p>
+                      路径从连接地址后追加。选项第一项为默认值，null 省略。认证头仅使用 {'{{apiKey}}'}
+                      。仅支持本地文件或内联参考图，无法提供公网图片链接。
+                    </p>
+                    <textarea
+                      className="code"
+                      spellCheck={false}
+                      value={raw}
+                      onChange={(e) => {
+                        setRaw(e.target.value);
+                        setPreview('');
+                      }}
+                    />
+                  </details>
+                ) : (
+                  kind !== 'realtime' && (
+                    <details className="full">
+                      <summary>自定义请求头</summary>
+                      <p>填写一个 JSON 对象，密钥请用 {'{{apiKey}}'} 占位符。</p>
+                      <textarea
+                        value={headerText}
+                        onChange={(e) => {
+                          setHeaderText(e.target.value);
+                          setPreview('');
+                        }}
+                      />
+                    </details>
+                  )
+                )}
               </>
+            )}
+            {tab === 2 && (
+              <div className="full">
+                <h3>允许调用</h3>
+                <div className="scopes">
+                  {capabilitiesList.map((k) => (
+                    <label key={k} className="check">
+                      <input
+                        type="checkbox"
+                        checked={draft.scopes.includes(k)}
+                        onChange={(e) =>
+                          update({
+                            scopes: e.target.checked
+                              ? [...draft.scopes, k]
+                              : draft.scopes.filter((s: string) => s !== k),
+                          })
+                        }
+                      />
+                      {labels[k]}
+                    </label>
+                  ))}
+                </div>
+              </div>
             )}
             <div className="row full">
               {(tab !== 2 || editing) && check('enabled', '启用')}

@@ -463,7 +463,7 @@ strong {
 }
 .toast {
   position: fixed;
-  top: 12px;
+  top: 68px;
   pointer-events: none;
   left: 50%;
   transform: translateX(-50%);

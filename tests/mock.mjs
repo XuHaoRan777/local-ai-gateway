@@ -1,3 +1,24 @@
+import { WebSocketServer } from 'ws';
+const audio = Buffer.alloc(48000);
+for (let i = 0; i < 24000; i++) audio.writeInt16LE(Math.round(Math.sin(i * 0.08) * 600), i * 2);
+const wav = Buffer.alloc(44 + audio.length);
+wav.write('RIFF');
+wav.writeUInt32LE(wav.length - 8, 4);
+wav.write('WAVEfmt ', 8);
+wav.writeUInt32LE(16, 16);
+wav.writeUInt16LE(1, 20);
+wav.writeUInt16LE(1, 22);
+wav.writeUInt32LE(24000, 24);
+wav.writeUInt32LE(48000, 28);
+wav.writeUInt16LE(2, 32);
+wav.writeUInt16LE(16, 34);
+wav.write('data', 36);
+wav.writeUInt32LE(audio.length, 40);
+audio.copy(wav, 44);
+// MPEG-1 Layer III silence, 128 kbps at 44.1 kHz. Empty bit reservoir and no coded samples.
+const frame = Buffer.alloc(417);
+frame.set([0xff, 0xfb, 0x90, 0x64]);
+const fakeMP3 = Buffer.concat(Array(40).fill(frame));
 import http from 'node:http';
 import sharp from 'sharp';
 const pic = await sharp({ create: { width: 768, height: 480, channels: 3, background: '#627e81' } })
@@ -5,7 +26,7 @@ const pic = await sharp({ create: { width: 768, height: 480, channels: 3, backgr
   .toBuffer();
 const data = pic.toString('base64');
 const counts = {};
-http
+const server = http
   .createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -28,6 +49,10 @@ http
       res.writeHead(410);
       return res.end();
     }
+    if (url === '/voice.wav') {
+      if (req.headers.authorization || req.headers['x-goog-api-key']) res.writeHead(403);
+      return res.end(wav);
+    }
     if (!req.headers.authorization && !req.headers['x-api-key'] && !req.headers['x-goog-api-key']) {
       res.writeHead(401);
       return res.end();
@@ -35,7 +60,58 @@ http
     counts[url] = (counts[url] || 0) + 1;
     const multi = req.headers['content-type']?.includes('multipart');
     const b = multi || !raw ? {} : JSON.parse(raw);
-    if (url === '/v1/messages' || url === '/v1/chat/completions') {
+    if (url === '/api/v3/images/generations' && !b.image?.[0]?.startsWith('data:image/png;base64,')) {
+      res.writeHead(400);
+      return res.end();
+    }
+    if (url === '/v1/audio/speech' && b.response_format === 'mp3' && b.voice) return res.end(fakeMP3);
+    if (url === '/v1/t2a_v2' && b.voice_setting.voice_id && b.output_format === 'hex')
+      return json({ data: { audio: fakeMP3.toString('hex') } });
+    if (
+      url.endsWith('/multimodal-generation/generation') &&
+      b.input?.messages?.[0]?.content?.[1]?.image?.startsWith('data:image/png;base64,')
+    )
+      return json({
+        output: { choices: [{ message: { content: [{ image: 'http://mock:9090/image' }] } }] },
+        usage: { image_count: 1 },
+      });
+    if (url.endsWith('/multimodal-generation/generation') && b.input?.voice)
+      return json({ output: { audio: { url: 'http://mock:9090/voice.wav' } } });
+    if (url === '/v1/responses' && b.input?.length)
+      return json({
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'Responses OK' }] }],
+      });
+    if (
+      url.endsWith(':generateContent') &&
+      b.generationConfig?.responseModalities?.[0] === 'AUDIO' &&
+      b.generationConfig.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName
+    )
+      return json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'audio/L16;codec=pcm;rate=24000',
+                    data: audio.toString('base64'),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    if (
+      url.endsWith(':generateContent') &&
+      !b.generationConfig?.responseModalities &&
+      b.contents?.length
+    )
+      return json({
+        candidates: [{ content: { parts: [{ text: 'Gemini OK' }] } }],
+        usageMetadata: { totalTokenCount: 15 },
+      });
+    if (url === '/v1/messages' || url.endsWith('/chat/completions')) {
       const text = raw.includes('配置草稿')
         ? JSON.stringify({
             method: 'POST',
@@ -91,3 +167,66 @@ http
     });
   })
   .listen(9090, '0.0.0.0');
+
+new WebSocketServer({ server }).on('connection', (ws, req) => {
+  const url = new URL(req.url, 'http://mock:9090');
+  const gem = url.pathname.endsWith('.BidiGenerateContent');
+  const qwen = url.pathname === '/api-ws/v1/realtime';
+  const send = (e) => ws.send(JSON.stringify(e));
+  if (gem ? !url.searchParams.has('key') : !req.headers.authorization || !url.searchParams.has('model'))
+    return ws.close();
+  if (!gem) send({ type: 'session.created' });
+  let bytes = 0,
+    commit = false,
+    active = false;
+  ws.on('message', (data) => {
+    const x = JSON.parse(data.toString());
+    const pcm = audio.subarray(0, 6400).toString('base64');
+    if (gem) {
+      if (
+        x.setup?.model?.startsWith('models/') &&
+        x.setup.realtimeInputConfig?.automaticActivityDetection?.disabled
+      )
+        return send({ setupComplete: {} });
+      const input = x.realtimeInput;
+      if (input?.activityStart) {
+        active = true;
+        bytes = 0;
+      }
+      if (input?.audio?.mimeType === 'audio/pcm;rate=16000' && active)
+        bytes += Buffer.from(input.audio.data, 'base64').length;
+      if (input?.activityEnd && bytes > 0) {
+        active = false;
+        send({
+          serverContent: {
+            modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm } }] },
+            outputTranscription: { text: 'Gemini live OK' },
+          },
+        });
+        send({ serverContent: { turnComplete: true } });
+      }
+      return;
+    }
+    if (x.type === 'session.update') {
+      if (
+        qwen
+          ? x.session.turn_detection !== null || !x.session.modalities
+          : x.session.audio?.input?.turn_detection !== null || x.session.type !== 'realtime'
+      )
+        return ws.close();
+      send({ type: 'session.updated' });
+    }
+    if (x.type === 'input_audio_buffer.append') bytes += Buffer.from(x.audio, 'base64').length;
+    if (x.type === 'input_audio_buffer.commit' && bytes > 0) commit = true;
+    if (commit && x.type === 'response.create') {
+      commit = false;
+      bytes = 0;
+      send({
+        type: qwen ? 'response.audio_transcript.delta' : 'response.output_audio_transcript.delta',
+        delta: qwen ? 'Qwen live OK' : 'OpenAI live OK',
+      });
+      send({ type: qwen ? 'response.audio.delta' : 'response.output_audio.delta', delta: pcm });
+      send({ type: 'response.done', response: { status: 'completed' } });
+    }
+  });
+});

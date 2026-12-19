@@ -1,3 +1,6 @@
+import { requestBase, requireThat, type Photo, type RequestPlan } from '../model-core/request.ts';
+export { Fault, requireThat, type Photo, type RequestPlan } from '../model-core/request.ts';
+export { assistant } from '../model-core/text.ts';
 import {
   capabilities,
   input,
@@ -6,19 +9,7 @@ import {
   type Input,
   type Template,
 } from '../contracts/index.ts';
-export class Fault extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-    readonly code = 'INVALID',
-    readonly retryable = false,
-  ) {
-    super(message);
-  }
-}
-export function requireThat(ok: unknown, msg: string, status = 400, code = 'INVALID'): asserts ok {
-  if (!ok) throw new Fault(msg, status, code);
-}
+
 const parts = (p: string) => p.replace(/\[(\d*)\]/g, (_, n) => '.' + (n || '*')).split('.');
 export function get(obj: any, path: string): any[] {
   return parts(path).reduce<any[]>(
@@ -61,15 +52,7 @@ export function normalize(m: Model, raw: unknown) {
   }
   return { ...v, count, operation };
 }
-export type Photo = { mime: string; data: string };
-export type RequestPlan = {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  body: Record<string, any>;
-  format: string;
-  files: { key: string; photo: Photo }[];
-};
+
 export function plan(
   c: Connection,
   m: Model,
@@ -80,36 +63,8 @@ export function plan(
 ): RequestPlan {
   const t = m.template,
     p = id ? t.poll : undefined;
-  const route = p ? p.route : refs.length && v ? (t.editRoute ?? t.route) : t.route;
-  const url = route
-    ? c.base.replace(/\/$/, '') +
-      route
-        .replaceAll('{{model}}', encodeURIComponent(m.upstream))
-        .replaceAll('{{taskId}}', encodeURIComponent(id ?? ''))
-    : c.base;
-  requireThat(!/[{}]/.test(url) && new URL(url).origin === new URL(c.base).origin, '路径或占位符错误');
-  const headers: Record<string, string> = {};
-  if (c.auth === 'bearer') headers.Authorization = 'Bearer ' + key;
-  if (c.auth.startsWith('x-')) headers[c.auth] = key;
-  if (m.protocol === 'Anthropic Messages') headers['anthropic-version'] = '2023-06-01';
-  for (const [k, val] of Object.entries(t.headers)) {
-    requireThat(
-      !/^(host|content-.*|connection|transfer-encoding|cookie|proxy-.*|forwarded|x-forwarded-.*|upgrade|expect|te|trailer)$/i.test(
-        k,
-      ),
-      '禁止覆盖传输头',
-    );
-    requireThat(
-      !/authorization|token|secret|key/i.test(k) || val.includes('{{apiKey}}'),
-      '认证头请使用 {{apiKey}}',
-    );
-    headers[k] = val.replaceAll('{{apiKey}}', () => key);
-  }
-  if (c.auth === 'custom')
-    requireThat(
-      Object.values(t.headers).some((x) => x.includes('{{apiKey}}')),
-      '自定义认证头缺少 {{apiKey}}',
-    );
+
+  const { url, headers } = requestBase(c, m, key, !!(refs.length && v), id);
   const body: Record<string, any> = {},
     files: RequestPlan['files'] = [];
   let format = t.format;
@@ -143,34 +98,7 @@ export function plan(
   }
   return { url, method: p?.method ?? t.method, headers, body, format, files };
 }
-export function assistant(
-  c: Connection,
-  m: Model,
-  key: string,
-  text: string,
-  refs: Photo[],
-  system = m.system,
-) {
-  const req = plan(c, m, key);
-  requireThat(!refs.length || m.vision, '该辅助模型不支持识图');
-  const claude = m.protocol === 'Anthropic Messages';
-  const content = refs.length
-    ? [
-        ...refs.map(({ mime, data }) =>
-          claude
-            ? { type: 'image', source: { type: 'base64', media_type: mime, data } }
-            : { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } },
-        ),
-        { type: 'text', text },
-      ]
-    : text;
-  req.body = {
-    model: m.upstream,
-    ...(claude ? { system, max_tokens: 4096 } : {}),
-    messages: [...(claude ? [] : [{ role: 'system', content: system }]), { role: 'user', content }],
-  };
-  return req;
-}
+
 export function results(t: Template, obj: any) {
   const images = t.images
     .flatMap((p) => get(obj, p))
