@@ -54,11 +54,14 @@ export async function report(raw: unknown): Promise<Report> {
     const rows = async (sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows;
     const { current } = (await rows('select ' + monthSql + ' as current'))[0];
     const month = v.month ?? current;
-    const bind: string[] = [month];
-    let where = ' from calls where month=$1';
-    // 来源筛选供工作台历史使用，先隔离空间，再汇总和分页。
-    if (v.source) where += " and owner='studio'";
-    for (const field of ['source', 'alias', 'vendor'] as const)
+    // 历史的可选厂商和模型也属于对应工作台来源，用量概览继续提供全月选项。
+    const scope = v.source
+      ? " from calls where month=$1 and owner='studio' and source=$2"
+      : ' from calls where month=$1';
+    const scopeValues = v.source ? [month, v.source] : [month];
+    const bind = [...scopeValues];
+    let where = scope;
+    for (const field of ['alias', 'vendor'] as const)
       if (v[field]) where += ' and ' + field + '=$' + bind.push(v[field]);
     if (v.status) where += ' and ' + states[v.status];
     if (v.id) {
@@ -82,8 +85,8 @@ export async function report(raw: unknown): Promise<Report> {
     );
     const choices = (
       await rows(
-        'select array_agg(distinct vendor) vendors,array_agg(distinct alias) aliases from calls where month=$1',
-        [month],
+        'select array_agg(distinct vendor) vendors,array_agg(distinct alias) aliases' + scope,
+        scopeValues,
       )
     )[0];
     return {

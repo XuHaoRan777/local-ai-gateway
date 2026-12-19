@@ -197,6 +197,8 @@ for (const source of ['chat', 'speech', 'realtime']) {
   assert.equal(filtered.totals.calls, 0);
   assert.deepEqual(filtered.logs, []);
   assert.deepEqual(filtered.groups, []);
+  assert(!filtered.vendors.includes(conn.name));
+  assert(!filtered.aliases.some((id) => [image, chat, voice, live].includes(id)));
 }
 assert.deepEqual(await report('&group=model' + vendor), group);
 
@@ -210,6 +212,8 @@ sql(`insert into calls(request,owner,project,vendor,connection,alias,upstream,ki
 const history = '&month=2002-03&source=chat';
 const recent = await report(history);
 const older = await report(history + '&page=2');
+assert.deepEqual(recent.aliases, [chat]);
+assert.deepEqual(recent.vendors, ['test']);
 assert.equal(recent.totals.calls, 26);
 assert.equal(recent.groups[0].tokens, '26');
 assert.equal(recent.logs.length, 25);
