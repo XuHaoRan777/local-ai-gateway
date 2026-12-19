@@ -16,7 +16,7 @@
 
 ## 没有的
 
-网关不提供价格配置、金额估算、核账、预算预占或花费限制。用量统计不能代替厂商账单。实际扣费和限额由厂商侧管理，见[升级说明](../billing.md#升级说明)。
+网关不提供价格配置、金额估算、核账、预算预占或花费限制。用量统计不能代替厂商账单。实际扣费和限额由厂商侧管理，见[升级说明](../howto/usage.md#升级说明)。
 
 ## 数据契约（归档时再生成）
 
@@ -25,9 +25,22 @@
 | `GET /v1/usage` | 本机 API 当月的 `month` 和用量汇总，见 [OpenAPI](../../apps/web/public/openapi.json) |
 | `GET /studio/billing` | 工作台筛选项、汇总、分组和每页 25 条的调用日志，按开始时间与 ID 倒序 |
 
-查询接受 `month`、`vendor`、`alias`、`status`、`id`、`page` 和 `group`（`vendor` 或 `model`）。可选 `source` 仅接受 `chat`、`speech` 和 `realtime`。不接受项目筛选或分组，日志不含 `owner`、`project`，响应不含 `projects`。
+工作台查询接受 `month`、`vendor`、`alias`、`status`、`id`、`page` 和 `group`（`vendor` 或 `model`）。可选 `source` 仅接受 `chat`、`speech` 和 `realtime`。不接受项目筛选或分组，日志不含 `owner`、`project`，响应不含 `projects`。
 
-汇总中的 `tokens`、`inputTokens` 和 `outputTokens` 为十进制整数字符串，无可用数据为 `null`。`reported` 是有总数或可由完整分项算出总数的调用次数。`calls` 为受理次数，`success`、`failed`、`active` 分别为成功、失败或中断、进行中。`blocked` 仅统计历史拦截，不计入 `calls`。
+### 用量字段
+
+[本机 API](../integration/README.md#用量) 直接返回月份和汇总字段。工作台在顶层返回 `month`，在 `totals` 下返回汇总值，`groups` 的各分组使用相同的计数规则。
+
+| 字段 | 含义 |
+| --- | --- |
+| `month` | 北京时间的受理月份 |
+| `tokens`、`inputTokens`、`outputTokens` | 总量、输入、输出，均为十进制整数字符串，无可用数据时为 `null` |
+| `reported` | 有总 Token 或可由完整分项得出总数的调用次数 |
+| `calls` | 受理次数 |
+| `success`、`failed`、`active` | 成功、失败或中断、进行中的次数 |
+| `blocked` | 历史拦截次数，不计入 `calls` |
+
+### 存储
 
 `calls` 保存归属和配置快照、调用与请求 ID、可选任务 ID、状态、时间和用量。原表非空的 `project` 列继续写入空间名称以兼容历史结构，不参与权限判定。新记录的 `units` 只写已知的 `input`、`output`、`total`，金额列留空。历史费用快照、`adjustments` 核账记录、`prices` 和 `budgets` 保留在原库，不参与用量查询和调用判断。删除模型仍会按既有外键删除对应的旧现价，调用快照和核账历史独立保留。
 

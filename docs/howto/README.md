@@ -13,8 +13,10 @@
 
 ## 项目操作
 
+- [接入厂商](providers.md)与[生图 HTTP 模板](image-templates.md)介绍工作台配置。查用量、排查调用或升级旧脚本见[用量与调用日志](usage.md)。
+- 从其他项目调用网关时看[本机 HTTP 接口](../integration/README.md)和[实时语音 WebSocket](../integration/realtime.md)。
 - 安装依赖、设置 Git 钩子与检查本机资源时看[开发环境](../context/dev-environment.md)。
-- 复现问题、验证项目 API 或客户端时看[验收说明](../acceptance.md#复验)。
+- 复现问题、验证 API 或工作台时看[回归与复验](verification.md#复验)。旧版数据兼容性结果见[迁移记录](../context/migration.md#结构调整后的兼容性检查)。
 - 构建正式镜像或备份恢复时看[部署说明](../../deploy/deploy.md)。
 
 ## 同步工作流

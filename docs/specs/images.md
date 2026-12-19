@@ -41,7 +41,7 @@
 | `GET /jobs/:id` | 参数、状态、结果 ID、用量、耗时与错误提示 |
 | `GET /assets/:id/content`、`GET /assets/:id/thumb` | 原图或缩略图，支持下载响应头 |
 
-工作台另有 `GET /studio/jobs`，按 `offset` 偏移每页最多 100 条任务，排除已移除全部作品的成功任务，以及 `DELETE /studio/assets/:id`。`jobs` 保存归属、参数与配置快照、幂等键、上游进度及结果。`assets` 保存归属、文件路径、格式、字节数和隐藏标记。映射示例见 [HTTP 模板](../templates.md)。
+工作台另有 `GET /studio/jobs`，按 `offset` 偏移每页最多 100 条任务，排除已移除全部作品的成功任务，以及 `DELETE /studio/assets/:id`。`jobs` 保存归属、参数与配置快照、幂等键、上游进度及结果。`assets` 保存归属、文件路径、格式、字节数和隐藏标记。映射示例见 [HTTP 模板](../howto/image-templates.md#异步模板示例)。
 
 ## 修订记录
 

@@ -176,11 +176,7 @@ Content-Type: audio/mpeg
 }
 ```
 
-使用返回的 `path` 连接 `ws://127.0.0.1:8787/v1/realtime`。握手子协议依次为 `gateway.v1`、`ticket.<实际票据>`，请勿把票据放进 URL 或日志。
-
-1. 等待 `{"type":"ready","inputRate":24000,"outputRate":24000}`。以实际采样率为准。
-2. 发送文本帧 `{"type":"start"}`，按 `inputRate` 发送单声道 PCM16 小端二进制帧，每帧不超过 1 秒。一轮发言 0.1 至 60 秒，结束时发 `{"type":"commit"}`。
-3. 按 `outputRate` 播放返回的音频帧。转录示例为 `{"type":"transcript","data":"早上好"}`。收到 `done` 或 `interrupted` 再开始下一轮。重连需重新领票。详见[帧约定](../multimodal.md#websocket-帧约定)。
+接下来按[实时语音 WebSocket 接入](realtime.md)建立连接、发送音频帧并接收回复。
 
 ## 默认配置
 
@@ -203,7 +199,7 @@ Content-Type: audio/mpeg
 
 `GET http://127.0.0.1:8787/v1/usage`
 
-无参数。返回 `200`，汇总北京时间当月所有本机 API 调用。Token 数是十进制字符串，未上报为 `null`。见[字段说明](../billing.md#本机-api-用量)。
+无参数。返回 `200`，汇总北京时间当月所有本机 API 调用。各计数和缺失值的含义见[用量字段](../specs/billing.md#用量字段)。
 
 ```json
 {

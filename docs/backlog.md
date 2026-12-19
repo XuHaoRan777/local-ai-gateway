@@ -14,7 +14,7 @@
 | 图像生成、参考图编辑、任务恢复与图像历史 | 有 | [创作与图库](specs/images.md#创作与图库)和[任务恢复](specs/images.md#任务与幂等) |
 | 文本、提示词助手、语音合成、实时语音与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
 | 按厂商和模型查看 Token 用量与调用日志 | 有 | [Token 用量](specs/billing.md#token-用量) |
-| 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](acceptance.md#本机验收) |
+| 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 
 上述能力依据接入工作流前的实现与测试登记，未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
 

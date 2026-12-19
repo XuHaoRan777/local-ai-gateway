@@ -1,6 +1,6 @@
 # codexu-ai-gateway 开发环境
 
-工作协议见 [AGENTS.md](../../AGENTS.md)，操作示例见[验收说明](../acceptance.md#复验)。以下命令从仓库根目录执行。
+工作协议见 [AGENTS.md](../../AGENTS.md)。以下命令从仓库根目录执行。
 
 ## 环境
 
@@ -37,18 +37,10 @@ QA 由 `python scripts/gate.py qa` 在前台管理整个生命周期。脚本从
 
 ## 验证命令
 
-| 入口 | 用途 |
-| --- | --- |
-| `python scripts/validate_docs.py` | 工作流文档、链接、配置契约与钩子。更新单元状态时用 `--sync-backlog` |
-| `python scripts/gate.py workflow` | 校验文档，运行模板附带的 Python 测试，含提交钩子、配置、归档及门记录 |
-| `python scripts/gate.py types lint unit build` | TypeScript、ESLint、核心与 Token 统计单测、前后端构建 |
-| `python scripts/gate.py qa` | 空实例、HTTP 与 WebSocket、任务恢复、用量、Chrome、公开 HTTP 契约与指南示例 |
-| `python scripts/gate.py` | 按登记顺序跑全量检查 |
-| `python scripts/gate.py --status` | 只读检查已登记的结果和输入变化 |
-| `python scripts/validate_docs.py --archive-gate` | 提交后检查已跟踪文件是否干净、机器门和文档是否满足归档条件 |
+按[复验命令表](../howto/verification.md#复验)选择检查范围。机器门的命令、输入与硬线路径见 [workflow.conf](../../scripts/workflow.conf)。
 
-门命令、输入与硬线路径见 [workflow.conf](../../scripts/workflow.conf)。日志和运行记录在当前工作树 Git 目录的 `workflow/` 中，使用 `git rev-parse --git-path workflow` 定位。浏览器截图及下载样图放在 `.local/reports/`。这些文件不入库。
+日志和运行记录在当前工作树 Git 目录的 `workflow/` 中，使用 `git rev-parse --git-path workflow` 定位。浏览器截图及下载样图放在 `.local/reports/`。这些文件不入库。
 
 ## 验证边界
 
-自动化用例覆盖模拟上游。真实密钥、实际扣费、厂商区域限制、物理麦克风和个人历史数据不在自动化范围内。部署镜像的导出及个人库的备份、恢复均按[部署说明](../../deploy/deploy.md)独立执行。
+自动化用例覆盖模拟上游。真实密钥、实际扣费、厂商区域限制、物理麦克风和个人历史数据不在自动化范围内。正式镜像导出、个人库升级及备份恢复均按[部署说明](../../deploy/deploy.md)独立执行。

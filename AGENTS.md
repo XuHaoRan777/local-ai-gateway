@@ -107,5 +107,5 @@ A 在代码提交、工作区干净后按 plan 的两行交接，人工证据记
 | --- | --- |
 | 首次检出、起停服务或选择验证范围 | [开发环境与验证](docs/context/dev-environment.md) |
 | 核对配置、API、图像任务或用量统计 | [正式规格索引](docs/specs/README.md) |
-| 回归、迁移或验证客户端 | [验收与复验](docs/acceptance.md) |
+| 回归、迁移或验证客户端 | [回归与复验](docs/howto/verification.md)、[迁移与验收记录](docs/context/migration.md) |
 | 打包、更新、备份或恢复 | [部署说明](deploy/deploy.md) |

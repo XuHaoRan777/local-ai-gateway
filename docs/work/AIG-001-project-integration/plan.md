@@ -50,6 +50,6 @@
 - 现有 [gateway.ts](../../../apps/web/public/gateway.ts) 与 [client.ts](../../../apps/web/public/client.ts) 分开承担文本语音和图像。新 SDK 保持单文件可带走，回归原调用方式。服务端仍要求显式别名，SDK 只在新请求省略模型时选择。同一任务恢复沿用原请求与幂等键。
 - 原 [OpenAPI](../../../apps/web/public/openapi.json) 描述了 9 个项目 HTTP 接口，[图像控制器](../../../apps/api/src/modules/images/images.controller.ts) 还公开缩略图和下载参数。核对 [Zod 校验](../../../packages/contracts/index.ts)、目录、错误和二进制响应。让测试能发现契约差异，不能只检查文件可下载。
 - 开单独立只读复核后明确两项。沿用[预算判断顺序](../../../apps/api/src/modules/billing/billing.ts)，依次检查零上限、缺价格、未知费用和余额不足。区分实时选模或领票失败、握手拒绝和连接后预算事件，握手 403 由[协议用例](../../../tests/integration/modalities.ts)取证，SDK 验证事件。
-- 按[验收说明](../../acceptance.md#复验)复用 [routes](../../../tests/integration/routes.ts)、[images](../../../tests/integration/images.ts)、[modalities](../../../tests/integration/modalities.ts)、[billing](../../../tests/integration/billing.ts) 与独立客户端用例。对照 SDK 与原始 HTTP 的不同失败阶段，补足过期票据、跨项目缩略图、无模型、歧义和不重复提交等缺口。
+- 按[验收说明](../../howto/verification.md#复验)复用 [routes](../../../tests/integration/routes.ts)、[images](../../../tests/integration/images.ts)、[modalities](../../../tests/integration/modalities.ts)、[billing](../../../tests/integration/billing.ts) 与独立客户端用例。对照 SDK 与原始 HTTP 的不同失败阶段，补足过期票据、跨项目缩略图、无模型、歧义和不重复提交等缺口。
 - QA 中模拟一个仓库外的 Node.js 24 调用方，只给指南示例、公开下载的 SDK、隔离地址和临时项目令牌，验证示例与 SDK 无内部依赖。覆盖权限各异的令牌、目录动态变化和自检零调用。核对工作台实际下载链接和文字。验证后清理本轮产物与测试数据。
 - 按[开发环境](../../context/dev-environment.md#验证命令)通过 `python scripts/gate.py` 取得全量结果，按[最终审查](../../howto/final-review.md)和[归档指南](../../howto/archive.md)完成 B 验收。不得连接个人工作台或真实厂商。

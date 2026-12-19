@@ -1,0 +1,29 @@
+# 本机回归与复验
+
+首次检出先[安装依赖和钩子](../context/dev-environment.md#环境)。在仓库根目录执行命令。全程使用隔离的数据库和模拟厂商，无需个人库连接或模型密钥。
+
+## 复验
+
+| 目的 | 命令 |
+| --- | --- |
+| 校验文档、链接、配置契约与钩子 | `python scripts/validate_docs.py`，更新单元状态时追加 `--sync-backlog` |
+| 校验文档并运行工作流测试，含提交钩子、配置、归档和门记录 | `python scripts/gate.py workflow` |
+| 检查 TypeScript、ESLint、单元测试和前后端构建 | `python scripts/gate.py types lint unit build` |
+| 单独跑单测，含核心、Token 统计和 HTTP 指南示例与 OpenAPI 的一致性 | `python scripts/gate.py unit` |
+| 重跑浏览器、HTTP 和 WebSocket 回归 | `python scripts/gate.py qa` |
+| 执行全量检查 | `python scripts/gate.py` |
+| 查看结果及哪些门需要重跑 | `python scripts/gate.py --status` |
+| 提交后核对工作树、机器门和文档是否满足归档条件 | `python scripts/validate_docs.py --archive-gate` |
+
+修改[本机 HTTP 接口](../integration/README.md)里的示例时，注意[单测](../../tests/unit/public-contract.ts)会按请求地址定位示例，[直连回归](../../tests/integration/public-api.ts)会实际提交其中的请求。两者都读取这份指南。
+
+## 隔离 QA
+
+QA 运行前先核对[端口与测试栈归属](../context/dev-environment.md#起停与归属)。[隔离测试脚本](../../scripts/qa.ps1)构建当前源码对应的镜像，通过[测试 Compose](../../tests/compose.yaml)启动 PostgreSQL 18、模拟厂商和测试网关，依次执行以下检查。
+
+1. [空实例](../../tests/e2e/empty.ts)使用 `--qa` 指向隔离端口。Chrome 检查三组二级菜单、各类新增模型的入口、OpenAPI 文件和旧下载路径返回 404。
+2. [接口集成测试](../../tests/integration/)检查来源限制、管理越权、空间隔离、幂等、任务恢复、多模态、Token 汇总和旧预算停用。图像用例会重启测试网关。旧版配置用例覆盖缺失认证头、共用密钥、免认证模型改名和重新启用认证、跨站改址、密钥不回显与同名冲突回滚。核对改动只影响当前模型，回滚后配置和密文总数保持不变。
+3. [浏览器回归](../../tests/e2e/)检查四类模型表格与行内操作、切换默认配置或停用后的目录变化、旧模板预览和图像助手。检查四类历史详情，重点看多结果选图、跨任务和跨页翻图、加载失败重试、缩放与拖动、方向键、逐层返回、参考图、长提示词、缺失用量和状态保留。另测语音合成、千问语音的域名与路径匹配、默认音色与中文选音、模拟麦克风、用量概览和日志明细。
+4. [HTTP 直连回归](../../tests/integration/public-api.ts)提交[接入指南](../integration/README.md)中的四类 JSON 请求，按 OpenAPI 检查全部 11 个 HTTP 接口。核对默认配置、停用和拒绝指定模型、只读查询和领票不记调用、切换默认后的幂等恢复、图片与音频字节、票据过期和会话中断。
+
+运行结束后按[开发环境说明](../context/dev-environment.md#验证命令)定位门日志、截图和下载样本。自动化检查的限制见[验证边界](../context/dev-environment.md#验证边界)。旧版模拟数据升级的结果另见[历史兼容性检查](../context/migration.md#结构调整后的兼容性检查)。

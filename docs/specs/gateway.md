@@ -36,7 +36,7 @@
 
 ### 生图配置与验证
 
-- 工作台可在本机载入[旧版参数模板](../templates.md#在一个窗口配置生图)，把请求与响应映射转换成网关模板。完整地址只拼接一次，已有站点前缀保留。轮询与提交使用同一站点和认证。新增模型时可使用「AI 配置」，将去除凭据的文档发给页面注明的文本模型，生成的[草稿](conversations.md#对话与助手)须先预览并以停用状态保存。
+- 工作台可在本机载入[旧版参数模板](../howto/image-templates.md#导入旧模板)，把请求与响应映射转换成网关模板。完整地址只拼接一次，已有站点前缀保留。轮询与提交使用同一站点和认证。新增模型时可使用「AI 配置」，将去除凭据的文档发给页面注明的文本模型，生成的[草稿](conversations.md#对话与助手)须先预览并以停用状态保存。
 - 「校验并预览」在本机组装样例，隐藏认证内容。「测连通」只向生图模型的生成地址发送不带密钥和正文的 HEAD，收到 HTTP 响应只说明对端可达。「测试生图」确认后按默认数量提交真实请求，保留任务并可能计费。其他能力的「试用」只打开对应工作台并选择该模型。
 - [调用核心](../../packages/ai-core/src/index.ts) 使用[共享契约](../../packages/contracts/)组装请求和转换结果。网络、凭据、数据库、限流和文件访问由宿主提供。[独立集成示例](../../examples/core.ts)展示同步图像请求。上游 HTTP 错误只返回状态和固定分类提示，不转发错误正文。图像任务的失败处理见[任务与幂等](images.md#任务与幂等)。
 
@@ -68,7 +68,7 @@
 
 [模型表单](../../apps/api/src/modules/models/model-setup.ts)用 `model` 和 `connection` 一起预览、保存。新建不指定配置 ID。编辑携带 `connection.id` 和 `previous`，后者包含原 `model` 与原 `connection`，不含掩码或密钥。保存时可用 `connection.key` 设置新密钥或用 `connection.clear` 清除。本机 API 不提供这组管理操作。语音模型配置最多保存 64 个音色 ID，目录按已存选择和型号展开系统音色，可超过 64 项。工作台的千问目录还提供与 `voices` 对应的 `voiceLabels`。
 
-[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 10 个本机 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../multimodal.md#websocket-帧约定)。
+[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 10 个本机 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
 
 ## 修订记录
 

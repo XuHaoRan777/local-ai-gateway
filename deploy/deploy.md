@@ -25,7 +25,7 @@ GRANT CONNECT ON DATABASE codexu_ai_gateway TO gateway_app;
 GRANT USAGE, CREATE ON SCHEMA public TO gateway_app;
 ```
 
-3. 首次使用时，将 [模板](.env.example) 复制为同目录下唯一的 `.env`，不要覆盖已有配置。本机只需填写 `PGUSER` 和 `PGPASSWORD`。若执行了上面的示例，用户名填 `gateway_app`。密码含 `$`、空格或 `#` 时可用单引号包裹。不要把实际配置放进版本库、镜像或聊天记录。厂商 API Key 和模型在工作台配置。升级前请检查[旧项目预算停用后的影响](../docs/billing.md#升级说明)。
+3. 首次使用时，将 [模板](.env.example) 复制为同目录下唯一的 `.env`，不要覆盖已有配置。本机只需填写 `PGUSER` 和 `PGPASSWORD`。若执行了上面的示例，用户名填 `gateway_app`。密码含 `$`、空格或 `#` 时可用单引号包裹。不要把实际配置放进版本库、镜像或聊天记录。厂商 API Key 和模型在工作台配置。升级前请检查[旧项目预算停用后的影响](../docs/howto/usage.md#升级说明)。
 4. 同名进程环境变量会优先于 Compose 文件插值。若连接与填写不符，请先检查当前终端的 PG 变量。检查配置使用 `config --quiet`，避免在终端打印密码。首次启动在专用库的 public 模式创建表并写入密钥指纹。系统库、已有其他业务表的 public 模式和密钥不匹配的库会被拒绝。启动前确认连接目标，禁止将共享实例中其他项目的数据库作为本项目数据库。
 
 ### 启动和检查
@@ -206,4 +206,4 @@ docker compose up -d --wait --no-deps --force-recreate gateway
 docker compose ps
 ```
 
-本机验收步骤见 [隔离测试](../docs/acceptance.md)。生产服务器的网络、域名、证书、代理转发、远端数据库授权、日志和在线回退需要实际部署后验证。
+本机验收步骤见 [隔离测试](../docs/howto/verification.md#复验)。生产服务器的网络、域名、证书、代理转发、远端数据库授权、日志和在线回退需要实际部署后验证。
