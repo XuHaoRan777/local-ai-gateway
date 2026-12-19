@@ -7,7 +7,7 @@
 1. 生图从「设置 → 图像 → 新增图像模型」进入，使用基础配置和 HTTP 模板，或[粘贴旧版配置](templates.md#在一个窗口配置生图)。对话和语音选择对应的二级菜单后点新增，先选协议再填完整接口地址、上游模型 ID 和 API Key。密钥只填原值，认证按协议自动处理。
 2. 需要固定项目调用名时，在首次保存前展开「高级设置」填写稳定别名，留空按上游 ID 自动生成。已有别名不能修改。这里也能调整超时、并发和清除密钥。模型卡片可直接启停，复制只带非敏感配置，副本默认停用。
 3. 「校验并预览」在本机组装样例。保存后点「试用」进入对应工作台，输入内容再调用。「测试生图」会在确认后提交真实请求，可能产生费用。
-4. 编辑已有模型时，API Key 留空沿用原值。旧免认证模型留空仍保持免认证，启用认证需重填密钥。更换站点或将接口移出旧版基础路径时，须重填或清除密钥。过去共用密钥的模型可直接使用，编辑其中一个时会为它单独保存配置，其他模型保持原样。模型有未完成的图像任务时需等任务结束再修改。
+4. 编辑已有模型时，API Key 留空沿用原值。旧免认证模型留空仍保持免认证，启用认证需重填密钥。更换站点或移出旧版基础路径后仍可沿用原密钥。跨站时页面会显示新站点，请核对域名，下一次调用会把原密钥发往该站点。过去共用密钥的模型可直接使用，编辑其中一个时会为它单独保存配置，其他模型保持原样。模型有未完成的图像任务时需等任务结束再修改。
 
 | 厂商 | 图像 | 文本 | 合成 | 实时语音 |
 | --- | --- | --- | --- | --- |
@@ -25,11 +25,12 @@
 - [OpenAI 文本](https://developers.openai.com/api/docs/guides/text)、[语音合成](https://developers.openai.com/api/docs/guides/text-to-speech)、[实时会话](https://developers.openai.com/api/docs/guides/realtime-conversations)。Speech 使用独立的 /v1/audio/speech 协议，限仍提供该接口的服务及模型。Realtime 采用 GA 事件，不能把实时模型 ID 直接用于 Speech。
 - [Gemini 图像](https://ai.google.dev/gemini-api/docs/image-generation)、[文本](https://ai.google.dev/gemini-api/docs/text-generation)、[合成](https://ai.google.dev/gemini-api/docs/speech-generation)、[Live WebSocket](https://ai.google.dev/gemini-api/docs/live-api/get-started-websocket)。前三者使用 generateContent，Live 使用 BidiGenerateContent。认证选 x-goog-api-key，服务端对 Live 单独处理握手。Nano Banana 是图像系列，模型 ID 例如 gemini-2.5-flash-image 或 gemini-3.1-flash-image。不同版本尺寸选项有差异，第一次建议自动比例、自动分辨率。Gemini 模型 ID 直接填名称，省略 models/ 前缀。
 - 百炼的北京通用域名仅用于兼容现有模型。新业务空间和部分实时模型需要把请求地址中的域名改为控制台的专属域名，如 https://你的业务空间ID.cn-beijing.maas.aliyuncs.com 。注意 API Key 所属地域。[文本](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[图像](https://help.aliyun.com/zh/model-studio/qwen-image-api)、[参考图](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)、[Qwen TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-api)、[Omni 实时](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)。Qwen Image 预设面向同步接口，可传 1–3 张参考图。Qwen TTS 取回临时地址对应的音频，下载只走 HTTPS，不向下载域名携带认证头。
+- 配置 `qwen-audio-3.1-tts-plus` 时选「Qwen TTS」。在百炼业务空间的域名后填写 [Qwen-Audio-TTS 接口](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api) 路径 `/api/v1/services/audio/tts/SpeechSynthesizer`，音色按[对应模型的列表](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)填写，例如龙安灵心 `longanlingxin_v3.1`。聊天基础路径 `/compatible-mode/v1` 和旧版 TTS 预设的 `Cherry` 均不适用于这一配置。「校验并预览」只检查本地请求结构。
 - [火山方舟](https://console.volcengine.com/ark/region%3Acn-beijing/docs/base-url-and-authentication) 使用北京数据面，按实际服务填写模型或推理接入点 ID。[Seedream](https://console.volcengine.com/ark/region%3Acn-beijing/docs/image-generation-api) 预设支持内联参考图。另有 [DeepSeek](https://api-docs.deepseek.com/guides/multi_round_chat/)、[智谱](https://docs.bigmodel.cn/cn/guide/start/quick-start) 和 [MiniMax T2A](https://platform.minimaxi.com/document/T2A%20V2) 的独立路径。MiniMax 预设使用 Bearer 和非流式十六进制 MP3，未覆盖要求额外 GroupId 的旧接口。
 
 ## 使用与隐私
 
-「历史 → 图像」保留图像任务与作品，其他历史仅显示工作台的调用时间、模型、状态和用量。文本会话、音频预览和实时语音不进入项目数据库或图片卷。浏览器刷新即清空，下载后请自行保管。点击文本回复的「转为提示词」或「转语音」只填入编辑区，随后手动提交。转为图像提示词后按图像草稿方式保存在浏览器。所有实际请求都会将相应输入提交到自己配置的厂商。本地不保存录音并不能保证厂商不留存数据。
+「历史 → 图像」保留图像任务与作品，其他历史仅显示工作台的调用时间、模型、状态和用量。文本会话、音频预览和实时语音不进入项目数据库或图片卷。浏览器刷新即清空，下载后请自行保管。文本回复可直接复制。所有实际请求都会将相应输入提交到自己配置的厂商。本地不保存录音并不能保证厂商不留存数据。
 
 文本页使用独立的系统指令，API 只传入调用方的消息。设置中的图像助手系统提示词只对图像页辅助操作生效。多轮会话逐次发送全部上下文，长对话应定期新建会话。
 

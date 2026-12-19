@@ -15,7 +15,6 @@ const modes = ['text', 'speech', 'realtime'] as const;
 export function App() {
   const [page, go] = useState<Page>('image');
   const [trial, setTrial] = useState<Record<string, string>>({});
-  const [seed, setSeed] = useState<{ text: string }>();
   const [toast, setToast] = useState('');
   const timer = useRef(0);
   useEffect(() => setToast(''), [page]);
@@ -43,15 +42,6 @@ export function App() {
           catalog={workspace.configs.catalog}
           preferred={trial[mode]}
           notify={notify}
-          sendImage={(s) => {
-            if (editor.acceptPrompt(s)) openImage();
-          }}
-          seed={seed}
-          speak={(text) => {
-            if (text.length > 4000) return notify('文本超过 4000 字，请分段合成');
-            setSeed({ text });
-            go('speech');
-          }}
         />
       ))}
       {page === 'billing' && <Billing />}

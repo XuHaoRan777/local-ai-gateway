@@ -7,8 +7,7 @@ const page = await browser.newPage();
 try {
   await page.goto(base);
   await page.waitForLoadState('networkidle');
-  if ((await page.getByText('添加第一个生图模型').count()) === 0)
-    throw new Error('Nonempty installation');
+  if ((await page.getByText('画布待命').count()) === 0) throw new Error('Nonempty installation');
   const sidebar = page.getByRole('navigation', { name: '主导航' });
   assert.equal(await page.getByText('本地服务').count(), 0);
   assert.deepEqual(await sidebar.locator('.navHeading').allTextContents(), [
@@ -31,29 +30,33 @@ try {
   assert(await sidebar.getByRole('group', { name: '历史' }).isHidden());
   await history.press('Enter');
   assert(await sidebar.getByRole('group', { name: '历史' }).isVisible());
-  await page.locator('.viewport').click();
+  await page.locator('.previewFrame').click();
   for (const [width, height] of [
     [1440, 900],
     [1280, 720],
     [1061, 720],
-    [390, 844],
   ]) {
     await page.setViewportSize({ width, height });
-    if (width > 1060) {
-      const side = (await sidebar.boundingBox())!;
-      assert(await sidebar.evaluate((el) => el.scrollHeight <= el.clientHeight));
-      const main = (await page.locator('.workspace').boundingBox())!;
-      assert(side.x + side.width <= main.x && side.height === height && main.y === 0);
-    } else {
-      await page.getByRole('button', { name: '打开导航' }).waitFor();
-    }
+    const side = (await sidebar.boundingBox())!;
+    assert(await sidebar.evaluate((el) => el.scrollHeight <= el.clientHeight));
+    const main = (await page.locator('.workspace').boundingBox())!;
+    assert(side.x + side.width <= main.x && side.height === height && main.y === 0);
+    const left = (await page.locator('.imageForm').boundingBox())!;
+    const right = (await page.locator('.previewFrame').boundingBox())!;
+    assert(left.x + left.width < right.x && right.height > 400);
+    assert(
+      await page
+        .locator('.imageForm')
+        .evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
+    );
     await page.screenshot({ path: '.local/reports/empty-' + width + '.png' });
   }
+  await page.setViewportSize({ width: 980, height: 720 });
   const open = page.getByRole('button', { name: '打开导航' });
   await open.click();
   await sidebar.waitFor();
   assert.equal(await sidebar.locator('[aria-current=page]').innerText(), '图像');
-  await page.screenshot({ path: '.local/reports/navigation-phone.png' });
+  await page.screenshot({ path: '.local/reports/navigation-window.png' });
   await page.keyboard.press('Escape');
   await sidebar.waitFor({ state: 'hidden' });
   assert(await open.evaluate((el) => document.activeElement === el));
@@ -94,7 +97,7 @@ try {
   for (const name of ['配置名称', '上游模型 ID', '请求地址', 'API Key', '协议预设'])
     assert(await dialog.getByLabel(name, { exact: true }).isVisible());
   assert.equal(await dialog.getByLabel('API Key').getAttribute('type'), 'password');
-  await page.screenshot({ path: '.local/reports/model-mobile.png' });
+  await page.screenshot({ path: '.local/reports/model-dialog.png' });
   const protocols = await dialog.getByLabel('协议预设').locator('option').allTextContents();
   assert(!protocols.some((p) => /Chat Completions|Realtime/.test(p)));
   await dialog.getByLabel('协议预设').selectOption('Gemini TTS');
@@ -109,7 +112,14 @@ try {
   assert(await dialog.getByLabel('启用配置').isChecked());
   assert(await dialog.getByLabel('设为默认').isChecked());
   assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth));
-  for (const path of ['health', 'openapi.json', 'client.ts', 'client.ps1', 'gateway.ts', 'capture.js'])
+  for (const path of [
+    'health',
+    'openapi.json',
+    'client.ts',
+    'client.ps1',
+    'gateway.ts',
+    'capture.js',
+  ])
     assert((await page.request.get(base + path)).ok());
   console.log('PASS empty install, onboarding and docs');
 } finally {

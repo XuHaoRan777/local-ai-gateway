@@ -4,6 +4,7 @@ import { connection, type Connection, type Model } from '@gateway/contracts';
 import { protocolAuth } from '@gateway/contracts/presets';
 import type { Protocol } from '@gateway/contracts/catalog';
 import { api } from '../../api/studio';
+import { KeyDestination } from './KeyDestination';
 import { Modal } from '../../components/Modal';
 import {
   buildImageConfig,
@@ -228,7 +229,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                     editing && existing.connection.auth === 'none'
                       ? '留空保持免认证，启用认证请填密钥'
                       : hasKey
-                        ? '留空保留原密钥，换站点需重填'
+                        ? '留空保留原密钥'
                         : '只填密钥，不加 Bearer'
                   }
                 />
@@ -373,6 +374,9 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
           </>
         )}
         <footer>
+          {editing && hasKey && !key.trim() && !clear && tab < 2 && (
+            <KeyDestination previous={existing.connection} url={draft.url} />
+          )}
           {message && <strong role="status">{message}</strong>}
           {tab === 3 ? (
             <>

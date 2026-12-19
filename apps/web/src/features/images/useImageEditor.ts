@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '../../api/studio';
+import { pending } from './status';
 import type { Job } from '@gateway/contracts';
 import type { Workspace } from '../../hooks/useWorkspace';
 
@@ -30,12 +31,10 @@ export function useImageEditor(
   const { configs, select, reload } = workspace;
   const [draft, setDraft] = useState<typeof blank>(read),
     [status, setStatus] = useState(''),
-    [strip, setStrip] = useState(true),
-    [menu, setMenu] = useState(false),
-    [fold, setFold] = useState(false),
+    [optimizing, setOptimizing] = useState(false),
     [preview, setPreview] = useState(-1),
     [helper, setHelper] = useState(''),
-    [undo, setUndo] = useState<typeof blank>(),
+    [undo, setUndo] = useState<Partial<typeof blank>>(),
     [pendingSend, setPendingSend] = useState(false),
     [uploading, setUploading] = useState(false);
   const file = useRef<HTMLInputElement>(null),
@@ -59,6 +58,16 @@ export function useImageEditor(
     resolution: draft.resolution || model?.defaults.resolution,
     count: draft.count || model?.defaultCount || 1,
   };
+  function changeModel(alias: string) {
+    const next = models.find((m) => m.alias === alias);
+    if (!next) return;
+    patch({
+      model: alias,
+      aspectRatio: next.aspectRatio.includes(draft.aspectRatio) ? draft.aspectRatio : '',
+      resolution: next.resolution.includes(draft.resolution) ? draft.resolution : '',
+      count: draft.count >= next.min && draft.count <= next.max ? draft.count : 0,
+    });
+  }
   const invalid =
     model &&
     ((values.aspectRatio && !model.aspectRatio.includes(values.aspectRatio)) ||
@@ -66,23 +75,29 @@ export function useImageEditor(
       values.count > model.max ||
       values.count < model.min);
   const tooMany = model && refs.length > model.maxReferences;
-  async function submit() {
-    if (lock.current || composition.current || uploading) return;
-    if (!model) {
+  const busy =
+    pendingSend || optimizing || uploading || workspace.jobs.some((j) => pending(j.status));
+  async function submit(retry?: Job) {
+    if (lock.current || composition.current || busy) return;
+    if (retry && retry.status !== 'failed') return;
+    if (!retry && !model) {
       if (!models.length) setup();
-      else setMenu(true);
+      else notify('请选择生图模型');
       return;
     }
-    if (invalid || tooMany || !draft.prompt.trim()) return notify('请检查参数并填写提示词');
+    if (!retry && (invalid || tooMany || !draft.prompt.trim()))
+      return notify('请检查参数并填写提示词');
     lock.current = true;
     setPendingSend(true);
-    const payload = {
-      ...draft,
-      ...values,
-      model: model.alias,
-      operation: refs.length ? 'edit' : 'generate',
-      originalPrompt: draft.originalPrompt || draft.prompt,
-    };
+    const payload = retry
+      ? retry.params
+      : {
+          ...draft,
+          ...values,
+          model: model!.alias,
+          operation: refs.length ? 'edit' : 'generate',
+          originalPrompt: draft.originalPrompt || draft.prompt,
+        };
     const serialized = JSON.stringify(payload);
     if (last.current.payload !== serialized)
       last.current = { key: crypto.randomUUID(), payload: serialized };
@@ -90,7 +105,6 @@ export function useImageEditor(
       const { jobId } = await api('images/generations', payload, 'POST', last.current.key);
       last.current.payload = '';
       select(jobId);
-      setStrip(true);
       await reload();
     } catch (e: any) {
       notify(e.message);
@@ -103,7 +117,9 @@ export function useImageEditor(
   }
   async function upload(files: File[], at = -1) {
     if (!files.length || uploading) return;
-    if (files.length + refs.length - (at >= 0 ? 1 : 0) > 8) return notify('最多 8 张参考图');
+    const max = model?.maxReferences ?? 8;
+    if (at < 0 && files.length + refs.length > max)
+      return notify('当前模型最多支持 ' + max + ' 张参考图');
     setUploading(true);
     try {
       for (const f of files) {
@@ -119,7 +135,6 @@ export function useImageEditor(
         });
       }
       setPreview(-1);
-      setFold(false);
     } catch (e: any) {
       notify(e.message);
     } finally {
@@ -151,7 +166,6 @@ export function useImageEditor(
   function reuse(j: Job) {
     setUndo(draft);
     setDraft({ ...blank, ...j.params });
-    setFold(false);
     notify('已复用提示词与参数');
   }
   async function remove(id: string) {
@@ -166,30 +180,39 @@ export function useImageEditor(
       notify(e.message);
     }
   }
-  function acceptPrompt(s: string) {
-    if (s.length > 16000) {
-      notify('文本超过提示词长度上限，请选取部分内容');
-      return false;
+  async function optimize() {
+    const helper = helpers.find((x) => x.primary) || helpers[0];
+    if (!helper) return notify('请在「设置 → 文本」添加辅助模型');
+    if (optimizing || !draft.prompt.trim()) return;
+    setOptimizing(true);
+    try {
+      const result = await api('assist', {
+        alias: helper.alias,
+        mode: '优化提示词',
+        text: draft.prompt,
+        images: [],
+      });
+      applySuggestion(result.text, draft.prompt);
+    } catch (e: any) {
+      notify(e.message);
+    } finally {
+      setOptimizing(false);
     }
-    if (draft.prompt && !confirm('将替换当前图像提示词，可撤销。继续？')) return false;
-    setUndo(draft);
-    patch({ prompt: s, originalPrompt: '' });
-    setFold(false);
-    return true;
   }
   function add(id: string) {
-    if (refs.length >= 8) return notify('最多 8 张');
+    const max = model?.maxReferences ?? 8;
+    if (refs.length >= max) return notify('当前模型最多支持 ' + max + ' 张参考图');
     patch({ referenceAssetIds: [...refs, id] });
-    setFold(false);
     notify('已添加参考图');
   }
   function applySuggestion(prompt: string, original: string) {
-    setUndo(draft);
+    if (!prompt.trim() || prompt.length > 16000) return notify('请使用 1 到 16000 字的提示词');
+    setUndo({ prompt: draft.prompt, originalPrompt: draft.originalPrompt });
     patch({ prompt, originalPrompt: draft.originalPrompt || original });
     setHelper('');
   }
   function undoPrompt() {
-    if (undo) setDraft(undo);
+    if (undo) patch(undo);
     setUndo(undefined);
   }
   return {
@@ -200,15 +223,35 @@ export function useImageEditor(
     patch,
     submit,
     pendingSend,
+    busy,
     invalid,
     tooMany,
-    menu,
-    setMenu,
+    changeModel,
     remove,
     reuse,
-    acceptPrompt,
-    history: { status, setStatus, strip, setStrip, fold, setFold },
-    prompt: { helpers, helper, setHelper, composition, canUndo: !!undo, undoPrompt, applySuggestion },
-    references: { refs, upload, uploading, add, file, replace, browse, reorder, preview, setPreview },
+    history: { status, setStatus },
+    prompt: {
+      optimize,
+      optimizing,
+      helpers,
+      helper,
+      setHelper,
+      composition,
+      canUndo: !!undo,
+      undoPrompt,
+      applySuggestion,
+    },
+    references: {
+      refs,
+      upload,
+      uploading,
+      add,
+      file,
+      replace,
+      browse,
+      reorder,
+      preview,
+      setPreview,
+    },
   };
 }

@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { navigate } from './navigation.ts';
 await mkdir('.local/reports', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', args: ['--no-proxy-server'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+const page = await browser.newPage({
+  viewport: { width: 1440, height: 900 },
+  acceptDownloads: true,
+});
 page.setDefaultTimeout(6500);
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -44,22 +47,38 @@ try {
   await field('生图模型').selectOption(alias);
   await field('提示词').fill('山雾 ' + suffix);
   await click('优化提示词');
+  await page.getByTitle('撤销').waitFor();
+  assert((await field('提示词').inputValue()).includes('清晨'));
+  await title('撤销');
+  await title('提示词助手');
   await click('获取建议');
   await click('采用建议');
-  assert((await field('提示词').inputValue()).includes('清晨'));
-  await click('撤销');
+  await title('撤销');
   assert.equal(await field('提示词').inputValue(), '山雾 ' + suffix);
   await field('数量').selectOption('2');
   await field('提示词').press('Control+Enter');
+  const result = page.locator('.artButton img');
   await page
-    .locator('.film button[title*="山雾 ' + suffix + '"]')
-    .locator('img')
+    .getByText('山野 ' + suffix, { exact: true })
+    .and(page.locator('.previewFooter span'))
     .waitFor();
-  await page.locator('.switch').waitFor();
+  await click('查看第 2 张生成结果');
+  await page.getByText('2/2', { exact: true }).waitFor();
+  await shot('desktop');
+  await click('放大查看生成结果');
   await title('下一张');
   await title('放大');
   await title('适应窗口');
-  await shot('desktop');
+  await title('关闭');
+  const first = await result.getAttribute('src');
+  async function generate() {
+    const prev = await result.getAttribute('src');
+    await click('创建生图任务');
+    await page.waitForFunction((url) => {
+      const next = document.querySelector('.artButton img')?.getAttribute('src');
+      return !!next && next !== url;
+    }, prev);
+  }
   const dl = page.waitForEvent('download');
   await title('下载原图');
   assert(!(await (await dl).failure()));
@@ -71,57 +90,46 @@ try {
   await field('数量').selectOption('1');
   await field('生图模型').selectOption({ index: 0 });
   await field('生图模型').selectOption(alias);
-  assert.equal(await page.locator('.entry img').count(), 1);
+  assert.equal(await page.locator('.refTiles img').count(), 1);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('.generate:enabled').waitFor();
-  await click('生成');
+  await generate();
+  await title('任务记录');
   await page
-    .locator('.film button[title*="第二次 ' + suffix + '"]')
-    .locator('img')
-    .waitFor();
-  await page.locator('.film button').nth(1).click();
-  await page.locator('.switch').waitFor();
+    .locator('dialog .record')
+    .filter({ hasText: '山雾 ' + suffix })
+    .click();
+  await button('查看第 2 张生成结果').waitFor();
+  assert.equal(await result.getAttribute('src'), first);
   await shot('compact');
   await page.reload();
-  await page.locator('.switch').waitFor();
+  await button('查看第 2 张生成结果').waitFor();
   assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await shot('phone');
   await title('任务记录');
   await page.locator('dialog select').selectOption('needs_review');
   await page.locator('dialog .record').first().waitFor();
   await title('关闭');
   await navigate(page, '图像', '历史');
   await page.getByRole('heading', { name: '图像历史' }).waitFor();
-  await shot('gallery-phone');
+  await shot('gallery');
   await navigate(page, '图像', '工作台');
   await title('任务记录');
   assert.equal(await page.locator('dialog select').inputValue(), 'needs_review');
   await title('关闭');
   assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
-  await page.locator('.mobile').click();
-  await shot('drawer');
-  await click('完成');
   await page
     .locator('input[type=file]')
     .first()
     .setInputFiles({
-      name: 'mobile.png',
+      name: 'second.png',
       mimeType: 'image/png',
       buffer: Buffer.from(await (await fetch('http://127.0.0.1:19090/image')).arrayBuffer()),
     });
   await title('参考图 2');
   await click('前移');
   await title('关闭');
-  await field('提示词').fill('手机 ' + suffix);
-  await click('生成');
-  await page
-    .locator('.film button[title*="手机 ' + suffix + '"]')
-    .locator('img')
-    .waitFor();
-  const mobile = page.waitForEvent('download');
-  await title('下载原图');
-  assert(!(await (await mobile).failure()));
+  await field('提示词').fill('双参考图 ' + suffix);
+  await generate();
   await navigate(page, '图像', '历史');
   await page.getByPlaceholder('搜索提示词').fill('第二次 ' + suffix);
   await page.locator('.cards button').first().click();
@@ -130,13 +138,27 @@ try {
   await title('作品详情');
   await click('删除作品');
   await page.locator('dialog').waitFor({ state: 'hidden' });
+  await title('任务记录');
+  await page.locator('dialog select').selectOption('needs_review');
+  await page.locator('dialog .record').first().click();
+  await page.locator('.previewFrame').getByText(/请先核对供应商记录和账单/).waitFor();
+  assert.equal(await button('重试').count(), 0);
+  await title('任务记录');
+  await page.locator('dialog select').selectOption('failed');
+  await page.locator('dialog .record').filter({ hasText: 'reject' }).first().click();
+  const retried = page.waitForResponse('**/studio/images/generations');
+  await click('重试');
+  const retry = await retried;
+  assert.equal(retry.status(), 202);
+  assert.equal(retry.request().postDataJSON().prompt, 'reject');
+  assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
   await navigate(page, '文本', '设置');
   await click('新增文本模型');
-  await shot('mobile-form');
+  await shot('text-form');
   await title('关闭');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS Chrome desktop, compact, mobile, configuration, assistant, generation, gallery and delete',
+    'PASS Chrome desktop, compact, configuration, prompt optimization and undo, assistant, generation, gallery, delete, explicit retry and no retry for uncertain jobs',
   );
 } catch (e) {
   console.error(errors, await page.locator('dialog strong').allInnerTexts());

@@ -91,6 +91,10 @@ try {
   await label('并发上限').fill('3');
   await click('HTTP 模板');
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
+  await label('请求地址').fill('https://new.invalid/other');
+  await page.getByText(/原密钥发送到 https:\/\/new.invalid/).waitFor();
+  await label('请求地址').fill('http://mock:9090/v1/images/generations');
+  assert.equal(await page.getByText(/原密钥发送到/).count(), 0);
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
   await card.getByText(imageName + ' 新', { exact: true }).waitFor();
@@ -160,6 +164,11 @@ try {
     await label('协议预设').selectOption(p);
     await label('配置名称').fill(name);
     await label('请求地址').fill('http://mock:9090' + route);
+    if (p === 'Qwen TTS') {
+      await label('上游模型 ID').fill('qwen-audio-3.1-tts-plus');
+      await page.getByText(/3.1 Plus 请在百炼业务空间域名后填写/).waitFor();
+      assert.match(await page.locator('dialog p.full').innerText(), /SpeechSynthesizer.*longanlingxin_v3.1/);
+    }
     await label('上游模型 ID').fill('sample');
     const secret = randomUUID();
     await label('API Key').fill(secret);
@@ -178,6 +187,9 @@ try {
   await textCard.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('API Key').inputValue(), '');
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090' + models[0][3]);
+  await label('请求地址').fill('https://example.invalid/other');
+  await page.getByText(/原密钥发送到 https:\/\/example.invalid/).waitFor();
+  await label('请求地址').fill('http://mock:9090' + models[0][3]);
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
   assert.equal(await page.getByText('项目接入').count(), 0);
@@ -194,11 +206,13 @@ try {
   await label('文本模型').selectOption('text-' + uid);
   await label('文本消息').fill('描写清晨的山峦');
   await click('发送');
-  await btn('转语音').waitFor();
+  await page.locator('.turnTools').getByRole('button', { name: '复制' }).waitFor();
+  assert.deepEqual(await page.locator('.turnTools button').allTextContents(), ['复制']);
   await shot('text');
-  await click('转语音');
+  await navigate(page, '语音合成', '工作台');
   await label('语音合成模型').selectOption('tts-' + uid);
-  assert((await label('朗读文本').inputValue()).includes('清晨'));
+  assert.equal(await label('朗读文本').inputValue(), '');
+  await label('朗读文本').fill('清晨的山峦');
   await click('合成语音');
   await page.locator('audio').waitFor();
   await page.waitForFunction(() => document.querySelector('audio')?.duration === 1);
@@ -273,11 +287,13 @@ try {
   await btn('连接会话').waitFor();
   await navigate(page, '语音合成', '工作台');
   await shot('mobile-speech');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('navigation', { name: '主导航' }).waitFor();
   await navigate(page, '图像', '工作台');
-  await shot('mobile-image');
+  await shot('workbench-image');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS standalone model setup, key retention, copy, toggles, model previews, category navigation, text to speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',
+    'PASS standalone model setup, key retention, copy, toggles, model previews, category navigation, independent text and speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',
   );
 } catch (e) {
   console.log(errors, await page.locator('strong').allTextContents());

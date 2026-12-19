@@ -65,7 +65,7 @@ export function ModelFields({
             form.anonymous
               ? '留空保持免认证，启用认证请填密钥'
               : hasKey
-                ? '留空保留原密钥，换站点需重填'
+                ? '留空保留原密钥'
                 : '只填密钥，不加 Bearer'
           }
           onChange={(e) => update({ key: e.target.value })}
@@ -80,6 +80,12 @@ export function ModelFields({
             onChange={(e) => update({ voices: e.target.value })}
           />
         </label>
+      )}
+      {draft.protocol === 'Qwen TTS' && draft.upstream.trim() === 'qwen-audio-3.1-tts-plus' && (
+        <p className="full">
+          3.1 Plus 请在百炼业务空间域名后填写 <code>/api/v1/services/audio/tts/SpeechSynthesizer</code>，
+          使用该模型的音色，例如龙安灵心 <code>longanlingxin_v3.1</code>。
+        </p>
       )}
       {(kind === 'text' || kind === 'realtime') && (
         <label className="full">

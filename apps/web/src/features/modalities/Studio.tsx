@@ -5,10 +5,8 @@ import {
   Copy,
   Download,
   Feather,
-  ImagePlus,
   Plus,
   SlidersHorizontal,
-  Speech,
   Volume2,
 } from 'lucide-react';
 import { api } from '../../api/studio';
@@ -23,10 +21,7 @@ type Props = {
   active: boolean;
   preferred: string;
   setup: () => void;
-  sendImage: (s: string) => void;
   notify: (s: string) => void;
-  speak: (s: string) => void;
-  seed?: { text: string };
 };
 export function Studio({
   catalog,
@@ -34,10 +29,7 @@ export function Studio({
   active,
   preferred,
   setup,
-  sendImage,
   notify,
-  speak,
-  seed,
 }: Props) {
   const entries = catalog.filter((m) => m.kind === mode);
   const [model, setModel] = useState(''),
@@ -57,9 +49,6 @@ export function Studio({
   const chosen = entry?.voices.includes(voice) ? voice : entry?.voices[0] || '';
   const list = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
-  useEffect(() => {
-    if (seed && mode === 'speech') setInput(seed.text);
-  }, [seed]);
   useEffect(() => {
     if (preferred) {
       if (preferred !== model) {
@@ -247,14 +236,6 @@ export function Studio({
                         <button onClick={() => copy(msg.content)}>
                           <Copy />
                           复制
-                        </button>
-                        <button onClick={() => sendImage(msg.content)}>
-                          <ImagePlus />
-                          转为提示词
-                        </button>
-                        <button onClick={() => speak(msg.content)}>
-                          <Speech />
-                          转语音
                         </button>
                       </div>
                     )}

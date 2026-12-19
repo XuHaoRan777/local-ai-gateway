@@ -179,12 +179,6 @@ pre,
 .prose {
   white-space: pre-wrap;
 }
-.tools > div:first-child button::after {
-  content: '详情';
-  font-size: 11px;
-  color: var(--muted);
-  padding-left: 2px;
-}
 .gallery {
   padding-inline: 5%;
 }

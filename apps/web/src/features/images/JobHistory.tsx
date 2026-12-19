@@ -1,13 +1,5 @@
 import React, { useState } from 'react';
-import {
-  History,
-  ChevronDown,
-  ChevronUp,
-  PanelBottomOpen,
-  PanelBottomClose,
-  CircleAlert,
-  LoaderCircle,
-} from 'lucide-react';
+import { History, CircleAlert, LoaderCircle } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { src } from '../../api/studio';
 import type { Workspace } from '../../hooks/useWorkspace';
@@ -32,41 +24,14 @@ export function JobHistory({
   controls: ImageEditorState['history'];
 }) {
   const [history, showHistory] = useState(false);
-  const { jobs, job, select, hasMore, loadMore } = workspace;
-  const { strip, setStrip, fold, setFold, status, setStatus } = controls;
+  const { jobs, select, hasMore, loadMore } = workspace;
+  const { status, setStatus } = controls;
   const more = hasMore ? <button onClick={loadMore}>加载更早记录</button> : null;
   return (
     <>
-      <div className="strip">
-        <button className="quiet" onClick={() => setStrip(!strip)}>
-          近期任务 {strip ? <ChevronDown /> : <ChevronUp />}
-        </button>
-        {strip && (
-          <div className="film">
-            {!jobs.length && <span>暂无任务</span>}
-            {jobs.map((j) => (
-              <button
-                key={j.jobId}
-                className={job === j ? 'selected' : ''}
-                title={statuses[j.status] + ' · ' + j.params.prompt}
-                onClick={() => select(j.jobId)}
-              >
-                <JobThumbnail job={j} />
-              </button>
-            ))}
-            {more}
-          </div>
-        )}
-        <i />
-        <button className="quiet" title="任务记录" onClick={() => showHistory(true)}>
-          <History />
-          <span>任务记录</span>
-        </button>
-        <button className="quiet" onClick={() => setFold(!fold)}>
-          {fold ? <PanelBottomOpen /> : <PanelBottomClose />}
-          {fold ? '展开' : '收起'}编辑器
-        </button>
-      </div>
+      <button title="任务记录" aria-label="任务记录" onClick={() => showHistory(true)}>
+        <History />
+      </button>
       {history && (
         <Modal title="任务记录" close={() => showHistory(false)} wide>
           <label>

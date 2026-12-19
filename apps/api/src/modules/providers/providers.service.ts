@@ -56,7 +56,6 @@ export async function writeConnection(
     ).rows[0];
   requireThat(!c.id || old, '模型配置已变更，请刷新', 409, 'CONFLICT');
   if (old?.secret && !clear && !key) {
-    requireThat(old.cfg.base === c.base, '变更站点或旧版基础路径需重新填写或清除密钥');
     requireThat(old.cfg.auth !== 'none' || c.auth === 'none', '免认证模型启用认证需重新填写密钥');
   }
   if (clear) requireThat(!key, '清除和替换密钥不能同时操作');

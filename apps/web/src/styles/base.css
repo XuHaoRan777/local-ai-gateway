@@ -107,26 +107,13 @@ h3 {
 .app > main {
   min-width: 0;
 }
-.tools {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  padding: 0 28px;
-}
 .row,
-.tools > div,
 .pageHead,
 article,
 .tabs,
-.actions,
-.strip,
-.assistant,
-.params,
 .refs,
 footer,
-header,
-.film,
-.switch {
+header {
   display: flex;
   align-items: center;
   gap: 8px;

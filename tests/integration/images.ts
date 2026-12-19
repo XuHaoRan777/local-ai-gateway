@@ -90,7 +90,9 @@ assert.equal((await call('connect', { alias: def.alias })).status, 405);
 const removed = await call('connections/' + id, undefined, undefined, undefined, 400, 'DELETE');
 assert.equal(removed.message, '未知类型');
 await call('connections', cfg, undefined, undefined, 404);
-await update(def.alias, { base: cfg.base + '/replaced' }, 400);
+await update(def.alias, { base: cfg.base + '/replaced' });
+assert.equal((await saved(def.alias)).connection.base, cfg.base + '/replaced');
+await update(def.alias, { base: cfg.base });
 await update(def.alias, { clear: true }, 400);
 await update(def.alias, { clear: true, key: randomUUID() }, 400);
 await call(
@@ -225,7 +227,9 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   await call(url, stale, undefined, undefined, 200, 'PUT');
   await call(url, changed, undefined, undefined, 409, 'PUT');
   await call(url, { ...original, previous: await saved(draft.alias) }, undefined, undefined, 200, 'PUT');
-  await update(draft.alias, { base: cfg.base + '/different' }, 400);
+  await update(draft.alias, { base: cfg.base + '/different' });
+  assert.equal((await saved(draft.alias)).connection.base, cfg.base + '/different');
+  await update(draft.alias, { base: original.connection.base });
   const after = await call('settings');
   assert.equal(after.models.length, settings.models.length + 1);
   assert(!JSON.stringify(after).includes(newKey));
@@ -296,10 +300,10 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
 
   // Only the previous snapshot uses a synthetic host. No request is made to it.
   sql(`update connections set cfg=jsonb_set(cfg,'{base}','"https://old.invalid"') where id='${id}'`);
+  await update(alias, { base: cfg.base });
   const outside = await saved(alias);
-  const blocked = await update(alias, { base: cfg.base }, 400);
-  assert.match(blocked.message, /站点/);
-  assert.deepEqual(await saved(alias), outside);
+  assert.equal(outside.connection.auth, 'none');
+  assert.equal(outside.connection.base, cfg.base);
   const replacement = randomUUID();
   const next = editImage(outside.connection, outside.model);
   next.headers = [{ label: 'Authorization', value: 'Bearer {{apiKey}}' }];
@@ -316,10 +320,15 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   const active = await saved(alias);
   assert.equal(active.connection.auth, 'bearer');
   assert(!JSON.stringify(active).includes(replacement));
+  sql(
+    `update connections set cfg=jsonb_set(cfg,'{base}','"https://old.invalid/prefix"') where id='${id}'`,
+  );
+  await update(alias, { base: cfg.base, key: '' });
+  assert.equal((await saved(alias)).connection.base, cfg.base);
   await poll((await gen('renewed', { model: alias })).jobId);
   await call('models/' + alias, undefined, undefined, undefined, 200, 'DELETE');
   console.log(
-    'PASS no orphan credentials on conflict, anonymous edit sends no stored key, site change requires explicit replacement',
+    'PASS no orphan credentials on conflict, anonymous edit sends no stored key, active credentials survive site and path changes',
   );
 }
 // The API already used this key. The workspace must get its own independent task.

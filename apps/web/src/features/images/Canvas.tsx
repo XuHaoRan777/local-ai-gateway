@@ -8,7 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ImagePlus,
-  ArrowRight,
+  Expand,
   LoaderCircle,
   TriangleAlert,
   Info,
@@ -18,59 +18,27 @@ import {
 import { Modal } from '../../components/Modal';
 import { src } from '../../api/studio';
 import { pending, statuses } from './status';
-import type { Job } from '@gateway/contracts';
-export function Empty({ configured, setup }: { configured: boolean; setup: () => void }) {
-  return (
-    <div className="empty">
-      <svg
-        viewBox="0 0 150 110"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        aria-hidden
-      >
-        <path d="M12 29V14h15m96 0h15v15m0 52v15h-15m-96 0H12V81" stroke="#a6a5a0" />
-        <g transform="rotate(-10 69 54)">
-          <rect x="36" y="24" width="71" height="56" rx="4" fill="#e0dfda" stroke="#989792" />
-        </g>
-        <g transform="rotate(7 80 55)">
-          <rect x="44" y="25" width="73" height="59" rx="4" fill="#fff" stroke="#565651" />
-          <circle cx="96" cy="43" r="7" stroke="none" fill="var(--ink)" />
-          <path d="M51 69l19-22 22 23M84 61l10-8 16 16" stroke="#555550" strokeWidth="2.4" />
-          <path d="M52 76h57" stroke="#c4c2bd" />
-        </g>
-      </svg>
-      <h2>{configured ? '从一句描述开始' : '添加第一个生图模型'}</h2>
-      <p>
-        {configured
-          ? '在下方写提示词，也可以拖入参考图'
-          : '在「设置 → 图像」新增模型，填写完整地址或粘贴旧配置'}
-      </p>
-      {!configured && (
-        <button className="ink" onClick={setup}>
-          前往设置 <ArrowRight />
-        </button>
-      )}
-    </div>
-  );
+import type { Workspace } from '../../hooks/useWorkspace';
+import type { ImageEditorState } from './useImageEditor';
+import { JobHistory } from './JobHistory';
+
+function previewRatio(label = '') {
+  const match = label.match(/(\d+)\s*[:：x×/]\s*(\d+)/i);
+  if (!match) return 1;
+  const ratio = Number(match[1]) / Number(match[2]);
+  return ratio > 0 && Number.isFinite(ratio) ? ratio : 1;
 }
-type Props = {
-  job?: Job;
-  index: number;
-  choose: (i: number) => void;
-  configured: boolean;
-  setup: () => void;
-  reuse: (j: Job) => void;
-  add: (id: string) => void;
-  remove: (id: string) => void;
-  notify: (s: string) => void;
-};
-export function Canvas({ job: j, index, choose, configured, setup, reuse, add, remove, notify }: Props) {
+
+type Props = { workspace: Workspace; editor: ImageEditorState; notify: (msg: string) => void };
+export function Canvas({ workspace, editor, notify }: Props) {
+  const { job: j, choose } = workspace;
+  const { values, model, reuse, remove, busy, submit } = editor;
+  const { add } = editor.references;
+  const index = j?.results[workspace.index] ? workspace.index : 0;
+  const ratio = previewRatio(j ? j.params.aspectRatio : values.aspectRatio);
   const id = j?.results[index],
     img = useRef<HTMLImageElement>(null),
-    area = useRef<HTMLDivElement>(null),
+    [viewing, setViewing] = useState(false),
     [zoom, setZoom] = useState(0),
     [xy, move] = useState([0, 0]),
     [info, setInfo] = useState(false);
@@ -93,68 +61,136 @@ export function Canvas({ job: j, index, choose, configured, setup, reuse, add, r
   }
   return (
     <>
-      <div className="tools">
-        <div>
-          {j ? (
+      <div className="imagePanel resultPanel">
+        <div className="panelHeading">
+          <ImagePlus />
+          <h2>任务预览</h2>
+          <i />
+          {j && (
             <>
+              <button
+                title="复制提示词"
+                onClick={() =>
+                  navigator.clipboard.writeText(j.params.prompt).then(() => notify('已复制提示词'))
+                }
+              >
+                <Copy />
+              </button>
+              {id && (
+                <>
+                  <button title="用作参考图" onClick={() => add(id)}>
+                    <ImagePlus />
+                  </button>
+                  <a title="下载原图" href={src(id) + '?download=1'} download>
+                    <Download />
+                  </a>
+                </>
+              )}
               <button title="作品详情" onClick={() => setInfo(true)}>
                 <Info />
-                {j.name}
               </button>
-              <span className="jobStatus">
-                {statuses[j.status]} · {j.elapsed}s
-              </span>
             </>
-          ) : (
-            <span>创作画布</span>
           )}
+          <JobHistory workspace={workspace} controls={editor.history} />
         </div>
-        <div className="zoom">
-          <button disabled={!id} title="缩小" onClick={() => scale(0.8)}>
-            <Minus />
-          </button>
-          <button disabled={!id} title="原始大小" onClick={() => scale(1)}>
-            {zoom ? Math.round(zoom * 100) + '%' : '适应'}
-          </button>
-          <button disabled={!id} title="放大" onClick={() => scale(1.25)}>
-            <Plus />
-          </button>
-          <button disabled={!id} title="适应窗口" onClick={() => scale(0)}>
-            <Scan />
-          </button>
-        </div>
-        <div>
-          <button
-            title="复制提示词"
-            disabled={!j}
-            onClick={() =>
-              navigator.clipboard.writeText(j!.params.prompt).then(() => notify('已复制提示词'))
-            }
-          >
-            <Copy />
-          </button>
-          <button title="用作参考图" disabled={!id} onClick={() => add(id!)}>
-            <ImagePlus />
-            <span>用作参考</span>
-          </button>
-          {id ? (
-            <a title="下载原图" href={src(id) + '?download=1'} download>
-              <Download />
-              <span>下载</span>
-            </a>
-          ) : (
-            <button disabled>
-              <Download />
-              <span>下载</span>
-            </button>
+        <div className="previewBody">
+          <div className="previewArea">
+            <div
+              className="previewFrame"
+              style={{ aspectRatio: ratio, width: 'min(100%, ' + ratio * 100 + 'cqh)' }}
+            >
+              {id ? (
+                <button
+                  className="artButton"
+                  aria-label="放大查看生成结果"
+                  onClick={() => setViewing(true)}
+                >
+                  <img alt="生成结果" src={src(id)} />
+                  <Expand />
+                </button>
+              ) : j && pending(j.status) ? (
+                <div className="canvasMessage" role="status">
+                  <LoaderCircle className="spin" />
+                  <div>{statuses[j.status]}</div>
+                  <p>
+                    {[
+                      j.name,
+                      j.params.aspectRatio,
+                      j.params.resolution,
+                      (j.params.count || 1) + ' 张',
+                      '已等待 ' + j.elapsed + ' 秒',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+              ) : (
+                <div className="canvasMessage" role="status">
+                  {j ? <TriangleAlert className="failure" /> : <ImagePlus />}
+                  <div>{j ? statuses[j.status] : '画布待命'}</div>
+                  <p>{j ? j.error : '创建任务后显示结果。'}</p>
+                  {j?.status === 'needs_review' && <p>请先核对供应商记录和账单，避免重复扣费。</p>}
+                  {j?.status === 'failed' && (
+                    <button className="optimize" disabled={busy} onClick={() => submit(j)}>
+                      <RotateCcw />
+                      重试
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          {id && j?.error && <strong>{j.error}</strong>}
+          {j && j.results.length > 1 && (
+            <div className="resultTiles">
+              {j.results.map((asset, n) => (
+                <button
+                  key={asset}
+                  aria-label={'查看第 ' + (n + 1) + ' 张生成结果'}
+                  aria-pressed={index === n}
+                  onClick={() => choose(n)}
+                >
+                  <img alt="" src={src(asset, true)} />
+                </button>
+              ))}
+            </div>
           )}
+          <div className="previewFooter">
+            <span>
+              {j
+                ? new Date(j.created).toLocaleString('zh-CN', {
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : '未创建'}
+            </span>
+            <i />
+            {j && j.results.length > 1 && (
+              <span>
+                {index + 1}/{j.results.length}
+              </span>
+            )}
+            {j && (
+              <span className="jobStatus" data-status={j.status}>
+                {statuses[j.status]}
+              </span>
+            )}
+            <span>{j?.name || model?.name || '未选择模型'}</span>
+          </div>
         </div>
       </div>
-      <div className="viewport" ref={area}>
-        {!j ? (
-          <Empty configured={configured} setup={setup} />
-        ) : id ? (
-          <>
+      {viewing && id && j && (
+        <Modal
+          title="查看原图"
+          wide
+          close={() => {
+            setViewing(false);
+            scale(0);
+          }}
+        >
+          <div className="fullArt">
             <img
               alt="生成结果"
               key={id}
@@ -186,8 +222,10 @@ export function Canvas({ job: j, index, choose, configured, setup, reuse, add, r
                   move([e.clientX - drag.current[0], e.clientY - drag.current[1]]);
               }}
             />
+          </div>
+          <footer>
             {j.results.length > 1 && (
-              <div className="switch">
+              <>
                 <button title="上一张" onClick={() => step(-1)}>
                   <ChevronLeft />
                 </button>
@@ -195,21 +233,26 @@ export function Canvas({ job: j, index, choose, configured, setup, reuse, add, r
                 <button title="下一张" onClick={() => step(1)}>
                   <ChevronRight />
                 </button>
-              </div>
+              </>
             )}
-            {j.error && <p className="warn">{j.error}</p>}
-          </>
-        ) : (
-          <div className="empty">
-            {pending(j.status) ? <LoaderCircle className="spin" /> : <TriangleAlert />}
-            <h2>
-              {statuses[j.status]} · {j.elapsed}s
-            </h2>
-            <p>{j.error || '可以继续编辑和提交下一份提示词'}</p>
-            {!pending(j.status) && <button onClick={() => reuse(j)}>复用参数</button>}
-          </div>
-        )}
-      </div>
+            <i />
+            <div className="zoom">
+              <button title="缩小" onClick={() => scale(0.8)}>
+                <Minus />
+              </button>
+              <button title="原始大小" onClick={() => scale(1)}>
+                {zoom ? Math.round(zoom * 100) + '%' : '适应'}
+              </button>
+              <button title="放大" onClick={() => scale(1.25)}>
+                <Plus />
+              </button>
+              <button title="适应窗口" onClick={() => scale(0)}>
+                <Scan />
+              </button>
+            </div>
+          </footer>
+        </Modal>
+      )}
       {info && j && (
         <Modal title="作品详情" close={() => setInfo(false)}>
           <p>
@@ -239,6 +282,7 @@ export function Canvas({ job: j, index, choose, configured, setup, reuse, add, r
           )}
           <footer>
             <button
+              disabled={editor.prompt.optimizing}
               onClick={() => {
                 reuse(j);
                 setInfo(false);

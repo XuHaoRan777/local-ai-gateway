@@ -6,7 +6,6 @@ import type { Workspace } from '../../hooks/useWorkspace';
 import { Canvas } from './Canvas';
 import { Helper } from './Helper';
 import { ImageEditor } from './ImageEditor';
-import { JobHistory } from './JobHistory';
 import type { ImageEditorState } from './useImageEditor';
 
 type Props = {
@@ -19,10 +18,9 @@ type Props = {
 export function ImageWorkspace({ active, workspace, editor, notify, setup }: Props) {
   const [over, setOver] = useState(false);
   if (!active) return null;
-  const { job, index, choose } = workspace;
-  const { models, draft, patch, remove, reuse } = editor;
+  const { draft, patch } = editor;
   const { helpers, helper, setHelper, applySuggestion } = editor.prompt;
-  const { refs, upload, add, file, replace, browse, reorder, preview, setPreview } = editor.references;
+  const { refs, upload, file, replace, browse, reorder, preview, setPreview } = editor.references;
   return (
     <main
       className={'workspace' + (over ? ' over' : '')}
@@ -39,22 +37,13 @@ export function ImageWorkspace({ active, workspace, editor, notify, setup }: Pro
         void upload(Array.from(e.dataTransfer.files));
       }}
     >
+      <ImageEditor editor={editor} notify={notify} setup={setup} />
       <Canvas
-        key={job?.jobId || 'empty'}
-        job={job}
-        index={index}
-        choose={choose}
-        configured={!!models.length}
-        setup={setup}
-        reuse={reuse}
-        remove={remove}
+        key={workspace.job?.jobId || 'empty'}
+        workspace={workspace}
+        editor={editor}
         notify={notify}
-        add={add}
       />
-      <div className="dock">
-        <JobHistory workspace={workspace} controls={editor.history} />
-        <ImageEditor editor={editor} notify={notify} setup={setup} />
-      </div>
       <input
         hidden
         type="file"

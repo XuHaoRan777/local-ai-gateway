@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Eye } from 'lucide-react';
 import { labels } from '@gateway/contracts/catalog';
+import { KeyDestination } from './KeyDestination';
 import { Modal } from '../../components/Modal';
 import { useSettingsForm, type ModelProps } from './useSettingsForm';
 import { ModelFields } from './ModelFields';
@@ -21,6 +22,9 @@ export function ModelDialog(props: ModelProps) {
           </>
         )}
         <footer>
+          {editing && props.row?.endpoint.mask && !form.draft.key.trim() && !form.draft.clear && (
+            <KeyDestination previous={props.row.endpoint} url={form.draft.url} />
+          )}
           {message && <strong role="status">{message}</strong>}
           <button disabled={busy} onClick={() => submit(true)}>
             <Eye />
