@@ -101,14 +101,19 @@ await check('/v1/models', 200, undefined, {
   'Sec-Fetch-Site': 'same-origin',
 });
 await check('/v1/usage', 200);
-for (const path of [
-  'chat/completions',
-  'assets',
-  'images/generations',
-  'audio/speech',
-  'realtime/sessions',
-])
-  await check('/v1/' + path, 400, 'INVALID', {}, 'POST', {});
+await check('/v1/assets', 400, 'INVALID', {}, 'POST', {});
+for (const [path, body] of [
+  ['images/generations', { prompt: 'test' }],
+  ['chat/completions', { messages: [{ role: 'user', content: 'test' }] }],
+  ['audio/speech', { input: 'test' }],
+  ['realtime/sessions', {}],
+] as const) {
+  await check('/v1/' + path, 422, 'UNAVAILABLE', {}, 'POST', body);
+  await check('/v1/' + path, 400, 'INVALID', {}, 'POST', { ...body, model: 'override' });
+  await check('/studio/' + path, 400, 'INVALID', studio, 'POST', body);
+  await check('/studio/' + path, 422, 'UNAVAILABLE', studio, 'POST', { ...body, model: 'missing' });
+}
+assert.equal((await check('/v1/usage', 200)).calls, 0);
 for (const path of ['settings', 'billing', 'tokens', 'jobs', 'no-such-route'])
   await check('/v1/' + path, 404, 'NOT_FOUND');
 await check('/v1/jobs/bad', 400, 'INVALID');

@@ -3,11 +3,12 @@ import { recordCall, finishCall } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reserve, release } from '@api/common/concurrency.ts';
 import { setTimeout as wait } from 'node:timers/promises';
-import { input, isImage, type Model, type Connection } from '@gateway/contracts';
+import { apiInputs, input, type Model, type Connection } from '@gateway/contracts';
 import { Fault, get, plan, normalize, requireThat, results, submit } from '@gateway/ai-core';
 import { hash, q, one, decrypt, transaction } from '@api/database/db.ts';
 import { send, download } from '@api/common/http.ts';
 import { save, photo } from './storage.ts';
+import { readModel } from '../models/models.service.ts';
 const projection =
   'id as "jobId",params,model->>\'name\' as name,status,results,error,usage,created,round(extract(epoch from (coalesce(ended,now())-created)))::int as elapsed';
 export async function getJob(id: string, owner: string) {
@@ -35,8 +36,10 @@ export function studioJobs(offset: unknown) {
 }
 
 export async function create(owner: string, raw: unknown, request: string, idem?: string) {
-  const v = input.parse(raw),
-    digest = hash(JSON.stringify(v));
+  const v =
+    owner === 'studio' ? input.parse(raw) : { ...apiInputs.image.parse(raw), model: undefined };
+  // 先按原请求恢复任务。默认配置变化不能让重试变成另一笔生图。
+  const digest = hash(JSON.stringify(v));
   if (idem !== undefined) requireThat(/^[!-~]{1,128}$/.test(idem), '幂等键格式错误');
   const existing = async () => {
     const row = await one('select id,hash from jobs where owner=$1 and idem=$2', [owner, idem]);
@@ -46,19 +49,8 @@ export async function create(owner: string, raw: unknown, request: string, idem?
   const prev = idem && (await existing());
   if (prev) return { jobId: prev };
   const jobId = await transaction(async (db) => {
-    const config = (
-      await db.query(
-        'select m.cfg model,c.cfg conn from models m join connections c on m.cid=c.id where m.alias=$1 for share',
-        [v.model],
-      )
-    ).rows[0];
-    requireThat(
-      config?.model.enabled && config.conn.enabled && isImage(config.model),
-      '模型未启用',
-      422,
-      'UNAVAILABLE',
-    );
-    const params = normalize(config.model, v);
+    const { m, c } = await readModel(v.model, 'image', db);
+    const params = normalize(m, { ...v, model: m.alias });
     const refs = v.referenceAssetIds;
     const assets = (
       await db.query('select id,bytes from assets where id=any($1) and owner=$2 for share', [
@@ -74,11 +66,11 @@ export async function create(owner: string, raw: unknown, request: string, idem?
     const job = (
       await db.query(
         'insert into jobs(owner,idem,hash,params,model,conn,refs) values($1,$2,$3,$4,$5,$6,$7) on conflict(owner,idem) do nothing returning id',
-        [owner, idem, digest, params, config.model, config.conn, refs],
+        [owner, idem, digest, params, m, c, refs],
       )
     ).rows[0]?.id;
     if (job) {
-      await recordCall(db, { owner, request, job, c: config.conn, m: config.model, source: 'image' });
+      await recordCall(db, { owner, request, job, c, m, source: 'image' });
     }
     return job;
   });

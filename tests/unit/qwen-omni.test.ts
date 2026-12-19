@@ -7,6 +7,7 @@ import {
   model,
   preset,
   sessionInput,
+  apiInputs,
   speechInput,
 } from '../../packages/contracts/index.ts';
 import { describe, voiceList } from '../../packages/contracts/catalog.ts';
@@ -88,7 +89,7 @@ test('Omni model lists, preview, ticket input and session setup agree for every 
     assert(studio.voiceLabels?.every((label) => /\p{Script=Han}/u.test(label)));
     for (const voice of row.voices) {
       const input = sessionInput.parse({ model: 'live', voice });
-      assert(matches(schema, input));
+      assert(matches(schema, apiInputs.realtime.parse({ voice: input.voice })));
       assert.deepEqual(omni(id, [voice]).voices, [voice]);
       const plan = livePlan(conn, m, '', input.voice);
       assert.equal(plan.url, base + omniRoute + '?model=' + id);

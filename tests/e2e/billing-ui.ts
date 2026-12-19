@@ -33,6 +33,7 @@ await post('models', {
   connection,
   model: {
     ...enabled,
+    primary: true,
     alias,
     upstream: 'fixture',
     name: '编辑助手',
@@ -51,7 +52,7 @@ const click = (name: string) => page.getByRole('button', { name, exact: true }).
 const label = (name: string) => page.getByLabel(name, { exact: true }).first();
 const shot = (name: string) => page.screenshot({ path: '.local/reports/billing-' + name + '.png' });
 for (const content of ['synthetic', 'no-usage']) {
-  await post('chat/completions', { model: alias, messages: [{ role: 'user', content }] }, 'v1');
+  await post('chat/completions', { messages: [{ role: 'user', content }] }, 'v1');
 }
 try {
   await page.goto(base);
@@ -100,7 +101,7 @@ try {
   assert.equal(await label('筛选模型').inputValue(), alias);
   await click('重置');
   await navigate(page, '文本', '设置');
-  await page.locator('article').filter({ hasText: alias }).first().waitFor();
+  await page.getByRole('row').filter({ hasText: alias }).first().waitFor();
   assert.equal(await page.getByRole('button', { name: '价格', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: /预算|项目接入|签发令牌/ }).count(), 0);
   assert.deepEqual(errors, []);

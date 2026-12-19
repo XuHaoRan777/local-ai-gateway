@@ -1,12 +1,9 @@
 param(
- [Parameter(Mandatory=$true)][string]$Model,
  [Parameter(Mandatory=$true)][string]$Prompt,
  [string]$Image,
  [string]$Base = 'http://127.0.0.1:8787'
 )
 $ErrorActionPreference = 'Stop'
-$models = (Invoke-RestMethod "$Base/v1/models").models
-if ($models.alias -notcontains $Model) { throw 'Unknown model' }
 $ids = @()
 if ($Image) {
   $resolved = (Resolve-Path -LiteralPath $Image).Path
@@ -24,7 +21,7 @@ if ($Image) {
   }
   $ids += ($raw | ConvertFrom-Json).assetId
 }
-$payload = @{model=$Model;prompt=$Prompt;referenceAssetIds=$ids} | ConvertTo-Json -Compress
+$payload = @{prompt=$Prompt;referenceAssetIds=$ids} | ConvertTo-Json -Compress
 $headers = @{'Idempotency-Key' = [guid]::NewGuid().ToString()}
 $id = (Invoke-RestMethod "$Base/v1/images/generations" -Method Post -Headers $headers -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($payload))).jobId
 Write-Output $id

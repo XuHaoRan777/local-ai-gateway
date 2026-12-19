@@ -172,9 +172,8 @@ const content = z
   .string()
   .max(48000)
   .refine((s) => !!s.trim());
-export const chatInput = z
+const chatBody = z
   .strictObject({
-    model: alias,
     messages: z
       .array(z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content }))
       .min(1)
@@ -189,6 +188,7 @@ export const chatInput = z
       x.messages.every((m, i) => m.role !== 'system' || i === 0) &&
       x.messages.reduce((n, m) => n + m.content.length, 0) <= 96000,
   );
+export const chatInput = chatBody.safeExtend({ model: alias });
 export type ChatInput = z.infer<typeof chatInput>;
 export const speechInput = z.strictObject({
   model: alias,
@@ -201,3 +201,11 @@ export const speechInput = z.strictObject({
 });
 export type SpeechInput = z.infer<typeof speechInput>;
 export const sessionInput = z.strictObject({ model: alias, voice: realtimeVoice.optional() });
+
+// /v1 只接受业务参数。工作台和调用核心仍使用带别名的完整输入。
+export const apiInputs = {
+  image: input.omit({ model: true }),
+  text: chatBody,
+  speech: speechInput.omit({ model: true }),
+  realtime: sessionInput.omit({ model: true }),
+};

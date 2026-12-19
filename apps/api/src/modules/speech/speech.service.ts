@@ -1,4 +1,4 @@
-import { speechInput } from '@gateway/contracts';
+import { apiInputs, speechInput } from '@gateway/contracts';
 import { Fault, requireThat, audioSource, readTokenUsage, speechPlan } from '@gateway/ai-core';
 import { send, downloadAudio, synthesizeBinary } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
@@ -35,9 +35,10 @@ function audioMime(bytes: Buffer) {
   throw new Fault('厂商未返回有效的 MP3 或 WAV 音频', 502, 'FORMAT');
 }
 export async function speech(owner: string, request: string, raw: unknown) {
-  const v = speechInput.parse(raw);
+  const v =
+    owner === 'studio' ? speechInput.parse(raw) : { ...apiInputs.speech.parse(raw), model: undefined };
   const { c, m, key } = await resolveModel(v.model, 'speech');
-  const req = speechPlan(c, m, key, v);
+  const req = speechPlan(c, m, key, { ...v, model: m.alias });
   const stop = acquire(c);
   try {
     return await metered(

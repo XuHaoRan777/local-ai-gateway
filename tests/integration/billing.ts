@@ -70,7 +70,7 @@ const add = async (protocol: Protocol, alias: string) => {
     alias: alias + '-' + suffix,
     upstream: 'fixture',
     enabled: true,
-    primary: false,
+    primary: true,
     protocol,
     template: preset(protocol),
     vision: false,
@@ -85,9 +85,9 @@ const chat = (await add('Chat Completions', 'dialogue')).alias;
 const voice = (await add('OpenAI Speech', 'narrator')).alias;
 const live = (await add('OpenAI Realtime', 'radio')).alias;
 const gen = (prompt: string, idem?: string) =>
-  call('images/generations', { model: image, prompt }, 'v1', idem);
+  call('images/generations', { prompt }, 'v1', idem);
 const text = (content = privateText) =>
-  call('chat/completions', { model: chat, messages: [{ role: 'user', content }] }, 'v1');
+  call('chat/completions', { messages: [{ role: 'user', content }] }, 'v1');
 async function untilDone() {
   for (let i = 0; i < 80; i++) {
     const t = await usage();
@@ -156,13 +156,13 @@ assert.equal(afterText.tokens, '139');
 assert.equal(afterText.inputTokens, '114');
 assert.equal(afterText.outputTokens, '26');
 assert.equal(afterText.reported, 4);
-await ok('audio/speech', { model: voice, input: '春🌱' }, 'v1');
+await ok('audio/speech', { input: '春🌱' }, 'v1');
 await ok('assist', { alias: chat, text: privateText, mode: '优化提示词' });
 const helper = (await report('&alias=' + chat)).logs[0];
 assert.equal(helper.source, 'assistant');
 assert.equal(helper.units.total, 120);
 const beforeTicket = await usage();
-const { ticket } = await ok('realtime/sessions', { model: live }, 'v1');
+const { ticket } = await ok('realtime/sessions', {}, 'v1');
 assert.deepEqual(await usage(), beforeTicket);
 const socket = new WebSocket('ws://127.0.0.1:18787/v1/realtime', ['gateway.v1', 'ticket.' + ticket]);
 const [msg] = await once(socket, 'message');

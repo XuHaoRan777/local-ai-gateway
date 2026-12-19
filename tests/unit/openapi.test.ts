@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common/constants';
 import { AccessGuard } from '../../apps/api/src/common/access.guard.ts';
 import { AppModule } from '../../apps/api/src/app.module.ts';
-import { input, chatInput, speechInput, sessionInput } from '../../packages/contracts/index.ts';
+import { apiInputs, input, chatInput, speechInput, sessionInput } from '../../packages/contracts/index.ts';
 import { api, matches, responseFor } from './public-contract.ts';
 
 test('without local deployment both the API and workspace fail closed', () => {
@@ -79,6 +79,7 @@ test('OpenAPI request examples and boundary values agree with the project valida
   const samples = [
     [
       'images/generations',
+      apiInputs.image,
       input,
       { prompt: 'x'.repeat(16000), count: 8 },
       [
@@ -93,6 +94,7 @@ test('OpenAPI request examples and boundary values agree with the project valida
     ],
     [
       'chat/completions',
+      apiInputs.text,
       chatInput,
       { max_tokens: 16384, temperature: 0, stream: false },
       [
@@ -106,18 +108,20 @@ test('OpenAPI request examples and boundary values agree with the project valida
     ],
     [
       'audio/speech',
+      apiInputs.speech,
       speechInput,
       { speed: 0.5, input: 'x'.repeat(4000), voice: 'Ono Anna' },
       [{ input: 'x'.repeat(4001) }, { speed: 2.1 }, { voice: 'bad voice' }],
     ],
     [
       'realtime/sessions',
+      apiInputs.realtime,
       sessionInput,
       { voice: 'Liora Mira' },
       [{ voice: 'x'.repeat(101) }, { voice: 'Eldric Sage' }, { voice: 'Liora  Mira' }],
     ],
   ] as const;
-  for (const [route, validator, valid, invalid] of samples) {
+  for (const [route, validator, studio, valid, invalid] of samples) {
     const op = api.paths['/v1/' + route].post;
     assert.equal(op.requestBody.required, true);
     const { schema, example } = op.requestBody.content[json];
@@ -125,6 +129,7 @@ test('OpenAPI request examples and boundary values agree with the project valida
       {},
       valid,
       ...invalid,
+      { model: 'allowed-only-in-studio' },
       { model: '' },
       { model: 'x'.repeat(81) },
       { unknown: true },
@@ -134,9 +139,10 @@ test('OpenAPI request examples and boundary values agree with the project valida
       assert.equal(matches(schema, data), ok, route + ' ' + Object.keys(changes));
       assert.equal(ok, changes === valid || !Object.keys(changes).length);
     }
-    const missing = { ...example };
-    delete missing.model;
-    assert(!matches(schema, missing));
+    assert(!('model' in example));
+    assert(!studio.safeParse(example).success);
+    assert(studio.safeParse({ ...example, model: 'studio-model' }).success);
+    if (route === 'realtime/sessions') assert(matches(schema, {}));
     assert(responseFor(op, 422));
     assert(!op.responses[402]);
     if (route !== 'images/generations') assert(responseFor(op, 429));

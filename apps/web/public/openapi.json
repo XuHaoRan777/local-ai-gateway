@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "2.0.0",
-    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。生成请求及领票需显式填写模型别名。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
+    "version": "3.0.0",
+    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。四类调用只使用该类别已启用的默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
     {
@@ -51,7 +51,7 @@
     },
     "/v1/models": {
       "get": {
-        "summary": "返回已启用的 catalog 和兼容旧版的图像模型 models",
+        "summary": "返回各类已启用的默认配置 catalog 和默认图像配置 models",
         "responses": {
           "200": {
             "description": "成功",
@@ -232,7 +232,6 @@
                 "$ref": "#/components/schemas/Input"
               },
               "example": {
-                "model": "illustrator",
                 "prompt": "山间的晨雾"
               }
             }
@@ -287,7 +286,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "按参考图是否为空推断 generate 或 edit，显式 operation 必须一致。参考图按序使用，最多 8 张，含重复引用合计不超过 24 MiB。比例、分辨率、张数及参考图数量还须符合 models 列出的能力。"
+        "description": "按参考图是否为空推断 generate 或 edit，显式 operation 必须一致。参考图按序使用，最多 8 张，含重复引用合计不超过 24 MiB。比例、分辨率、张数及参考图数量还须符合 models 列出的能力。 同一幂等键和原请求体始终恢复已受理的任务，切换默认配置不会重新生成。"
       }
     },
     "/v1/jobs/{jobId}": {
@@ -443,7 +442,6 @@
                 "$ref": "#/components/schemas/ChatInput"
               },
               "example": {
-                "model": "writer",
                 "messages": [
                   {
                     "role": "user",
@@ -525,7 +523,6 @@
                 "$ref": "#/components/schemas/SpeechInput"
               },
               "example": {
-                "model": "narrator",
                 "input": "早上好",
                 "voice": "alloy",
                 "speed": 1
@@ -592,7 +589,6 @@
                 "$ref": "#/components/schemas/LiveInput"
               },
               "example": {
-                "model": "radio",
                 "voice": "alloy"
               }
             }
@@ -817,11 +813,12 @@
   "components": {
     "schemas": {
       "Input": {
+        "$ref": "#/components/schemas/ImageFields",
+        "unevaluatedProperties": false
+      },
+      "ImageFields": {
         "type": "object",
         "properties": {
-          "model": {
-            "$ref": "#/components/schemas/Alias"
-          },
           "operation": {
             "enum": [
               "edit",
@@ -868,10 +865,8 @@
           }
         },
         "required": [
-          "model",
           "prompt"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Model": {
         "type": "object",
@@ -883,7 +878,7 @@
             "type": "string"
           },
           "primary": {
-            "type": "boolean"
+            "const": true
           },
           "aspectRatio": {
             "type": "array",
@@ -953,19 +948,20 @@
             "type": "string"
           },
           "params": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Input"
-              },
-              {
-                "type": "object",
-                "required": [
-                  "referenceAssetIds",
-                  "operation",
-                  "count"
-                ]
+            "$ref": "#/components/schemas/ImageFields",
+            "type": "object",
+            "properties": {
+              "model": {
+                "$ref": "#/components/schemas/Alias"
               }
-            ]
+            },
+            "required": [
+              "model",
+              "referenceAssetIds",
+              "operation",
+              "count"
+            ],
+            "unevaluatedProperties": false
           },
           "status": {
             "enum": [
@@ -1052,7 +1048,7 @@
             "type": "string"
           },
           "primary": {
-            "type": "boolean"
+            "const": true
           },
           "kind": {
             "enum": [
@@ -1095,9 +1091,6 @@
       "ChatInput": {
         "type": "object",
         "properties": {
-          "model": {
-            "$ref": "#/components/schemas/Alias"
-          },
           "messages": {
             "type": "array",
             "items": {
@@ -1142,7 +1135,6 @@
           }
         },
         "required": [
-          "model",
           "messages"
         ],
         "additionalProperties": false
@@ -1233,9 +1225,6 @@
       "SpeechInput": {
         "type": "object",
         "properties": {
-          "model": {
-            "$ref": "#/components/schemas/Alias"
-          },
           "input": {
             "type": "string",
             "maxLength": 4000,
@@ -1244,8 +1233,17 @@
           },
           "voice": {
             "anyOf": [
-              { "$ref": "#/components/schemas/Voice" },
-              { "type": "string", "enum": ["Eldric Sage", "Ono Anna", "Radio Gol"] }
+              {
+                "$ref": "#/components/schemas/Voice"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Eldric Sage",
+                  "Ono Anna",
+                  "Radio Gol"
+                ]
+              }
             ],
             "description": "按模型目录中的完整音色 ID 传入，省略使用首项"
           },
@@ -1257,7 +1255,6 @@
           }
         },
         "required": [
-          "model",
           "input"
         ],
         "additionalProperties": false
@@ -1265,20 +1262,26 @@
       "LiveInput": {
         "type": "object",
         "properties": {
-          "model": {
-            "$ref": "#/components/schemas/Alias"
-          },
           "voice": {
             "anyOf": [
-              { "$ref": "#/components/schemas/Voice" },
-              { "type": "string", "enum": ["Liora Mira", "Theo Calm", "Li Cassian", "Joseph Chen", "Ono Anna", "Radio Gol"] }
+              {
+                "$ref": "#/components/schemas/Voice"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Liora Mira",
+                  "Theo Calm",
+                  "Li Cassian",
+                  "Joseph Chen",
+                  "Ono Anna",
+                  "Radio Gol"
+                ]
+              }
             ],
             "description": "按实时模型目录中的完整音色 ID 传入，省略使用首项"
           }
         },
-        "required": [
-          "model"
-        ],
         "additionalProperties": false
       },
       "LiveSession": {
@@ -1433,7 +1436,7 @@
         }
       },
       "Error422": {
-        "description": "模型或连接不可用、用途不符 UNAVAILABLE，音色不匹配 VOICE 或语速不受支持 SPEED",
+        "description": "该类别没有可用的默认配置 UNAVAILABLE，音色不匹配 VOICE 或语速不受支持 SPEED",
         "content": {
           "application/json": {
             "schema": {
@@ -1441,7 +1444,7 @@
             },
             "example": {
               "code": "UNAVAILABLE",
-              "message": "未找到该用途的可用模型",
+              "message": "请在设置中为该用途启用一个默认模型",
               "requestId": "22222222-2222-4222-8222-222222222222",
               "retryable": false
             }

@@ -37,7 +37,6 @@ type Usage = {
   blocked: number;
 };
 type ImageInput = {
-  model?: string;
   prompt: string;
   originalPrompt?: string;
   operation?: 'generate' | 'edit';
@@ -72,7 +71,6 @@ type Job = {
   elapsed: number;
 };
 type ChatInput = {
-  model?: string;
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
   temperature?: number;
   max_tokens?: number;
@@ -94,7 +92,7 @@ type Reply = {
     total_tokens?: number;
   };
 };
-type Voice = { model?: string; voice?: string };
+type Voice = { voice?: string };
 type LiveEvent =
   | { type: 'ready'; inputRate: number; outputRate: number }
   | { type: 'transcript'; data: string }
@@ -105,7 +103,7 @@ type Live = Voice & {
   onAudio: (pcm: ArrayBuffer) => void;
 };
 
-type Context = { model?: string; idempotencyKey?: string; jobId?: string };
+type Context = { idempotencyKey?: string; jobId?: string };
 type Details = Context & {
   status?: number;
   requestId?: string;
@@ -123,7 +121,6 @@ export class GatewayError extends Error {
   declare status?: number;
   declare requestId?: string;
   declare retryable?: boolean;
-  declare model?: string;
   declare idempotencyKey?: string;
   declare jobId?: string;
 
@@ -209,10 +206,10 @@ function client({ baseURL = local, timeoutMs }: Options) {
     }
   }
 
-  function models(signal?: AbortSignal) {
+  function models() {
     return request(
       'models',
-      { signal },
+      {},
       json<Catalog>(
         (value) =>
           Array.isArray(value.models) &&
@@ -228,28 +225,12 @@ function client({ baseURL = local, timeoutMs }: Options) {
     );
   }
 
-  async function select(kind: Kind, model?: string, signal?: AbortSignal) {
-    if (model !== undefined) return model;
-    const { catalog } = await models(signal);
-    const candidates = catalog.filter((entry) => entry.kind === kind);
-    if (!candidates.length)
-      throw new GatewayError('NO_MODEL', kind + ' 无可用模型，请检查授权及模型和连接是否启用');
-    const defaults = candidates.filter((entry) => entry.primary);
-    if (defaults.length === 1) return defaults[0].alias;
-    if (candidates.length === 1) return candidates[0].alias;
-    throw new GatewayError(
-      'MODEL_REQUIRED',
-      kind + ' 请指定模型别名，可选 ' + candidates.map((entry) => entry.alias).join('、'),
-    );
-  }
-
   async function submit(input: ImageInput, options: Submission = {}, signal = deadline()) {
-    const model = await select('image', input.model, signal);
-    const context = { model, idempotencyKey: options.idempotencyKey ?? randomUUID() };
+    const context = { idempotencyKey: options.idempotencyKey ?? randomUUID() };
     const { jobId } = await request(
       'images/generations',
       {
-        body: { ...input, model },
+        body: input,
         context,
         signal,
       },
@@ -272,7 +253,7 @@ function client({ baseURL = local, timeoutMs }: Options) {
   }
 
   return {
-    models: () => models(),
+    models,
     usage: () =>
       request(
         'usage',
@@ -322,30 +303,24 @@ function client({ baseURL = local, timeoutMs }: Options) {
     },
     chat: {
       async send(input: ChatInput) {
-        const model = await select('text', input.model);
         const reply = await request(
           'chat/completions',
-          { body: { ...input, model }, context: { model } },
+          { body: input },
           json<Reply>((v) => typeof v.choices?.[0]?.message?.content === 'string'),
         );
         return { ...reply, text: reply.choices[0].message.content };
       },
     },
     speech: {
-      async create(input: Voice & { input: string; speed?: number }) {
-        const model = await select('speech', input.model);
-        return request('audio/speech', { body: { ...input, model }, context: { model } }, binary);
+      create(input: Voice & { input: string; speed?: number }) {
+        return request('audio/speech', { body: input }, binary);
       },
     },
     realtime: {
-      async connect({ model: alias, voice, onEvent, onAudio }: Live) {
-        const model = await select('realtime', alias);
+      async connect({ onEvent, onAudio, ...input }: Live) {
         const session = await request(
           'realtime/sessions',
-          {
-            body: { model, voice },
-            context: { model },
-          },
+          { body: input },
           json<{ ticket: string; path: string }>((v) => v.path === '/v1/realtime' && !!v.ticket),
         );
         let socket: WebSocket;
@@ -355,7 +330,7 @@ function client({ baseURL = local, timeoutMs }: Options) {
             'ticket.' + session.ticket,
           ]);
         } catch {
-          throw new GatewayError('NETWORK', '无法建立实时连接', { model });
+          throw new GatewayError('NETWORK', '无法建立实时连接');
         }
         socket.binaryType = 'arraybuffer';
         socket.onmessage = (e) =>
@@ -374,13 +349,11 @@ export function gateway(base = local) {
   return {
     models: ai.models,
     usage: ai.usage,
-    async text(model: string, prompt: string) {
-      return (await ai.chat.send({ model, messages: [{ role: 'user', content: prompt }] })).text;
+    async text(prompt: string) {
+      return (await ai.chat.send({ messages: [{ role: 'user', content: prompt }] })).text;
     },
-    speech: (model: string, input: string, voice?: string) =>
-      ai.speech.create({ model, input, voice }),
+    speech: (input: string, voice?: string) => ai.speech.create({ input, voice }),
     live(
-      model: string,
       onEvent: (
         event: {
           type: string;
@@ -395,7 +368,7 @@ export function gateway(base = local) {
       onAudio: Live['onAudio'],
       voice?: string,
     ) {
-      return ai.realtime.connect({ model, onEvent, onAudio, voice });
+      return ai.realtime.connect({ onEvent, onAudio, voice });
     },
   };
 }

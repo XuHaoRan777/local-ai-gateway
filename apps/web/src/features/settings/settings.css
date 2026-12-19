@@ -1,44 +1,94 @@
-.modelGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+.page.modelSettings {
+  padding-inline: max(24px, (100% - 1152px) / 2);
 }
-article.modelItem {
-  flex-direction: column;
-  align-items: stretch;
-  flex-wrap: nowrap;
-  gap: 12px;
-  padding: 12px 16px 10px;
+.modelSettings .modelNotice {
+  margin: -8px 0 18px;
+  color: #93401f;
+}
+.modelTable {
+  overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--paper);
 }
-.modelTitle small {
-  flex: none;
-  margin: 0;
-  background: #fbf0eb;
-  padding: 2px 7px;
-  border-radius: 5px;
+.modelTable table {
+  width: 100%;
+  min-width: 786px;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
 }
-.modelTitle h2,
-.modelInfo p {
+.modelTable :is(td, th) {
+  padding: 15px 10px;
+  font-weight: 400;
+}
+.modelTable thead th {
+  padding-block: 12px;
+  background: #fafaf8;
+  color: #555650;
+  font-size: 13px;
+  font-weight: 600;
+}
+.modelTable tr > :first-child {
+  padding-left: 20px;
+}
+.modelTable .modelState {
+  width: 108px;
+  padding-left: 16px;
+}
+.modelTable .modelDefault {
+  width: 116px;
+  padding-left: 17px;
+}
+.modelTable .imageActions {
+  width: 266px;
+  padding-left: 19px;
+}
+.modelTable .modelActions {
+  width: 202px;
+  padding-left: 19px;
+}
+.modelTable tbody :is(td, th) {
+  border-top: 1px solid var(--line);
+}
+.modelTable tbody tr:hover {
+  background: #fcfcfa;
+}
+.modelTable .isDefault th {
+  box-shadow: inset 3px 0 var(--ink);
+}
+.modelTable :is(h2, small, .modelProtocol) {
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.modelTitle h2 {
-  min-width: 0;
-  flex: 1;
-  font-size: 17px;
+.modelTable h2 {
+  font-size: 15px;
 }
-.modelInfo p {
-  font-size: 13px;
-}
-.enableModel {
-  flex: none;
-  padding: 4px 0 4px 6px;
-  font-size: 12px;
+.modelTable small {
+  margin-top: 4px;
+  font: 12px/1.5 Consolas, monospace;
   color: var(--muted);
+}
+.modelTable .modelEmpty {
+  height: 145px;
+  color: var(--muted);
+  text-align: center;
+}
+.enableModel,
+.defaultMark,
+.makeDefault {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 6px;
+  padding: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.enableModel[aria-checked='true'] {
+  color: #386848;
 }
 .enableModel b {
   width: 30px;
@@ -61,37 +111,26 @@ article.modelItem {
 .enableModel[aria-checked='true'] b::before {
   transform: translateX(12px);
 }
-.modelButtons {
-  gap: 2px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
+.defaultMark svg {
+  fill: currentColor;
+}
+.isDefault .defaultMark {
+  color: var(--ink);
+  font-weight: 600;
+}
+.modelTable .modelButtons {
+  gap: 4px;
 }
 .modelButtons button {
   padding: 7px;
-  min-width: 32px;
-  color: var(--muted);
+  min-width: 34px;
+  color: #51524e;
 }
 .modelButtons .tryModel {
-  color: var(--ink);
   font-size: 13px;
+  color: var(--ink);
 }
-@media (max-width: 960px) {
-  .modelGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 630px) {
-  .modelGrid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .modelSettings .pageHead {
-    gap: 5px;
-    margin-bottom: 16px;
-  }
-  .modelSettings .pageHead button {
-    padding-inline: 9px;
-    font-size: 13px;
-    gap: 4px;
-  }
+.modelButtons button[title='删除']:hover {
+  background: #fdf0ec;
+  color: #b5331b;
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Plus, Trash2, FlaskConical, Pencil, Radio } from 'lucide-react';
+import { Copy, Plus, Trash2, FlaskConical, Pencil, Radio, Star } from 'lucide-react';
 import { api } from '../../api/studio';
 import { isImage, type Model } from '@gateway/contracts';
 import { kindOf, labels, type Capability } from '@gateway/contracts/catalog';
@@ -51,15 +51,15 @@ export function Settings({
       notify(e.message);
     }
   }
-  async function toggle(row: SavedModel) {
+  async function update(row: SavedModel, action: 'toggle' | 'default') {
     const previous = snapshot(row);
-    const next = !enabled(row);
+    const next = action === 'toggle' ? !enabled(row) : enabled(row);
     working(true);
     try {
       await api(
         'models',
         {
-          model: { ...previous.model, enabled: next },
+          model: { ...previous.model, enabled: next, primary: action === 'default' || row.primary },
           connection: { ...previous.connection, enabled: next },
           previous,
         },
@@ -67,7 +67,7 @@ export function Settings({
       );
       await load();
       refresh();
-      notify(next ? '已启用模型' : '已停用模型');
+      notify(action === 'default' ? '已设为默认模型' : next ? '已启用模型' : '已停用模型');
     } catch (e: any) {
       notify(e.message);
     } finally {
@@ -116,7 +116,9 @@ export function Settings({
         正在加载模型…
       </main>
     );
-  const rows = models.filter((m) => kindOf(m) === kind);
+  const rows = models
+    .filter((m) => kindOf(m) === kind)
+    .sort((a, b) => Number(b.primary) - Number(a.primary));
   const helper = models
     .filter((m) => enabled(m) && kindOf(m) === 'text')
     .sort((a, b) => Number(b.primary) - Number(a.primary))[0];
@@ -130,63 +132,128 @@ export function Settings({
           新增{labels[kind]}模型
         </button>
       </div>
-      {rows.length === 0 && <div className="emptyRow">暂无{labels[kind]}模型</div>}
-      <div className="modelGrid">
-        {rows.map((m) => {
-          const image = isImage(m);
-          const url = modelUrl(m);
-          return (
-            <article key={m.alias} className="modelItem">
-              <div className="row modelTitle">
-                <h2 title={m.name}>{m.name}</h2>
-                {m.primary && <small>默认</small>}
-                <button
-                  className="enableModel"
-                  role="switch"
-                  aria-checked={enabled(m)}
-                  aria-label={'启用 ' + m.name}
-                  disabled={busy}
-                  onClick={() => toggle(m)}
-                >
-                  {enabled(m) ? '已启用' : '已停用'}
-                  <b />
-                </button>
-              </div>
-              <div className="modelInfo">
-                <p title={url}>{url}</p>
-                <p title={m.alias}>
-                  {m.alias} · {protocolLabel(m.protocol)}
-                  {image && (m.template.poll ? ' · 轮询' : ' · 同步')}
-                </p>
-              </div>
-              <div className="row modelButtons">
-                <button
-                  className="tryModel"
-                  disabled={!enabled(m)}
-                  onClick={() => (image ? test(m) : tryModel(m))}
-                >
-                  <FlaskConical />
-                  {image ? '测试生图' : '试用'}
-                </button>
-                {image && (
-                  <button title="测连通" onClick={() => check(m.alias)}>
-                    <Radio />
-                  </button>
-                )}
-                <i />
-                <button title="复制非敏感配置" onClick={() => show({ row: m, copy: true })}>
-                  <Copy />
-                </button>
-                <button title="编辑" onClick={() => show({ row: m })}>
-                  <Pencil />
-                </button>
-                <button title="删除" onClick={() => remove(m.alias)}>
-                  <Trash2 />
-                </button>
-              </div>
-            </article>
-          );
-        })}
+      {rows.length > 0 && !rows.some((m) => m.primary && enabled(m)) && (
+        <p className="modelNotice" role="status">
+          外部接口暂无可用模型。请启用默认配置，或将已启用的配置设为默认。
+        </p>
+      )}
+      <div className="modelTable">
+        <table aria-label={labels[kind] + '模型配置'}>
+          <thead>
+            <tr>
+              <th scope="col">配置名称</th>
+              <th scope="col">协议与请求地址</th>
+              <th scope="col" className="modelState">
+                状态
+              </th>
+              <th scope="col" className="modelDefault">
+                外部调用
+              </th>
+              <th scope="col" className={kind === 'image' ? 'imageActions' : 'modelActions'}>
+                操作
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {!rows.length && (
+              <tr>
+                <td className="modelEmpty" colSpan={5}>
+                  暂无{labels[kind]}模型
+                </td>
+              </tr>
+            )}
+            {rows.map((m) => {
+              const image = isImage(m);
+              const url = modelUrl(m);
+              const on = enabled(m);
+              return (
+                <tr key={m.alias} className={m.primary && on ? 'isDefault' : undefined}>
+                  <th scope="row">
+                    <h2 title={m.name}>{m.name}</h2>
+                    <small title={m.alias}>{m.alias}</small>
+                  </th>
+                  <td>
+                    <div className="modelProtocol" title={protocolLabel(m.protocol) + ' · ' + m.upstream}>
+                      {protocolLabel(m.protocol)}
+                      {image && (m.template.poll ? ' · 轮询' : ' · 同步')}
+                    </div>
+                    <small title={url}>{url}</small>
+                  </td>
+                  <td>
+                    <button
+                      className="enableModel"
+                      role="switch"
+                      aria-checked={on}
+                      aria-label={'启用 ' + m.name}
+                      disabled={busy}
+                      onClick={() => update(m, 'toggle')}
+                    >
+                      <b />
+                      {on ? '已启用' : '已停用'}
+                    </button>
+                  </td>
+                  <td>
+                    {m.primary ? (
+                      <span className="defaultMark">
+                        <Star />
+                        {on ? '当前默认' : '默认已停用'}
+                      </span>
+                    ) : (
+                      <button
+                        className="makeDefault"
+                        disabled={busy || !on}
+                        onClick={() => update(m, 'default')}
+                      >
+                        <Star />
+                        设为默认
+                      </button>
+                    )}
+                  </td>
+                  <td>
+                    <div className="row modelButtons">
+                      <button
+                        className="tryModel"
+                        disabled={!on || busy}
+                        onClick={() => (image ? test(m) : tryModel(m))}
+                      >
+                        <FlaskConical />
+                        {image ? '测试生图' : '试用'}
+                      </button>
+                      {image && (
+                        <button title="测连通" aria-label="测连通" onClick={() => check(m.alias)}>
+                          <Radio />
+                        </button>
+                      )}
+                      <button
+                        title="编辑"
+                        aria-label="编辑"
+                        disabled={busy}
+                        onClick={() => show({ row: m })}
+                      >
+                        <Pencil />
+                      </button>
+                      <button
+                        title="复制非敏感配置"
+                        aria-label="复制非敏感配置"
+                        onClick={() => show({ row: m, copy: true })}
+                      >
+                        <Copy />
+                      </button>
+                      <button
+                        title="删除"
+                        aria-label="删除"
+                        disabled={busy}
+                        onClick={() => remove(m.alias)}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
       {dialog && kind === 'image' && (
         <ImageSetupDialog

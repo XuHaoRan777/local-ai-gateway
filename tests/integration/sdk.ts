@@ -73,14 +73,13 @@ async function model(
 }
 const setImage = await model('illustrator', 'OpenAI');
 const setSecond = await model('alternative', 'OpenAI', false);
-await model('writer', 'Chat Completions');
+const setWriter = await model('writer', 'Chat Completions');
 await model('narrator', 'OpenAI Speech');
-await model('radio', 'OpenAI Realtime');
-await model('reader', 'Gemini TTS', false, google);
-await model('interrupt-fixture', 'Gemini Live', false, google);
-shareEndpoint('reader', 'interrupt-fixture');
-await model('inactive', 'Chat Completions', false, standard, false);
-await model('offline', 'Chat Completions', false);
+const setRadio = await model('radio', 'OpenAI Realtime');
+const setReader = await model('reader', 'Gemini TTS', false, google);
+const setInterrupt = await model('interrupt-fixture', 'Gemini Live', false, google);
+const setInactive = await model('inactive', 'Chat Completions', false, standard, false);
+await model('offline', 'Chat Completions');
 sql(
   `update connections set cfg=jsonb_set(cfg,'{enabled}','false') where id=(select cid from models where alias='offline')`,
 );
@@ -120,7 +119,7 @@ const beforeTicket = await ai.usage();
 const session = await http(baseURL + '/v1/realtime/sessions', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ model: 'radio' }),
+  body: '{}',
 });
 assert.equal(session.status, 201);
 const issued = await session.json(),
@@ -146,20 +145,47 @@ async function failure(action: Promise<unknown>, code: string, status?: number) 
   assert.fail('expected ' + code);
 }
 
-const catalog = await ai.models();
-assert(!JSON.stringify(catalog).includes(key));
-for (const alias of ['inactive', 'offline'])
-  assert(!catalog.catalog.some((m) => m.alias === alias));
-assert.deepEqual(new Set(catalog.catalog.map((m) => m.kind)), new Set(capabilitiesList));
 const messages = [{ role: 'user' as const, content: 'test' }];
 const callbacks = {
   onEvent: () => assert.fail(),
   onAudio: () => assert.fail(),
 };
-for (const alias of ['inactive', 'offline', 'narrator', 'missing-model'])
-  await failure(ai.chat.send({ model: alias, messages }), 'UNAVAILABLE', 422);
-await failure(ai.realtime.connect({ model: 'writer', ...callbacks }), 'UNAVAILABLE', 422);
-console.log('PASS shared catalog, disabled models/connections and no alias substitution');
+const beforeRefusals = await stats();
+for (const disabled of ['offline', 'inactive']) {
+  if (disabled === 'inactive') await setInactive(true);
+  assert(!(await ai.models()).catalog.some((m) => m.kind === 'text'));
+  await failure(ai.chat.send({ messages }), 'UNAVAILABLE', 422);
+}
+await setWriter(true);
+const catalog = await ai.models();
+assert(!JSON.stringify(catalog).includes(key));
+assert.equal(catalog.catalog.length, 4);
+assert(catalog.catalog.every((m) => m.primary));
+assert.deepEqual(catalog.models.map((m) => m.alias), ['illustrator']);
+assert.deepEqual(new Set(catalog.catalog.map((m) => m.kind)), new Set(capabilitiesList));
+const workbench = await studio('models', undefined, 'GET');
+assert(workbench.models.some((m: SavedModel) => m.alias === 'alternative'));
+for (const alias of ['inactive', 'offline'])
+  assert(!workbench.catalog.some((m: SavedModel) => m.alias === alias));
+for (const [route, body] of [
+  ['images/generations', { model: 'alternative', prompt: 'test' }],
+  ['chat/completions', { model: 'writer', messages }],
+  ['audio/speech', { model: 'reader', input: 'test' }],
+  ['realtime/sessions', { model: 'interrupt-fixture' }],
+] as const) {
+  const res = await http(baseURL + '/v1/' + route, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  assert.equal(res.status, 400, route);
+  const fault = await res.json();
+  assert.equal(fault.code, 'INVALID');
+  assert(!('jobId' in fault || 'ticket' in fault));
+}
+assert.deepEqual(await stats(), beforeRefusals);
+assert.deepEqual(await ai.usage(), beforeTicket);
+console.log('PASS default-only catalog, disabled defaults, rejected overrides without upstream calls');
 
 async function settled(client = ai) {
   for (let i = 0; i < 100; i++) {
@@ -175,8 +201,8 @@ await withGuide(baseURL, async (execute) => {
   const start = await ai.usage();
   assert.match(execute('check', { status: 1, address: 'http://127.0.0.1:0' }), /服务不可达/);
   await setImage(false);
-  assert.match(execute('check'), /image 请指定别名/);
-  await failure(ai.images.submit({ prompt: 'test' }), 'MODEL_REQUIRED');
+  assert.match(execute('check'), /image 无可用默认模型/);
+  await failure(ai.images.submit({ prompt: 'test' }), 'UNAVAILABLE', 422);
   await setImage(true);
   const ok = execute('check');
   assert(ok.includes('总 Token ' + (start.tokens ?? '未上报')));
@@ -261,9 +287,9 @@ globalThis.fetch = async (url, init) => {
 };
 const lost = await failure(ai.images.submit({ prompt: 'slow' }), 'NETWORK');
 globalThis.fetch = documentedFetch;
-assert(lostId && lost.model === 'illustrator' && lost.idempotencyKey);
+assert(lostId && lost.idempotencyKey);
 await setSecond(true);
-const replay = { model: lost.model, prompt: 'slow' };
+const replay = { prompt: 'slow' };
 const options = { idempotencyKey: lost.idempotencyKey };
 const copies = await Promise.all(Array.from({ length: 4 }, () => ai.images.submit(replay, options)));
 assert(copies.every((row) => row.jobId === lostId));
@@ -276,7 +302,7 @@ const short = createGateway({ baseURL, timeoutMs: 400 });
 const timeout = await failure(short.images.generate(replay, options), 'TIMEOUT');
 assert.equal(timeout.jobId, lostId);
 assert.equal(timeout.idempotencyKey, lost.idempotencyKey);
-assert.equal(timeout.model, lost.model);
+assert.equal((await ai.images.getJob(lostId)).params.model, 'illustrator');
 const completed = await settled();
 assert.equal(completed.calls, submitted.calls);
 assert.equal(completed.reported, start.reported + 1);
@@ -294,13 +320,14 @@ assert.equal(reply.usage.total_tokens, 120);
 const voice = await ai.speech.create({ input: 'test', voice: 'alloy', speed: 1.5 });
 assert.equal(voice.mime, 'audio/mpeg');
 assert.equal(Buffer.from(voice.bytes).readUInt16BE(), 0xfffb);
-const wav = await ai.speech.create({ model: 'reader', input: 'test', voice: 'Kore' });
+await setReader(true);
+const wav = await ai.speech.create({ input: 'test', voice: 'Kore' });
 assert.equal(wav.mime, 'audio/wav');
 assert.equal(Buffer.from(wav.bytes).subarray(0, 4).toString(), 'RIFF');
-await failure(ai.speech.create({ model: 'reader', input: 'test', speed: 1.2 }), 'SPEED', 422);
+await failure(ai.speech.create({ input: 'test', speed: 1.2 }), 'SPEED', 422);
 await failure(ai.realtime.connect({ ...callbacks, voice: 'unknown' }), 'VOICE', 422);
+await setInterrupt(true);
 const interrupted = await observe(ai, {
-  model: 'interrupt-fixture',
   onEvent(event, ws) {
     if (event.type === 'ready') {
       assert.equal(event.inputRate, 16000);
@@ -323,17 +350,19 @@ assert.equal(usage.reported, completed.reported + 2);
 assert.equal(usage.calls, completed.calls + 4);
 assert(!('cost' in usage || 'amount' in usage || 'available' in usage));
 
+await setRadio(true);
 await checkTickets(baseURL, ai, issued, issuedAt);
+await setInterrupt(true);
+shareEndpoint('reader', 'interrupt-fixture');
 const lifecycle = new EventEmitter();
 const watching = observe(ai, {
-  model: 'interrupt-fixture',
   onEvent(event) {
     if (event.type === 'ready') lifecycle.emit('ready');
   },
 });
 await Promise.race([once(lifecycle, 'ready'), watching.then(() => assert.fail('closed before ready'))]);
 const busyStart = posts;
-const busy = await failure(ai.speech.create({ model: 'reader', input: 'busy' }), 'BUSY', 429);
+const busy = await failure(ai.speech.create({ input: 'busy' }), 'BUSY', 429);
 assert.equal(busy.message, '连接繁忙，请稍后再试');
 assert.equal(posts, busyStart + 1);
 await studio('models/interrupt-fixture', undefined, 'DELETE');
@@ -343,11 +372,7 @@ assert.deepEqual(
   ['ready', 'error', 'close'],
 );
 assert(closed[1].type === 'error' && closed[1].message.includes('模型配置'));
-await failure(
-  ai.realtime.connect({ model: 'interrupt-fixture', ...callbacks }),
-  'UNAVAILABLE',
-  422,
-);
+await failure(ai.realtime.connect(callbacks), 'UNAVAILABLE', 422);
 assert.deepEqual(
   [...seen].sort(),
   Object.keys(api.paths)

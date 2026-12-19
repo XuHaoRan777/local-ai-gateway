@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { chatInput, preset, template, type Model } from '@gateway/contracts';
+import { apiInputs, chatInput, preset, template, type Model } from '@gateway/contracts';
 import { kindOf } from '@gateway/contracts/catalog.ts';
 import { Fault, requireThat, readText, textPlan, assistant, type Photo } from '@gateway/ai-core';
 import { one, decrypt } from '@api/database/db.ts';
@@ -12,9 +12,10 @@ import { metered, reportedTokens } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
 
 export async function chat(owner: string, request: string, raw: unknown) {
-  const input = chatInput.parse(raw);
+  const input =
+    owner === 'studio' ? chatInput.parse(raw) : { ...apiInputs.text.parse(raw), model: undefined };
   const { m, c, key } = await resolveModel(input.model, 'text');
-  const plan = textPlan(c, m, key, input);
+  const plan = textPlan(c, m, key, { ...input, model: m.alias });
   const stop = acquire(c);
   try {
     return await metered({ owner, request, m, c, source: 'chat' }, async (units) => {

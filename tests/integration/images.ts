@@ -86,6 +86,15 @@ const def = {
   system: '',
 };
 const { id } = await call('models', setup(def));
+// Even a single enabled image model must be explicitly marked as default.
+assert.deepEqual((await call('models', undefined, 'v1')).models, []);
+await call('images/generations', { prompt: 'no primary' }, 'v1', undefined, 422);
+const previousDefault = await saved(def.alias);
+await call('models', {
+  ...previousDefault,
+  model: { ...previousDefault.model, primary: true },
+  previous: previousDefault,
+}, 'studio', undefined, 200, 'PUT');
 assert.equal((await call('connect', { alias: def.alias })).status, 405);
 const removed = await call('connections/' + id, undefined, undefined, undefined, 400, 'DELETE');
 assert.equal(removed.message, '未知类型');
@@ -135,7 +144,6 @@ const { assetId } = await call('assets', form, 'v1', undefined, 201);
 const stats = async () => (await (await fetch(mock + 'stats')).json()) as any;
 const before = (await stats())['/v1/images/edits'] || 0;
 const request = {
-  model: def.alias,
   prompt: 'edit',
   referenceAssetIds: [assetId, assetId],
   operation: 'edit',
@@ -145,7 +153,9 @@ const create = (data: any, space: 'studio' | 'v1' = 'studio', idem?: string) =>
 const jobs = await Promise.all(Array.from({ length: 10 }, () => create(request, 'v1', 'one')));
 assert.equal(new Set(jobs.map((x) => x.jobId)).size, 1);
 await call('images/generations', { ...request, prompt: 'other' }, 'v1', 'one', 409);
-await call('images/generations', request, 'studio', 'two', 404);
+await call('images/generations', { ...request, model: def.alias }, 'studio', 'two', 404);
+for (const model of [def.alias, asyncModel.alias])
+  await call('images/generations', { ...request, model }, 'v1', undefined, 400);
 await call('images/generations', { ...request, url: 'http://mock' }, 'v1', undefined, 400);
 await call('jobs/' + jobs[0].jobId, undefined, 'studio', undefined, 404);
 await call('assets/' + assetId + '/content', undefined, 'studio', undefined, 404);
@@ -159,6 +169,11 @@ async function poll(id: string, space: 'studio' | 'v1' = 'studio', status = 'suc
   throw new Error('timeout ' + status);
 }
 const edit = await poll(jobs[0].jobId, 'v1');
+assert.equal(edit.params.model, def.alias);
+await update(def.alias, { enabled: false });
+await call('images/generations', request, 'v1', undefined, 422);
+assert.equal((await create(request, 'v1', 'one')).jobId, edit.jobId);
+await update(def.alias, { enabled: true });
 assert.equal((await stats())['/v1/images/edits'], before + 1);
 assert((await call('assets/' + edit.results[0] + '/content', undefined, 'v1')).byteLength > 16);
 console.log('PASS external multipart, isolation, idempotency, download');

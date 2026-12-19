@@ -12,7 +12,6 @@ export async function observe(ai: Client, options: Partial<Connect> = {}) {
   const lifecycle = new EventEmitter();
   const events: Event[] = [];
   const socket = await ai.realtime.connect({
-    model: options.model,
     voice: options.voice,
     onEvent(event, ws) {
       events.push(event);
@@ -55,7 +54,7 @@ export async function checkTickets(
         calls++;
         return Response.json({ ...issued, ticket }, { status: 201 });
       };
-      const events = await observe(ai, { model: 'radio' });
+      const events = await observe(ai);
       assert.deepEqual(
         events.map((e) => e.type),
         ['error', 'close'],

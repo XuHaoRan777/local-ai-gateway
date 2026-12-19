@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 // Node.js 24+，供本机脚本和后端使用。
 export async function generate(
-  model: string,
   prompt: string,
   reference?: string,
   base = 'http://127.0.0.1:8787',
@@ -24,8 +23,6 @@ export async function generate(
     if (!res.ok) throw new Error(await res.text());
     return res;
   }
-  const { models } = (await (await request('models')).json()) as any;
-  if (!models.some((m: any) => m.alias === model)) throw new Error('Model unavailable');
   const referenceAssetIds: string[] = [];
   if (reference) {
     const form = new FormData();
@@ -34,7 +31,7 @@ export async function generate(
     referenceAssetIds.push(assetId);
   }
   const { jobId } = (await (
-    await request('images/generations', JSON.stringify({ model, prompt, referenceAssetIds }))
+    await request('images/generations', JSON.stringify({ prompt, referenceAssetIds }))
   ).json()) as any;
   while (true) {
     await sleep(1000);

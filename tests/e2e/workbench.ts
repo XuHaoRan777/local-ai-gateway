@@ -80,7 +80,13 @@ try {
   });
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  const card = page.locator('article').filter({ hasText: imageName });
+  const card = page.getByRole('row').filter({ hasText: imageName });
+  const table = page.getByRole('table', { name: '图像模型配置' });
+  await table.getByRole('columnheader', { name: '操作' }).waitFor();
+  await page.setViewportSize({ width: 1061, height: 720 });
+  assert(await table.evaluate((el) => el.clientWidth <= el.parentElement!.clientWidth));
+  await shot('image-models-1061');
+  await page.setViewportSize({ width: 1280, height: 720 });
   await card.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('API Key').inputValue(), '');
   assert.match((await label('API Key').getAttribute('placeholder'))!, /留空保留原密钥/);
@@ -122,7 +128,7 @@ try {
   assert(!(await label('启用配置').isChecked()));
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  const copy = page.locator('article').filter({ hasText: imageName + ' 新 副本' });
+  const copy = page.getByRole('row').filter({ hasText: imageName + ' 新 副本' });
   await copy.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('清除已保存的密钥').count(), 0);
   await page.getByTitle('关闭', { exact: true }).click();
@@ -143,7 +149,7 @@ try {
   await page.locator('#preview').waitFor();
   await click('确认保存草稿');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  const generated = page.locator('article').filter({ hasText: '自动草稿 ' + uid });
+  const generated = page.getByRole('row').filter({ hasText: '自动草稿 ' + uid });
   await generated.locator('[aria-checked="false"]').waitFor();
   await generated.getByTitle('删除', { exact: true }).click();
   await generated.waitFor({ state: 'detached' });
@@ -154,6 +160,10 @@ try {
   ];
   for (const [p, name, prefix, route, category] of models) {
     await navigate(page, category, '设置');
+    const configs = page.getByRole('table', { name: category + '模型配置' });
+    await configs.getByRole('columnheader', { name: '操作' }).waitFor();
+    assert(await configs.evaluate((el) => el.scrollWidth <= el.parentElement!.clientWidth));
+    await shot('settings-' + prefix + 'table');
     await click('新增' + category + '模型');
     await label('协议预设').selectOption(p);
     await label('配置名称').fill(name);
@@ -279,7 +289,7 @@ try {
     }
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
-  const liveModel = page.locator('article').filter({ hasText: 'live-' + uid });
+  const liveModel = page.getByRole('row').filter({ hasText: 'live-' + uid });
   await liveModel.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('默认音色').inputValue(), 'longanlingxin');
   assert.equal(await label('API Key').inputValue(), '');
@@ -287,7 +297,7 @@ try {
   await page.getByText(/原密钥发送到 https:\/\/test.ap-southeast-1.maas.aliyuncs.com/).waitFor();
   await page.getByTitle('关闭', { exact: true }).click();
   const oldLive = page
-    .locator('article')
+    .getByRole('row')
     .filter({ has: page.getByRole('heading', { name: /^Qwen Omni Realtime / }) });
   await oldLive.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('默认音色').inputValue(), 'Liora Mira');
@@ -300,7 +310,7 @@ try {
   assert.deepEqual((await saveLive).postDataJSON().model.voices, ['Ethan', 'kept-omni']);
   await page.locator('dialog').waitFor({ state: 'hidden' });
   await navigate(page, '语音合成', '设置');
-  const qwen = page.locator('article').filter({ hasText: 'tts-' + uid });
+  const qwen = page.getByRole('row').filter({ hasText: 'tts-' + uid });
   await qwen.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('默认音色').inputValue(), 'xunanchuan_v3.1');
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090' + models[1][3]);
@@ -310,7 +320,7 @@ try {
   await label('请求地址').fill('example.cn-beijing.maas.aliyuncs.com');
   await page.getByText(/原密钥发送到 https:\/\/example.cn-beijing.maas.aliyuncs.com/).waitFor();
   await page.getByTitle('关闭', { exact: true }).click();
-  const old = page.locator('article').filter({ hasText: '百炼旧配置' });
+  const old = page.getByRole('row').filter({ hasText: '百炼旧配置' });
   await old.getByTitle('编辑', { exact: true }).click();
   await label('默认音色').selectOption({ label: '龙安风悦' });
   const update = page.waitForRequest(
@@ -323,7 +333,20 @@ try {
   ]);
   await page.locator('dialog').waitFor({ state: 'hidden' });
   await navigate(page, '文本', '设置');
-  const textCard = page.locator('article').filter({ hasText: 'text-' + uid });
+  const textCard = page.getByRole('row').filter({ hasText: 'text-' + uid });
+  await textCard.getByRole('button', { name: '设为默认' }).click();
+  await textCard.getByText('当前默认').waitFor();
+  const defaults = async () => {
+    const res = await page.request.get('http://127.0.0.1:18787/v1/models');
+    const { catalog } = await res.json();
+    return catalog.filter((m: { kind: string }) => m.kind === 'text').map((m: { alias: string }) => m.alias);
+  };
+  assert.deepEqual(await defaults(), ['text-' + uid]);
+  await textCard.getByRole('switch').click();
+  await textCard.getByText('默认已停用').waitFor();
+  assert.deepEqual(await defaults(), []);
+  await textCard.getByRole('switch').click();
+  await textCard.getByText('当前默认').waitFor();
   await textCard.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('API Key').inputValue(), '');
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090' + models[0][3]);
@@ -335,7 +358,7 @@ try {
   assert.equal(await page.getByText('项目接入').count(), 0);
   assert.equal(
     await page
-      .locator('article')
+      .getByRole('row')
       .filter({ hasText: 'tts-' + uid })
       .count(),
     0,

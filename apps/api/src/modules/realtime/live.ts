@@ -3,7 +3,7 @@ import { beginCall, endCall, reportedTokens } from '../billing/billing.ts';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
-import { sessionInput } from '@gateway/contracts';
+import { apiInputs, sessionInput } from '@gateway/contracts';
 import { events, incoming, livePlan, type LivePlan, requireThat } from '@gateway/ai-core';
 import { acquire } from '@api/common/concurrency.ts';
 import { resolveModel } from '../models/models.service.ts';
@@ -21,7 +21,8 @@ type Ticket = {
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
 export async function issueTicket(owner: string, request: string, raw: unknown) {
-  const input = sessionInput.parse(raw);
+  const input =
+    owner === 'studio' ? sessionInput.parse(raw) : { ...apiInputs.realtime.parse(raw), model: undefined };
   const { m, c } = await resolveModel(input.model, 'realtime');
   const { inputRate, outputRate } = livePlan(c, m, '', input.voice);
   requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
@@ -30,7 +31,8 @@ export async function issueTicket(owner: string, request: string, raw: unknown) 
   tickets.set(digest, {
     owner,
     request,
-    ...input,
+    model: m.alias,
+    voice: input.voice,
     expires: Date.now() + ttl,
     version: hash(JSON.stringify([m, c])),
   });

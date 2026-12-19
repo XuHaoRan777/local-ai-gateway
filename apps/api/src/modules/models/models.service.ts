@@ -11,13 +11,16 @@ import {
 } from '@gateway/ai-core';
 import { model, isImage, capabilities, type Connection, type Model } from '@gateway/contracts';
 import { kindOf, protocols, specs, describe, type Capability } from '@gateway/contracts/catalog.ts';
-import { q, one, transaction, decrypt } from '@api/database/db.ts';
+import { q, transaction, decrypt } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target } from '@api/common/http.ts';
 
 export async function listModels(admin: boolean) {
   const rows = await q(
-    "select m.cfg, c.cfg->>'base' as base from models m join connections c on c.id=m.cid where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean order by m.alias",
+    `select m.cfg, c.cfg->>'base' as base from models m join connections c on c.id=m.cid
+     where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean
+       and ($1 or (m.cfg->>'primary')::boolean) order by m.alias`,
+    [admin],
   );
   const models = rows.map((row) => row.cfg);
   const catalog = rows.map(({ cfg, base }) => describe(cfg, base, admin));
@@ -34,20 +37,33 @@ export async function listModels(admin: boolean) {
   };
 }
 
-export async function resolveModel(alias: string, kind: Capability) {
-  const row = await one(
-    'select m.cfg model,c.cfg conn,c.secret from models m join connections c on m.cid=c.id where m.alias=$1',
-    [alias],
-  );
+const protocolsFor = (kind: Capability) => protocols.filter((p) => specs[p].kind === kind);
+
+// 工作台指定别名，本机 API 只读该类别的默认项。生图在受理事务中锁定快照。
+export async function readModel(alias: string | undefined, kind: Capability, db?: PoolClient) {
+  const byDefault = alias === undefined;
+  const from =
+    ' from models m join connections c on m.cid=c.id where ' +
+    (byDefault ? "(m.cfg->>'primary')::boolean and m.cfg->>'protocol'=any($1::text[])" : 'm.alias=$1');
+  const args = [byDefault ? protocolsFor(kind) : alias];
+  const rows = db
+    ? (await db.query('select m.cfg model,c.cfg conn' + from + ' for share', args)).rows
+    : await q('select m.cfg model,c.cfg conn,c.secret' + from, args);
+  const row = rows[0];
   const m: Model = row?.model,
     c: Connection = row?.conn;
   requireThat(
-    m?.enabled && c.enabled && kindOf(m) === kind,
-    '未找到该用途的可用模型',
+    rows.length === 1 && m.enabled && c.enabled && kindOf(m) === kind,
+    byDefault ? '请在设置中为该用途启用一个默认模型' : '未找到该用途的可用模型',
     422,
     'UNAVAILABLE',
   );
-  return { m, c, key: c.auth === 'none' ? '' : decrypt(row.secret, c.id!) };
+  return { m, c, secret: row.secret };
+}
+
+export async function resolveModel(alias: string | undefined, kind: Capability) {
+  const { m, c, secret } = await readModel(alias, kind);
+  return { m, c, key: c.auth === 'none' ? '' : decrypt(secret, c.id!) };
 }
 
 export async function preview(raw: unknown, c: Connection) {
@@ -118,7 +134,7 @@ export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   if (m.primary)
     await db.query(
       "update models set cfg=cfg||'{\"primary\":false}'::jsonb where cfg->>'protocol'=any($1::text[])",
-      [protocols.filter((p) => specs[p].kind === kindOf(m))],
+      [protocolsFor(kindOf(m))],
     );
   const r = await db.query(
     edit ? 'update models set cid=$2,cfg=$3 where alias=$1' : 'insert into models values($1,$2,$3)',
