@@ -54,9 +54,11 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait --
 
 请勿在正式环境运行 `down -v`。主密钥、图片和数据库是一套数据。删除主密钥后，即使仍有数据库也无法读回原模型凭据。
 
-### 每次改动后重部署
+### 本机重部署
 
-按 [AGENTS.md 第 14 节](../AGENTS.md#14-项目专属) 的常设授权，Agent 每轮改动（含纯文档）验证通过后，交付前主动完成以下步骤，无需询问。仅操作本机现有的 `codexu-ai-gateway` 项目，保留原配置、数据库、图片卷和主密钥卷。
+仅当改动影响本机网关实际运行时才重部署，例如改变 API 行为、工作台页面、运行依赖、数据库迁移或本机容器配置。纯文档、仅改测试等不影响运行的改动跳过打包、容器重建和镜像清理。
+
+需要重部署时，按 [AGENTS.md 第 14 节](../AGENTS.md#14-项目专属) 的常设授权，Agent 在验证通过后、交付前主动完成以下步骤，无需询问。仅操作本机现有的 `codexu-ai-gateway` 项目，保留原配置、数据库、图片卷和主密钥卷。
 
 1. 在 `deploy` 目录按上文运行 `config --quiet` 和 `ps -a`，核对本机实例和端口。用 `docker inspect --format '{{.Image}}' codexu-ai-gateway` 记录容器原镜像 ID，用 `docker image ls --no-trunc codexu-ai-gateway` 记录构建前的标签和 ID。
 2. 执行 `.\package.ps1 gateway` 重新构建并替换本机镜像包。成功后等队列空闲，执行 `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait --no-deps --force-recreate gateway`。即使构建复用同一镜像 ID，也要重建容器。
