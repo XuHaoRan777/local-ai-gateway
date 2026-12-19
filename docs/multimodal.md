@@ -1,4 +1,4 @@
-# 取景 AI 工作台与项目接入
+# codexu-ai-gateway · 取景 AI 工作台与项目接入
 
 一个连接可以挂载不同用途的模型。每个模型选择一个协议、一个稳定别名、一个上游模型 ID。四类能力分别设置默认模型。新增模型或轮换密钥后立即生效。上游 ID、音色列表和域名以账号控制台为准。预设只是请求规则，首次安装不会创建示例模型、密钥或历史。
 
@@ -77,6 +77,6 @@ await writeFile(audio.mime === 'audio/wav' ? 'voice.wav' : 'voice.mp3', audio.by
 
 ## 复验结果
 
-升级采用 002 迁移，仅给 tokens 表增加 scopes，主密钥和文件卷沿用。测试栈依旧使用本地 mock，启动前先按 [原验收步骤](acceptance.md) 构建，执行 pnpm integration 和 pnpm browser 会同时验证图像和多模态。
+多模态权限由迁移 002 增加，迁移 003 加入用量与费用。参见 [网关部署说明](../deploy/deploy.md)。测试栈依旧使用本地 mock，启动前先按 [原验收步骤](acceptance.md) 构建，执行 pnpm integration 和 pnpm browser 会同时验证图像和多模态。
 
 支持范围见上表。测试项包含 Chat Completions 的区域路径、Responses、Messages、Gemini 文本、千问和 Seedream 参考图、四种音频返回形式、三种实时协议两轮对话、票据防重放、权限收回、Chrome 模拟麦克风、播放及下载、手机视口与图像链路回归。未对真实厂商发出调用，未测试物理麦克风、实际音质、真实费用、厂商时延、真实区域可用性或账号限制。

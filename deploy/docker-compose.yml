@@ -1,0 +1,29 @@
+# codexu-ai-gateway 使用本机打包、docker load 导入的镜像。PostgreSQL 由部署环境提供。
+# 服务器布局预留 /home/apps/codexu-ai-gateway/。本机请叠加 docker-compose.local.yml。
+name: codexu-ai-gateway
+services:
+  gateway:
+    image: codexu-ai-gateway:latest
+    pull_policy: never
+    container_name: codexu-ai-gateway
+    environment:
+      PGHOST: ${PGHOST:?请填写 PostgreSQL 主机}
+      PGPORT: ${PGPORT:?请填写 PostgreSQL 端口}
+      PGDATABASE: ${PGDATABASE:?请填写网关专用数据库}
+      PGUSER: ${PGUSER:?请填写网关数据库账号}
+      PGPASSWORD: ${PGPASSWORD:?请填写数据库密码}
+    volumes:
+      - images:/images
+      - keys:/keys
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    external: true
+    name: uc-docker-net-shared
+
+volumes:
+  images:
+  keys:

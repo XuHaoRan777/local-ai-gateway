@@ -81,6 +81,7 @@ class Gateway {
     let owner = 'studio',
       scopes: readonly Capability[] = capabilitiesList;
     if (admin) {
+      requireThat(process.env.LOCAL_STUDIO === '1', '未启用本机工作台', 403, 'FORBIDDEN');
       const binary = method === 'GET' && /^\/assets\/[\w-]+\/(content|thumb)$/.test(uri);
       requireThat(
         (req.headers['x-studio'] === '1' || binary) && req.headers['sec-fetch-site'] === 'same-origin',

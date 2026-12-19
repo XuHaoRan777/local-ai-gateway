@@ -21,43 +21,60 @@ export async function transaction<T>(fn: (client: pg.PoolClient) => Promise<T>) 
   }
 }
 export async function init() {
+  const { PGHOST: host, PGDATABASE: database, PGUSER: user, PGPASSWORD: password } = process.env;
+  const port = Number(process.env.PGPORT);
+  if (!host || !database || !user || !password || !Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Fault('请检查数据库连接配置 PGHOST、PGPORT、PGDATABASE、PGUSER、PGPASSWORD');
+  if (['postgres', 'template0', 'template1'].includes(database)) throw new Fault('请使用网关专用数据库');
   db = new pg.Pool({
-    host: 'db',
-    database: 'studio',
-    user: 'studio',
-    password: (await readFile('/bootstrap/password', 'utf8')).trim(),
+    host,
+    port,
+    database,
+    user,
+    password,
     max: 16,
+    connectionTimeoutMillis: 10000,
+    application_name: 'codexu-ai-gateway',
+    options: '-c search_path=public',
   });
   db.on('error', () => console.error('数据库连接异常'));
   const lock = await db.connect();
   lock.on('error', () => process.exit(1));
   if (!(await lock.query('select pg_try_advisory_lock(8787001) ok')).rows[0].ok)
     throw new Error('已有任务执行进程');
+  // Never initialize a different database against a previous deployment's image/key volumes.
+  const file = '/keys/master';
+  await chmod('/keys', 0o700);
+  let existing: Buffer | undefined;
+  try {
+    existing = await readFile(file);
+  } catch (e: any) {
+    if (e.code !== 'ENOENT') throw e;
+  }
   await transaction(async (client) => {
+    const state = (
+      await client.query(`select to_regclass('public.vault') is not null
+      and to_regclass('public.migrations') is not null and to_regclass('public.jobs') is not null as gateway,
+      exists(select from pg_tables where schemaname='public') as populated`)
+    ).rows[0];
+    if (!state.gateway && (existing || state.populated))
+      throw new Fault('数据库与网关不匹配，请检查专用空库和对应的本地卷');
+    if (state.gateway) {
+      const marker = (await client.query('select fingerprint from vault')).rows[0];
+      if (!existing || !marker || existing.length !== 32 || marker.fingerprint !== hash(existing))
+        throw new Fault('数据库与主密钥不匹配，请恢复对应的 keys 卷');
+    }
     await client.query(await readFile('apps/api/001.sql', 'utf8'));
     if (!(await client.query('select 1 from migrations where version=2')).rowCount)
       await client.query(await readFile('apps/api/002.sql', 'utf8'));
     if (!(await client.query('select 1 from migrations where version=3')).rowCount)
       await client.query(await readFile('apps/api/003.sql', 'utf8'));
+    key = existing ?? randomBytes(32);
+    if (!existing) {
+      await client.query('insert into vault values($1)', [hash(key)]);
+      await writeFile(file, key, { flag: 'wx', mode: 0o600 });
+    }
   });
-  const marker = await one('select * from vault');
-  const file = '/keys/master';
-  await chmod('/keys', 0o700);
-  try {
-    key = await readFile(file);
-  } catch (e: any) {
-    if (
-      marker ||
-      e.code !== 'ENOENT' ||
-      (await one('select id from connections where secret is not null limit 1'))
-    )
-      throw new Fault('主密钥丢失，请从对应备份恢复 keys 卷');
-    key = randomBytes(32);
-    await writeFile(file, key, { flag: 'wx', mode: 0o600 });
-  }
-  if (key.length !== 32 || (marker && marker.fingerprint !== hash(key)))
-    throw new Fault('主密钥不匹配，请恢复对应的 keys 卷');
-  if (!marker) await q('insert into vault values($1)', [hash(key)]);
   await q(
     "update jobs set status='needs_review',error='执行时服务重启，请核实上游账单和结果',ended=now() where status in ('submitting','running') and upstream is null",
   );

@@ -1,14 +1,49 @@
+# Isolated fixtures only. No deployment env file, production credentials or volumes.
+name: codexu-ai-gateway-qa
 services:
-  app:
-    ports: !override ["127.0.0.1:18787:8080"]
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: studio_qa
+      POSTGRES_USER: studio_qa
+      POSTGRES_PASSWORD: ${QA_PG_PASSWORD:?Set a temporary QA_PG_PASSWORD}
     volumes:
-      - ./dist:/srv/dist:ro
-      - ./apps/web/dist:/srv/apps/web/dist:ro
+      - pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "studio_qa"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  app:
+    image: codexu-ai-gateway:latest
+    pull_policy: never
+    ports: ["127.0.0.1:18787:8080"]
+    volumes:
+      - keys:/keys
+      - images:/images
     environment:
       NODE_ENV: test
+      LOCAL_STUDIO: "1"
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: studio_qa
+      PGUSER: studio_qa
+      PGPASSWORD: ${QA_PG_PASSWORD:?Set a temporary QA_PG_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
   mock:
-    image: image-gateway-qa-app
+    image: codexu-ai-gateway:latest
+    pull_policy: never
     command: ["node","mock.mjs"]
     volumes:
-      - ./tests/mock.mjs:/srv/mock.mjs:ro
+      - ./mock.mjs:/srv/mock.mjs:ro
     ports: ["127.0.0.1:19090:9090"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9090/stats').then(r=>process.exit(r.ok?0:1))"]
+      interval: 3s
+      retries: 10
+volumes:
+  pg:
+  keys:
+  images:

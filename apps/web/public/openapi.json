@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "取景 · 本地 AI 网关",
+    "title": "codexu-ai-gateway · 取景本地 AI 网关",
     "version": "1.2.0",
     "description": "使用按能力授权的项目令牌。图像任务支持 Idempotency-Key。文本、合成和实时语音按次直接请求，不自动重试。"
   },

@@ -1,6 +1,6 @@
-# 取景 · 本地 AI 网关
+# codexu-ai-gateway · 取景本地 AI 网关
 
-工作台包含图像、文本、语音合成和实时语音四类模型调用。使用现有目录、端口和卷即可升级。模型均在页面配置，按用途独立选择默认模型。
+工作台包含图像、文本、语音合成和实时语音四类模型调用。使用本机现有的 PostgreSQL，网关独立打包。模型均在页面配置，按用途独立选择默认模型。
 
 **[价格、调用日志与项目预算](docs/billing.md)** · **[厂商预设、实时语音帧协议与接入示例](docs/multimodal.md)** · [统一 TypeScript 客户端](apps/web/public/gateway.ts)
 
@@ -13,14 +13,24 @@
 
 ## 启动和日常使用
 
+详见 [部署、更新、备份与恢复](deploy/deploy.md)。单一服务 `gateway` 同时提供工作台和 API。本机使用 Docker Desktop 和已有的 PostgreSQL 18。镜像只需打包一次，Compose 不会启动数据库。
+
+1. 确认专用数据库和账号已创建。应用会创建表，不会代建数据库或账号。
+2. 参照 [环境变量模板](deploy/.env.example) 自行创建唯一的 `deploy/.env` 并填写连接信息。厂商、模型、API Key 和价格仍在工作台配置。
+3. 从项目根目录执行下列命令。已有最新本机镜像时可跳过打包。
+
 ```powershell
 Set-Location F:\project\codexu-ai-gateway
-docker compose up -d --build
-docker compose ps
+.\deploy\package.ps1 gateway
+Set-Location deploy
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait
+docker compose -f docker-compose.yml -f docker-compose.local.yml ps
 curl.exe --noproxy "*" http://127.0.0.1:8787/health
 ```
 
-打开 [取景工作台](http://127.0.0.1:8787/)。首次安装没有模型、作品和访问令牌。默认项目名为 ai-image-gateway，数据库未映射宿主机端口。更换本机端口可在当前 PowerShell 设置 `$env:STUDIO_PORT='8788'` 后重新启动，并同步调整调用地址。只在可信的个人电脑上使用，避免反向代理或共享端口。同源检查用于拦截跨站网页，本机原生进程可以构造管理请求。请勿让不可信程序在同机运行。
+打开 [取景工作台](http://127.0.0.1:8787/)。首次安装没有模型、作品和访问令牌。端口可在 `deploy/.env` 里更改。仅在可信的个人电脑上使用。工作台依靠本机端口及同源检查，本机原生进程可以构造管理请求。不要将管理页面反向代理到公网。
+
+### 工作台
 
 1. 在「设置 → 连接」选择厂商预设，填显示名称、地址、认证类型和密钥。建议使用根地址，例如 OpenAI 的 https://api.openai.com 配 Bearer，Gemini 的 https://generativelanguage.googleapis.com 配 x-goog-api-key，Anthropic 的 https://api.anthropic.com 配 x-api-key。中转商按其文档填写。仅使用可信域名。编辑密钥留空保留，替换则重新输入，清除时先取消启用。连接仍有未完成任务时暂时不能修改。
 2. 在「模型」选择连接和协议，输入厂商实际提供的模型 ID。显示名称和别名可自动填充，建议固定一个对项目有意义的 ASCII 别名。别名在编辑时锁定。按需添加所需能力，文本模型也可用作图像助手。视觉能力需按实际模型开启。不同模型可能只接受部分尺寸和张数，请在高级配置中收窄选项。
@@ -29,7 +39,7 @@ curl.exe --noproxy "*" http://127.0.0.1:8787/health
 5. 在「用量 → 模型价格」录入人民币单价，在「项目预算」为个人工作台和各项目设置月上限。价格和上限默认留空。未定价的调用不计为免费。有预算的项目会拦截未定价模型。厂商实际扣款受计价规则和真实用量影响，建议同时设置厂商侧限额。项目可用 `GET /v1/usage` 读取自己的本月余额。
 6. 「任务记录」能按状态过滤。待核实表示上游可能已经计费，先按模型、时间向供应商查单。服务不会自动重提。部分成功的任务保留已下载作品并提示缺少的数量。
 
-普通停止用 `docker compose stop`，恢复用 `docker compose start`。升级前做冷备份，再执行 `docker compose up -d --build`。在任务空闲时操作。通过 `docker compose logs --tail 60 app db` 排查启动异常。不要使用删除卷的命令。
+停止和重启请使用 [本机运行命令](deploy/deploy.md#本机运行)。不要删除保存主密钥和图片的卷。
 
 ## 外部项目
 
@@ -69,24 +79,4 @@ Invoke-RestMethod 'http://127.0.0.1:8787/v1/models' -Headers $headers
 
 ## 本地卷、备份与恢复
 
-| Docker 卷 | 挂载位置 | 用途 |
-| --- | --- | --- |
-| ai-image-gateway_pg | /var/lib/postgresql/data | PostgreSQL 17 物理数据与迁移记录 |
-| ai-image-gateway_bootstrap | /bootstrap | 首次随机生成的数据库密码 |
-| ai-image-gateway_images | /images | original、result、thumb、tmp |
-| ai-image-gateway_keys | /keys | 独立随机主密钥 master，权限 0600 |
-
-第三方密钥用 AES-256-GCM 加密后入库并绑定连接 ID。项目令牌存摘要。首次启动写入密钥指纹，丢失或不匹配会停止启动。须从同一部署备份恢复 keys 卷。缺少主密钥时无法解密历史凭据，禁止通过删除指纹绕过保护。
-
-先停止外部提交，等队列空闲。选择两个不同的受保护空目录，其中一个位于独立密钥介质。备份脚本短暂停止应用和数据库，按原运行状态启动。归档本身未加密，请使用加密磁盘，并保留同批次标识。脚本用 PostgreSQL 17 镜像打包 Linux 文件，避免 Windows 改写权限。
-
-```powershell
-# 将目录替换为本机已经创建的专用空目录
-.\backup.ps1 Backup 'D:\Backups\studio-01' 'E:\Keys\studio-01'
-# 恢复只允许全新项目，不覆盖已有卷。使用同一 PostgreSQL 大版本与架构
-.\backup.ps1 Restore 'D:\Backups\studio-01' 'E:\Keys\studio-01' -Project studio-restored
-docker compose -p studio-restored up -d db
-docker compose -p studio-restored exec db psql -U studio -c "select status,count(*) from jobs where ended is null group by status"
-```
-
-仅恢复可信归档。启动恢复出的应用前，确认旧实例已停止且没有可能重复计费的排队任务，再执行 `docker compose -p studio-restored up -d --build`。此后管理和备份时沿用相同项目名。应用健康、凭据可解密、历史文件能打开后再恢复调用方流量。不要混用不同批次的 pg、bootstrap、images 和 keys。旧项目数据库与该格式不兼容。
+外部 PostgreSQL 保存配置、账本、任务和资产索引。`codexu-ai-gateway_images` 保存图片，`codexu-ai-gateway_keys` 保存密钥。请同时备份网关专用库和这两个卷，见 [备份与恢复](deploy/deploy.md#备份与恢复)。

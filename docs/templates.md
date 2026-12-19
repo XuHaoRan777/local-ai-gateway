@@ -1,4 +1,4 @@
-# HTTP 模板
+# codexu-ai-gateway · HTTP 模板
 
 所有协议以页面保存的模板为准。预设仅用作起点。参考 [OpenAI Images](https://developers.openai.com/api/docs/guides/image-generation)、[Gemini GenerateContent](https://aistudio.google.com/api-reference/generate-content)、[Chat Completions](https://developers.openai.com/api/reference/resources/chat) 和 [Anthropic 视觉输入](https://platform.claude.com/docs/en/build-with-claude/vision)。厂商支持的模型、尺寸和单价请按自己的账号核对。
 

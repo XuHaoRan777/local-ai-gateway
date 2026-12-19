@@ -201,9 +201,7 @@ const queued = await gen('after');
 execFileSync('docker', [
   'compose',
   '-p',
-  'image-gateway-qa',
-  '-f',
-  'compose.yaml',
+  'codexu-ai-gateway-qa',
   '-f',
   'tests/compose.yaml',
   'restart',

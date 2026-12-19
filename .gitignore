@@ -2,11 +2,13 @@ node_modules/
 dist/
 .local/
 .env*
+!deploy/.env.example
 *.log
 *.dump
 reports/
 data/
 *.tar
+*.tar.*.partial
 *.tar.gz
 *.key
 *.pem
