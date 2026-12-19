@@ -9,6 +9,12 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "experimentalDecorators": true,
+    "paths": {
+      "@gateway/ai-core": ["./packages/ai-core/src/index.ts"],
+      "@gateway/contracts": ["./packages/contracts/index.ts"],
+      "@gateway/contracts/*": ["./packages/contracts/*"],
+      "@api/*": ["./apps/api/src/*"]
+    },
     "types": ["node", "vite/client"]
   }
 }

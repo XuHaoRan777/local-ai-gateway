@@ -37,7 +37,7 @@ services:
     pull_policy: never
     command: ["node","mock.mjs"]
     volumes:
-      - ./mock.mjs:/srv/mock.mjs:ro
+      - ./fixtures/mock.mjs:/srv/mock.mjs:ro
     ports: ["127.0.0.1:19090:9090"]
     healthcheck:
       test: ["CMD","node","-e","fetch('http://127.0.0.1:9090/stats').then(r=>process.exit(r.ok?0:1))"]

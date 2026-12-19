@@ -73,7 +73,7 @@ await writeFile(audio.mime === 'audio/wav' ? 'voice.wav' : 'voice.mp3', audio.by
 3. 发送 `{"type":"commit"}`。按顺序播放返回的二进制 PCM 帧，输出 24 kHz。文本帧 transcript 的 data 为增量转录。收到 done 或 interrupted 后才开始下一轮。遇到 error 读取 message，关闭连接。
 4. 使用完毕主动关闭。每次重连需重新申请票据。已连接的会话每 3 秒复核权限和模型配置，令牌撤销或权限缩减时结束会话。
 
-接口细节见 [OpenAPI](../apps/web/public/openapi.json)，独立样例的实际测试见 [tests/modalities.ts](../tests/modalities.ts)。
+接口细节见 [OpenAPI](../apps/web/public/openapi.json)，独立样例的实际测试见 [tests/integration/modalities.ts](../tests/integration/modalities.ts)。
 
 ## 复验结果
 

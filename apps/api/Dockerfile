@@ -16,9 +16,9 @@ WORKDIR /srv
 ENV NODE_ENV=production
 RUN mkdir /images /keys && chown node:node /images /keys && chmod 700 /keys
 COPY --from=build /srv/node_modules ./node_modules
-COPY --from=build /srv/dist ./dist
+COPY --from=build /srv/apps/api/dist ./dist
 COPY --from=build /srv/apps/web/dist ./apps/web/dist
-COPY apps/api/*.sql ./apps/api/
+COPY apps/api/migrations ./apps/api/migrations
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=4s --start-period=5s --retries=4 \

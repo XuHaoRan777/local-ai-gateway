@@ -1,0 +1,231 @@
+.page {
+  overflow: auto;
+  flex: 1;
+  padding: 42px max(24px, (100vw - 980px)/2) 80px;
+}
+.pageHead {
+  margin-bottom: 25px;
+}
+.pageHead h1 {
+  font-size: 26px;
+}
+.page > p {
+  margin: 18px 0;
+}
+.tabs {
+  border-bottom: 1px solid #dddcd6;
+  padding-bottom: 12px;
+}
+.rows,
+.emptyRow {
+  background: white;
+  border-radius: 13px;
+  overflow: hidden;
+}
+article {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+}
+article > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+article span,
+article p,
+.cards span {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+article span {
+  white-space: nowrap;
+}
+article small {
+  color: var(--ink);
+  margin-left: 10px;
+}
+.emptyRow {
+  min-height: 145px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.emptyRow button,
+.page > a {
+  color: var(--ink);
+}
+dialog {
+  width: min(560px, 94vw);
+  border: 0;
+  max-height: 90dvh;
+  padding: 0;
+  border-radius: 18px;
+  color: inherit;
+  box-shadow: 0 20px 80px #0002;
+}
+dialog.wide {
+  width: min(700px, 94vw);
+}
+dialog::backdrop {
+  background: #22231f50;
+  backdrop-filter: blur(3px);
+}
+header,
+footer {
+  background: white;
+  position: sticky;
+  padding: 15px 22px;
+  z-index: 1;
+}
+header {
+  top: 0;
+  border-bottom: 1px solid var(--line);
+}
+footer {
+  bottom: 0;
+  margin: 14px -24px -20px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+footer strong {
+  flex-basis: 100%;
+}
+section {
+  padding: 20px 24px;
+}
+section > label,
+details {
+  margin: 14px 0;
+}
+.fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.fields .full {
+  grid-column: 1/-1;
+}
+section label,
+.pageHead select,
+.pageHead input {
+  font-size: 13px;
+  color: #494a44;
+  display: block;
+  min-width: 0;
+}
+section input,
+section textarea,
+section select,
+.pageHead select,
+.search {
+  width: 100%;
+  border: 1px solid #d9dad4;
+  background: #fcfcfb;
+  padding: 9px;
+  border-radius: 8px;
+  margin-top: 6px;
+  color: #242520;
+  font-size: 14px;
+}
+section p {
+  font-size: 13px;
+  margin-top: 6px;
+}
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  margin-right: 12px;
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 8px 0;
+}
+details {
+  margin: 2px 0;
+}
+pre,
+.code {
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  background: #f5f5f1;
+  padding: 14px;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 38vh;
+  overflow: auto;
+}
+.code {
+  min-height: 240px;
+}
+.preview {
+  width: 100%;
+  max-height: 55vh;
+  object-fit: contain;
+}
+.prose {
+  white-space: pre-wrap;
+}
+.tools > div:first-child button::after {
+  content: '详情';
+  font-size: 11px;
+  color: var(--muted);
+  padding-left: 2px;
+}
+.gallery {
+  padding-inline: 5vw;
+}
+.pageHead select,
+.search {
+  margin: 0;
+  width: auto;
+  max-width: 38%;
+}
+.search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.search input {
+  border: 0;
+  background: none;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 20px;
+}
+.cards button {
+  display: block;
+  text-align: left;
+  overflow: hidden;
+  padding: 0 0 12px;
+  border-radius: 12px;
+  background: white;
+}
+.cards img {
+  width: 100%;
+  aspect-ratio: 5/4;
+  object-fit: cover;
+}
+.cards b,
+.cards span {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding: 0 12px;
+  margin-top: 7px;
+}

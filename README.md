@@ -69,9 +69,24 @@ Invoke-RestMethod 'http://127.0.0.1:8787/v1/models' -Headers $headers
 
 每次逻辑提交生成唯一 Idempotency-Key 并记录请求体。若应答中断，在同一项目使用同一键和完全相同的请求体重试，保留原有资产 ID。不同请求复用同一键返回 409。主动再次生成使用新键。不要为重试重新运行整份示例脚本，它会创建新提交。失败响应包含 code、message、requestId 和 retryable。GET /v1/jobs/{jobId} 返回 params、results、elapsed（秒）、usage 和 error。轮询至 succeeded、failed 或 needs_review，再读取已有 results。POST /v1/assets 和 GET /v1/assets/{assetId}/content 使用同一项目身份。
 
+## 代码结构
+
+| 目录 | 维护内容 |
+| --- | --- |
+| [apps/api/src](apps/api/src) | `main.ts` 负责启动，`app.module.ts` 注册控制器。`modules/` 按厂商连接、模型、项目、图像、文本、语音合成、实时语音、计费划分。鉴权、错误和网络访问在 `common/`，数据库连接与初始化在 `database/` |
+| [apps/api/migrations](apps/api/migrations) | 按版本执行的 PostgreSQL 迁移 |
+| [apps/web/src](apps/web/src) | `App.tsx` 组织页面，`features/` 按工作台功能划分。共享请求、组件、状态逻辑、导航和样式分别在 `api/`、`components/`、`hooks/`、`layouts/` 和 `styles/` |
+| [apps/web/public](apps/web/public) | 浏览器录音脚本、OpenAPI 文件与可下载的客户端 |
+| [packages/ai-core](packages/ai-core/src/index.ts) | 四类模型的请求构造、响应解析和实时事件转换 |
+| [packages/contracts](packages/contracts) | 前后端共用的类型、参数校验、模型与厂商预设 |
+| [deploy](deploy/deploy.md) | 镜像打包、Compose、唯一的环境变量模板、备份和恢复 |
+| [tests](docs/acceptance.md#复验) | `unit/` 单元测试、`integration/` 接口和客户端、`e2e/` 浏览器、`fixtures/` 模拟厂商 |
+
+构建产物分别写入 `apps/api/dist` 和 `apps/web/dist`。测试截图与下载样本写入 `.local/reports`，可在测试结束后移除。
+
 ## 配置协议与边界
 
-详见 [模板参考](docs/templates.md) 和 [迁移与验收](docs/acceptance.md)。公共请求、文本和音频协议位于 packages/model-core，图像协议位于 packages/image-core，类型、校验与预设位于 packages/contracts。独立集成时复制需要的模块与其依赖并安装 zod 4。[脱离 Nest 的示例](examples/core.ts) 注入 HTTP、凭据和文件读取。单元测试实际调用该示例。
+详见 [模板参考](docs/templates.md) 和 [迁移与验收](docs/acceptance.md)。独立集成时保留 `packages/ai-core` 和 `packages/contracts` 的相对位置，安装 `zod` 4，从 [统一入口](packages/ai-core/src/index.ts) 导入所需函数。核心无须 NestJS、PostgreSQL 或工作台运行环境。[脱离 Nest 的示例](examples/core.ts) 注入 HTTP、凭据和文件读取。单元测试实际调用该示例。
 
 生产网络仅支持可解析为公网 IPv4 的 HTTPS 域名和标准端口。禁用重定向，在建立连接时绑定经过校验的地址。图片下载不携带厂商认证。上传和下载单张上限 12 MiB、3200 万像素，静态 PNG / JPEG / WebP，每次最多 8 张，参考图合计最多 24 MiB。JSON 响应最多 64 MiB。为检查图像及响应结构，当前在限额内缓冲后写入临时文件并原子改名。辅助上传最多 4 张，整个 JSON 请求需小于 24.5 MB。未被任务引用的上传文件满 7 天后定时清理，长期草稿可能需要重新选图。删除图库作品会移除相应文件，仍有持久任务引用时保留。任务审计和幂等记录仍保留在数据库。
 

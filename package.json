@@ -4,12 +4,12 @@
   "type": "module",
   "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "build": "vite build apps/web && esbuild apps/api/main.ts --bundle --platform=node --packages=external --format=esm --outfile=dist/main.mjs",
+    "build": "vite build apps/web && esbuild apps/api/src/main.ts --bundle --platform=node --packages=external --format=esm --outfile=apps/api/dist/main.mjs",
     "check": "tsc --noEmit",
     "lint": "eslint apps packages tests examples",
-    "test": "tsx --test tests/*.test.ts",
-    "integration": "tsx tests/integration.ts && tsx tests/modalities.ts && tsx tests/billing.ts",
-    "browser": "tsx tests/browser.ts && tsx tests/workbench.ts && tsx tests/billing-ui.ts"
+    "test": "tsx --test tests/unit/*.test.ts",
+    "integration": "tsx tests/integration/routes.ts && tsx tests/integration/images.ts && tsx tests/integration/modalities.ts && tsx tests/integration/billing.ts",
+    "browser": "tsx tests/e2e/browser.ts && tsx tests/e2e/workbench.ts && tsx tests/e2e/billing-ui.ts"
   },
   "dependencies": {
     "@fastify/multipart": "^9",

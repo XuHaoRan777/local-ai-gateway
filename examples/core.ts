@@ -1,4 +1,4 @@
-import { submit, results, type Adapter } from '../packages/image-core/index.ts';
+import { submit, results, type Adapter } from '../packages/ai-core/src/index.ts';
 import { model, connection, input } from '../packages/contracts/index.ts';
 // No web framework or database. The caller owns secrets and transport.
 export async function run(endpoint: unknown, config: unknown, request: unknown, adapter: Adapter) {

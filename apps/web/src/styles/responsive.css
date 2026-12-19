@@ -1,0 +1,278 @@
+@media (max-height: 760px) {
+  .dock {
+    margin-bottom: 12px;
+  }
+  .editor {
+    padding-block: 12px;
+  }
+  .strip {
+    margin: 0;
+  }
+  .actions {
+    padding-top: 9px;
+    margin-top: 7px;
+  }
+  .empty {
+    gap: 4px;
+  }
+  .empty svg[viewBox='0 0 150 110'] {
+    height: 75px;
+    margin-bottom: 2px;
+  }
+}
+@media (max-width: 850px) {
+  nav {
+    padding: 0 13px;
+    height: 56px;
+    display: flex;
+    justify-content: space-between;
+  }
+  nav button {
+    padding: 8px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  nav > div {
+    gap: 2px;
+  }
+  .brand {
+    font-size: 17px;
+    gap: 6px;
+  }
+  .brand svg {
+    width: 24px;
+    height: 24px;
+  }
+  .state,
+  kbd,
+  .actions .params,
+  .tools button span,
+  .tools a span,
+  .tools > div:first-child > span {
+    display: none;
+  }
+  .tools {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 9px;
+    height: 46px;
+  }
+  .tools button,
+  .tools a {
+    padding: 7px;
+    min-height: 36px;
+  }
+  .tools > div:first-child button {
+    font-size: 0;
+    gap: 0;
+  }
+  .tools > div:first-child > span.jobStatus {
+    display: block;
+    font-size: 11px;
+    max-width: 61px;
+    text-align: center;
+    padding: 0;
+  }
+  .tools > div {
+    gap: 0;
+  }
+  .tools .zoom button {
+    padding-inline: 5px;
+  }
+  .tools > div:last-child > * {
+    min-width: 34px;
+  }
+  dialog:has(.drawer) {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: none;
+    border-radius: 20px 20px 0 0;
+  }
+  .drawer ~ button {
+    width: 100%;
+  }
+  .tools > div:first-child button::after {
+    display: none;
+  }
+  .tools > div:first-child:empty {
+    display: none;
+  }
+  .dock {
+    width: calc(100% - 22px);
+    margin-bottom: 12px;
+  }
+  .editor {
+    padding: 12px;
+    border-radius: 15px;
+    max-height: 49dvh;
+  }
+  .write {
+    gap: 11px;
+  }
+  .entry textarea {
+    font-size: 15px;
+    min-height: 68px;
+  }
+  .upload {
+    width: 56px;
+    height: 66px;
+  }
+  .assistant {
+    margin-left: -66px;
+    padding-top: 4px;
+    gap: 1px;
+  }
+  .assistant button {
+    padding: 6px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .strip button span {
+    display: none;
+  }
+  .strip {
+    gap: 0;
+    font-size: 12px;
+    margin: 0;
+    min-height: 44px;
+  }
+  .strip button.quiet {
+    padding: 6px 4px;
+    gap: 3px;
+  }
+  button.mobile {
+    display: flex;
+    max-width: 52%;
+    overflow: hidden;
+    justify-content: flex-start;
+    background: var(--wash);
+  }
+  .drawer {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 18px;
+  }
+  .drawer label {
+    justify-content: space-between;
+  }
+  .drawer select {
+    margin: 0;
+    max-width: 90%;
+  }
+  .empty h2 {
+    font-size: 18px;
+  }
+  .empty p {
+    font-size: 13px;
+  }
+  .art {
+    max-width: 100%;
+  }
+  .page {
+    padding: 24px 14px;
+  }
+  .pageHead {
+    flex-wrap: wrap;
+  }
+  .pageHead h1 {
+    font-size: 22px;
+  }
+  .gallery h1 {
+    width: 100%;
+  }
+  .search {
+    max-width: 55%;
+  }
+  .tabs button {
+    padding-inline: 8px;
+  }
+  article {
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 14px;
+  }
+  article > div {
+    width: 100%;
+  }
+  .fields {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .fields > div:empty {
+    display: none;
+  }
+  section {
+    padding: 15px;
+  }
+  footer {
+    padding: 12px;
+    margin: 12px -15px -15px;
+    gap: 3px;
+  }
+  footer button {
+    padding-inline: 7px;
+  }
+  .cards {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .cards button {
+    min-width: 0;
+  }
+  .actions {
+    padding-top: 10px;
+    margin-top: 7px;
+  }
+}
+@media (max-height: 540px) {
+  .empty svg,
+  .empty p,
+  .strip .film {
+    display: none;
+  }
+  .empty button {
+    margin: 0;
+  }
+  .editor {
+    max-height: 45dvh;
+  }
+  .empty h2 {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .record {
+    font-size: 13px;
+    white-space: normal;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    width: 100%;
+    text-align: left;
+    justify-content: flex-start;
+    padding: 14px 6px;
+    overflow-wrap: anywhere;
+  }
+  .record div {
+    min-width: 0;
+  }
+  .record p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .record img,
+  .record svg {
+    width: 45px;
+    height: 45px;
+    border-radius: 6px;
+    object-fit: cover;
+    margin-right: 8px;
+  }
+  .record svg {
+    padding: 10px;
+    color: var(--ink);
+  }
+  .spin {
+    animation: none;
+  }
+}

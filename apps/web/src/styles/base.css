@@ -1,0 +1,172 @@
+:root {
+  font:
+    14px/1.5 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  color: #272824;
+  background: #f2f1ed;
+  --ink: #c54925;
+  --muted: #6b6c66;
+  --line: #e3e2dc;
+  --paper: #fff;
+  --wash: #f3f3ef;
+}
+* {
+  box-sizing: border-box;
+}
+button,
+a,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  min-height: 36px;
+}
+button:hover:not(:disabled),
+a:hover,
+summary:hover {
+  background: #0000000d;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary,
+.primary:disabled {
+  background: var(--ink);
+  color: white;
+  font-weight: 600;
+  padding-inline: 18px;
+}
+button.primary:hover:not(:disabled) {
+  background: #ab3c1c;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.75;
+  flex: none;
+}
+i {
+  flex: 1;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+p {
+  color: var(--muted);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+h2 {
+  font-size: 19px;
+  font-weight: 600;
+}
+h3 {
+  font-size: 15px;
+  margin: 18px 0 6px;
+}
+.app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+nav,
+.tools {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 28px;
+}
+nav {
+  height: 64px;
+  flex: none;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+nav > div,
+.row,
+.tools > div,
+.pageHead,
+article,
+.tabs,
+.actions,
+.strip,
+.assistant,
+.params,
+.refs,
+footer,
+header,
+.film,
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.brand {
+  font:
+    bold 21px 'Microsoft YaHei UI',
+    sans-serif;
+  letter-spacing: 0.08em;
+  gap: 10px;
+}
+.brand svg {
+  height: 31px;
+  width: 31px;
+  color: var(--ink);
+  stroke-width: 2;
+}
+nav button {
+  font-weight: 500;
+  color: var(--muted);
+  padding: 9px 19px;
+  border-radius: 10px;
+}
+button.active {
+  background: #f9eee9;
+  color: #b03e1e;
+  font-weight: 600;
+}
+.state {
+  justify-self: end;
+  font-size: 12px;
+  color: #62635d;
+}
+em {
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: #65836b;
+}
+em.off {
+  background: var(--ink);
+}

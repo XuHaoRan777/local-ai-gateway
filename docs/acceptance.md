@@ -26,12 +26,20 @@ Windows 宿主，Node 24、pnpm 12、Docker Desktop、PostgreSQL 18、真实 Chr
 - 网关仅绑定本机 127.0.0.1。专用空库自动执行迁移 001 至 003，主密钥保存在单独的 keys 卷。
 - 类型检查、ESLint、11 项单元测试、Vite 和服务端构建通过。单元测试包含脱离 Nest 的核心示例、映射及边界、两种辅助协议。
 - 独立模拟上游通过 JSON、multipart、多参考图、内联数据、多图、Base64、Data URL、异步查询、URL 下载、过期链接、网络中断、拒绝、超时、配置草稿和视觉请求。检查了实际用量零值与缺失情况。
-- Chrome 验证连接、两类模型、请求预览、提示词助手采用与撤销、快捷键提交、缩放、多图切换、复用、下载、刷新、任务筛选和删除。检查 1440×900、1280×720 和 390×844。手机视口实测选图、排序、生成和下载。截图在本地 reports 目录，未提交到仓库。
+- Chrome 验证连接、两类模型、请求预览、提示词助手采用与撤销、快捷键提交、缩放、多图切换、复用、下载、刷新、任务筛选和删除。检查 1440×900、1280×720 和 390×844。手机视口实测选图、排序、生成和下载。截图在本地 `.local/reports/` 目录，未提交到仓库。
 - TypeScript 和 Windows PowerShell 独立客户端完成上传、提交、轮询、下载。10 个并发同键请求只提交一次，同键异体返回 409。验证跨项目访问、无令牌、管理越权、令牌禁用与撤销。
 - 在模拟上游接收请求后强制重启应用。已持有上游 ID 的任务继续查询，排队任务执行，未知提交进入待核实。删除一张已复用的结果后仍能完成编辑。缺失密钥时拒绝启动。原卷重建后可读取图片、解密并调用。
 - 备份使用专用库逻辑导出和图片、主密钥归档。详见 [备份与恢复](../deploy/deploy.md#备份与恢复)。
 
 未验证真实商业模型、真实扣费、厂商特有参数限制、物理手机输入法和高并发压测。生产环境限定 HTTPS 标准端口与公网 IPv4，禁用重定向。内网、中转代理、自签名证书、只接受公网图片链接或流式响应的接口可能不兼容。测试通过不表示每家供应商可直接使用同一组预设。
+
+## 结构调整后的兼容性检查
+
+- [路由回归](../tests/integration/routes.ts) 覆盖工作台同源限制、项目令牌能力范围、鉴权顺序、错误结构和请求 ID。在旧版和新版镜像上运行同一组断言。
+- 升级检查使用旧版镜像初始化的隔离库。保留三个测试卷，执行 `docker compose -f tests/compose.yaml up -d --wait` 更新应用。比对升级前后的连接、模型、项目、任务、资产、调用、价格、预算和核账记录，核对图片和密钥文件的校验值。此步骤必须在重新跑写入测试之前完成。
+- [集成测试](../tests/integration) 覆盖图像、文本、语音合成、实时语音、费用和两个独立客户端。[页面测试](../tests/e2e) 使用本机 Chrome。独立客户端用例需要先跑图像集成测试，PowerShell 用例使用 TypeScript 用例生成的样图。
+
+本次回归使用旧版模拟数据完成升级，9 张业务表的内容摘要和 27 个文件的校验值一致，迁移 001 至 003 的内容未变。另用一次性 PostgreSQL 18 和本机 Compose 文件验证空库启动、归档导入、备份到新库恢复，以及原图和缩略图读取。浏览器回归还检查从图库返回后任务状态筛选和提示词是否保留。[独立构建测试](../tests/unit/core.test.ts) 在不使用仓库路径别名的情况下打包核心，检查其依赖是否只包含核心、契约和 Zod。
 
 ## 复验
 
@@ -50,11 +58,11 @@ docker compose -f tests/compose.yaml up -d --wait
 curl.exe --noproxy "*" http://127.0.0.1:18787/health
 pnpm integration
 pnpm browser
-pnpm exec tsx tests/client.ts
-powershell.exe -NoProfile -File tests/client.ps1
+pnpm exec tsx tests/integration/client.ts
+powershell.exe -NoProfile -File tests/integration/client.ps1
 # 仅清除隔离测试数据，避免下次运行时随机密码与旧卷不匹配。
 docker compose -f tests/compose.yaml down --volumes
 Remove-Item Env:QA_PG_PASSWORD,Env:COMPOSE_DISABLE_ENV_FILE
 ```
 
-测试模式只允许 http://mock:9090。配置模板仍通过同一个核心和工作进程运行。tests/empty.ts 仅适用于尚未配置、监听本机 8787 的临时空实例，不要在已有个人历史的实例使用截图脚本。
+测试模式只允许 http://mock:9090。配置模板仍通过同一个核心和工作进程运行。`tests/e2e/empty.ts` 仅适用于尚未配置、监听本机 8787 的临时空实例，不要在已有个人历史的实例使用截图脚本。

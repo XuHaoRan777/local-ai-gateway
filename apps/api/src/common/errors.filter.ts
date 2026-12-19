@@ -1,0 +1,34 @@
+import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
+import { z } from 'zod';
+import type { FastifyReply } from 'fastify';
+import { Fault } from '@gateway/ai-core';
+@Catch()
+export class Errors implements ExceptionFilter {
+  catch(e: any, host: ArgumentsHost) {
+    const ctx = host.switchToHttp(),
+      reply = ctx.getResponse<FastifyReply>();
+    let err: Fault;
+    if (e instanceof Fault) err = e;
+    else if (e instanceof z.ZodError)
+      err = new Fault(
+        '参数格式错误，请检查 ' +
+          e.issues
+            .slice(0, 3)
+            .map((x) => String(x.path[0] ?? '请求体'))
+            .join('、'),
+      );
+    else if (e.code === '23505') err = new Fault('模型别名已存在', 409, 'CONFLICT');
+    else if (e.code === '23503') err = new Fault('请检查关联的连接和模型，先解除引用', 409, 'IN_USE');
+    else if (e.code === 'ENOSPC') err = new Fault('磁盘空间不足', 507, 'DISK_FULL');
+    else if (e.statusCode === 413 || e.code === 'FST_REQ_FILE_TOO_LARGE')
+      err = new Fault('文件或请求过大', 413, 'TOO_LARGE');
+    else if (e instanceof HttpException) err = new Fault('路径或请求格式错误', e.getStatus(), 'REQUEST');
+    else err = new Fault('服务异常，请检查数据库和磁盘', 500, 'INTERNAL');
+    reply.status(err.status).send({
+      code: err.code,
+      message: err.message,
+      retryable: err.retryable,
+      requestId: ctx.getRequest().id,
+    });
+  }
+}

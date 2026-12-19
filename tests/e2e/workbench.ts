@@ -1,0 +1,136 @@
+import { chromium } from 'playwright-core';
+import { strict as assert } from 'node:assert';
+import { randomUUID } from 'node:crypto';
+const browser = await chromium.launch({
+  channel: 'chrome',
+  args: [
+    '--no-proxy-server',
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+    '--mute-audio',
+  ],
+});
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+const errors: string[] = [];
+page.setDefaultTimeout(7000);
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('response', (r) => {
+  if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
+});
+page.on('console', (e) => {
+  if (e.type() === 'error')
+    errors.push((e.location().url || '').split('?')[0].slice(0, 76) + ' ' + e.text().slice(0, 300));
+});
+page.on('dialog', (d) => d.accept());
+const btn = (name: string) => page.getByRole('button', { name, exact: true }).first();
+const click = (name: string) => btn(name).click();
+const label = (s: string) => page.getByLabel(s, { exact: true }).first();
+const shot = async (name: string) => {
+  await page.screenshot({ path: '.local/reports/' + name + '.png' });
+  assert(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <= innerWidth &&
+        Array.from(document.querySelectorAll('nav button')).every(
+          (b) => b.getBoundingClientRect().right <= innerWidth,
+        ),
+    ),
+  );
+};
+const uid = randomUUID().slice(0, 7);
+const conn = '百炼 ' + uid;
+try {
+  await page.goto('http://127.0.0.1:18787/');
+  await click('设置');
+  await click('新建连接');
+  await label('厂商预设').selectOption('阿里百炼');
+  assert.equal(await label('服务地址').inputValue(), 'https://dashscope.aliyuncs.com');
+  await label('显示名称').fill(conn);
+  await label('服务地址').fill('http://mock:9090');
+  await label('API Key').fill(randomUUID());
+  await click('保存');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  const models = [
+    ['Chat Completions', '通义千问'],
+    ['Qwen TTS', '千问语音'],
+    ['Qwen Omni Realtime', '千问实时'],
+  ];
+  for (const [p, name] of models) {
+    await click('新建模型');
+    assert.equal(
+      await page.locator('dialog select').first().locator('option:checked').innerText(),
+      conn,
+    );
+    await page.locator('dialog select').nth(1).selectOption(p);
+    await label('显示名称').fill(name);
+    await label('稳定别名').fill(
+      name === models[0][1] ? 'text-' + uid : p === 'Qwen TTS' ? 'tts-' + uid : 'live-' + uid,
+    );
+    await label('上游模型 ID').fill('sample');
+    if (p === 'Qwen Omni Realtime') await shot('live-config');
+    await click('校验并预览');
+    await page.locator('#preview').waitFor();
+    assert(!(await page.locator('#preview').innerText()).includes('?key='));
+    await click('保存');
+    await page.locator('dialog').waitFor({ state: 'hidden' });
+  }
+  await click('项目接入');
+  await click('签发令牌');
+  for (const name of ['文本', '语音合成', '实时语音'])
+    await page.locator('dialog').getByLabel(name, { exact: true }).check();
+  await page.getByTitle('关闭').click();
+  await click('文本');
+  await label('文本模型').selectOption('text-' + uid);
+  await label('文本消息').fill('描写清晨的山峦');
+  await click('发送');
+  await btn('转语音').waitFor();
+  await shot('text');
+  await click('转语音');
+  await label('语音合成模型').selectOption('tts-' + uid);
+  assert((await label('朗读文本').inputValue()).includes('清晨'));
+  await click('合成语音');
+  await page.locator('audio').waitFor();
+  await page.waitForFunction(() => document.querySelector('audio')?.duration === 1);
+  await shot('speech');
+  const download = page.waitForEvent('download');
+  await page.getByText('下载音频').click();
+  assert(!(await (await download).failure()));
+  await click('实时语音');
+  await label('实时语音模型').selectOption('live-' + uid);
+  await click('连接会话');
+  await click('开始说话');
+  await btn('结束发言').waitFor();
+  await page.waitForTimeout(650);
+  await shot('recording');
+  assert(
+    await page
+      .locator('.micMark svg')
+      .evaluate(
+        (el) => getComputedStyle(el).color !== getComputedStyle(el.parentElement!).backgroundColor,
+      ),
+  );
+  await click('结束发言');
+  await page.getByText('Qwen live OK').waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('mobile-live');
+  await click('开始说话');
+  await btn('结束发言').waitFor();
+  await page.waitForTimeout(300);
+  await click('文本');
+  await shot('mobile-text');
+  await click('实时语音');
+  await btn('连接会话').waitFor();
+  await click('语音合成');
+  await shot('mobile-speech');
+  await click('图像');
+  await shot('mobile-image');
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS vendor setup, model previews, scopes, text to speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',
+  );
+} catch (e) {
+  console.log(errors, await page.locator('strong').allTextContents());
+  throw e;
+} finally {
+  await browser.close();
+}
