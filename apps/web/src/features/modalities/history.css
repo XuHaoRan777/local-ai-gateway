@@ -1,0 +1,121 @@
+.callHistory {
+  font-variant-numeric: tabular-nums;
+}
+.callHistory .pageHead {
+  margin-bottom: 8px;
+}
+.callHistory input[type='month'] {
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-width: 44%;
+}
+.callHistory > p {
+  margin: 0 0 20px;
+  font-size: 13px;
+}
+.callHistory table {
+  width: 100%;
+  background: var(--paper);
+  border-collapse: collapse;
+  border-radius: 13px;
+  overflow: hidden;
+  text-align: left;
+}
+.callHistory th,
+.callHistory td {
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+.callHistory th {
+  background: #fcfcfa;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.callHistory td {
+  border-top: 1px solid var(--line);
+}
+.callHistory :is(td, th):last-child {
+  text-align: right;
+}
+.callHistory time {
+  white-space: nowrap;
+}
+.callHistory small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.callHistory td span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.callHistory td span::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.callHistory td .succeeded {
+  color: #367157;
+}
+.callHistory td .active {
+  color: var(--muted);
+}
+.historyPages {
+  margin-top: 16px;
+  color: var(--muted);
+}
+@media (max-width: 740px) {
+  .callHistory .pageHead h1 {
+    font-size: 19px;
+  }
+  .callHistory .pageHead {
+    gap: 2px;
+  }
+  .callHistory table,
+  .callHistory tbody {
+    display: block;
+    background: none;
+  }
+  .callHistory thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .callHistory tr {
+    background: var(--paper);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .callHistory td {
+    padding: 0;
+    border: 0;
+  }
+  .callHistory td:first-child {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .callHistory td:nth-child(3) {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .callHistory td:last-child::before {
+    content: 'Token ';
+    color: var(--muted);
+    font-size: 12px;
+  }
+}

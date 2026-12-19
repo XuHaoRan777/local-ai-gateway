@@ -25,7 +25,7 @@ export function Gallery({
   return (
     <main className="page gallery">
       <div className="pageHead">
-        <h1>图库</h1>
+        <h1>图像历史</h1>
         <i />
         <label className="search">
           <Search />

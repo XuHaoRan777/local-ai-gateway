@@ -46,6 +46,7 @@ const filters = z.strictObject({
     .regex(/^20\d\d-(0[1-9]|1[012])$/)
     .optional(),
   owner: owner.optional(),
+  source: z.enum(['chat', 'speech', 'realtime']).optional(),
   alias: alias.optional(),
   vendor: z.string().max(100).optional(),
   group: z.enum(['vendor', 'model', 'project']).default('vendor'),
@@ -62,7 +63,7 @@ export async function report(raw: unknown): Promise<Report> {
     const month = v.month ?? current;
     const bind: string[] = [month];
     let where = ' from calls where month=$1';
-    for (const field of ['owner', 'alias', 'vendor'] as const)
+    for (const field of ['owner', 'source', 'alias', 'vendor'] as const)
       if (v[field]) where += ' and ' + field + '=$' + bind.push(v[field]);
     if (v.status) where += ' and ' + states[v.status];
     if (v.id) {

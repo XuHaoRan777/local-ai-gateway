@@ -53,6 +53,8 @@ await unauthorized({ Authorization: 'Bearer invalid' });
 await check('/studio/settings', 403, 'FORBIDDEN');
 await check('/studio/models', 403, 'FORBIDDEN', { 'X-Studio': '1' });
 await check('/studio/jobs?offset=-1', 400, 'INVALID', studio);
+await check('/studio/billing?owner=studio&source=chat', 403, 'FORBIDDEN');
+await check('/studio/billing?owner=studio&source=unknown', 400, 'INVALID', studio);
 await check('/studio/assets/bad/content', 400, 'INVALID', { 'Sec-Fetch-Site': 'same-origin' });
 await check('/studio/assets/bad/thumb', 403, 'FORBIDDEN');
 await check('/studio/usage', 404, 'NOT_FOUND', studio);
@@ -68,6 +70,7 @@ const settings = await check('/studio/settings', 200, undefined, studio);
 const token = settings.tokens.find((t: { name: string }) => t.name === name);
 try {
   await check('/studio/settings', 403, 'FORBIDDEN', { ...studio, ...headers });
+  await check('/studio/billing?owner=studio&source=chat', 403, 'FORBIDDEN', { ...studio, ...headers });
   for (const [path, method] of [
     ['models', 'POST'],
     ['models', 'PUT'],

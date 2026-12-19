@@ -1,6 +1,3 @@
-nav button {
-  padding: 9px 15px;
-}
 .modality[hidden] {
   display: none;
 }
@@ -291,36 +288,7 @@ nav button {
 .scopes label {
   min-width: 85px;
 }
-@media (max-width: 1050px) {
-  nav button {
-    padding-inline: 9px;
-  }
-  nav {
-    padding-inline: 14px;
-  }
-  nav > div {
-    gap: 3px;
-  }
-}
 @media (max-width: 850px) {
-  nav .brand {
-    font-size: 0;
-    gap: 0;
-  }
-  nav > div:nth-child(2) {
-    flex: 1;
-    justify-content: space-evenly;
-  }
-  nav button {
-    flex-direction: column;
-    gap: 3px;
-    font-size: 12px;
-    padding: 5px 6px;
-  }
-  nav {
-    height: 62px;
-    gap: 8px;
-  }
   .modality {
     padding: 16px 14px;
   }
@@ -378,18 +346,6 @@ nav button {
   }
 }
 @media (max-width: 560px) {
-  nav .brand {
-    display: none;
-  }
-  nav {
-    padding-inline: 2px;
-  }
-  nav button {
-    padding-inline: 4px;
-  }
-  nav > div:nth-child(2) {
-    gap: 0;
-  }
   .studioTitle select {
     max-width: 32vw;
   }
@@ -398,10 +354,6 @@ nav button {
   }
 }
 @media (max-width: 355px) {
-  nav button {
-    font-size: 11px;
-    padding-inline: 2px;
-  }
   .studioTitle select {
     max-width: 105px;
   }

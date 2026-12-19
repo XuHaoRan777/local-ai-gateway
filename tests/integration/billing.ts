@@ -177,6 +177,42 @@ for (const alias of [voice, live]) {
 assert.equal((await report('&group=project')).groups[0].label, name);
 assert.equal((await report('&group=vendor')).groups[0].tokens, after.tokens);
 assert.equal((await report('&month=2000-01')).totals.tokens, null);
+for (const [source, count] of [
+  ['chat', 6],
+  ['speech', 1],
+  ['realtime', 1],
+] as const) {
+  const filtered = await report('&source=' + source);
+  assert.equal(filtered.totals.calls, count);
+  assert.deepEqual(
+    filtered.logs,
+    group.logs.filter((log) => log.source === source),
+  );
+  assert.equal(filtered.groups.length, 1);
+}
+assert.equal((await report('&source=chat&alias=' + chat, 'studio')).logs.length, 0);
+assert.deepEqual(await report('&group=model'), group);
+
+// A full page of newer assistant calls must not hide the older personal chat turns.
+sql(`insert into calls(request,owner,project,vendor,connection,alias,upstream,kind,source,
+      started,month,ended,status,units)
+     select gen_random_uuid(),'studio','studio','test','test','${chat}','fixture','text',
+       case when n<=26 then 'chat' else 'assistant' end, t,'2002-03',t,'succeeded','{"total":1}'
+     from generate_series(1,51) n, lateral
+       (select timestamptz '2002-03-05 00:00:00+08' + n * interval '1 minute' t) times`);
+const history = '&month=2002-03&source=chat';
+const recent = await report(history, 'studio');
+const older = await report(history + '&page=2', 'studio');
+assert.equal(recent.totals.calls, 26);
+assert.equal(recent.groups[0].tokens, '26');
+assert.equal(recent.logs.length, 25);
+assert.equal(older.logs.length, 1);
+assert.equal(new Set([...recent.logs, ...older.logs].map((r) => r.id)).size, 26);
+assert([...recent.logs, ...older.logs].every((r) => r.owner === 'studio' && r.source === 'chat'));
+assert.equal((await report('&month=2002-03', 'studio')).totals.calls, 51);
+console.log(
+  'PASS source filters before pagination, unchanged unfiltered reports and owner isolation',
+);
 for (const word of [
   privateText,
   secret,

@@ -21,29 +21,6 @@
   }
 }
 @media (max-width: 850px) {
-  nav {
-    padding: 0 13px;
-    height: 56px;
-    display: flex;
-    justify-content: space-between;
-  }
-  nav button {
-    padding: 8px;
-    font-size: 13px;
-    gap: 4px;
-  }
-  nav > div {
-    gap: 2px;
-  }
-  .brand {
-    font-size: 17px;
-    gap: 6px;
-  }
-  .brand svg {
-    width: 24px;
-    height: 24px;
-  }
-  .state,
   kbd,
   .actions .params,
   .tools button span,

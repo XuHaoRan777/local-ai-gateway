@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { previousImageConfig } from '../fixtures/image-config.ts';
+import { navigate } from './navigation.ts';
 const browser = await chromium.launch({
   channel: 'chrome',
   args: [
@@ -185,7 +186,7 @@ try {
   for (const name of ['文本', '语音合成', '实时语音'])
     await page.locator('dialog').getByLabel(name, { exact: true }).check();
   await page.getByTitle('关闭').click();
-  await click('文本');
+  await navigate(page, '文本', '工作台');
   await label('文本模型').selectOption('text-' + uid);
   await label('文本消息').fill('描写清晨的山峦');
   await click('发送');
@@ -201,9 +202,34 @@ try {
   const download = page.waitForEvent('download');
   await page.getByText('下载音频').click();
   assert(!(await (await download).failure()));
-  await click('实时语音');
+  await navigate(page, '文本', '历史');
+  const history = page.locator('main.callHistory');
+  await history.getByText('text-' + uid, { exact: true }).waitFor();
+  assert.equal(await history.locator('tbody tr').count(), 1);
+  assert.equal(await history.locator('time').count(), 1);
+  assert((await history.innerText()).includes('成功'));
+  assert((await history.innerText()).includes('输入 100 · 输出 20'));
+  assert(!(await history.innerText()).includes('清晨'));
+  await shot('text-history');
+  await label('历史月份').fill('2002-03');
+  await history.getByText(/共 26 条/).waitFor();
+  assert.equal(await history.locator('tbody tr').count(), 25);
+  await shot('text-history-pages');
+  await click('下一页');
+  await history.getByText('2 / 2', { exact: false }).waitFor();
+  assert.equal(await history.locator('tbody tr').count(), 1);
+  await click('上一页');
+  await history.getByText('1 / 2', { exact: false }).waitFor();
+  assert.equal(await history.locator('tbody tr').count(), 25);
+  await navigate(page, '语音合成', '历史');
+  await history.getByText('tts-' + uid, { exact: true }).waitFor();
+  assert.equal(await history.locator('tbody tr').count(), 1);
+  assert.equal(await history.locator('audio').count(), 0);
+  await navigate(page, '实时语音', '工作台');
   await label('实时语音模型').selectOption('live-' + uid);
+  const connected = page.waitForEvent('websocket');
   await click('连接会话');
+  const liveSocket = await connected;
   await click('开始说话');
   await btn('结束发言').waitFor();
   await page.waitForTimeout(650);
@@ -222,13 +248,28 @@ try {
   await click('开始说话');
   await btn('结束发言').waitFor();
   await page.waitForTimeout(300);
-  await click('文本');
+  const disconnected = liveSocket.waitForEvent('close');
+  await navigate(page, '实时语音', '历史');
+  await disconnected;
+  await history.getByText('live-' + uid, { exact: true }).waitFor();
+  await history.getByText('成功', { exact: true }).waitFor();
+  await history.getByText('输入 4 · 输出 7', { exact: true }).waitFor();
+  assert.equal(await history.locator('tbody tr').count(), 1);
+  assert(!(await history.innerText()).includes('Qwen live OK'));
+  assert(await history.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await shot('mobile-live-history');
+  await navigate(page, '文本', '工作台');
+  assert((await page.locator('.turns').innerText()).includes('清晨'));
+  for (const part of ['.answer', '.turnTools']) {
+    const box = (await page.locator(part).last().boundingBox())!;
+    assert(box.x >= 0 && box.x + box.width <= 390);
+  }
   await shot('mobile-text');
-  await click('实时语音');
+  await navigate(page, '实时语音', '工作台');
   await btn('连接会话').waitFor();
-  await click('语音合成');
+  await navigate(page, '语音合成', '工作台');
   await shot('mobile-speech');
-  await click('图像');
+  await navigate(page, '图像', '工作台');
   await shot('mobile-image');
   assert.deepEqual(errors, []);
   console.log(

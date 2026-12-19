@@ -8,6 +8,9 @@ import { Studio } from './features/modalities/Studio';
 import { ImageWorkspace } from './features/images/ImageWorkspace';
 import { useImageEditor } from './features/images/useImageEditor';
 import { Gallery } from './features/images/Gallery';
+import { CallHistory } from './features/modalities/CallHistory';
+
+const modes = ['text', 'speech', 'realtime'] as const;
 
 export function App() {
   const [page, go] = useState<Page>('image');
@@ -24,12 +27,13 @@ export function App() {
   const workspace = useWorkspace();
   const setup = () => go('settings');
   const openImage = () => go('image');
+  const history = modes.find((mode) => page === `history-${mode}`);
   const editor = useImageEditor(workspace, page === 'image', notify, setup);
   return (
     <div className="app">
       <Navigation page={page} go={go} offline={workspace.offline} />
-      {/* 切换页面时保留对话、录音和图像草稿。 */}
-      {(['text', 'speech', 'realtime'] as const).map((mode) => (
+      {/* 切换页面保留对话和编辑草稿，离开实时页仍由 Live 释放麦克风。 */}
+      {modes.map((mode) => (
         <Studio
           key={mode}
           mode={mode}
@@ -61,7 +65,8 @@ export function App() {
           }}
         />
       )}
-      <Gallery workspace={workspace} active={page === 'gallery'} openImage={openImage} />
+      {history && <CallHistory key={history} mode={history} openStudio={() => go(history)} />}
+      <Gallery workspace={workspace} active={page === 'history-image'} openImage={openImage} />
       <ImageWorkspace
         workspace={workspace}
         active={page === 'image'}

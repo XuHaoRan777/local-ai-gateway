@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { navigate } from './navigation.ts';
 const base = process.argv.includes('--qa') ? 'http://127.0.0.1:18787/' : 'http://127.0.0.1:8787/';
 const browser = await chromium.launch({ channel: 'chrome', args: ['--no-proxy-server'] });
 const page = await browser.newPage();
@@ -8,24 +9,66 @@ try {
   await page.waitForLoadState('networkidle');
   if ((await page.getByText('添加第一个生图模型').count()) === 0)
     throw new Error('Nonempty installation');
+  const sidebar = page.getByRole('navigation', { name: '主导航' });
+  for (const name of ['工作台', '历史']) {
+    const menu = sidebar.getByRole('group', { name });
+    assert.deepEqual(await menu.getByRole('button').allTextContents(), [
+      '图像',
+      '文本',
+      '语音合成',
+      '实时语音',
+    ]);
+  }
+  const history = sidebar.getByRole('button', { name: '历史' });
+  await history.click();
+  assert(await sidebar.getByRole('group', { name: '历史' }).isHidden());
+  await history.press('Enter');
+  assert(await sidebar.getByRole('group', { name: '历史' }).isVisible());
+  await page.locator('.viewport').click();
   for (const [width, height] of [
     [1440, 900],
     [1280, 720],
+    [1061, 720],
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height });
+    if (width > 1060) {
+      const side = (await sidebar.boundingBox())!;
+      const main = (await page.locator('.workspace').boundingBox())!;
+      assert(side.x + side.width <= main.x && side.height === height && main.y === 0);
+    } else {
+      await page.getByRole('button', { name: '打开导航' }).waitFor();
+    }
     await page.screenshot({ path: '.local/reports/empty-' + width + '.png' });
   }
+  const open = page.getByRole('button', { name: '打开导航' });
+  await open.click();
+  await sidebar.waitFor();
+  assert.equal(await sidebar.locator('[aria-current=page]').innerText(), '图像');
+  await page.screenshot({ path: '.local/reports/navigation-phone.png' });
+  await page.keyboard.press('Escape');
+  await sidebar.waitFor({ state: 'hidden' });
+  assert(await open.evaluate((el) => document.activeElement === el));
+  await page.route(
+    '**/studio/billing?**',
+    (route) => route.fulfill({ status: 503, json: { message: '暂时无法读取' } }),
+    { times: 1 },
+  );
   for (const name of ['文本', '语音合成', '实时语音']) {
-    await page.getByRole('button', { name, exact: true }).click();
+    await navigate(page, name, '历史');
+    if (name === '文本') {
+      await page.getByRole('alert').getByText('重试').click();
+    }
+    await page.getByText('所选月份暂无' + name + '记录').waitFor();
+    await page.getByRole('button', { name: '前往工作台' }).click();
     assert(await page.getByRole('button', { name: '去设置', exact: true }).isVisible());
   }
-  await page.getByRole('button', { name: '用量', exact: true }).click();
+  await navigate(page, '用量');
   await page.locator('.metrics').waitFor();
   assert.deepEqual(await page.locator('.metrics strong').allTextContents(), ['—', '—', '—']);
   assert.equal(await page.getByRole('button', { name: /模型价格|项目预算/ }).count(), 0);
   await page.getByText('没有匹配的调用记录').waitFor();
-  await page.getByRole('button', { name: '图像', exact: true }).click();
+  await navigate(page, '图像', '工作台');
   await page.getByText('前往设置').click();
   await page.getByRole('button', { name: '新增生图模型', exact: true }).click();
   assert(await page.getByRole('button', { name: '粘贴配置', exact: true }).isVisible());

@@ -1,7 +1,7 @@
 .page {
   overflow: auto;
   flex: 1;
-  padding: 42px max(24px, (100vw - 980px)/2) 80px;
+  padding: 42px max(24px, (100% - 980px)/2) 80px;
 }
 .pageHead {
   margin-bottom: 25px;
@@ -186,7 +186,7 @@ pre,
   padding-left: 2px;
 }
 .gallery {
-  padding-inline: 5vw;
+  padding-inline: 5%;
 }
 .pageHead select,
 .search {

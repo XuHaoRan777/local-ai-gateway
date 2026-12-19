@@ -239,7 +239,7 @@ export function Studio({
                   </div>
                 )}
                 {messages.map((msg, i) => (
-                  <div key={i} className={'turn ' + msg.role}>
+                  <div key={i} className={msg.role === 'user' ? 'turn user' : 'turn'}>
                     <div className="byline">{msg.role === 'user' ? '你' : entry?.name || '模型'}</div>
                     <div className="answer">{msg.content}</div>
                     {msg.role === 'assistant' && (

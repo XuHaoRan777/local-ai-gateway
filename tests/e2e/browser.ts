@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { navigate } from './navigation.ts';
 await mkdir('.local/reports', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', args: ['--no-proxy-server'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
@@ -39,7 +40,7 @@ try {
     await click('保存');
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
-  await click('图像');
+  await navigate(page, '图像', '工作台');
   await field('生图模型').selectOption(alias);
   await field('提示词').fill('山雾 ' + suffix);
   await click('优化提示词');
@@ -90,8 +91,10 @@ try {
   await page.locator('dialog select').selectOption('needs_review');
   await page.locator('dialog .record').first().waitFor();
   await title('关闭');
-  await click('图库');
-  await click('图像');
+  await navigate(page, '图像', '历史');
+  await page.getByRole('heading', { name: '图像历史' }).waitFor();
+  await shot('gallery-phone');
+  await navigate(page, '图像', '工作台');
   await title('任务记录');
   assert.equal(await page.locator('dialog select').inputValue(), 'needs_review');
   await title('关闭');
@@ -119,7 +122,7 @@ try {
   const mobile = page.waitForEvent('download');
   await title('下载原图');
   assert(!(await (await mobile).failure()));
-  await click('图库');
+  await navigate(page, '图像', '历史');
   await page.getByPlaceholder('搜索提示词').fill('第二次 ' + suffix);
   await page.locator('.cards button').first().click();
   await title('作品详情');
@@ -127,7 +130,7 @@ try {
   await title('作品详情');
   await click('删除作品');
   await page.locator('dialog').waitFor({ state: 'hidden' });
-  await click('设置');
+  await navigate(page, '设置');
   await click('模型');
   await click('文本与语音');
   await shot('mobile-form');
