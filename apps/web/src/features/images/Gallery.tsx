@@ -1,8 +1,57 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { src } from '../../api/studio';
 import { ImageDetails } from './ImageDetails';
 import type { Workspace } from '../../hooks/useWorkspace';
+import type { Job } from '@gateway/contracts';
+
+type Card = { id: string; j: Job };
+
+function HistoryDetails({ workspace, cards, index, view }: {
+  workspace: Workspace;
+  cards: Card[];
+  index: number;
+  view: (id: string) => void;
+}) {
+  const { hasMore, nextPage, loadMore } = workspace;
+  const [waiting, wait] = useState<-1 | 0 | 1>(0);
+  const { id, j } = cards[index];
+
+  function step(direction: -1 | 1) {
+    const next = index + direction;
+    if (!cards[next] && hasMore) {
+      wait(direction);
+      void loadMore();
+      return;
+    }
+    wait(0);
+    view(cards[(next + cards.length) % cards.length].id);
+  }
+
+  // 过滤后整页都可能没有匹配项。继续找下一张，翻过首张则找最后一张。
+  useEffect(() => {
+    if (!waiting || nextPage === 'loading') return;
+    if (nextPage === 'failed') wait(0);
+    else step(waiting);
+  });
+
+  return (
+    <ImageDetails
+      job={j}
+      id={id}
+      navigation={{
+        index,
+        count: cards.length,
+        more: hasMore,
+        loading: !!waiting,
+        failed: nextPage === 'failed',
+        step,
+      }}
+      close={() => view('')}
+    />
+  );
+}
+
 export function Gallery({
   active,
   workspace,
@@ -16,15 +65,15 @@ export function Gallery({
   const [filter, setFilter] = useState('');
   const [viewing, view] = useState('');
   if (!active) return null;
-  const { jobs, hasMore, loadMore } = workspace;
+  const { jobs, hasMore, loadMore, nextPage } = workspace;
   const cards = jobs
-    .flatMap((j) => j.results.map((id, i) => ({ id, j, i })))
+    .flatMap((j) => j.results.map((id) => ({ id, j })))
     .filter(
       ({ j }) =>
         (!filter || filter === j.params.model) &&
         j.params.prompt.toLowerCase().includes(search.toLowerCase()),
     );
-  const selected = viewing && cards.find(({ id }) => id === viewing);
+  const index = viewing ? cards.findIndex(({ id }) => id === viewing) : -1;
   return (
     <main className="page gallery">
       <div className="pageHead">
@@ -62,14 +111,13 @@ export function Gallery({
           </button>
         ))}
       </div>
-      {hasMore && <button onClick={loadMore}>加载更早记录</button>}
-      {selected && (
-        <ImageDetails
-          job={selected.j}
-          index={selected.i}
-          choose={(n) => view(selected.j.results[n])}
-          close={() => view('')}
-        />
+      {hasMore && (
+        <button onClick={loadMore} disabled={nextPage === 'loading'}>
+          {nextPage === 'failed' ? '加载失败，点击重试' : '加载更早记录'}
+        </button>
+      )}
+      {index >= 0 && (
+        <HistoryDetails workspace={workspace} cards={cards} index={index} view={view} />
       )}
     </main>
   );

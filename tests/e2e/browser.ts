@@ -169,7 +169,9 @@ try {
   const gallery = page.locator('.gallery');
   const search = page.getByPlaceholder('搜索提示词');
   const cards = gallery.locator('.cards button');
-  const detail = page.locator('dialog[open]');
+  const detail = page.locator('dialog[open]:has(.imageDetails)');
+  const viewer = page.locator('dialog[open]:has(.fullArt)');
+  const original = viewer.locator('.fullArt img');
   const preview = detail.locator('.detailArt img');
   await field('筛选模型').selectOption(alias);
   await search.fill('山雾 ' + suffix);
@@ -211,10 +213,68 @@ try {
   const selected = await preview.getAttribute('src');
   await title('查看参考图 1');
   assert.equal(await preview.getAttribute('src'), first);
+  await preview.click();
+  await original.waitFor();
+  assert.equal(await original.getAttribute('src'), first);
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'hidden' });
   await click('返回作品');
   assert.equal(await preview.getAttribute('src'), selected);
   await title('关闭');
   assert.equal(await search.inputValue(), '第二次 ' + suffix);
+  await search.fill(suffix);
+  assert.equal(await cards.count(), 4);
+  await cards.first().click();
+  await detail.getByText('1 / 4').waitFor();
+  await title('下一张');
+  assert.equal(await preview.getAttribute('src'), selected);
+  await detail.getByText('第二次 ' + suffix, { exact: true }).waitFor();
+  await preview.click();
+  await original.waitFor();
+  assert.equal(await original.getAttribute('src'), selected);
+  const fit = (await original.boundingBox())!;
+  await original.hover();
+  await page.mouse.wheel(0, -120);
+  await page.waitForFunction(
+    (width) => document.querySelector('.fullArt img')!.getBoundingClientRect().width > width,
+    fit.width,
+  );
+  const zoomed = (await original.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(zoomed.x + zoomed.width / 2 + 86, zoomed.y + zoomed.height / 2 + 34, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  await page.waitForFunction(
+    (start) => document.querySelector('.fullArt img')!.getBoundingClientRect().x > start + 70,
+    zoomed.x,
+  );
+  await shot('history-zoom');
+  await page.mouse.wheel(0, 120);
+  await page.waitForFunction(
+    (width) => document.querySelector('.fullArt img')!.getBoundingClientRect().width < width,
+    zoomed.width,
+  );
+  await page.keyboard.press('ArrowRight');
+  await viewer.getByText('3 / 4').waitFor();
+  assert.equal(await original.getAttribute('src'), first);
+  assert.equal(await viewer.getByTitle('原始大小').innerText(), '适应');
+  assert.equal(await original.evaluate((img) => img.style.transform), 'translate(0px, 0px)');
+  await viewer.getByTitle('下一张').click();
+  assert.equal(await original.getAttribute('src'), secondThumb?.replace('/thumb', '/content'));
+  await page.keyboard.press('ArrowRight');
+  await viewer.getByText('1 / 4').waitFor();
+  assert.equal(await original.getAttribute('src'), current);
+  await page.keyboard.press('ArrowLeft');
+  await viewer.getByText('4 / 4').waitFor();
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'hidden' });
+  await detail.getByText('山雾 ' + suffix, { exact: true }).waitFor();
+  assert.equal(await preview.getAttribute('src'), secondThumb?.replace('/thumb', '/content'));
+  await page.keyboard.press('ArrowRight');
+  await detail.getByText('双参考图 ' + suffix, { exact: true }).waitFor();
+  await title('关闭');
+  assert.equal(await search.inputValue(), suffix);
   assert.deepEqual(await editorState(), savedDraft);
   await navigate(page, '图像', '工作台');
   assert.equal(await result.getAttribute('src'), current);
@@ -278,6 +338,44 @@ try {
     ),
   );
   await title('关闭');
+
+  // A single filtered match on page one, a failed page, a full page without results, then an older hit.
+  const empty = Array.from({ length: 200 }, () => ({ ...job, jobId: randomUUID(), results: [] }));
+  const older = { ...job, results: [job.results[1]], params: { ...job.params, prompt: '跨页 较早' } };
+  const recent = {
+    ...job,
+    jobId: randomUUID(),
+    results: [job.results[0]],
+    params: { ...job.params, prompt: '跨页 最新' },
+  };
+  let failOnce = true;
+  await page.route('**/studio/jobs?**', (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    if (offset === 100 && failOnce) {
+      failOnce = false;
+      return route.fulfill({ status: 503, json: { message: '暂时无法读取' } });
+    }
+    const jobs = offset === 0 ? [recent, ...empty.slice(1, 100)] :
+      offset === 100 ? empty.slice(100) : [older];
+    return route.fulfill({ json: jobs });
+  });
+  await page.reload();
+  await navigate(page, '图像', '历史');
+  await search.fill('跨页');
+  await cards.first().click();
+  await detail.getByText('1 / 1+').waitFor();
+  await title('下一张');
+  await detail.getByText('加载失败，请重试').waitFor();
+  await preview.click();
+  await viewer.getByTitle('下一张').click();
+  await viewer.getByText('2 / 2').waitFor();
+  assert.equal(await original.getAttribute('src'), secondThumb?.replace('/thumb', '/content'));
+  await viewer.getByTitle('关闭').click();
+  await detail.getByText('跨页 较早', { exact: true }).waitFor();
+  await title('上一张');
+  await detail.getByText('跨页 最新', { exact: true }).waitFor();
+  await title('关闭');
+  assert.equal(await cards.count(), 2);
   assert.deepEqual(errors, []);
   console.log(
     'PASS Chrome desktop, compact, configuration, prompt optimization and undo, assistant, generation, gallery, delete, explicit retry and no retry for uncertain jobs',

@@ -363,24 +363,6 @@
 .workspace button.primary:hover:not(:disabled) {
   background-color: #73e4b4;
 }
-.workspace dialog:has(.fullArt) {
-  width: min(94vw, 1600px);
-  max-height: 96dvh;
-}
-.fullArt {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background: #070809;
-  height: 70dvh;
-  overflow: hidden;
-}
-.fullArt img {
-  flex-shrink: 0;
-  max-width: 100%;
-  max-height: 100%;
-  touch-action: none;
-}
 .ink {
   color: var(--ink);
   font-weight: 600;

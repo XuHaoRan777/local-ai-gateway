@@ -9,6 +9,12 @@ type Catalog = {
   helpers: { alias: string; name: string; vision: boolean; primary: boolean }[];
   catalog: Entry[];
 };
+const pageSize = 100;
+const fetchPage = (index: number): Promise<Job[]> => api('jobs?offset=' + pageSize * index);
+function uniqueJobs(jobs: Job[]) {
+  return Array.from(new Map(jobs.map((job) => [job.jobId, job])).values());
+}
+
 export type Workspace = ReturnType<typeof useWorkspace>;
 export function useWorkspace() {
   const [configs, setConfigs] = useState<Catalog>({
@@ -20,7 +26,9 @@ export function useWorkspace() {
     [current, setCurrent] = useState(sessionStorage.getItem('job') || ''),
     [index, choose] = useState(0),
     [offline, setOffline] = useState(false),
-    [pages, paginate] = useState(1);
+    [hasMore, setHasMore] = useState(false),
+    [nextPage, setNextPage] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const pages = useRef(1);
   const revision = useRef(0);
   const job = jobs.find((x) => x.jobId === current) || jobs[0];
   useEffect(() => {
@@ -41,14 +49,31 @@ export function useWorkspace() {
     const version = ++revision.current;
     try {
       const chunks = await Promise.all(
-        Array.from({ length: pages }, (_, i) => api('jobs?offset=' + 100 * i)),
+        Array.from({ length: pages.current }, (_, i) => fetchPage(i)),
       );
-      const all = Array.from(new Map((chunks.flat() as Job[]).map((j) => [j.jobId, j])).values());
       if (version !== revision.current) return;
-      setJobs(all);
+      setJobs(uniqueJobs(chunks.flat()));
+      setHasMore(chunks[chunks.length - 1].length === pageSize);
       setOffline(false);
     } catch {
-      setOffline(true);
+      if (version === revision.current) setOffline(true);
+    }
+  }
+  // 翻到历史边界时只追加下一页。轮询仍刷新所有已加载页，按任务 ID 去重。
+  async function loadMore() {
+    if (!hasMore || nextPage === 'loading') return;
+    setNextPage('loading');
+    const version = ++revision.current;
+    try {
+      const chunk = await fetchPage(pages.current);
+      if (version === revision.current) {
+        pages.current++;
+        setJobs((previous) => uniqueJobs([...previous, ...chunk]));
+        setHasMore(chunk.length === pageSize);
+      }
+      setNextPage('idle');
+    } catch {
+      setNextPage('failed');
     }
   }
   useEffect(() => {
@@ -56,9 +81,10 @@ export function useWorkspace() {
     const onFocus = () => refresh();
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [pages]);
+  }, []);
   const active = jobs.some((j) => pending(j.status));
   useEffect(() => {
+    if (nextPage === 'loading') return;
     const t = setInterval(
       () => {
         if (offline) refresh();
@@ -67,7 +93,7 @@ export function useWorkspace() {
       active || offline ? 1400 : 10000,
     );
     return () => clearInterval(t);
-  }, [active, pages, offline]);
+  }, [active, offline, nextPage]);
   return {
     configs,
     jobs,
@@ -78,7 +104,8 @@ export function useWorkspace() {
     select,
     refresh,
     reload,
-    hasMore: jobs.length >= 100 * pages,
-    loadMore: () => paginate(pages + 1),
+    hasMore,
+    nextPage,
+    loadMore,
   };
 }

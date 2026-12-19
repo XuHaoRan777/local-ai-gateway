@@ -1,0 +1,42 @@
+dialog.wide:has(> section > .fullArt) {
+  width: min(96vw, 1800px);
+  max-height: 96dvh;
+  background: #181b20;
+  color: #f1f3f5;
+  --line: #ffffff20;
+}
+dialog:has(> section > .fullArt)::backdrop {
+  background: #000b;
+}
+dialog:has(> section > .fullArt) > header,
+.fullArt + footer {
+  margin: 0;
+  padding: 10px 18px;
+  background: #181b20;
+  font-variant-numeric: tabular-nums;
+}
+dialog:has(> section > .fullArt) button:hover {
+  background-color: #ffffff16;
+}
+dialog > section:has(> .fullArt) {
+  padding: 0;
+}
+.fullArt {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #070809;
+  height: calc(96dvh - 120px);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.fullArt:active {
+  cursor: grabbing;
+}
+.fullArt img {
+  flex-shrink: 0;
+  max-width: 100%;
+  max-height: 100%;
+}

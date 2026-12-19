@@ -26,7 +26,11 @@ export function JobHistory({
   const [history, showHistory] = useState(false);
   const { jobs, select, hasMore, loadMore } = workspace;
   const { status, setStatus } = controls;
-  const more = hasMore ? <button onClick={loadMore}>加载更早记录</button> : null;
+  const more = hasMore ? (
+    <button disabled={workspace.nextPage === 'loading'} onClick={loadMore}>
+      {workspace.nextPage === 'failed' ? '加载失败，点击重试' : '加载更早记录'}
+    </button>
+  ) : null;
   return (
     <>
       <button title="任务记录" aria-label="任务记录" onClick={() => showHistory(true)}>

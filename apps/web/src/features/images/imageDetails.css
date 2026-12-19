@@ -32,12 +32,31 @@ dialog:has(.imageDetails) > section {
   overflow: hidden;
   color: var(--muted);
 }
+.detailArt button {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  cursor: zoom-in;
+}
+.detailArt button svg {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: #151615a6;
+  color: white;
+}
 .detailArt img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 .detailArt span {
+  pointer-events: none;
   position: absolute;
   left: 12px;
   bottom: 12px;

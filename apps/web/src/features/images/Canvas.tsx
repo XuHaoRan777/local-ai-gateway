@@ -1,12 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Scan,
-  Minus,
-  Plus,
   Copy,
   Download,
-  ChevronLeft,
-  ChevronRight,
   ImagePlus,
   Expand,
   LoaderCircle,
@@ -15,7 +10,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { Modal } from '../../components/Modal';
+import { ImageViewer } from './ImageViewer';
 import { src } from '../../api/studio';
 import { pending, statuses } from './status';
 import type { Workspace } from '../../hooks/useWorkspace';
@@ -38,28 +33,15 @@ export function Canvas({ workspace, editor, notify }: Props) {
   const index = j?.results[workspace.index] ? workspace.index : 0;
   const ratio = previewRatio(j ? j.params.aspectRatio : values.aspectRatio);
   const id = j?.results[index],
-    img = useRef<HTMLImageElement>(null),
     [viewing, setViewing] = useState(false),
-    [zoom, setZoom] = useState(0),
-    [xy, move] = useState([0, 0]),
     [info, setInfo] = useState(false);
-  const drag = useRef<number[]>([]);
-  function scale(n: number) {
-    if (n === 0) {
-      setZoom(0);
-      move([0, 0]);
-      return;
-    }
-    const el = img.current;
-    if (!el) return;
-    setZoom(Math.max(0.05, Math.min(6, n === 1 ? 1 : (zoom || el.width / el.naturalWidth) * n)));
-  }
-  function step(n: number) {
-    if (j) {
-      choose((index + n + j.results.length) % j.results.length);
-      scale(0);
-    }
-  }
+  const navigation = {
+    index,
+    count: j?.results.length || 0,
+    step(direction: number) {
+      if (j) choose((index + direction + j.results.length) % j.results.length);
+    },
+  };
   return (
     <>
       <div className="imagePanel resultPanel">
@@ -182,83 +164,14 @@ export function Canvas({ workspace, editor, notify }: Props) {
           </div>
         </div>
       </div>
-      {viewing && id && j && (
-        <Modal
-          title="查看原图"
-          wide
-          close={() => {
-            setViewing(false);
-            scale(0);
-          }}
-        >
-          <div className="fullArt">
-            <img
-              alt="生成结果"
-              key={id}
-              ref={img}
-              className="art"
-              src={src(id)}
-              draggable={false}
-              style={
-                zoom
-                  ? {
-                      width: (img.current?.naturalWidth || 1) * zoom,
-                      maxWidth: 'none',
-                      maxHeight: 'none',
-                      transform: 'translate(' + xy[0] + 'px,' + xy[1] + 'px)',
-                      cursor: 'grab',
-                    }
-                  : {}
-              }
-              onWheel={(e) => scale(e.deltaY > 0 ? 0.88 : 1.14)}
-              onDoubleClick={() => scale(zoom ? 0 : 1)}
-              onPointerDown={(e) => {
-                if (zoom) {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  drag.current = [e.clientX - xy[0], e.clientY - xy[1]];
-                }
-              }}
-              onPointerMove={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId))
-                  move([e.clientX - drag.current[0], e.clientY - drag.current[1]]);
-              }}
-            />
-          </div>
-          <footer>
-            {j.results.length > 1 && (
-              <>
-                <button title="上一张" onClick={() => step(-1)}>
-                  <ChevronLeft />
-                </button>
-                {index + 1} / {j.results.length}
-                <button title="下一张" onClick={() => step(1)}>
-                  <ChevronRight />
-                </button>
-              </>
-            )}
-            <i />
-            <div className="zoom">
-              <button title="缩小" onClick={() => scale(0.8)}>
-                <Minus />
-              </button>
-              <button title="原始大小" onClick={() => scale(1)}>
-                {zoom ? Math.round(zoom * 100) + '%' : '适应'}
-              </button>
-              <button title="放大" onClick={() => scale(1.25)}>
-                <Plus />
-              </button>
-              <button title="适应窗口" onClick={() => scale(0)}>
-                <Scan />
-              </button>
-            </div>
-          </footer>
-        </Modal>
+      {viewing && id && (
+        <ImageViewer id={id} navigation={navigation} close={() => setViewing(false)} />
       )}
       {info && j && (
         <ImageDetails
           job={j}
-          index={index}
-          choose={choose}
+          id={id}
+          navigation={navigation}
           close={() => setInfo(false)}
           actions={
             <>
