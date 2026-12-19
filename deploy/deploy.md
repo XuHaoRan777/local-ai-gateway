@@ -67,7 +67,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait --
 
 ## 本机打包
 
-[Dockerfile](../apps/api/Dockerfile) 放在唯一的服务目录。构建上下文为仓库根目录。项目代码在构建阶段编译，运行阶段只带生产依赖、服务端产物、数据库迁移及前端构建产物（含供项目下载的客户端示例）。容器以 node 用户运行。打包不读取 `.env`，可以在拿到数据库连接前完成。
+[Dockerfile](../apps/api/Dockerfile) 放在唯一的服务目录。构建上下文为仓库根目录。项目代码在构建阶段编译，运行阶段只带生产依赖、服务端产物、数据库迁移及前端构建产物（含 OpenAPI 文件）。容器以 node 用户运行。打包不读取 `.env`，可以在拿到数据库连接前完成。
 
 ```powershell
 Set-Location F:\project\codexu-ai-gateway\deploy

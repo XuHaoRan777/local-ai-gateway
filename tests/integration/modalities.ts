@@ -1,4 +1,3 @@
-import { gateway } from '../../apps/web/public/gateway.ts';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -306,32 +305,6 @@ for (const [p, model] of aliases)
     await refused(session.ticket);
     console.log('PASS ' + p + ' two bidirectional turns and ticket replay rejection');
   }
-const client = gateway(root);
-await makeDefault(aliases.get('Gemini Text')!);
-assert(await client.text('test'));
-assert.equal((await client.speech('test')).mime, 'audio/wav');
-let received = 0;
-await new Promise<void>((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error('client timeout')), 6500);
-  client
-    .live(
-      (e, ws) => {
-        if (e.type === 'ready') {
-          ws.send('{"type":"start"}');
-          ws.send(new Uint8Array(16000));
-          ws.send('{"type":"commit"}');
-        } else if (e.type === 'done') {
-          ws.close();
-          clearTimeout(timer);
-          resolve();
-        } else if (e.type === 'error') reject(new Error(e.message));
-      },
-      (bytes) => (received += bytes.byteLength),
-    )
-    .catch(reject);
-});
-assert.equal(received, 6400);
-console.log('PASS standalone unified client');
 const previousTicket = await call(sessions, {}, 'v1', 201);
 const beforeSwitch = await call('usage', undefined, 'v1');
 await makeDefault(aliases.get('Gemini Live')!);

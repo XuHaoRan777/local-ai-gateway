@@ -18,7 +18,7 @@
 
 ## 本机 API 用量
 
-本机后端或脚本直接请求 `GET /v1/usage`，或使用[统一 SDK](integration/README.md) 的 `await ai.usage()`。所有本机 API 调用方共享当月汇总，工作台和旧项目的调用不计入。结构见 [OpenAPI](../apps/web/public/openapi.json)。
+本机后端或脚本直接请求 [`GET /v1/usage`](integration/README.md#用量)。所有本机 API 调用方共享当月汇总，工作台和旧项目的调用不计入。结构见 [OpenAPI](../apps/web/public/openapi.json)。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -30,6 +30,6 @@
 
 ## 升级说明
 
-移除请求中的 `Authorization` 后再调用。响应不再返回 `owner`、`project`、`enabled`。请替换调用方复制的 [gateway.ts](../apps/web/public/gateway.ts)，删除依赖 `currency`、`amount`、`cost`、`held`、`available`、`unknown`、`uncovered` 和 `excess` 的判断。两种 SDK 入口的 `usage()` 都返回上表字段。可用 `u.tokens ?? '未上报'` 显示总数。
+移除请求中的 `Authorization` 后再调用。响应不再返回 `owner`、`project`、`enabled`。请直接读取 HTTP 响应，删除依赖 `currency`、`amount`、`cost`、`held`、`available`、`unknown`、`uncovered` 和 `excess` 的判断。可用 `u.tokens ?? '未上报'` 显示总数。
 
 升级保留旧调用记录及历史金额数据。工作台和 API 不再展示或更改金额。历史价格、预占、待核账记录和预算均不参与新调用。所有能访问网关的本机进程都可以使用已启用的模型，仍受模型并发上限约束。

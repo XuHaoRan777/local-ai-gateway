@@ -1,221 +1,241 @@
-# 用取景网关接入本机项目
+# 本机 HTTP 接口
 
-> 使用我的 AI 网关（`F:\project\codexu-ai-gateway`）接入生图、对话、语音。
+同一台电脑上的后端或脚本直接请求 `http://127.0.0.1:8787`。先在[工作台](http://127.0.0.1:8787/)的「设置」中启用对应类别的默认模型。
 
-给接入方实际仓库路径。先完成后端接线和[只读自检](#只读自检)，获得授权后再运行需要模型的示例。生成、合成或连接实时会话会把相应输入发给你配置的厂商，可能产生费用。
+- 无需安装客户端。不要发送 `Authorization`、厂商密钥或请求字段 `model`。除上传外，POST 使用 `Content-Type: application/json`。
+- 新请求只使用当前默认配置。该配置缺失或停用时返回 `422`。已受理的图像任务继续按原配置执行。
+- 本机调用方共享任务、素材和用量，与工作台作品隔离。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
 
-## 准备项目后端
+[生图和改图](#生图和改图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [实时语音](#实时语音) · [默认配置](#默认配置) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
 
-1. 在本机[工作台](http://127.0.0.1:8787/)的「设置」下选择图像、文本、语音合成或实时语音，[配置并启用对应模型](../multimodal.md#接入厂商)。在配置表格中为要调用的每个类别点「设为默认」。厂商密钥只由网关保管。
-2. 在同一台电脑的后端或脚本里直接请求 `http://127.0.0.1:8787/v1`，不发送 `Authorization`。旧调用方需移除此请求头，否则会收到 403。所有调用方共享本机 API 空间，可以通过 ID 访问同一批任务和素材。工作台作品和旧项目数据保持隔离。每个新图像请求都应生成随机幂等键。
-3. 浏览器保留同源限制。其他端口的网页通过自己的后端调用，后端自行检查用户和资源归属。不要转发任意路径、伪造工作台请求头、开放跨域或对外转发网关端口。能访问端口的本机进程都可通过 `/v1` 调用已启用的默认模型。请在厂商侧限制额度。
-4. 将 [gateway.ts](../../apps/web/public/gateway.ts) 复制到 **Node.js 24 服务端**，也可[从本机下载](http://127.0.0.1:8787/gateway.ts)。无需安装包、数据库或网关源码。下列 `.mts` 文件和它放在同一目录，用 `node` 直接执行。
+## 生图和改图
 
-默认调用 `createGateway()`。端口改变时使用 `createGateway({ baseURL, timeoutMs })`，根地址不含 `/v1`。运行自检可用 `node .\check.mts`。
+`POST http://127.0.0.1:8787/v1/images/generations`
 
-## 只读自检
+文生图只需 `prompt`。改图时先[上传参考图](#上传参考图)，再把返回的 `assetId` 放进 `referenceAssetIds`。
 
-保存为 `check.mts`。只调用 `GET /health`、`GET /v1/models` 和 `GET /v1/usage`。不上传、不提交、不领票、不连接厂商，不增加调用记录。
-
-```ts
-// check.mts
-import { createGateway, GatewayError } from './gateway.ts';
-
-const baseURL = process.argv[2] ?? 'http://127.0.0.1:8787';
-try {
-  const health = await fetch(baseURL + '/health', {
-    redirect: 'error', signal: AbortSignal.timeout(5000),
-  });
-  if (!health.ok || !(await health.json() as { ok: boolean }).ok) throw new Error();
-  const ai = createGateway({ baseURL, timeoutMs: 5000 });
-  const { catalog } = await ai.models();
-  const u = await ai.usage();
-  for (const kind of ['image', 'text', 'speech', 'realtime']) {
-    const entry = catalog.find(m => m.kind === kind);
-    console.log(kind, entry?.alias ?? '无可用默认模型，请在工作台设置');
-  }
-  console.log(u.month, '总 Token', u.tokens ?? '未上报', '输入', u.inputTokens ?? '未上报',
-    '输出', u.outputTokens ?? '未上报', '有总量的调用', u.reported, '/', u.calls);
-} catch (e) {
-  process.exitCode = 1;
-  if (!(e instanceof GatewayError)) console.error('服务不可达或健康检查失败，请检查地址和数据库');
-  else if (e.status === 403) console.error('请确认启用了本机部署且请求来源正确');
-  else console.error(e.code, e.status, e.requestId);
-}
+```json
+{"prompt":"山间的晨雾"}
 ```
 
-健康检查只说明网关和数据库可达。目录只列出各类别已启用且连接已启用的默认配置，供核对图像参数和音色。用量仅含本机 API 北京时间当月数据。Token 汇总使用十进制整数字符串，未上报为 `null`。自检无法确认厂商是否可用。旧版 `usage()` 的金额字段已移除，请更新本地 SDK 和读取代码，详见[升级说明](../billing.md#升级说明)。
-
-## 默认配置与错误
-
-- **升级时重新下载客户端，并删除请求体中的 `model`。** 旧版 SDK 即使调用时省略别名也会发送该字段。新版的图像、文本、语音合成和实时领票都直接提交业务参数，传入 `model` 会返回 400。
-- 使用简写入口的 `text`、`speech`、`live` 或独立生图客户端的 `generate` 时，删去原来的第一个模型参数。PowerShell 脚本删去 `-Model` 及其值。请一起更新调用代码，避免把旧模型名当成提示词或合成文本发送。
-- 服务端只使用对应类别的默认配置。默认项未设置、已停用或连接停用时返回 422 `UNAVAILABLE`，即使只启用了一个其他模型也不会改用它。切换默认项对后续新请求生效，包括下一轮文本对话。图像任务的 `params.model` 和文本响应的 `model` 标明实际使用的别名，仅供读取。
-- HTTP 失败捕获 `GatewayError`，读取 `status`、`code`、`message`、`requestId` 和 `retryable`。`NETWORK` 表示连接或响应读取失败，`TIMEOUT` 表示超时，默认 120 秒。`timeoutMs` 限制 HTTP 和一键生图的总等待，不改变已连接的语音会话时限。不要记录完整请求、握手头、票据或调用正文。
-
-| 情况 | 处理 |
+| 请求参数 | 说明 |
 | --- | --- |
-| 400、413、422 | 检查是否仍传 model、默认配置是否可用、参数大小、音色和语速能力 |
-| 403 | 检查本机部署、请求来源和多余的 Authorization 请求头 |
-| 404、410 | 检查本机 API 任务或素材 ID，410 表示文件缺失 |
-| 409 | 比对幂等键和原请求体，或按错误码核对模型配置变化 |
-| 429、502、网络中断或超时 | 即使 `retryable` 为真也不自动重发。先核实实际结果和账单。只有生图提供幂等恢复 |
+| `prompt` | 必填，非空文本，最多 16000 字符 |
+| `referenceAssetIds` | 可选，按顺序传素材 ID 数组，最多 8 张且不超过模型的 `maxReferences`。合计最多 24 MiB，重复引用按次数计算 |
+| `operation` | 可选，无参考图时为 `generate`，有参考图时为 `edit`，通常省略 |
+| `count` | 可选，1 至 8 的整数，须在模型的 `min` 和 `max` 之间 |
+| `aspectRatio`、`resolution` | 可选，使用[默认配置](#默认配置)中对应的选项字符串，省略时用模型默认值 |
+| `originalPrompt` | 可选，保留优化前的原文，最多 16000 字符 |
 
-## 生图与参考图编辑
+可选请求头 `Idempotency-Key` 接受 1 至 128 个可见 ASCII 字符，不含空格。建议每个新任务用一个随机 UUID。若没收到提交结果，用**原键和原请求体**重发可找回已受理任务。同键改内容返回 409。已拿到任务号就直接查询。
 
-以下各段按顺序放入一个 `run.mts`，只保留需要的能力和初始化段。示例会在当前目录保存结果及恢复记录，使用项目私有目录，避免入库。真实调用获准后再运行 `node .\run.mts`。
+返回 `202`，表示已受理。用 `jobId` [查询任务](#查询任务)。
 
-```ts
-// run.mts
-import { writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
-import { createGateway, GatewayError } from './gateway.ts';
+```json
+{"jobId":"11111111-1111-4111-8111-111111111111"}
+```
 
-const ai = createGateway({ baseURL: process.argv[2] });
-async function save(name: string, file: { mime: string; bytes: Uint8Array }) {
-  const ext = file.mime === 'audio/mpeg' ? 'mp3' : file.mime.split('/')[1];
-  await writeFile(name + '.' + ext, file.bytes, { flag: 'wx' });
+## 查询任务
+
+`GET http://127.0.0.1:8787/v1/jobs/{jobId}`
+
+把 `{jobId}` 替换成提交时返回的任务号。返回 `200`，`elapsed` 单位为秒。
+
+```json
+{
+  "jobId":"11111111-1111-4111-8111-111111111111",
+  "name":"插画",
+  "params":{"model":"illustrator","prompt":"山间的晨雾","referenceAssetIds":[],"operation":"generate","count":1,"aspectRatio":"1:1"},
+  "status":"succeeded",
+  "results":["55555555-5555-4555-8555-555555555555"],
+  "usage":{"total":12},
+  "elapsed":3,
+  "created":"2026-12-19T02:00:00Z",
+  "error":null
 }
 ```
 
-`POST /v1/images/generations` 最小正文为 `{"prompt":"山间的晨雾"}`，202 返回 `jobId`。`generate` 将提交与 `GET /v1/jobs/{jobId}` 合并。`queued`、`submitting`、`running` 时只查进度，三个终态都返回任务。`succeeded` 仍可能缺图，检查 `error` 和所有 `results`。`failed` 和 `needs_review` 先核对原因，后者可能已计费。
+| `status` | 处理方式 |
+| --- | --- |
+| `queued`、`submitting`、`running` | 稍后用同一任务号继续查询 |
+| `succeeded` | 将 `results` 中的素材 ID 用于[读取原图](#读取原图)。部分成功时 `error` 说明缺图情况 |
+| `failed` | 停止查询，查看 `error` |
+| `needs_review` | 停止查询，先核实厂商记录和费用，避免重复提交 |
 
-```ts
-// run.mts
-const job = await ai.images.generate({ prompt: '山间的晨雾' });
-console.log(job.jobId, job.status, job.error);
-for (const id of job.results) {
-  const original = await ai.images.download(id);
-  await save(id, original);
-  await save(id + '-thumb', await ai.images.download(id, { thumbnail: true }));
+## 读取原图
+
+`GET http://127.0.0.1:8787/v1/assets/{assetId}/content`
+
+`{assetId}` 为结果或上传的素材 ID。可加 `?download=1` 作为附件下载。返回 `200`，按 `Content-Type` 保存 PNG、JPEG 或 WebP 字节。
+
+```http
+HTTP/1.1 200 OK
+Content-Type: image/png
+
+<PNG 二进制数据>
+```
+
+## 读取缩略图
+
+`GET http://127.0.0.1:8787/v1/assets/{assetId}/thumb`
+
+`{assetId}` 与原图相同，可加 `?download=1`。返回 `200`，最长边不超过 480 像素。
+
+```http
+HTTP/1.1 200 OK
+Content-Type: image/webp
+
+<WebP 二进制数据>
+```
+
+## 上传参考图
+
+`POST http://127.0.0.1:8787/v1/assets`
+
+用 `multipart/form-data` 提交一个必填文件字段 `file`。支持静态 PNG、JPEG、WebP，单张不超过 12 MiB 和 3200 万像素。
+
+```powershell
+curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
+```
+
+返回 `201`。每张图上传一次。
+
+```json
+{"assetId":"66666666-6666-4666-8666-666666666666","mime":"image/png"}
+```
+
+将 ID 填入[改图请求](#生图和改图)，例如 `{"prompt":"改成水彩风格","referenceAssetIds":["66666666-6666-4666-8666-666666666666"]}`。
+
+## 文本对话
+
+`POST http://127.0.0.1:8787/v1/chat/completions`
+
+```json
+{"messages":[{"role":"user","content":"用一句话描写清晨"}]}
+```
+
+| 请求参数 | 说明 |
+| --- | --- |
+| `messages` | 必填，1 至 64 条。每条含 `role` 和非空 `content`，单条最多 48000 字符，合计最多 96000 字符 |
+| `messages[].role` | `system` 只能放首条，其余为 `user` 或 `assistant`，末条必须是 `user`。多轮对话自行带上历史 |
+| `temperature` | 可选，0 至 2 |
+| `max_tokens` | 可选，1 至 16384 的整数 |
+| `stream` | 省略或传 `false`，只支持非流式回复 |
+
+返回 `200`。读取 `choices[0].message.content` 获取正文。
+
+```json
+{
+  "id":"chatcmpl-22222222-2222-4222-8222-222222222222",
+  "object":"chat.completion",
+  "created":1797645600,
+  "model":"writer",
+  "choices":[{"index":0,"message":{"role":"assistant","content":"薄雾沿山脊散开。"},"finish_reason":"stop"}],
+  "usage":{"total_tokens":30}
 }
 ```
 
-`GET /v1/assets/{assetId}/content` 返回 PNG、JPEG 或 WebP，`/thumb` 返回 WebP。两者加 `?download=1` 会收到附件文件名。编辑可直接按顺序引用本机 API 已有 ID。外部参考图用 `POST /v1/assets` 的 multipart `file` 上传，201 返回 `assetId` 和 `mime`。仅静态 PNG、JPEG、WebP，单张最多 12 MiB、3200 万像素，合计最多 8 张、24 MiB，重复引用也计入。未被任务引用的上传满七天后可能清理。
+## 语音合成
 
-下面用刚才下载的图演示上传。检查 `models` 中默认图像配置的 `maxReferences`、`min`、`max`、`aspectRatio` 和 `resolution`。选项使用列表里的标签，省略时用模型默认值。示例先固定素材顺序、请求体和键，落盘后再提交。
+`POST http://127.0.0.1:8787/v1/audio/speech`
 
-```ts
-// run.mts
-if (job.status === 'succeeded' && job.results.length) {
-  const [cap] = (await ai.models()).models;
-  if (!cap?.maxReferences) throw new Error('请将支持编辑的图像模型设为默认');
-  const ref = await ai.images.download(job.results[0]);
-  const { assetId } = await ai.images.upload(new Blob([ref.bytes], { type: ref.mime }));
-  const input = {
-    prompt: '保留构图，改为黄昏', referenceAssetIds: [assetId],
-    aspectRatio: cap.aspectRatio[0], resolution: cap.resolution[0], count: cap.min,
-  };
-  const idempotencyKey = randomUUID();
-  const record = idempotencyKey + '.json';
-  await writeFile(record, JSON.stringify({ input, idempotencyKey }), { flag: 'wx', mode: 0o600 });
-  console.log('恢复记录', record);
-  try {
-    const { jobId } = await ai.images.submit(input, { idempotencyKey });
-    console.log('编辑任务', jobId, (await ai.images.getJob(jobId)).status);
-  } catch (e) {
-    if (!(e instanceof GatewayError)) throw e;
-    console.error(e.code, e.requestId, e.jobId);
-    process.exitCode = 1;
-  }
-}
+```json
+{"input":"早上好"}
 ```
 
-### 中断后恢复
+- `input` 必填，非空文本，最多 4000 字符。
+- `voice` 可选，取[默认配置](#默认配置)中 `speech` 的 `voices` 里的音色 ID，省略用首项。
+- `speed` 可选，仅当该配置的 `speed` 为 `true` 时可传，范围 0.5 至 2。
 
-已有任务号时用 `ai.images.getJob(jobId)` 继续查，轮询中断时从 `GatewayError.jobId` 取。`generate` 和 `submit` 都可传 `{ idempotencyKey }`，未传时 SDK 自动生成。若提交响应丢失，错误会带 `idempotencyKey`。要防进程退出，请像编辑示例一样在提交前持久保存原始请求体和键。
+返回 `200`。将响应体直接写入文件，`audio/mpeg` 保存为 MP3，`audio/wav` 保存为 WAV。
 
-**仅在提交结果不明且没有任务号时**，可以在同一项目执行下面独立的 `recover.mts`，参数为原记录文件，例如 `node .\recover.mts http://127.0.0.1:8787 .\原记录.json`。同键同体返回已有任务，只记一次调用，即使默认配置已更换或停用。若上次未受理，这次会按当前默认配置真正提交。不要重新上传、改用任务返回的补全参数或重跑整个生成示例。升级前提交的旧请求含模型别名，请凭已有任务号查询，结果不明时先核对记录和账单。同键异体返回 409。主动新建任务才换键。
+```http
+HTTP/1.1 200 OK
+Content-Type: audio/mpeg
 
-```ts
-// recover.mts
-import { readFileSync } from 'node:fs';
-import { createGateway } from './gateway.ts';
-const ai = createGateway({ baseURL: process.argv[2] });
-const { input, idempotencyKey } = JSON.parse(readFileSync(process.argv[3], 'utf8'));
-if (!input?.prompt || 'model' in input || !idempotencyKey) throw new Error('原请求记录不完整');
-const { jobId } = await ai.images.submit(input, { idempotencyKey });
-console.log('恢复任务', jobId, (await ai.images.getJob(jobId)).status);
-```
-
-## 多轮对话与语音合成
-
-`POST /v1/chat/completions` 传 `messages`，至少一条用户消息。上下文由项目维护，限 1 至 64 条，每条最多 48000 字符，合计最多 96000。系统消息只能在首位，最后一条必须来自用户。可传 `temperature`（0–2）、`max_tokens`（1–16384）、`stream: false`。200 返回 `choices` 和已知的 `usage`，缺失计量不能当零。SDK 的 `text` 取首条回复。
-
-```ts
-// run.mts
-const first = await ai.chat.send({ messages: [{ role: 'user', content: '描写清晨' }] });
-const next = await ai.chat.send({
-  messages: [
-    { role: 'system', content: '用简短中文回答' },
-    { role: 'user', content: '描写清晨' },
-    first.choices[0].message,
-    { role: 'user', content: '浓缩成一句话' },
-  ],
-  temperature: 0.5, max_tokens: 128,
-});
-console.log('已知总用量', next.usage.total_tokens ?? '未知');
-```
-
-`POST /v1/audio/speech` 传非空 `input`（最多 4000 字符），200 直接返回 MP3 或 WAV。`voice` 省略时用 `catalog` 对应模型的 `voices[0]`，只有 `speed` 为真才可传 0.5–2 倍语速。不要把音频当 JSON。
-
-```ts
-// run.mts
-const speech = await ai.speech.create({ input: '早上好' });
-await save('voice-' + randomUUID(), speech);
+<MP3 二进制数据>
 ```
 
 ## 实时语音
 
-`POST /v1/realtime/sessions` 传 `{}` 或仅含 `voice` 的 JSON 对象，201 返回一次性票据、路径和音频参数。从 `GET /v1/models` 的 `catalog` 取对应实时模型的 `voices`，省略 `voice` 时使用首项。按原样传入 ID，保留大小写和空格，例如千问实时音色「清欢」传 `Liora Mira`。仅领取票据不计入调用次数。SDK 按[帧协议](../multimodal.md#websocket-帧约定)连接同主机 `/v1/realtime`，按顺序提供 `gateway.v1`、`ticket.<票据>` 两个子协议。不把票据放入 URL。
+`POST http://127.0.0.1:8787/v1/realtime/sessions`
 
-HTTP 领票失败时 `connect` 的 Promise 拒绝。**返回 WebSocket 只代表创建了套接字，必须等到 `ready` 才能发言。** 无效、已用、超过 30 秒的票据握手返回 403，调用方收到连接错误和关闭事件，未必能取得 HTTP 状态。撤权或配置变化也会断开，不自动重连。
+先领一次性票据。可选字段 `voice` 取 `realtime` 的音色 ID。用默认音色时仍需提交空对象。
 
-以下示例发送两段半秒静音演示时序。真实使用时替换成按 `inputRate` 采集的单声道 PCM16 小端字节，无 WAV 头，每帧非空、偶数字节且最多一秒，每轮 0.1–60 秒。按 `outputRate` 顺序播放返回的同格式数据。实际厂商可能不回答静音。`interrupted` 时停止当前播放，`done` 或 `interrupted` 后才可开始下一轮。
-
-```ts
-// run.mts
-let turns = 0, bytes = 0, transcript = '', inputRate = 0, outputRate = 0;
-await ai.realtime.connect({
-  onAudio(pcm) {
-    bytes += pcm.byteLength; // 交给采样率为 outputRate 的播放器
-  },
-  onEvent(event, socket) {
-    if (event.type === 'error') {
-      console.error('实时会话失败', event.code, event.message);
-      process.exitCode = 1;
-      return;
-    }
-    if (event.type === 'close') {
-      console.log('已关闭', turns, '轮', bytes, '字节', outputRate, 'Hz');
-      return;
-    }
-    if (event.type === 'transcript') {
-      transcript += event.data;
-      return;
-    }
-    if (event.type === 'ready') {
-      inputRate = event.inputRate;
-      outputRate = event.outputRate;
-    } else {
-      console.log(event.type, '转录字符数', transcript.length);
-      transcript = '';
-      if (event.type === 'interrupted' || ++turns === 2) {
-        socket.close();
-        return;
-      }
-    }
-    socket.send(JSON.stringify({ type: 'start' }));
-    socket.send(new Uint8Array(inputRate));
-    socket.send(JSON.stringify({ type: 'commit' }));
-  },
-});
+```json
+{}
 ```
 
-## 原始 HTTP 与旧客户端
+返回 `201`。票据有效期 30 秒，只能用一次。切换默认实时语音配置后，旧票据和会话会失效。
 
-[OpenAPI 3.1](../../apps/web/public/openapi.json) 列出健康检查和全部本机 API 的 HTTP 请求、成功响应、限制及错误示例。JSON 请求带 `Content-Type: application/json`，上传让客户端生成 multipart 边界。图像幂等键使用 `Idempotency-Key` 请求头，限 1–128 个无空格可打印 ASCII 字符。
+```json
+{
+  "ticket":"0000000000000000000000000000000000000000000000000000000000000000",
+  "path":"/v1/realtime","expiresIn":30,
+  "inputRate":24000,"outputRate":24000,"format":"pcm_s16le","channels":1
+}
+```
 
-简写入口 `gateway(base)` 支持 `models()`、`usage()`、`text(prompt)`、`speech(input, voice?)` 和 `live(onEvent, onAudio, voice?)`。这个入口沿用原生 `fetch` 的等待策略。迁移到 `createGateway` 时，若对话或合成通常超过 120 秒，请相应设置 `timeoutMs`，避免请求已计费但客户端提前停止等待。
+使用返回的 `path` 连接 `ws://127.0.0.1:8787/v1/realtime`。握手子协议依次为 `gateway.v1`、`ticket.<实际票据>`，请勿把票据放进 URL 或日志。
 
-图像 [client.ts](../../apps/web/public/client.ts) 和 [client.ps1](../../apps/web/public/client.ps1) 下载路径不变。TypeScript 调用改为 `generate(prompt, reference?, base?, idempotencyKey?)`。PowerShell 可用 `.\client.ps1 -Prompt '山间的晨雾'`，编辑追加 `-Image 'C:\images\input.png'`，运行会提交请求。
+1. 等待 `{"type":"ready","inputRate":24000,"outputRate":24000}`。以实际采样率为准。
+2. 发送文本帧 `{"type":"start"}`，按 `inputRate` 发送单声道 PCM16 小端二进制帧，每帧不超过 1 秒。一轮发言 0.1 至 60 秒，结束时发 `{"type":"commit"}`。
+3. 按 `outputRate` 播放返回的音频帧。转录示例为 `{"type":"transcript","data":"早上好"}`。收到 `done` 或 `interrupted` 再开始下一轮。重连需重新领票。详见[帧约定](../multimodal.md#websocket-帧约定)。
+
+## 默认配置
+
+`GET http://127.0.0.1:8787/v1/models`
+
+无参数。返回 `200`。`catalog` 只列模型和连接均已启用的默认项，类别为 `image`、`text`、`speech`、`realtime`。`models` 给出图像参数范围。下例仅启用了图像默认配置。
+
+```json
+{
+  "catalog":[{"kind":"image","alias":"illustrator","name":"插画","primary":true,"voices":[],"speed":false,"vision":false}],
+  "models":[{
+    "alias":"illustrator","name":"插画","primary":true,
+    "aspectRatio":["1:1"],"resolution":[],"defaultCount":1,
+    "min":1,"max":4,"maxReferences":4,"defaults":{"count":1,"aspectRatio":"1:1"}
+  }]
+}
+```
+
+## 用量
+
+`GET http://127.0.0.1:8787/v1/usage`
+
+无参数。返回 `200`，汇总北京时间当月所有本机 API 调用。Token 数是十进制字符串，未上报为 `null`。见[字段说明](../billing.md#本机-api-用量)。
+
+```json
+{
+  "month":"2026-12","calls":2,"active":0,"success":2,"failed":0,"blocked":0,
+  "reported":1,"inputTokens":"100","outputTokens":"20","tokens":"120"
+}
+```
+
+## 健康检查
+
+`GET http://127.0.0.1:8787/health`
+
+无参数。网关和数据库可达时返回 `200`。此检查不调用厂商。
+
+```json
+{"ok":true}
+```
+
+## 错误处理
+
+先检查 HTTP 状态码，包括图片和音频下载。失败时读取 JSON，保留 `requestId` 方便排查。下面是未设置可用默认模型时的 `422` 示例。
+
+```json
+{"code":"UNAVAILABLE","message":"请在设置中为该用途启用一个默认模型","retryable":false,"requestId":"33333333-3333-4333-8333-333333333333"}
+```
+
+| 状态码 | 检查项 |
+| --- | --- |
+| 400、413 | 参数、是否传了 `model`、文件或请求大小 |
+| 403 | 是否带了 `Authorization`、是否跨源、实时票据是否失效 |
+| 404、410 | 任务号、素材 ID、文件是否存在 |
+| 409 | 同一幂等键是否提交了不同的请求体 |
+| 422 | 默认模型和连接是否启用，音色、语速等是否受支持 |
+| 429 | 并发已满，稍后再试 |
+| 5xx | 查看错误消息和网关状态。结果不明时先核实调用记录，只有生图支持幂等重试 |

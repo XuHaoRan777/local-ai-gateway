@@ -46,22 +46,9 @@
 
 ## 本机 API
 
-同一台电脑上的脚本或后端可直接调用 `/v1`，无需令牌。四类请求都使用工作台设置的对应默认模型，请求体不接受 `model`。没有启用的默认模型时返回 422，不会切换到其他模型。不同端口的网页请通过自己的后端调用。新模型独立计并发，旧版共用配置的模型在分开保存前仍共享并发名额。实时会话期间占用一个名额。请设置与账号用量匹配的并发上限。不要把厂商密钥交给浏览器或写入版本库。
+请求地址、参数、返回示例和错误处理见[本机 HTTP 接口](integration/README.md)。四类请求都使用工作台设置的对应默认模型。只有图像任务支持 `Idempotency-Key`。
 
-| 地址 | 返回 |
-| --- | --- |
-| GET /v1/models | catalog 只含各类已启用的默认配置，models 提供默认图像模型的参数范围 |
-| POST /v1/chat/completions | 非流式文本，返回 choices[0].message.content 与已知用量。当前不支持 SSE、工具调用或项目侧多模态消息 |
-| POST /v1/audio/speech | 二进制 MP3 或 WAV，以 Content-Type 为准 |
-| POST /v1/realtime/sessions | 30 秒一次性票据、相对路径和音频格式。取得票据不会连接厂商 |
-| WS /v1/realtime | 使用上面票据建立双向音频会话 |
-| POST /v1/images/generations | 保留原图像异步任务接口 |
-
-三个新增 POST 直接处理请求，不复用图像任务队列，不会自动重试。网络结果不明时请核实账单后再调用。只有图像任务接口支持 Idempotency-Key。HTTP 错误沿用 code、message、requestId、retryable。
-
-### Node 24 调用示例
-
-参照[本机调用指南](integration/README.md)完成只读自检、生图、对话和语音。SDK 默认入口为 `createGateway()`。
+新模型独立计算并发，旧版共用配置的模型在分开保存前仍共享并发名额。实时会话期间占用一个名额。请设置与账号用量匹配的并发上限。
 
 ### WebSocket 帧约定
 
@@ -72,7 +59,7 @@
 3. 发送 `{"type":"commit"}`。按顺序播放返回的二进制 PCM 帧，输出采样率以 ready 的 outputRate 为准。文本帧 transcript 的 data 为增量转录。收到 done 或 interrupted 后才开始下一轮。遇到 error 读取 message 和可选 code，随后关闭连接。
 4. 使用完毕发送 `{"type":"close"}` 或主动关闭套接字。每次重连需重新申请票据。已连接的会话每 3 秒复核模型配置，模型删除、停用或配置变化时结束会话。
 
-接口细节见 [OpenAPI](../apps/web/public/openapi.json)，独立样例的实际测试见 [tests/integration/modalities.ts](../tests/integration/modalities.ts)。
+接口细节见 [OpenAPI](../apps/web/public/openapi.json)，直连接口的实际测试见 [tests/integration/modalities.ts](../tests/integration/modalities.ts)。
 
 ## 复验结果
 

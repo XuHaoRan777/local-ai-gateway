@@ -5,7 +5,7 @@
 ## 环境
 
 - 开发机使用 Windows、Git for Windows、Python 3.12、Node.js 24 和 pnpm 12.11.2。工作流脚本只用 Python 标准库。完整回归还需要 Docker Desktop 的 Linux 容器、Compose、Windows PowerShell 和 Chrome。
-- 单一 `package.json` 管理 API、Web、核心和契约。API 和 Web 的构建结果分别落在各自的 `dist/`。Dockerfile 从仓库根构建，容器内的 API 同源提供工作台和公开客户端。
+- 单一 `package.json` 管理 API、Web、核心和契约。API 和 Web 的构建结果分别落在各自的 `dist/`。Dockerfile 从仓库根构建，容器内的 API 同源提供工作台和 OpenAPI 文件。
 - 首次检出后为当前仓库启用钩子。其他工作树共享这项 Git 配置，各自安装依赖。无需复制个人配置就能运行自动化验证。
 
 ```powershell
@@ -42,7 +42,7 @@ QA 由 `python scripts/gate.py qa` 在前台管理整个生命周期。脚本从
 | `python scripts/validate_docs.py` | 工作流文档、链接、配置契约与钩子。更新单元状态时用 `--sync-backlog` |
 | `python scripts/gate.py workflow` | 校验文档，运行模板附带的 Python 测试，含提交钩子、配置、归档及门记录 |
 | `python scripts/gate.py types lint unit build` | TypeScript、ESLint、核心与 Token 统计单测、前后端构建 |
-| `python scripts/gate.py qa` | 空实例、HTTP 与 WebSocket、任务恢复、用量、Chrome、TypeScript 和 PowerShell 客户端 |
+| `python scripts/gate.py qa` | 空实例、HTTP 与 WebSocket、任务恢复、用量、Chrome、公开 HTTP 契约与指南示例 |
 | `python scripts/gate.py` | 按登记顺序跑全量检查 |
 | `python scripts/gate.py --status` | 只读检查已登记的结果和输入变化 |
 | `python scripts/validate_docs.py --archive-gate` | 提交后检查已跟踪文件是否干净、机器门和文档是否满足归档条件 |

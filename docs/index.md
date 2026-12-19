@@ -1,6 +1,6 @@
 # codexu-ai-gateway 文档入口
 
-首次使用从 [项目说明](../README.md) 和 [本机部署](../deploy/deploy.md#本机运行) 开始。本机脚本和后端从[调用指南与统一 TypeScript SDK](integration/README.md)开始。另可查 [厂商与实时协议](multimodal.md)、[HTTP 模板](templates.md)、[Token 用量与调用日志](billing.md) 和 [OpenAPI](../apps/web/public/openapi.json)。
+首次使用从 [项目说明](../README.md) 和 [本机部署](../deploy/deploy.md#本机运行) 开始。本机脚本和后端从[本机 HTTP 接口与请求示例](integration/README.md)开始。另可查 [厂商与实时协议](multimodal.md)、[HTTP 模板](templates.md)、[Token 用量与调用日志](billing.md) 和 [OpenAPI](../apps/web/public/openapi.json)。
 
 ## 开发与验收
 

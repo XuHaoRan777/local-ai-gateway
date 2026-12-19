@@ -112,16 +112,11 @@ try {
   assert(await dialog.getByLabel('启用配置').isChecked());
   assert(await dialog.getByLabel('设为默认').isChecked());
   assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth));
-  for (const path of [
-    'health',
-    'openapi.json',
-    'client.ts',
-    'client.ps1',
-    'gateway.ts',
-    'capture.js',
-  ])
+  for (const path of ['health', 'openapi.json', 'capture.js'])
     assert((await page.request.get(base + path)).ok());
-  console.log('PASS empty install, onboarding and docs');
+  for (const path of ['gateway.ts', 'client.ts', 'client.ps1'])
+    assert.equal((await page.request.get(base + path)).status(), 404, path);
+  console.log('PASS empty install, onboarding, public contract and removed downloads');
 } finally {
   await browser.close();
 }

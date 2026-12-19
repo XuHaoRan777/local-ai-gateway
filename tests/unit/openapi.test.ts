@@ -11,7 +11,7 @@ import {
 import { AccessGuard } from '../../apps/api/src/common/access.guard.ts';
 import { AppModule } from '../../apps/api/src/app.module.ts';
 import { apiInputs, input, chatInput, speechInput, sessionInput } from '../../packages/contracts/index.ts';
-import { api, matches, responseFor } from './public-contract.ts';
+import { api, checkResponse, guideExample, matches, responseFor } from './public-contract.ts';
 
 test('without local deployment both the API and workspace fail closed', () => {
   const local = process.env.LOCAL_STUDIO;
@@ -73,6 +73,25 @@ test('OpenAPI matches every public Nest route, local access and success status',
   }
   assert.equal(found.length, 11);
   assert.deepEqual(documented.sort(), found.sort());
+});
+
+test('the HTTP guide covers each public operation with valid request and response examples', () => {
+  for (const path of Object.keys(api.paths)) {
+    for (const [method, op] of Object.entries<any>(api.paths[path])) {
+      const { section, request, response } = guideExample(method, path);
+      const input = op.requestBody?.content[json];
+      if (input) assert(matches(input.schema, request), path);
+      if (op.requestBody?.content['multipart/form-data']) assert(section.includes('file=@'));
+      const status = Object.keys(op.responses).find((s) => s.startsWith('2'))!;
+      assert(section.includes('`' + status + '`'), path);
+      const media = responseFor(op, status).content;
+      if (media[json]) checkResponse(op, Number(status), json, response);
+      else {
+        const mime = /Content-Type: ([^\s]+)/.exec(section)?.[1];
+        assert(mime && media[mime]?.schema.format === 'binary', path);
+      }
+    }
+  }
 });
 
 test('OpenAPI request examples and boundary values agree with the project validators', () => {

@@ -4,6 +4,19 @@ import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 
 export const api = JSON.parse(readFileSync('apps/web/public/openapi.json', 'utf8'));
+const guide = readFileSync('docs/integration/README.md', 'utf8');
+
+// Only read examples here. QA always sends them to the isolated test port.
+export function guideExample(method: string, path: string) {
+  const address = '`' + method.toUpperCase() + ' http://127.0.0.1:8787' + path + '`';
+  const start = guide.indexOf(address);
+  assert(start >= 0, 'Missing in HTTP guide: ' + address);
+  const section = guide.slice(start).split(/^## /m, 1)[0];
+  const examples = Array.from(section.matchAll(/```json\r?\n([\s\S]*?)```/g), (m) => JSON.parse(m[1]));
+  const request = method === 'post' && path !== '/v1/assets' ? examples.shift() : undefined;
+  return { section, request, response: examples.shift() };
+}
+
 const ajv = new Ajv2020({ strict: false });
 addFormats(ajv);
 const validators = new Map<object, ValidateFunction>();
