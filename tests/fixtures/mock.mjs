@@ -53,6 +53,10 @@ const server = http
       if (req.headers.authorization || req.headers['x-goog-api-key']) res.writeHead(403);
       return res.end(wav);
     }
+    if (url === '/v1/images/generations' && req.method === 'HEAD') {
+      res.writeHead(!req.headers.authorization && !req.headers['x-api-key'] && !raw ? 405 : 400);
+      return res.end();
+    }
     if (!req.headers.authorization && !req.headers['x-api-key'] && !req.headers['x-goog-api-key']) {
       res.writeHead(401);
       return res.end();
@@ -60,6 +64,33 @@ const server = http
     counts[url] = (counts[url] || 0) + 1;
     const multi = req.headers['content-type']?.includes('multipart');
     const b = multi || !raw ? {} : JSON.parse(raw);
+    if (url === '/v1/images/generations' && b.model === 'gpt-image-2.5-flare') {
+      if (
+        req.method !== 'POST' ||
+        !/^Bearer [\w-]+$/.test(req.headers.authorization || '') ||
+        req.headers['content-type'] !== 'application/json' ||
+        !req.headers['user-agent'] ||
+        Object.keys(b).sort().join(',') !== 'model,n,output_format,prompt,quality' ||
+        b.n !== 1 ||
+        b.quality !== 'auto' ||
+        b.output_format !== 'png'
+      ) {
+        res.statusCode = 422;
+        return json({ error: { message: 'invalid parameters' } });
+      }
+      if (b.prompt === 'no-channel' || b.prompt === 'bad-auth') {
+        res.statusCode = b.prompt === 'no-channel' ? 503 : 401;
+        // No part of an arbitrary upstream error may cross into the job or ledger.
+        return json({
+          error: {
+            message:
+              b.prompt === 'no-channel'
+                ? 'No available channel for model / should-not-escape'
+                : 'incorrect api key / should-not-escape',
+          },
+        });
+      }
+    }
     if (url === '/api/v3/images/generations' && !b.image?.[0]?.startsWith('data:image/png;base64,')) {
       res.writeHead(400);
       return res.end();

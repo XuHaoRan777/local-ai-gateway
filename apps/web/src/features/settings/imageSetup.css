@@ -1,0 +1,117 @@
+.inlineSetup {
+  display: inline;
+  color: var(--ink);
+  padding: 0 3px;
+  min-height: 0;
+}
+.imageSetup fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.setupTabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--wash);
+  margin-bottom: 18px;
+}
+.setupTabs button {
+  color: var(--muted);
+}
+.setupTabs button[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #29221416;
+  font-weight: 600;
+}
+.imageSetup .fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.imageSetup .fields p {
+  margin: -8px 0 0;
+}
+.imageSetup .row {
+  flex-wrap: wrap;
+}
+.imageSetup fieldset > label + .fields {
+  margin-top: 12px;
+}
+.imageSetup details {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 5px;
+}
+.imageSetup details summary {
+  padding: 9px 0;
+}
+.imageSetup code {
+  color: var(--ink);
+}
+.imageSetup footer strong {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  color: var(--ink);
+}
+.pairRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.pairRow input {
+  min-width: 0;
+}
+.partPresets,
+.pairGroup button {
+  color: var(--muted);
+  font-size: 13px;
+}
+.partPresets {
+  margin: 0 0 9px;
+}
+.partPresets button {
+  color: var(--ink);
+  background: #fbf0eb;
+  min-height: 30px;
+  margin-left: 6px;
+  padding: 4px 10px;
+}
+.optionField,
+.pairGroup {
+  margin-top: 6px;
+}
+.pairGroup > button {
+  color: var(--ink);
+  margin-top: 5px;
+}
+.imageSetup textarea {
+  resize: vertical;
+}
+@media (max-width: 620px) {
+  .setupTabs button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .setupTabs svg {
+    display: none;
+  }
+  .imageSetup .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pairRow {
+    gap: 4px;
+  }
+  .pairRow button {
+    padding: 6px;
+  }
+  .imageSetup .row {
+    gap: 1px;
+  }
+  .imageSetup .row label {
+    margin-right: 8px;
+  }
+}

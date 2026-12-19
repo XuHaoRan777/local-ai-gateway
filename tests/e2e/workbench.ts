@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { previousImageConfig } from '../fixtures/image-config.ts';
 const browser = await chromium.launch({
   channel: 'chrome',
   args: [
@@ -42,6 +43,52 @@ const conn = '百炼 ' + uid;
 try {
   await page.goto('http://127.0.0.1:18787/');
   await click('设置');
+  await click('新增生图模型');
+  const imageName = '旧配置 ' + uid;
+  await click('粘贴配置');
+  await label('旧版 HTTP 配置').fill(JSON.stringify(previousImageConfig));
+  await click('载入配置');
+  assert.equal(await label('上游模型 ID').inputValue(), 'gpt-image-2.5-flare');
+  assert.equal(await label('请求地址').inputValue(), previousImageConfig.request.url);
+  await label('请求地址').fill('http://mock:9090/v1/images/generations');
+  await label('配置名称').fill(imageName);
+  await label('稳定别名').fill('legacy-' + uid);
+  await shot('image-setup');
+  await click('HTTP 模板');
+  assert.equal(await label('请求头值 1').inputValue(), 'Bearer {{apiKey}}');
+  await page.locator('dialog summary').filter({ hasText: '请求体参数' }).click();
+  assert.equal(await label('分辨率路径').inputValue(), 'quality');
+  assert.equal(await label('参数值 1').inputValue(), 'png');
+  await shot('image-parameters');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('mobile-image-setup');
+  assert(await page.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await click('基础配置');
+  const imageKey = randomUUID();
+  await label('API Key').fill(imageKey);
+  await click('校验并预览');
+  const plan = await page.locator('#preview').innerText();
+  assert(!plan.includes(imageKey));
+  assert.deepEqual(JSON.parse(plan)[0].body, {
+    n: 1,
+    quality: 'auto',
+    output_format: 'png',
+    model: 'gpt-image-2.5-flare',
+    prompt: '[示例提示词]',
+  });
+  await click('保存');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await page
+    .locator('article')
+    .filter({ hasText: imageName })
+    .getByRole('button', { name: '编辑', exact: true })
+    .click();
+  assert.equal(await label('API Key').inputValue(), '');
+  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
+  await click('保存');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await click('连接');
   await click('新建连接');
   await label('厂商预设').selectOption('阿里百炼');
   assert.equal(await label('服务地址').inputValue(), 'https://dashscope.aliyuncs.com');

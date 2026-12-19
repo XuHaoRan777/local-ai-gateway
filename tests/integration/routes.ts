@@ -68,6 +68,14 @@ const settings = await check('/studio/settings', 200, undefined, studio);
 const token = settings.tokens.find((t: { name: string }) => t.name === name);
 try {
   await check('/studio/settings', 403, 'FORBIDDEN', { ...studio, ...headers });
+  for (const [path, method] of [
+    ['image-models', 'POST'],
+    ['image-models', 'PUT'],
+    ['image-models/preview', 'POST'],
+  ]) {
+    await check('/studio/' + path, 403, 'FORBIDDEN', {}, method, {});
+    await check('/studio/' + path, 403, 'FORBIDDEN', { ...studio, ...headers }, method, {});
+  }
   await check('/v1/models', 403, 'FORBIDDEN', { ...headers, Origin: 'http://localhost:5173' });
   await check('/v1/models', 200, undefined, headers);
   await check('/v1/usage', 200, undefined, headers);

@@ -2,6 +2,7 @@ import type { LookupFunction } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { request as https } from 'node:https';
 import { request as http } from 'node:http';
+import { providerFailure } from './provider-failure.ts';
 import ipaddr from 'ipaddr.js';
 import limit from 'p-limit';
 import { Fault, requireThat, type RequestPlan } from '@gateway/ai-core';
@@ -52,6 +53,10 @@ async function transfer(raw: string, timeout: number, req?: RequestPlan, head = 
   const signal = AbortSignal.timeout(timeout);
   let payload: Buffer | undefined;
   if (req) {
+    // Like the original HTTP client, identify the client even with a minimal provider template.
+    const supplied = new Set(Object.keys(headers).map((k) => k.toLowerCase()));
+    if (!supplied.has('user-agent')) headers['user-agent'] = 'codexu-ai-gateway/1.0';
+    if (!supplied.has('accept')) headers.accept = 'application/json, text/plain, */*';
     if (method === 'GET') {
       for (const [k, v] of Object.entries(req.body))
         u.searchParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -90,23 +95,17 @@ async function transfer(raw: string, timeout: number, req?: RequestPlan, head = 
       },
       (res) => {
         const code = res.statusCode ?? 500;
-        res.on('error', fail);
         if (head) {
+          res.on('error', fail);
           resolve(Buffer.from(String(code)));
           res.destroy();
           return;
         }
         if (code < 200 || code >= 300) {
-          reject(
-            new Fault(
-              '上游 HTTP ' + code + '，请检查凭据、路径和参数',
-              502,
-              code >= 500 || code === 408 ? 'TRANSPORT' : 'REJECTED',
-            ),
-          );
-          res.destroy();
+          void providerFailure(res, code).then(reject, fail);
           return;
         }
+        res.on('error', fail);
         const chunks: Buffer[] = [];
         let size = 0;
         res.on('data', (chunk: Buffer) => {

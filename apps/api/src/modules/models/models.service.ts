@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import {
   requireThat,
   livePlan,
@@ -52,7 +53,7 @@ export async function resolveModel(alias: string, kind: Capability) {
   return { m, c, key: c.auth === 'none' ? '' : decrypt(row.secret, c.id!) };
 }
 
-export async function preview(raw: unknown) {
+export async function preview(raw: unknown, supplied?: Connection) {
   const m = model.parse(raw);
   await safe(JSON.stringify(m).replaceAll('data:{{mimeType}};base64,{{base64}}', '[inline]'));
   if (!isImage(m))
@@ -68,10 +69,10 @@ export async function preview(raw: unknown) {
     ),
     '固定参数请勿包含凭据',
   );
-  const row = await one('select cfg from connections where id=$1', [m.connection]);
-  requireThat(row, '请先配置连接');
-  const c = row.cfg,
-    key = '••••••••',
+  const c: Connection =
+    supplied ?? (await one('select cfg from connections where id=$1', [m.connection]))?.cfg;
+  requireThat(c, '请先配置连接');
+  const key = '••••••••',
     prompt = '[示例提示词]';
   const sample = { mime: 'image/png', data: '[图片]' };
   if (kindOf(m) === 'realtime') {
@@ -121,25 +122,27 @@ export async function preview(raw: unknown) {
 export async function saveModel(raw: unknown, edit: boolean) {
   const m = model.parse(raw);
   await preview(m);
-  await transaction(async (db) => {
-    await db.query('lock table models in share row exclusive mode');
-    if (edit)
-      await db.query(
-        "delete from prices p using models m where p.alias=m.alias and m.alias=$1 and (m.cid<>$2 or m.cfg->>'upstream'<>$3 or m.cfg->>'protocol'<>$4)",
-        [m.alias, m.connection, m.upstream, m.protocol],
-      );
-    if (m.primary)
-      await db.query(
-        "update models set cfg=cfg||'{\"primary\":false}'::jsonb where cfg->>'protocol'=any($1::text[])",
-        [protocols.filter((p) => specs[p].kind === kindOf(m))],
-      );
-    const r = await db.query(
-      edit ? 'update models set cid=$2,cfg=$3 where alias=$1' : 'insert into models values($1,$2,$3)',
-      [m.alias, m.connection, m],
-    );
-    requireThat(r.rowCount, '模型已删除', 404);
-  });
+  await transaction((db) => writeModel(db, m, edit));
   return { ok: true };
+}
+
+export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
+  await db.query('lock table models in share row exclusive mode');
+  if (edit)
+    await db.query(
+      "delete from prices p using models m where p.alias=m.alias and m.alias=$1 and (m.cid<>$2 or m.cfg->>'upstream'<>$3 or m.cfg->>'protocol'<>$4)",
+      [m.alias, m.connection, m.upstream, m.protocol],
+    );
+  if (m.primary)
+    await db.query(
+      "update models set cfg=cfg||'{\"primary\":false}'::jsonb where cfg->>'protocol'=any($1::text[])",
+      [protocols.filter((p) => specs[p].kind === kindOf(m))],
+    );
+  const r = await db.query(
+    edit ? 'update models set cid=$2,cfg=$3 where alias=$1' : 'insert into models values($1,$2,$3)',
+    [m.alias, m.connection, m],
+  );
+  requireThat(r.rowCount, '模型已删除', 404);
 }
 
 export async function deleteModel(id: string) {

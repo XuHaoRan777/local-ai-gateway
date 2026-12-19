@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { preset } from '../../packages/contracts/index.ts';
+import { previousImageConfig } from '../fixtures/image-config.ts';
+import {
+  buildImageConfig,
+  importImageConfig,
+} from '../../apps/web/src/features/settings/imageConfig.ts';
 // The recovery test must only ever restart the QA project for this run.
 const project = process.env.COMPOSE_PROJECT_NAME || 'codexu-ai-gateway-qa';
 assert.match(project, /^codexu-ai-gateway-qa(?:-[0-9a-f]{12})?$/);
@@ -149,6 +154,82 @@ assert.equal((await stats())['/v1/images/edits'], before + 1);
 assert((await call('assets/' + edit.results[0] + '/content', undefined, a.secret)).byteLength > 16);
 console.log('PASS external multipart, isolation, idempotency, download');
 const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, ...extra });
+{
+  const draft = importImageConfig(JSON.stringify(previousImageConfig));
+  draft.alias = 'combined-' + suffix;
+  draft.url = cfg.base + '/v1/images/generations';
+  const payload = buildImageConfig(draft);
+  const url = 'image-models';
+  const newKey = randomUUID();
+  const combined = { ...payload, connection: { ...payload.connection, key: newKey } };
+  const prev = await stats();
+  const [plan] = await call(url + '/preview', payload);
+  assert.equal(plan.url, draft.url);
+  assert.equal(plan.headers.Authorization, '••••••••');
+  assert.equal(plan.body.model, draft.upstream);
+  assert.deepEqual(await stats(), prev);
+  await call(url, payload, undefined, undefined, 400);
+  await call(
+    url,
+    {
+      ...combined,
+      model: { ...combined.model, template: { ...combined.model.template, fixed: { test: newKey } } },
+    },
+    undefined,
+    undefined,
+    400,
+  );
+  await call(
+    url,
+    { ...combined, connection: { ...combined.connection, base: 'https://outside.invalid' } },
+    undefined,
+    undefined,
+    400,
+  );
+  await call(
+    url,
+    { ...combined, model: { ...combined.model, alias: def.alias } },
+    undefined,
+    undefined,
+    409,
+  );
+  assert.deepEqual((await call('settings')).connections, settings.connections);
+  const created = await call(url, combined);
+  const head = await call('connect', { id: created.id, alias: draft.alias });
+  assert.equal(head.status, 405);
+  await call('connect', { id, alias: draft.alias }, undefined, undefined, 404);
+  assert.deepEqual(await stats(), prev);
+  const changed = { ...payload, connection: { ...payload.connection, id: created.id } };
+  await call(url, changed, undefined, undefined, 200, 'PUT');
+  await call(
+    url,
+    { ...changed, connection: { ...changed.connection, base: cfg.base + '/different' } },
+    undefined,
+    undefined,
+    400,
+    'PUT',
+  );
+  const after = await call('settings');
+  assert.equal(after.connections.length, settings.connections.length + 1);
+  assert.equal(after.models.length, settings.models.length + 1);
+  assert(!JSON.stringify(after).includes(newKey));
+  const createdJob = async (prompt: string, status: string) =>
+    poll((await gen(prompt, { model: draft.alias })).jobId, undefined, status);
+  const rendered = await createdJob('legacy-image', 'succeeded');
+  assert.equal(rendered.results.length, 1);
+  assert.equal(rendered.usage.total, 12);
+  const auth = await createdJob('bad-auth', 'failed');
+  const channel = await createdJob('no-channel', 'needs_review');
+  assert.match(auth.error, /401.*认证失败/);
+  assert.match(channel.error, /503.*无可用渠道/);
+  assert(!JSON.stringify([auth, channel]).includes('should-not-escape'));
+  assert.equal((await stats())['/v1/images/generations'], (prev['/v1/images/generations'] || 0) + 3);
+  await call('models', { ...def, alias: 'other-' + suffix, connection: created.id });
+  await call(url, changed, undefined, undefined, 409, 'PUT');
+  console.log(
+    'PASS legacy image wire request, atomic rollback, shared connection protection and filtered 401/503',
+  );
+}
 const j = await poll((await gen('multi', { count: 2 })).jobId);
 assert.equal(j.results.length, 2);
 assert.equal(j.usage.input, 0);

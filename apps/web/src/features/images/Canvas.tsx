@@ -44,7 +44,9 @@ export function Empty({ configured, setup }: { configured: boolean; setup: () =>
       </svg>
       <h2>{configured ? '从一句描述开始' : '连接你的第一个模型'}</h2>
       <p>
-        {configured ? '在下方写提示词，也可以拖入参考图' : '添加服务地址、密钥和生图模型，即可开始创作'}
+        {configured
+          ? '在下方写提示词，也可以拖入参考图'
+          : '在设置中新增生图模型，填写完整地址或粘贴旧配置'}
       </p>
       {!configured && (
         <button className="ink" onClick={setup}>

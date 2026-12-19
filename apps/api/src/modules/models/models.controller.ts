@@ -1,9 +1,27 @@
 import { Body, Controller, Get, Post, Put, Delete, Param, Req, HttpCode } from '@nestjs/common';
 import type { GatewayRequest } from '@api/common/access.guard.ts';
 import { preview, saveModel, listModels, deleteModel } from './models.service.ts';
+import { imageSetup } from './image-setup.ts';
 
 @Controller()
 export class ModelsController {
+  @Post('studio/image-models/preview')
+  @HttpCode(200)
+  previewImage(@Body() data: unknown) {
+    return imageSetup(data, 'preview');
+  }
+
+  @Post('studio/image-models')
+  @HttpCode(200)
+  createImage(@Body() data: unknown) {
+    return imageSetup(data, 'create');
+  }
+
+  @Put('studio/image-models')
+  updateImage(@Body() data: unknown) {
+    return imageSetup(data, 'edit');
+  }
+
   @Get(['studio/models', 'v1/models'])
   list(@Req() req: GatewayRequest) {
     return listModels(req.scopes, req.admin);

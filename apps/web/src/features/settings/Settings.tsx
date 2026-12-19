@@ -5,9 +5,10 @@ import { Copy, Plus, Plug, Box, KeyRound, Trash2, ChevronRight, FlaskConical } f
 import { api } from '../../api/studio';
 import { Modal } from '../../components/Modal';
 import { isImage } from '@gateway/contracts/presets';
-import type { Model } from '@gateway/contracts';
+import type { Connection, Model } from '@gateway/contracts';
 import { capabilitiesList, kindOf, labels, type Capability } from '@gateway/contracts/catalog';
 import { SettingsDialog } from './SettingsDialog';
+import { ImageSetupDialog, type ImageSetup } from './ImageSetupDialog';
 import { tabs, paths, protocolLabel, type DialogOptions } from './useSettingsForm';
 
 export function Settings({
@@ -34,11 +35,30 @@ export function Settings({
   }
   const [filter, setFilter] = useState('');
   const [preferred, prefer] = useState('');
-  const [tab, setTab] = useState(0),
+  const [tab, setTab] = useState(1),
     [store, set] = useState<any>({ connections: [], models: [], tokens: [] }),
     [secret, setSecret] = useState('');
   const [dialog, show] = useState<DialogOptions>();
-  const open = (row?: Record<string, any>, copy = false) => show({ row, copy });
+  const [imageSetup, setImageSetup] = useState<ImageSetup | 'new'>();
+  const open = (row?: Record<string, any>, copy = false) => {
+    if (tab === 1 && row) {
+      const model = row as Model;
+      const connection: Connection | undefined = conns.find(
+        (c: Connection) => c.id === model.connection,
+      );
+      if (
+        isImage(model) &&
+        connection &&
+        connection.name === model.name &&
+        new URL(connection.base).origin === connection.base &&
+        store.models.filter((m: Model) => m.connection === model.connection).length === 1
+      ) {
+        setImageSetup({ model, connection, copy });
+        return;
+      }
+    }
+    show({ row, copy });
+  };
   const load = () =>
     api('settings')
       .then(set)
@@ -96,24 +116,47 @@ export function Settings({
       <div className="pageHead">
         <h1>设置</h1>
         <i />
-        <button className="primary" onClick={() => open()}>
-          <Plus />
-          {tab === 2 ? '签发令牌' : '新建' + tabs[tab]}
-        </button>
+        {(tab !== 1 || conns.length > 0) && (
+          <button className={tab !== 1 ? 'primary' : ''} onClick={() => open()}>
+            <Plus />
+            {tab === 2 ? '签发令牌' : '新建' + tabs[tab]}
+          </button>
+        )}
+        {tab === 1 && (
+          <button className="primary" onClick={() => setImageSetup('new')}>
+            <Plus />
+            新增生图模型
+          </button>
+        )}
       </div>
       <div className="tabs">
-        {[Plug, Box, KeyRound].map((Icon, i) => (
-          <button key={i} className={tab === i ? 'active' : ''} onClick={() => setTab(i)}>
-            <Icon />
-            {tabs[i]}
-          </button>
-        ))}
+        {[1, 0, 2].map((i) => {
+          const Icon = [Plug, Box, KeyRound][i];
+          return (
+            <button key={i} className={tab === i ? 'active' : ''} onClick={() => setTab(i)}>
+              <Icon />
+              {tabs[i]}
+            </button>
+          );
+        })}
       </div>
       <p>
         {
           [
             '同一连接可供多个模型使用。密钥加密保存在本机。',
-            '每类能力可独立设置默认模型。文本模型也可用于图像提示词助手。',
+            <>
+              生图可直接填写完整地址和密钥，或粘贴旧配置。文本、语音和共享密钥请先
+              <button
+                className="inlineSetup"
+                onClick={() => {
+                  setTab(0);
+                  show({ copy: false });
+                }}
+              >
+                新建连接
+              </button>
+              。
+            </>,
             '每个令牌对应一个独立项目，仅可访问自己的任务、图片和用量。签发后可单独设置月预算。',
           ][tab]
         }
@@ -131,10 +174,16 @@ export function Settings({
         {!rows.length && (
           <div className="emptyRow">
             {tab === 2 ? '尚未签发令牌' : '暂无' + tabs[tab]}
-            <button onClick={() => (tab === 1 && !conns.length ? setTab(0) : open())}>
-              {tab === 1 && !conns.length ? '先添加连接' : tab === 2 ? '签发令牌' : '新建' + tabs[tab]}
-              <ChevronRight />
-            </button>
+            {tab === 1 && (!filter || filter === 'image') ? (
+              <button onClick={() => setImageSetup('new')}>
+                配置生图接口 <ChevronRight />
+              </button>
+            ) : (
+              <button onClick={() => (tab === 1 && !conns.length ? setTab(0) : open())}>
+                {tab === 1 && !conns.length ? '先添加连接' : tab === 2 ? '签发令牌' : '新建' + tabs[tab]}
+                <ChevronRight />
+              </button>
+            )}
           </div>
         )}
         {rows.map((x: any) => (
@@ -164,14 +213,21 @@ export function Settings({
             </div>
             <i />
             <span>{x.enabled ? '已启用' : '已停用'}</span>
-            {tab === 0 && (
+            {(tab === 0 || (tab === 1 && isImage(x))) && (
               <button
                 onClick={async () => {
-                  if (!confirm('发送不含凭据和图片的 HEAD 请求到该服务地址，仅检查网络连通性。继续？'))
+                  if (
+                    !confirm(
+                      '发送不含密钥、提示词和图片的 HEAD 请求。仅检查网络连通性，不提交生图。继续？',
+                    )
+                  )
                     return;
                   try {
-                    const r = await api('connect', { id: x.id });
-                    notify('网络可达 · HTTP ' + r.status + '，尚未验证凭据和模型');
+                    const r = await api(
+                      'connect',
+                      tab === 0 ? { id: x.id } : { id: x.connection, alias: x.alias },
+                    );
+                    notify('已收到 HEAD ' + r.status + ' · 未带密钥，不能判断实际调用是否可用');
                   } catch (e: any) {
                     notify(e.message);
                   }
@@ -187,7 +243,7 @@ export function Settings({
                 onClick={() => (isImage(x) ? test(x) : tryModel(x))}
               >
                 <FlaskConical />
-                {isImage(x) ? '测试' : '试用'}
+                {isImage(x) ? '测试生图' : '试用'}
               </button>
             )}
             {tab !== 0 && (
@@ -252,6 +308,21 @@ export function Settings({
             复制并关闭
           </button>
         </Modal>
+      )}
+      {imageSetup && (
+        <ImageSetupDialog
+          existing={imageSetup === 'new' ? undefined : imageSetup}
+          first={!store.models.some(isImage)}
+          close={() => setImageSetup(undefined)}
+          saved={async () => {
+            setImageSetup(undefined);
+            await load();
+            setTab(1);
+            setFilter('image');
+            refresh();
+            notify('已保存生图模型');
+          }}
+        />
       )}
       {dialog && (
         <SettingsDialog
