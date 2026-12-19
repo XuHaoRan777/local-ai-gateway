@@ -1243,7 +1243,11 @@
             "pattern": "\\S"
           },
           "voice": {
-            "$ref": "#/components/schemas/Voice"
+            "anyOf": [
+              { "$ref": "#/components/schemas/Voice" },
+              { "type": "string", "enum": ["Eldric Sage", "Ono Anna", "Radio Gol"] }
+            ],
+            "description": "按模型目录中的完整音色 ID 传入，省略使用首项"
           },
           "speed": {
             "type": "number",

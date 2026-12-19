@@ -1,9 +1,10 @@
 import type { Connection, Model, SpeechInput } from '../../../contracts/index.ts';
 import { specs, voiceList } from '../../../contracts/catalog.ts';
+import { qwenEndpoint } from '../../../contracts/qwen-tts.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
 
-export function selectVoice(m: Model, voice?: string) {
-  const choices = voiceList(m);
+export function selectVoice(m: Model, voice?: string, base?: string) {
+  const choices = voiceList(m, base);
   const chosen = voice ?? choices[0];
   requireThat(chosen && choices.includes(chosen), '此模型未配置所选音色', 422, 'VOICE');
   return chosen;
@@ -11,7 +12,7 @@ export function selectVoice(m: Model, voice?: string) {
 export const gemVoice = (voiceName: string) => ({ voiceConfig: { prebuiltVoiceConfig: { voiceName } } });
 export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput) {
   const req = requestBase(c, m, key),
-    voice = selectVoice(m, v.voice),
+    voice = selectVoice(m, v.voice, c.base),
     model = m.upstream,
     text = v.input;
   requireThat(!v.speed || specs[m.protocol].speed, '此协议不支持语速', 422, 'SPEED');
@@ -26,6 +27,7 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput)
       };
       break;
     case 'Qwen TTS':
+      req.url = qwenEndpoint(model, req.url);
       req.body = { model, input: { text, voice } };
       break;
     case 'MiniMax T2A':

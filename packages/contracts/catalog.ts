@@ -1,3 +1,5 @@
+import { classicTtsRoute, qwenVoiceChoices, qwenVoiceLabels } from './qwen-tts.ts';
+
 export const capabilitiesList = ['image', 'text', 'speech', 'realtime'] as const;
 export type Capability = (typeof capabilitiesList)[number];
 export const labels: Record<Capability, string> = {
@@ -47,7 +49,7 @@ export const specs: Record<Protocol, Spec> = {
   'Gemini TTS': { kind: 'speech', route: gemRoute, voices: gemVoices },
   'Qwen TTS': {
     kind: 'speech',
-    route: '/api/v1/services/aigc/multimodal-generation/generation',
+    route: classicTtsRoute,
     voices: ['Cherry'],
   },
   'MiniMax T2A': { kind: 'speech', route: '/v1/t2a_v2', voices: ['male-qn-qingse'], speed: true },
@@ -71,16 +73,25 @@ export const specs: Record<Protocol, Spec> = {
   },
 };
 export const kindOf = (m: { protocol: Protocol }) => specs[m.protocol].kind;
-export const voiceList = (m: { protocol: Protocol; voices?: string[] }) =>
-  m.voices?.length ? m.voices : (specs[m.protocol].voices ?? []);
-export function describe(m: {
-  protocol: Protocol;
-  voices?: string[];
-  name: string;
-  alias: string;
-  primary: boolean;
-  vision: boolean;
-}) {
+type VoiceModel = { protocol: Protocol; upstream?: string; voices?: string[] };
+export function voiceList(m: VoiceModel, base = '') {
+  if (m.protocol === 'Qwen TTS' && m.upstream) {
+    const voices = qwenVoiceChoices(m.upstream, base, m.voices);
+    if (voices.length) return voices;
+  }
+  return m.voices?.length ? m.voices : (specs[m.protocol].voices ?? []);
+}
+export function describe(
+  m: VoiceModel & {
+    name: string;
+    alias: string;
+    primary: boolean;
+    vision: boolean;
+  },
+  base = '',
+  studio = false,
+) {
+  const voices = voiceList(m, base);
   const { kind, speed, inputRate } = specs[m.protocol];
   return {
     name: m.name,
@@ -88,7 +99,8 @@ export function describe(m: {
     primary: m.primary,
     kind,
     vision: kind === 'text' && m.vision,
-    voices: voiceList(m),
+    voices,
+    ...(studio && m.protocol === 'Qwen TTS' ? { voiceLabels: qwenVoiceLabels(voices) } : {}),
     speed: !!speed,
     inputRate,
     outputRate: inputRate ? 24000 : undefined,

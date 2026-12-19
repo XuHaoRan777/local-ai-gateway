@@ -137,6 +137,56 @@ for (const [protocol, alias] of aliases) {
   }
 }
 await call(chat, genText(aliases.get('Qwen TTS')!), 'v1', 422);
+{
+  const alias = 'qwen-tts-' + uid;
+  const model = {
+    ...enabled,
+    name: '百炼旧配置 ' + uid,
+    alias,
+    upstream: 'qwen-audio-3.1-tts-plus',
+    protocol: 'Qwen TTS',
+    system: '',
+    vision: false,
+    voices: ['longanlingxin_v3.1', 'kept-custom'],
+    template: { ...preset('Qwen TTS'), route: '/compatible-mode/v1' },
+  };
+  const [plan] = await call('preview', { model, connection: other });
+  assert.equal(plan.url, other.base + '/api/v1/services/audio/tts/SpeechSynthesizer');
+  assert.equal(plan.body.input.voice, model.voices[0]);
+  await call('models', { model, connection: other });
+  for (const space of ['studio', 'v1'] as const) {
+    const row = (await call('models', undefined, space)).catalog.find(
+      (m: any) => m.alias === alias,
+    );
+    assert.deepEqual(row.voices, [
+      ...model.voices,
+      'xunanchuan_v3.1',
+      'longanhuan_v3.1',
+      'longanfengyue_v3.1',
+    ]);
+    assert(!('upstream' in row) && !('base' in row));
+    if (space === 'studio') assert.equal(row.voiceLabels[2], '许南川');
+    else assert(!('voiceLabels' in row));
+    // Successful Studio syntheses belong to the browser history fixture.
+    if (space === 'v1') {
+      for (const voice of [undefined, 'xunanchuan_v3.1', 'kept-custom']) {
+        const bytes = await call(speech, { model: alias, voice, input: '测试' }, space);
+        assert.equal(bytes.subarray(0, 4).toString(), 'RIFF');
+      }
+    }
+    for (const voice of ['Cherry', 'yuxiaoyun_v3.1', '龙安灵心', 'unknown']) {
+      const rejected = await call(speech, { model: alias, voice, input: '测试' }, space, 422);
+      assert.equal(rejected.code, 'VOICE');
+    }
+  }
+  assert.deepEqual(
+    (await call('settings')).models.find((m: any) => m.alias === alias).voices,
+    model.voices,
+  );
+  console.log(
+    'PASS Qwen workspace and local API matching voices, legacy route, custom ID and wrong-model rejection',
+  );
+}
 await call(
   speech,
   {

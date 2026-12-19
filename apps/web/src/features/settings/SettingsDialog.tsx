@@ -23,7 +23,7 @@ export function ModelDialog(props: ModelProps) {
         )}
         <footer>
           {editing && props.row?.endpoint.mask && !form.draft.key.trim() && !form.draft.clear && (
-            <KeyDestination previous={props.row.endpoint} url={form.draft.url} />
+            <KeyDestination previous={props.row.endpoint} url={form.requestUrl} />
           )}
           {message && <strong role="status">{message}</strong>}
           <button disabled={busy} onClick={() => submit(true)}>

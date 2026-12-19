@@ -114,6 +114,11 @@ export const voice = z
   .min(1)
   .max(100)
   .regex(/^[\p{L}\d_.:-]+$/u);
+// 百炼的三个系统音色 ID 自带空格，按完整 ID 匹配，实时语音仍用原规则。
+const speechVoice = z
+  .string()
+  .trim()
+  .pipe(z.union([voice, z.enum(['Eldric Sage', 'Ono Anna', 'Radio Gol'])]));
 export const model = z
   .strictObject({
     ...common,
@@ -121,12 +126,13 @@ export const model = z
     connection: z.uuid(),
     upstream: label.regex(/^[\w.:/-]+$/),
     protocol: z.enum(protocols),
-    voices: z.array(voice).max(64).optional(),
+    voices: z.array(speechVoice).max(64).optional(),
     system: z.string().max(5000),
     vision: z.boolean(),
     template,
   })
-  .refine((m) => !m.upstream.includes('..'));
+  .refine((m) => !m.upstream.includes('..'))
+  .refine((m) => m.protocol === 'Qwen TTS' || !m.voices?.some((id) => id.includes(' ')));
 export type Model = z.infer<typeof model>;
 export { isImage, preset } from './presets.ts';
 export function capabilities(m: Model) {
@@ -189,7 +195,7 @@ export const speechInput = z.strictObject({
     .string()
     .max(4000)
     .refine((x) => !!x.trim()),
-  voice: voice.optional(),
+  voice: speechVoice.optional(),
   speed: z.number().min(0.5).max(2).optional(),
 });
 export type SpeechInput = z.infer<typeof speechInput>;

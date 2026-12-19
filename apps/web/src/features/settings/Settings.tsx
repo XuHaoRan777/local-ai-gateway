@@ -5,7 +5,7 @@ import { isImage, type Model } from '@gateway/contracts';
 import { kindOf, labels, type Capability } from '@gateway/contracts/catalog';
 import { ModelDialog } from './SettingsDialog';
 import { ImageSetupDialog } from './ImageSetupDialog';
-import { enabled, fullUrl, protocolLabel, snapshot, type SavedModel } from './modelConfig';
+import { enabled, modelUrl, protocolLabel, snapshot, type SavedModel } from './modelConfig';
 import './settings.css';
 
 export function Settings({
@@ -134,7 +134,7 @@ export function Settings({
       <div className="modelGrid">
         {rows.map((m) => {
           const image = isImage(m);
-          const url = fullUrl(m.endpoint.base, m.template.route);
+          const url = modelUrl(m);
           return (
             <article key={m.alias} className="modelItem">
               <div className="row modelTitle">

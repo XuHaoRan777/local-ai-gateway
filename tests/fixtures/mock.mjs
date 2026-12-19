@@ -122,7 +122,28 @@ const server = http
         output: { choices: [{ message: { content: [{ image: 'http://mock:9090/image' }] } }] },
         usage: { image_count: 1 },
       });
-    if (url.endsWith('/multimodal-generation/generation') && b.input?.voice)
+    if (url === '/api/v1/services/audio/tts/SpeechSynthesizer') {
+      if (
+        b.model !== 'qwen-audio-3.1-tts-plus' ||
+        ![
+          'longanlingxin_v3.1',
+          'xunanchuan_v3.1',
+          'longanhuan_v3.1',
+          'longanfengyue_v3.1',
+          'kept-custom',
+        ].includes(b.input?.voice) ||
+        !req.headers.authorization?.startsWith('Bearer ')
+      ) {
+        res.writeHead(400);
+        return res.end();
+      }
+      return json({ output: { audio: { url: 'http://mock:9090/voice.wav' } } });
+    }
+    if (
+      url.endsWith('/multimodal-generation/generation') &&
+      b.input?.voice &&
+      !b.model.startsWith('qwen-audio-')
+    )
       return json({ output: { audio: { url: 'http://mock:9090/voice.wav' } } });
     if (url === '/v1/responses' && b.input?.length)
       return json({

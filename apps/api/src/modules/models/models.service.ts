@@ -16,12 +16,11 @@ import { safe } from '@api/common/sensitive.ts';
 import { target } from '@api/common/http.ts';
 
 export async function listModels(admin: boolean) {
-  const models = (
-    await q(
-      "select m.cfg from models m join connections c on c.id=m.cid where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean order by m.alias",
-    )
-  ).map((x) => x.cfg);
-  const catalog = models.map(describe);
+  const rows = await q(
+    "select m.cfg, c.cfg->>'base' as base from models m join connections c on c.id=m.cid where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean order by m.alias",
+  );
+  const models = rows.map((row) => row.cfg);
+  const catalog = rows.map(({ cfg, base }) => describe(cfg, base, admin));
   return {
     catalog,
     models: models.filter(isImage).map(capabilities),

@@ -1,14 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { preset, type Connection } from '@gateway/contracts';
 import { protocolAuth, modelAuth } from '@gateway/contracts/presets';
 import { specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
+import {
+  qwenVoiceChoices,
+  qwenVoiceLabels,
+  qwenTtsModels,
+  customQwenVoices,
+} from '@gateway/contracts/qwen-tts';
 import { api } from '../../api/studio';
 import {
   enabled,
   presetBase,
   providerLabel,
   firstModel,
-  fullUrl,
+  modelUrl,
+  qwenFormUrl,
   modelHeaders,
   extractAuth,
   snapshot,
@@ -41,6 +48,7 @@ function defaults(protocol: Protocol) {
 }
 
 export function useSettingsForm({ row, copy, kind: category, models, saved }: ModelProps) {
+  const previousQwenUrl = useRef('');
   const editing = !!row && !copy;
   const currentAnonymous = editing && row.endpoint.auth === 'none';
   const [draft, set] = useState(() => {
@@ -73,9 +81,9 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       system: row.system,
       vision: row.vision,
       template: row.template,
-      url: fullUrl(c.base, row.template.route),
+      url: modelUrl(row),
       headers: JSON.stringify(modelHeaders(c, row), null, 2),
-      voices: voiceList(row).join(', '),
+      voices: protocol === 'Qwen TTS' ? '' : voiceList(row).join(', '),
       timeout: c.timeout,
       parallel: c.parallel,
       enabled: !copy && enabled(row),
@@ -86,17 +94,41 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
   const [preview, display] = useState('');
   const [busy, working] = useState(false);
   const kind = specs[draft.protocol].kind;
+  const qwen = draft.protocol === 'Qwen TTS';
+  const requestUrl = qwen ? qwenFormUrl(draft.upstream, draft.url) : draft.url;
+  // 仅继承原模型的已存音色。切换型号时，自定义音色不能跨模型复用。
+  const savedVoices =
+    qwen && row?.protocol === 'Qwen TTS' && row.upstream === draft.upstream.trim()
+      ? row.voices?.length
+        ? row.voices
+        : specs['Qwen TTS'].voices!
+      : [];
+  const choices = qwen ? qwenVoiceChoices(draft.upstream, requestUrl, savedVoices) : [];
+  const chosen = choices.includes(draft.voices) ? draft.voices : choices[0] || '';
+
   useEffect(() => {
     if (preview) document.getElementById('preview')?.scrollIntoView({ block: 'center' });
   }, [preview]);
   function update(change: Partial<typeof draft>) {
-    set({ ...draft, ...change });
+    const next = { ...draft, ...change };
+    if (next.protocol === 'Qwen TTS' && (change.upstream !== undefined || change.protocol)) {
+      next.url = qwenFormUrl(next.upstream, next.url);
+      next.voices = '';
+    }
+    set(next);
     display('');
     warn('');
   }
   function applyProtocol(protocol: Protocol) {
     if (protocol === draft.protocol) return;
-    update({ ...defaults(protocol), key: '', clear: false, primary: firstModel(models, protocol) });
+    if (qwen) previousQwenUrl.current = draft.url;
+    const next = defaults(protocol);
+    if (protocol === 'Qwen TTS') {
+      const url = qwenFormUrl('', draft.url);
+      if (URL.canParse(url) && new URL(url).hostname.endsWith('.maas.aliyuncs.com')) next.url = url;
+      else if (previousQwenUrl.current) next.url = previousQwenUrl.current;
+    }
+    update({ ...next, key: '', clear: false, primary: firstModel(models, protocol) });
   }
   async function submit(check: boolean) {
     working(true);
@@ -106,12 +138,20 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       if (!upstream) throw new Error('请填写上游模型 ID');
       const current = editing ? row.endpoint : undefined;
       const { base, route } = splitEndpoint(
-        draft.url.trim().replace(/^wss:\/\//, 'https://'),
+        requestUrl.trim().replace(/^wss:\/\//, 'https://'),
         row?.endpoint,
       );
       const name = draft.name.trim() || upstream;
       const alias = stableAlias(draft.alias, upstream, models);
-      const voices = [...new Set(draft.voices.split(/[,，\s]+/).filter(Boolean))];
+      if (qwen && !chosen) throw new Error('未匹配到系统音色，请从上游模型 ID 列表选择支持的型号');
+      const retained = qwenTtsModels.includes(upstream)
+        ? customQwenVoices(savedVoices)
+        : savedVoices;
+      const voices = qwen
+        ? [...new Set([chosen, ...retained])]
+        : [...new Set(draft.voices.split(/[,，\s]+/).filter(Boolean))];
+      if (qwen && voices.length > 64)
+        throw new Error('已保存的自定义音色已达上限，请选择其中一个作为默认音色');
       if (kind !== 'text' && voices.length === 0) throw new Error('请配置至少一种音色');
       let headers: Record<string, string> = {};
       let auth: Connection['auth'] = protocolAuth(draft.protocol);
@@ -181,6 +221,8 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
   }
   return {
     draft,
+    requestUrl,
+    qwenVoices: qwen ? { choices, labels: qwenVoiceLabels(choices), chosen } : undefined,
     editing,
     anonymous: currentAnonymous,
     update,

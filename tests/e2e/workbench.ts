@@ -149,13 +149,7 @@ try {
   await generated.waitFor({ state: 'detached' });
   const models = [
     ['Chat Completions', '通义千问', 'text-', '/compatible-mode/v1/chat/completions', '文本'],
-    [
-      'Qwen TTS',
-      '千问语音',
-      'tts-',
-      '/api/v1/services/aigc/multimodal-generation/generation',
-      '语音合成',
-    ],
+    ['Qwen TTS', '千问语音', 'tts-', '/api/v1/services/audio/tts/SpeechSynthesizer', '语音合成'],
     ['Qwen Omni Realtime', '千问实时', 'live-', '/api-ws/v1/realtime', '实时语音'],
   ];
   for (const [p, name, prefix, route, category] of models) {
@@ -165,11 +159,50 @@ try {
     await label('配置名称').fill(name);
     await label('请求地址').fill('http://mock:9090' + route);
     if (p === 'Qwen TTS') {
-      await label('上游模型 ID').fill('qwen-audio-3.1-tts-plus');
-      await page.getByText(/3.1 Plus 请在百炼业务空间域名后填写/).waitFor();
-      assert.match(await page.locator('dialog p.full').innerText(), /SpeechSynthesizer.*longanlingxin_v3.1/);
-    }
-    await label('上游模型 ID').fill('sample');
+      const upstream = label('上游模型 ID');
+      const url = label('请求地址');
+      const voice = label('默认音色');
+      const workspace = 'test.cn-beijing.maas.aliyuncs.com';
+      assert.equal(await label('音色列表').count(), 0);
+      assert(await voice.isDisabled());
+      await url.fill(workspace + '/compatible-mode/v1');
+      await upstream.fill('qwen-audio-3.1-tts-plus');
+      assert.equal(await url.inputValue(), 'https://' + workspace + route);
+      await label('协议预设').selectOption('OpenAI Speech');
+      assert(await label('音色列表').isVisible());
+      await label('协议预设').selectOption('Qwen TTS');
+      assert.equal(await url.inputValue(), 'https://' + workspace + route);
+      assert.deepEqual(await voice.locator('option').allTextContents(), [
+        '龙安灵心',
+        '许南川',
+        '龙安欢',
+        '龙安风悦',
+      ]);
+      await voice.selectOption({ label: '许南川' });
+      await upstream.fill('qwen3-tts-flash');
+      assert.equal(
+        await url.inputValue(),
+        'https://' + workspace + '/api/v1/services/aigc/multimodal-generation/generation',
+      );
+      assert.equal(await voice.inputValue(), 'Cherry');
+      await voice.selectOption({ label: '小野杏' });
+      assert.equal(await voice.inputValue(), 'Ono Anna');
+      await upstream.fill('qwen-audio-3.1-tts-flash');
+      assert.equal(await voice.locator('option').count(), 153);
+      await voice.selectOption({ label: '于小云' });
+      await url.fill('https://test.ap-southeast-1.maas.aliyuncs.com');
+      await url.blur();
+      assert.equal(await voice.locator('option').count(), 84);
+      assert.notEqual(await voice.inputValue(), 'yuxiaoyun_v3.1');
+      await upstream.fill('qwen-audio-3.0-tts-plus');
+      assert.equal(await voice.inputValue(), 'longanlingxin');
+      await upstream.fill('qwen-audio-3.1-tts-plus');
+      await url.fill('http://mock:9090/compatible-mode/v1');
+      await voice.selectOption({ label: '许南川' });
+      await url.blur();
+      assert.equal(await url.inputValue(), 'http://mock:9090' + route);
+      await shot('qwen-tts');
+    } else await label('上游模型 ID').fill('sample');
     const secret = randomUUID();
     await label('API Key').fill(secret);
     if (p === 'Qwen Omni Realtime') await shot('live-config');
@@ -179,9 +212,46 @@ try {
     await page.locator('#preview').waitFor();
     const preview = await page.locator('#preview').innerText();
     assert(!preview.includes('?key=') && !preview.includes(secret));
+    if (p === 'Qwen TTS') {
+      const [req] = JSON.parse(preview);
+      assert.equal(req.url, 'http://mock:9090' + route);
+      assert.equal(req.body.input.voice, 'xunanchuan_v3.1');
+    }
+    const write = page.waitForRequest(
+      (req) => req.url().endsWith('/studio/models') && req.method() === 'POST',
+    );
     await click('保存');
+    const data = (await write).postDataJSON();
+    if (p === 'Qwen TTS') {
+      assert.deepEqual(data.model.voices, ['xunanchuan_v3.1']);
+      assert.equal(data.connection.base, 'http://mock:9090');
+      assert.equal(data.model.template.route, route);
+    }
     await page.locator('dialog').waitFor({ state: 'hidden' });
   }
+  await navigate(page, '语音合成', '设置');
+  const qwen = page.locator('article').filter({ hasText: 'tts-' + uid });
+  await qwen.getByTitle('编辑', { exact: true }).click();
+  assert.equal(await label('默认音色').inputValue(), 'xunanchuan_v3.1');
+  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090' + models[1][3]);
+  assert.equal(await label('API Key').inputValue(), '');
+  await label('上游模型 ID').fill('qwen3-tts-flash');
+  assert.equal(await page.getByText(/原密钥发送到/).count(), 0);
+  await label('请求地址').fill('example.cn-beijing.maas.aliyuncs.com');
+  await page.getByText(/原密钥发送到 https:\/\/example.cn-beijing.maas.aliyuncs.com/).waitFor();
+  await page.getByTitle('关闭', { exact: true }).click();
+  const old = page.locator('article').filter({ hasText: '百炼旧配置' });
+  await old.getByTitle('编辑', { exact: true }).click();
+  await label('默认音色').selectOption({ label: '龙安风悦' });
+  const update = page.waitForRequest(
+    (req) => req.url().endsWith('/studio/models') && req.method() === 'PUT',
+  );
+  await click('保存');
+  assert.deepEqual((await update).postDataJSON().model.voices, [
+    'longanfengyue_v3.1',
+    'kept-custom',
+  ]);
+  await page.locator('dialog').waitFor({ state: 'hidden' });
   await navigate(page, '文本', '设置');
   const textCard = page.locator('article').filter({ hasText: 'text-' + uid });
   await textCard.getByTitle('编辑', { exact: true }).click();
@@ -212,14 +282,34 @@ try {
   await navigate(page, '语音合成', '工作台');
   await label('语音合成模型').selectOption('tts-' + uid);
   assert.equal(await label('朗读文本').inputValue(), '');
+  const speaker = label('选择音色');
+  assert.equal(await speaker.inputValue(), 'xunanchuan_v3.1');
+  assert.equal(await speaker.locator('option:checked').innerText(), '许南川');
+  await speaker.selectOption({ label: '龙安欢' });
   await label('朗读文本').fill('清晨的山峦');
+  const synthesis = page.waitForRequest('**/studio/audio/speech');
   await click('合成语音');
+  assert.equal((await synthesis).postDataJSON().voice, 'longanhuan_v3.1');
   await page.locator('audio').waitFor();
   await page.waitForFunction(() => document.querySelector('audio')?.duration === 1);
+  await page.getByText('千问语音 · 龙安欢').waitFor();
   await shot('speech');
   const download = page.waitForEvent('download');
   await page.getByText('下载音频').click();
   assert(!(await (await download).failure()));
+  await navigate(page, '语音合成', '设置');
+  await qwen.getByTitle('编辑', { exact: true }).click();
+  assert.equal(await label('默认音色').inputValue(), 'xunanchuan_v3.1');
+  await label('默认音色').selectOption({ label: '龙安灵心' });
+  await click('保存');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await navigate(page, '语音合成', '工作台');
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLSelectElement>('main:not([hidden]) select[aria-label="选择音色"]')
+        ?.value === 'longanlingxin_v3.1',
+  );
+  await page.getByText('千问语音 · 龙安欢').waitFor();
   await navigate(page, '文本', '历史');
   const history = page.locator('main.callHistory');
   await history.getByText('text-' + uid, { exact: true }).waitFor();

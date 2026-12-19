@@ -47,6 +47,12 @@ export function Studio({
     entries.find((x) => x.alias === model) ||
     (!model ? entries.find((x) => x.primary) || entries[0] : undefined);
   const chosen = entry?.voices.includes(voice) ? voice : entry?.voices[0] || '';
+  const voiceName = entry?.voiceLabels?.[entry.voices.indexOf(chosen)] ?? chosen;
+  const defaultSpeaker = entry?.voiceLabels && entry.voices[0];
+  // 更新千问默认音色后，先前一次合成的临时选择不再覆盖新默认值。
+  useEffect(() => {
+    if (defaultSpeaker) setVoice('');
+  }, [defaultSpeaker]);
   const list = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   useEffect(() => {
@@ -118,7 +124,7 @@ export function Studio({
           url: URL.createObjectURL(blob),
           ext: blob.type === 'audio/wav' ? 'wav' : 'mp3',
           name: entry.name,
-          voice: chosen,
+          voice: voiceName,
         });
       }
     } catch (e: any) {
@@ -166,8 +172,10 @@ export function Studio({
               disabled={busy}
               onChange={(e) => setVoice(e.target.value)}
             >
-              {entry.voices.map((x) => (
-                <option key={x}>{x}</option>
+              {entry.voices.map((id, i) => (
+                <option key={id} value={id}>
+                  {entry.voiceLabels?.[i] ?? id}
+                </option>
               ))}
             </select>
           )}

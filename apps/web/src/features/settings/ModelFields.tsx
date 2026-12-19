@@ -1,5 +1,6 @@
 import React from 'react';
 import { protocols, specs, type Protocol } from '@gateway/contracts/catalog';
+import { qwenTtsModels } from '@gateway/contracts/qwen-tts';
 import { protocolLabel } from './modelConfig';
 import type { useSettingsForm } from './useSettingsForm';
 
@@ -10,7 +11,7 @@ export function ModelFields({
   form: ReturnType<typeof useSettingsForm>;
   hasKey: boolean;
 }) {
-  const { draft, editing, kind, update, applyProtocol } = form;
+  const { draft, editing, kind, update, applyProtocol, qwenVoices, requestUrl } = form;
   return (
     <div className="fields">
       <label>
@@ -42,7 +43,10 @@ export function ModelFields({
         <input
           spellCheck={false}
           value={draft.url}
-          placeholder="完整的 HTTPS 接口地址"
+          placeholder={qwenVoices ? '粘贴工作空间域名或完整地址' : '完整的 HTTPS 接口地址'}
+          onBlur={() => {
+            if (qwenVoices && draft.url !== requestUrl) update({ url: requestUrl });
+          }}
           onChange={(e) => update({ url: e.target.value })}
         />
       </label>
@@ -50,7 +54,8 @@ export function ModelFields({
         上游模型 ID
         <input
           value={draft.upstream}
-          placeholder="厂商提供的模型名称"
+          list={qwenVoices ? 'qwenTtsModels' : undefined}
+          placeholder={qwenVoices ? '选择或输入千问合成模型 ID' : '厂商提供的模型名称'}
           onChange={(e) => update({ upstream: e.target.value })}
         />
       </label>
@@ -71,21 +76,50 @@ export function ModelFields({
           onChange={(e) => update({ key: e.target.value })}
         />
       </label>
-      {kind !== 'text' && (
-        <label className="full">
-          可用音色 ID · 第一项为默认
-          <input
-            aria-label="音色列表"
-            value={draft.voices}
-            onChange={(e) => update({ voices: e.target.value })}
-          />
-        </label>
-      )}
-      {draft.protocol === 'Qwen TTS' && draft.upstream.trim() === 'qwen-audio-3.1-tts-plus' && (
-        <p className="full">
-          3.1 Plus 请在百炼业务空间域名后填写 <code>/api/v1/services/audio/tts/SpeechSynthesizer</code>，
-          使用该模型的音色，例如龙安灵心 <code>longanlingxin_v3.1</code>。
-        </p>
+      {qwenVoices ? (
+        <>
+          <datalist id="qwenTtsModels">
+            {qwenTtsModels.map((id) => (
+              <option key={id} value={id} />
+            ))}
+          </datalist>
+          <label className="full">
+            默认音色
+            <select
+              aria-label="默认音色"
+              disabled={!qwenVoices.choices.length}
+              value={qwenVoices.chosen}
+              onChange={(e) => update({ voices: e.target.value })}
+            >
+              {!qwenVoices.choices.length && (
+                <option value="">
+                  {draft.upstream.trim() ? '未匹配到音色，请选择支持的型号' : '请先选择上游模型 ID'}
+                </option>
+              )}
+              {qwenVoices.choices.map((id, i) => (
+                <option key={id} value={id}>
+                  {qwenVoices.labels[i]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="full">
+            {qwenVoices.choices.length
+              ? '共 ' + qwenVoices.choices.length + ' 种音色，合成时可以切换。'
+              : '粘贴工作空间域名后，接口路径和音色会随型号自动匹配。'}
+          </p>
+        </>
+      ) : (
+        kind !== 'text' && (
+          <label className="full">
+            可用音色 ID · 第一项为默认
+            <input
+              aria-label="音色列表"
+              value={draft.voices}
+              onChange={(e) => update({ voices: e.target.value })}
+            />
+          </label>
+        )
       )}
       {(kind === 'text' || kind === 'realtime') && (
         <label className="full">
