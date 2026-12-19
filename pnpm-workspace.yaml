@@ -1,0 +1,5 @@
+allowBuilds:
+  sharp: true
+  esbuild: true
+  '@nestjs/core': false
+minimumReleaseAge: 1440

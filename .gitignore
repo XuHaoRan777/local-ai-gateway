@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.local/
+.env*
+*.log
+*.dump
+reports/
+data/
+*.tar
+*.tar.gz
+*.key
+*.pem
+*.png
+*.webp
+*.jpg
+*.jpeg
+*.local

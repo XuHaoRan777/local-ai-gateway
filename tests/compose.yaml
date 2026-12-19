@@ -1,0 +1,14 @@
+services:
+  app:
+    ports: !override ["127.0.0.1:18787:8080"]
+    volumes:
+      - ./dist:/srv/dist:ro
+      - ./apps/web/dist:/srv/apps/web/dist:ro
+    environment:
+      NODE_ENV: test
+  mock:
+    image: image-gateway-qa-app
+    command: ["node","mock.mjs"]
+    volumes:
+      - ./tests/mock.mjs:/srv/mock.mjs:ro
+    ports: ["127.0.0.1:19090:9090"]
