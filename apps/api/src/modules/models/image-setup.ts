@@ -15,7 +15,10 @@ export async function imageSetup(raw: unknown, mode: 'preview' | 'create' | 'edi
   const parsed = await parseConnection(input.connection);
   const { key, clear, ...c } = parsed;
   const m = model.parse({ ...input.model, connection: c.id ?? randomUUID() });
-  requireThat(isImage(m) && m.enabled === c.enabled && c.name === m.name, '请检查生图模型和连接设置');
+  requireThat(
+    isImage(m) && m.enabled === c.enabled && (!!c.id || c.name === m.name),
+    '请检查生图模型和连接设置',
+  );
   requireThat(!clear && (!key || !JSON.stringify(m).includes(key)), '密钥只可填在密钥栏');
   requireThat(c.auth !== 'none' || !key, '请在请求头配置 {{apiKey}} 占位符');
   const plans = await preview(m, c);
@@ -26,10 +29,17 @@ export async function imageSetup(raw: unknown, mode: 'preview' | 'create' | 'edi
     // Lock in a consistent order before checking for other references.
     await db.query('lock table connections, models in share row exclusive mode');
     if (edit) {
-      const { rows } = await db.query('select alias,cfg from models where cid=$1', [c.id]);
+      // A connection can be renamed separately. A stale model form must not rename it back.
+      const { rows } = await db.query(
+        "select m.alias,m.cfg,c.cfg->>'name' as name from models m join connections c on c.id=m.cid where m.cid=$1",
+        [c.id],
+      );
       requireThat(
-        rows.length === 1 && rows[0].alias === m.alias && isImage(rows[0].cfg),
-        '连接已共享或模型已变更，请刷新后分别编辑',
+        rows.length === 1 &&
+          rows[0].alias === m.alias &&
+          isImage(rows[0].cfg) &&
+          rows[0].name === c.name,
+        '连接或模型已变更，请刷新后重新编辑',
         409,
         'CONFLICT',
       );

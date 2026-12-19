@@ -16,9 +16,15 @@ import { ImageHttpFields } from './ImageHttpFields';
 import './imageSetup.css';
 
 export type ImageSetup = { connection: Connection; model: Model; copy: boolean };
-type Props = { existing?: ImageSetup; first: boolean; close: () => void; saved: () => Promise<void> };
+type Props = {
+  existing?: ImageSetup;
+  editSeparately?: () => void;
+  first: boolean;
+  close: () => void;
+  saved: () => Promise<void>;
+};
 
-export function ImageSetupDialog({ existing, first, close, saved }: Props) {
+export function ImageSetupDialog({ existing, editSeparately, first, close, saved }: Props) {
   const editing = !!existing && !existing.copy;
   const [draft, setDraft] = useState<ImageDraft>(() => {
     if (!existing) return { ...startImage(), primary: first };
@@ -227,6 +233,20 @@ export function ImageSetupDialog({ existing, first, close, saved }: Props) {
               </div>
               <details className="full">
                 <summary>连接选项</summary>
+                {editSeparately && (
+                  <p>
+                    {editing && '当前厂商为 ' + existing.connection.name + '。'}
+                    <button
+                      className="inlineSetup"
+                      onClick={() => {
+                        if (confirm('切换到单独配置模型会放弃此窗口未保存的改动，继续？'))
+                          editSeparately();
+                      }}
+                    >
+                      选择其他连接
+                    </button>
+                  </p>
+                )}
                 <div className="fields">
                   <label>
                     超时（秒）

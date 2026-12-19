@@ -23,8 +23,8 @@ try {
   await page.goto('http://127.0.0.1:18787/');
   await click('设置');
   await click('新建连接');
-  await field('显示名称').fill('本地测试 ' + suffix);
-  await field('服务地址').fill('http://mock:9090');
+  await field('厂商名称').fill('本地测试 ' + suffix);
+  await field('基础地址').fill('http://mock:9090');
   await field('API Key').fill(randomUUID());
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });

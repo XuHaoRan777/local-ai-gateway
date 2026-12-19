@@ -201,6 +201,12 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
   assert.deepEqual(await stats(), prev);
   const changed = { ...payload, connection: { ...payload.connection, id: created.id } };
   await call(url, changed, undefined, undefined, 200, 'PUT');
+  const renamed = { ...changed.connection, name: '独立厂商 ' + suffix };
+  await call('connections', renamed);
+  await call(url, changed, undefined, undefined, 409, 'PUT');
+  changed.connection = renamed;
+  await call(url + '/preview', changed);
+  await call(url, changed, undefined, undefined, 200, 'PUT');
   await call(
     url,
     { ...changed, connection: { ...changed.connection, base: cfg.base + '/different' } },
@@ -210,6 +216,7 @@ const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, .
     'PUT',
   );
   const after = await call('settings');
+  assert.equal(after.connections.find((c: { id: string }) => c.id === created.id).name, renamed.name);
   assert.equal(after.connections.length, settings.connections.length + 1);
   assert.equal(after.models.length, settings.models.length + 1);
   assert(!JSON.stringify(after).includes(newKey));

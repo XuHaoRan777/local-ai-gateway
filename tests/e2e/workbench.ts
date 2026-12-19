@@ -89,11 +89,54 @@ try {
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });
   await click('连接');
+  const editRow = (name: string) =>
+    page
+      .locator('article')
+      .filter({ hasText: name })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click();
+  const vendorName = '独立厂商 ' + uid;
+  await editRow(imageName);
+  assert.equal(await page.locator('dialog input:visible, dialog select:visible').count(), 3);
+  assert.equal(await label('API Key').inputValue(), '');
+  assert.equal(await label('API Key').getAttribute('placeholder'), '留空保留原密钥');
+  await label('厂商名称').fill(vendorName);
+  await shot('connection-edit');
+  await page.locator('dialog summary').click();
+  await label('超时（秒）').fill('415');
+  await label('并发上限').fill('3');
+  await click('保存');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await page.locator('article').filter({ hasText: vendorName }).waitFor();
+  await click('模型');
+  await editRow(imageName);
+  assert.equal(await label('配置名称').inputValue(), imageName);
+  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
+  await label('配置名称').fill(imageName + ' 新');
+  await click('保存');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  await page
+    .locator('article')
+    .filter({ hasText: imageName + ' 新' })
+    .waitFor();
+  await click('连接');
+  await editRow(vendorName);
+  assert.equal(await label('厂商名称').inputValue(), vendorName);
+  await page.locator('dialog summary').click();
+  assert.equal(await label('超时（秒）').inputValue(), '415');
+  assert.equal(await label('并发上限').inputValue(), '3');
+  assert.equal(await label('认证方式').inputValue(), 'bearer');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('connection-advanced-mobile');
+  assert(await page.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByTitle('关闭', { exact: true }).click();
   await click('新建连接');
+  await page.locator('dialog summary').click();
   await label('厂商预设').selectOption('阿里百炼');
-  assert.equal(await label('服务地址').inputValue(), 'https://dashscope.aliyuncs.com');
-  await label('显示名称').fill(conn);
-  await label('服务地址').fill('http://mock:9090');
+  assert.equal(await label('基础地址').inputValue(), 'https://dashscope.aliyuncs.com');
+  await label('厂商名称').fill(conn);
+  await label('基础地址').fill('http://mock:9090');
   await label('API Key').fill(randomUUID());
   await click('保存');
   await page.locator('dialog').waitFor({ state: 'hidden' });

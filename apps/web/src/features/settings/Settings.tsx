@@ -49,7 +49,7 @@ export function Settings({
       if (
         isImage(model) &&
         connection &&
-        connection.name === model.name &&
+        connection.enabled === model.enabled &&
         new URL(connection.base).origin === connection.base &&
         store.models.filter((m: Model) => m.connection === model.connection).length === 1
       ) {
@@ -312,6 +312,14 @@ export function Settings({
       {imageSetup && (
         <ImageSetupDialog
           existing={imageSetup === 'new' ? undefined : imageSetup}
+          editSeparately={
+            imageSetup === 'new'
+              ? undefined
+              : () => {
+                  setImageSetup(undefined);
+                  show({ row: imageSetup.model, copy: imageSetup.copy });
+                }
+          }
           first={!store.models.some(isImage)}
           close={() => setImageSetup(undefined)}
           saved={async () => {

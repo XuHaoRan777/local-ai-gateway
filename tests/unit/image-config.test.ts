@@ -38,6 +38,18 @@ test('表单编辑和自定义认证头往返不引入第二个认证头或重�
   }
 });
 
+test('厂商和模型可分别改名，原连接的预设及并发设置不受影响', () => {
+  const config = buildImageConfig(importImageConfig(JSON.stringify(previousImageConfig)));
+  const id = randomUUID();
+  const c = connection.parse({ ...config.connection, id, name: '独立厂商', timeout: 415, parallel: 3 });
+  const m = model.parse({ ...config.model, connection: id });
+  const draft = editImage(c, m);
+  draft.name = '常用生图';
+  const saved = buildImageConfig(draft, c);
+  assert.deepEqual(saved.connection, c);
+  assert.equal(saved.model.name, '常用生图');
+});
+
 test('旧 Google 内联参考图和禁用数量与模型路径一致', () => {
   const cfg = importImageConfig(
     JSON.stringify({

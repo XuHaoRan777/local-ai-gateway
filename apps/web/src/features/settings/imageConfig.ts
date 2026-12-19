@@ -156,10 +156,10 @@ export function buildImageConfig(d: ImageDraft, existing?: Connection) {
     );
   const connection: Connection = {
     id: existing?.id,
-    name,
+    name: existing?.name ?? name,
     enabled: d.enabled,
     primary: existing?.primary ?? false,
-    vendor: existing?.vendor ?? '自定义',
+    vendor: existing ? existing.vendor : '自定义',
     base,
     auth,
     timeout: d.timeout,
