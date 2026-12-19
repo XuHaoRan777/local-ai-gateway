@@ -54,6 +54,15 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait --
 
 请勿在正式环境运行 `down -v`。主密钥、图片和数据库是一套数据。删除主密钥后，即使仍有数据库也无法读回原模型凭据。
 
+### 每次改动后重部署
+
+按 [AGENTS.md 第 14 节](../AGENTS.md#14-项目专属) 的常设授权，Agent 每轮改动（含纯文档）验证通过后，交付前主动完成以下步骤，无需询问。仅操作本机现有的 `codexu-ai-gateway` 项目，保留原配置、数据库、图片卷和主密钥卷。
+
+1. 在 `deploy` 目录按上文运行 `config --quiet` 和 `ps -a`，核对本机实例和端口。用 `docker inspect --format '{{.Image}}' codexu-ai-gateway` 记录容器原镜像 ID，用 `docker image ls --no-trunc codexu-ai-gateway` 记录构建前的标签和 ID。
+2. 执行 `.\package.ps1 gateway` 重新构建并替换本机镜像包。成功后等队列空闲，执行 `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait --no-deps --force-recreate gateway`。即使构建复用同一镜像 ID，也要重建容器。
+3. 确认新容器使用 `codexu-ai-gateway:latest` 对应的镜像 ID、状态为 `healthy`，且本机映射端口的 `/health` 返回 `{"ok":true}`。失败时先排障，恢复健康前不清理旧镜像。
+4. 本机只留 `latest`。用 `docker image rm` 逐个删除本项目的旧标签和已确认归属、无容器引用的旧镜像 ID，跳过当前 ID。复查镜像列表和旧 ID，不保留 `previous` 等回退标签。禁止强删或全局清理。交付时报告部署、健康检查和清理结果，说明任何未清理项。
+
 ## 本机打包
 
 [Dockerfile](../apps/api/Dockerfile) 放在唯一的服务目录。构建上下文为仓库根目录。项目代码在构建阶段编译，运行阶段只带生产依赖、服务端产物、数据库迁移及前端构建产物（含供项目下载的客户端示例）。容器以 node 用户运行。打包不读取 `.env`，可以在拿到数据库连接前完成。

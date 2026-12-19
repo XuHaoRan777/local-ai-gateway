@@ -27,7 +27,7 @@ git status --short
 
 ## 起停与归属
 
-个人实例使用项目自带的两个 [Compose 文件](../../deploy/deploy.md#本机运行) 管理。默认仅监听 `127.0.0.1:8787`，映射到服务的 8080 端口。先查 `ps` 与实例归属，再按用户授权执行部署说明中的起停命令。PID 与服务日志由 Docker 管理。日常停止保留数据卷，不停止共享 PostgreSQL。
+个人实例使用项目自带的两个 [Compose 文件](../../deploy/deploy.md#本机运行) 管理。默认仅监听 `127.0.0.1:8787`，映射到服务的 8080 端口。先查 `ps` 与实例归属。按 [AGENTS.md 第 14 节](../../AGENTS.md#14-项目专属) 的常设授权，[每次改动后重部署](../../deploy/deploy.md#每次改动后重部署)并清理旧镜像，无需再次询问。PID 与服务日志由 Docker 管理。日常停止保留数据卷，不停止共享 PostgreSQL。
 
 ```powershell
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml ps
