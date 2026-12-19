@@ -1,4 +1,5 @@
 import { chromium } from 'playwright-core';
+import type { Job } from '../../packages/contracts/index.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -72,12 +73,20 @@ try {
   await title('关闭');
   const first = await result.getAttribute('src');
   async function generate() {
-    const prev = await result.getAttribute('src');
+    // Wait for this task's own result, even if other images are already on the canvas.
+    const prompt = await field('提示词').inputValue();
+    const finished = page.waitForResponse(async (r) => {
+      if (!r.ok() || !r.url().endsWith('/studio/jobs?offset=0')) return false;
+      const jobs: Job[] = await r.json();
+      return jobs.some((j) => j.params.prompt === prompt && j.status === 'succeeded');
+    });
     await click('创建生图任务');
-    await page.waitForFunction((url) => {
-      const next = document.querySelector('.artButton img')?.getAttribute('src');
-      return !!next && next !== url;
-    }, prev);
+    const jobs: Job[] = await (await finished).json();
+    const job = jobs.find((j) => j.params.prompt === prompt)!;
+    await page.waitForFunction(
+      (url) => document.querySelector('.artButton img')?.getAttribute('src') === url,
+      '/studio/assets/' + job.results[0] + '/content',
+    );
   }
   const dl = page.waitForEvent('download');
   await title('下载原图');
@@ -102,7 +111,9 @@ try {
   await button('查看第 2 张生成结果').waitFor();
   assert.equal(await result.getAttribute('src'), first);
   await shot('compact');
+  const jobResponse = page.waitForResponse('**/studio/jobs?offset=0');
   await page.reload();
+  const snapshot: Job[] = await (await jobResponse).json();
   await button('查看第 2 张生成结果').waitFor();
   assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
   await title('任务记录');
@@ -129,11 +140,94 @@ try {
   await click('前移');
   await title('关闭');
   await field('提示词').fill('双参考图 ' + suffix);
+  // Starting from an older selection, the most recent unrelated job must never flash on screen.
+  const unrelated = snapshot.find((job) => job.params.prompt === '第二次 ' + suffix)!;
+  const changes = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    const observer = new MutationObserver(() => {
+      const url = document.querySelector('.artButton img')?.getAttribute('src');
+      if (url) seen.add(url);
+    });
+    observer.observe(document.querySelector('.workspace')!, {
+      subtree: true, childList: true, attributeFilter: ['src'],
+    });
+    return { seen, observer };
+  });
   await generate();
+  const previews = await changes.evaluate(({ seen, observer }) => {
+    observer.disconnect();
+    return [...seen];
+  });
+  await changes.dispose();
+  assert(!previews.includes('/studio/assets/' + unrelated.results[0] + '/content'));
+  const current = await result.getAttribute('src');
+  assert(current && previews.includes(current));
+  const editorState = () =>
+    page.evaluate(() => [sessionStorage.getItem('job'), localStorage.getItem('draft')]);
+  const savedDraft = await editorState();
   await navigate(page, '图像', '历史');
-  await page.getByPlaceholder('搜索提示词').fill('第二次 ' + suffix);
-  await page.locator('.cards button').first().click();
+  const gallery = page.locator('.gallery');
+  const search = page.getByPlaceholder('搜索提示词');
+  const cards = gallery.locator('.cards button');
+  const detail = page.locator('dialog[open]');
+  const preview = detail.locator('.detailArt img');
+  await field('筛选模型').selectOption(alias);
+  await search.fill('山雾 ' + suffix);
+  assert.equal(await cards.count(), 2);
+  const secondThumb = await cards.nth(1).locator('img').getAttribute('src');
+  await cards.nth(1).click();
+  await detail.getByRole('heading', { name: '作品详情' }).waitFor();
+  assert.equal(await preview.getAttribute('src'), secondThumb?.replace('/thumb', '/content'));
+  assert.equal(await page.locator('.workspace').count(), 0);
+  assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['12', '0', '—']);
+  assert.equal(await detail.locator('.prose').innerText(), '山雾 ' + suffix);
+  await detail.getByText('文生图', { exact: true }).waitFor();
+  await detail.getByText('2 张', { exact: true }).waitFor();
+  await detail.getByText('768 × 480 px').waitFor();
+  await title('上一张');
+  assert.equal(await preview.getAttribute('src'), first);
+  await title('下一张');
+  assert.equal(await preview.getAttribute('src'), secondThumb?.replace('/thumb', '/content'));
+  const artwork = page.waitForEvent('download');
+  await detail.getByText('下载原图').click();
+  assert(!(await (await artwork).failure()));
+  await page.keyboard.press('Escape');
+  await detail.waitFor({ state: 'hidden' });
+  assert.equal(await search.inputValue(), '山雾 ' + suffix);
+  assert.equal(await field('筛选模型').inputValue(), alias);
+  await search.fill('第二次 ' + suffix);
+  await cards.first().click();
+  await detail.getByText('参考图生成', { exact: true }).waitFor();
+  await detail.getByText(alias, { exact: true }).waitFor();
+  await detail.getByText('768 × 480 px').waitFor();
+  assert.equal(await detail.getByText('删除作品').count(), 0);
+  assert.equal(await detail.getByText('复用参数').count(), 0);
+  assert(
+    await detail.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+    ),
+  );
+  await shot('image-history-detail');
+  const selected = await preview.getAttribute('src');
+  await title('查看参考图 1');
+  assert.equal(await preview.getAttribute('src'), first);
+  await click('返回作品');
+  assert.equal(await preview.getAttribute('src'), selected);
+  await title('关闭');
+  assert.equal(await search.inputValue(), '第二次 ' + suffix);
+  assert.deepEqual(await editorState(), savedDraft);
+  await navigate(page, '图像', '工作台');
+  assert.equal(await result.getAttribute('src'), current);
+  assert.equal(await field('提示词').inputValue(), '双参考图 ' + suffix);
+  await title('任务记录');
+  await page.locator('dialog select').selectOption('');
+  await page
+    .locator('dialog .record')
+    .filter({ hasText: '第二次 ' + suffix })
+    .first()
+    .click();
   await title('作品详情');
+  await shot('workspace-image-detail');
   await click('复用参数');
   await title('作品详情');
   await click('删除作品');
@@ -155,6 +249,34 @@ try {
   await navigate(page, '文本', '设置');
   await click('新增文本模型');
   await shot('text-form');
+  await title('关闭');
+  // Exercise old task snapshots without creating another image or altering a stored job.
+  const longPrompt = '优化后 ' + suffix + '\n' + '细节'.repeat(3200);
+  const job = snapshot.find((item) => item.params.prompt === '山雾 ' + suffix);
+  assert(job);
+  job.params.prompt = longPrompt;
+  job.usage = { input: 7, output: 4, images: 2 };
+  await page.route('**/studio/jobs?**', (route) => route.fulfill({ json: [job] }));
+  await page.reload();
+  await navigate(page, '图像', '历史');
+  await search.fill('优化后 ' + suffix);
+  await cards.first().click();
+  await preview.waitFor();
+  assert.equal(await detail.locator('.prose').first().textContent(), longPrompt);
+  assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['11', '7', '4']);
+  await detail.getByText('原始提示词').click();
+  await detail.getByText('山雾 ' + suffix, { exact: true }).waitFor();
+  await detail.getByText('上报图片数').scrollIntoViewIfNeeded();
+  assert(
+    await detail
+      .locator('.detailInfo')
+      .evaluate((el) => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth),
+  );
+  assert(
+    await preview.evaluate(
+      (el) => el.getBoundingClientRect().top > 0 && el.getBoundingClientRect().bottom < innerHeight,
+    ),
+  );
   await title('关闭');
   assert.deepEqual(errors, []);
   console.log(

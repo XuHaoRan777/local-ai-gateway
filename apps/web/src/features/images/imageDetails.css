@@ -1,0 +1,129 @@
+dialog.wide:has(.imageDetails) {
+  width: min(1140px, 94vw);
+}
+dialog:has(.imageDetails) > section {
+  padding: 0;
+}
+.imageDetails {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(364px, 37%, 428px);
+  height: min(680px, 90dvh - 68px);
+  font-variant-numeric: tabular-nums;
+}
+.detailPreview {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: 20px 20px 12px;
+  gap: 10px;
+  border-right: 1px solid var(--line);
+}
+.detailPreview .row > span {
+  color: var(--muted);
+  padding-inline: 4px;
+}
+.detailArt {
+  position: relative;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--wash);
+  border-radius: 11px;
+  overflow: hidden;
+  color: var(--muted);
+}
+.detailArt img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.detailArt span {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: white;
+  background: #151615a6;
+  font-size: 12px;
+}
+.detailInfo {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 23px 20px;
+  scrollbar-width: thin;
+}
+.detailInfo h3 {
+  margin: 0;
+}
+.detailInfo > h3 {
+  margin: 20px 0 12px;
+}
+.detailInfo > .row:first-child button {
+  padding-inline: 8px;
+  color: var(--muted);
+}
+.detailInfo .prose {
+  margin: 4px 0 0;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.detailInfo details {
+  color: var(--muted);
+  font-size: 13px;
+}
+.detailInfo .recordUsage {
+  margin: 20px 0 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.detailRefs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.detailRefs button {
+  padding: 0;
+}
+.detailRefs img {
+  height: 44px;
+  width: 44px;
+  object-fit: cover;
+  border-radius: 7px;
+}
+.detailRefs [aria-pressed='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.imageMetadata,
+.parameterPairs {
+  display: grid;
+  gap: 7px 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.parameterPairs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.imageMetadata .recordFields {
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 7px 12px;
+}
+.detailActions {
+  position: sticky;
+  bottom: -20px;
+  background: #181b20;
+  margin: 18px -23px -20px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+.detailInfo strong {
+  display: block;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}

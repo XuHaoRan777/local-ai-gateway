@@ -37,7 +37,19 @@
 .callHistory td {
   border-top: 1px solid var(--line);
 }
+.callHistory tbody tr {
+  cursor: pointer;
+}
+.callHistory tbody tr:hover,
+.callHistory tbody tr:focus-within {
+  background: #fcf8f5;
+}
 .callHistory :is(td, th):last-child {
+  width: 1%;
+  padding-left: 0;
+  color: var(--ink);
+}
+.callHistory :is(td, th):nth-child(4) {
   text-align: right;
 }
 .callHistory time {
@@ -49,25 +61,43 @@
   color: var(--muted);
   margin-top: 4px;
 }
-.callHistory td span {
+.callHistory td span,
+.historyCallDetails span {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   color: var(--ink);
   white-space: nowrap;
 }
-.callHistory td span::before {
+.callHistory td span::before,
+.historyCallDetails span::before {
   content: '';
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
-.callHistory td .succeeded {
+.callHistory td .succeeded,
+.historyCallDetails .succeeded {
   color: #367157;
 }
-.callHistory td .active {
+.callHistory td .active,
+.historyCallDetails .active {
   color: var(--muted);
+}
+.historyCallDetails {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.historyCallDetails b {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.historyCallDetails p {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 .historyPages {
   margin-top: 16px;
@@ -113,7 +143,7 @@
     grid-area: 1 / 2;
     text-align: right;
   }
-  .callHistory td:last-child::before {
+  .callHistory td:nth-child(4)::before {
     content: 'Token ';
     color: var(--muted);
     font-size: 12px;

@@ -104,8 +104,9 @@ export function useImageEditor(
     try {
       const { jobId } = await api('images/generations', payload, 'POST', last.current.key);
       last.current.payload = '';
-      select(jobId);
+      // 等新任务进入列表后再选中，避免预览回退到无关的首条记录。
       await reload();
+      select(jobId);
     } catch (e: any) {
       notify(e.message);
     } finally {

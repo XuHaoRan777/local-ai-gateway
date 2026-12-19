@@ -21,6 +21,7 @@ import { pending, statuses } from './status';
 import type { Workspace } from '../../hooks/useWorkspace';
 import type { ImageEditorState } from './useImageEditor';
 import { JobHistory } from './JobHistory';
+import { ImageDetails } from './ImageDetails';
 
 function previewRatio(label = '') {
   const match = label.match(/(\d+)\s*[:：x×/]\s*(\d+)/i);
@@ -254,52 +255,27 @@ export function Canvas({ workspace, editor, notify }: Props) {
         </Modal>
       )}
       {info && j && (
-        <Modal title="作品详情" close={() => setInfo(false)}>
-          <p>
-            {j.name} · {j.params.model} · {new Date(j.created).toLocaleString()} · {j.elapsed}s
-          </p>
-          <h3>原始提示词</h3>
-          <p className="prose">{j.params.originalPrompt || j.params.prompt}</p>
-          <h3>最终提示词</h3>
-          <p className="prose">{j.params.prompt}</p>
-          <p>
-            {[j.params.aspectRatio, j.params.resolution, j.params.count + ' 张']
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-          {!!Object.keys(j.usage).length && <p>实际用量　{JSON.stringify(j.usage)}</p>}
-          {!!j.params.referenceAssetIds.length && (
+        <ImageDetails
+          job={j}
+          index={index}
+          choose={choose}
+          close={() => setInfo(false)}
+          actions={
             <>
-              <h3>参考图</h3>
-              <div className="refs">
-                {j.params.referenceAssetIds.map((x, i) => (
-                  <a key={i} href={src(x)} target="_blank">
-                    <img src={src(x, true)} />
-                  </a>
-                ))}
-              </div>
-            </>
-          )}
-          <footer>
-            <button
-              disabled={editor.prompt.optimizing}
-              onClick={() => {
-                reuse(j);
-                setInfo(false);
-              }}
-            >
-              <RotateCcw />
-              复用参数
-            </button>
-            <i />
-            {id && (
-              <button onClick={() => remove(id)}>
-                <Trash2 />
-                删除作品
+              <button
+                disabled={editor.prompt.optimizing}
+                onClick={() => {
+                  reuse(j);
+                  setInfo(false);
+                }}
+              >
+                <RotateCcw />复用参数
               </button>
-            )}
-          </footer>
-        </Modal>
+              <i />
+              {id && <button onClick={() => remove(id)}><Trash2 />删除作品</button>}
+            </>
+          }
+        />
       )}
     </>
   );

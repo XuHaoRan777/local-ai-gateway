@@ -380,7 +380,9 @@ try {
         ?.value === 'longanlingxin_v3.1',
   );
   await page.getByText('千问语音 · 龙安欢').waitFor();
+  const textLog = page.waitForResponse('**/studio/billing?source=chat&page=1');
   await navigate(page, '文本', '历史');
+  const report = await (await textLog).json();
   const history = page.locator('main.callHistory');
   await history.getByText('text-' + uid, { exact: true }).waitFor();
   assert.equal(await history.locator('tbody tr').count(), 1);
@@ -389,13 +391,46 @@ try {
   assert((await history.innerText()).includes('输入 100 · 输出 20'));
   assert(!(await history.innerText()).includes('清晨'));
   await shot('text-history');
+  const detail = history.locator('dialog[open]');
+  await history.locator('tbody tr').first().click();
+  await detail.getByRole('heading', { name: '文本调用详情' }).waitFor();
+  assert.equal(await detail.locator('b').innerText(), 'text-' + uid);
+  assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['120', '100', '20']);
+  for (const key of ['上游模型', '耗时', '开始时间', '结束时间', '调用 ID', '请求 ID'])
+    await detail.getByText(key, { exact: true }).waitFor();
+  assert(!(await detail.innerText()).includes('清晨'));
+  assert.equal(
+    await detail.locator('.succeeded').evaluate((el) => getComputedStyle(el).color),
+    await history.locator('td .succeeded').evaluate((el) => getComputedStyle(el).color),
+  );
+  await shot('text-history-detail');
+  await page.keyboard.press('Escape');
+  await detail.waitFor({ state: 'hidden' });
   await label('历史月份').fill('2002-03');
   await history.getByText(/共 26 条/).waitFor();
   assert.equal(await history.locator('tbody tr').count(), 25);
   await shot('text-history-pages');
+  const olderRow = history.locator('tbody tr').nth(20);
+  await olderRow.scrollIntoViewIfNeeded();
+  const scrollTop = await history.evaluate((el) => el.scrollTop);
+  assert(scrollTop > 0);
+  await olderRow.click();
+  await detail.waitFor();
+  await page.keyboard.press('Escape');
+  await detail.waitFor({ state: 'hidden' });
+  assert.equal(await history.evaluate((el) => el.scrollTop), scrollTop);
   await click('下一页');
   await history.getByText('2 / 2', { exact: false }).waitFor();
   assert.equal(await history.locator('tbody tr').count(), 1);
+  await history.getByRole('button', { name: '详情' }).press('Enter');
+  await detail
+    .getByText(/2002.+北京时间/)
+    .first()
+    .waitFor();
+  assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['1', '—', '—']);
+  await page.getByTitle('关闭', { exact: true }).click();
+  assert.equal(await label('历史月份').inputValue(), '2002-03');
+  await history.getByText('2 / 2', { exact: false }).waitFor();
   await click('上一页');
   await history.getByText('1 / 2', { exact: false }).waitFor();
   assert.equal(await history.locator('tbody tr').count(), 25);
@@ -403,6 +438,13 @@ try {
   await history.getByText('tts-' + uid, { exact: true }).waitFor();
   assert.equal(await history.locator('tbody tr').count(), 1);
   assert.equal(await history.locator('audio').count(), 0);
+  await history.getByRole('button', { name: '详情' }).click();
+  await detail.getByRole('heading', { name: '语音合成调用详情' }).waitFor();
+  await detail.getByText('qwen-audio-3.1-tts-plus', { exact: true }).waitFor();
+  assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['—', '—', '—']);
+  assert.equal(await detail.locator('audio').count(), 0);
+  assert(!(await detail.innerText()).includes('清晨'));
+  await page.keyboard.press('Escape');
   await navigate(page, '实时语音', '工作台');
   await label('实时语音模型').selectOption('live-' + uid);
   const liveVoice = page.getByRole('combobox', { name: '选择音色' });
@@ -456,8 +498,31 @@ try {
   await shot('mobile-speech');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('navigation', { name: '主导航' }).waitFor();
+  await navigate(page, '实时语音', '历史');
+  await history.getByText('live-' + uid, { exact: true }).waitFor();
+  await history.locator('tbody tr').first().click();
+  await detail.getByRole('heading', { name: '实时语音调用详情' }).waitFor();
+  assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['11', '4', '7']);
+  assert(!(await detail.innerText()).includes('Qwen live OK'));
+  await page.getByTitle('关闭', { exact: true }).click();
   await navigate(page, '图像', '工作台');
   await shot('workbench-image');
+  // Reproduce a call settling while its details are open, without any additional model traffic.
+  let reading = 0;
+  await page.route('**/studio/billing?source=chat&page=1', (route) => {
+    const log = report.logs[0];
+    const update = reading++ === 0
+      ? { status: 'active', ended: null, units: {} }
+      : { status: 'failed', code: 'PROVIDER', units: { input: 0 } };
+    return route.fulfill({ json: { ...report, logs: [{ ...log, ...update }] } });
+  });
+  await navigate(page, '文本', '历史');
+  await history.locator('tbody .active').click();
+  await detail.locator('.active').waitFor();
+  await detail.getByText('PROVIDER', { exact: true }).waitFor();
+  await detail.getByText('失败', { exact: true }).waitFor();
+  assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['—', '0', '—']);
+  await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   console.log(
     'PASS standalone model setup, key retention, copy, toggles, model previews, category navigation, independent text and speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',

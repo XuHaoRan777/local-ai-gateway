@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search } from 'lucide-react';
 import { src } from '../../api/studio';
+import { ImageDetails } from './ImageDetails';
 import type { Workspace } from '../../hooks/useWorkspace';
 export function Gallery({
   active,
@@ -13,8 +14,9 @@ export function Gallery({
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
+  const [viewing, view] = useState('');
   if (!active) return null;
-  const { jobs, select, hasMore, loadMore } = workspace;
+  const { jobs, hasMore, loadMore } = workspace;
   const cards = jobs
     .flatMap((j) => j.results.map((id, i) => ({ id, j, i })))
     .filter(
@@ -22,6 +24,7 @@ export function Gallery({
         (!filter || filter === j.params.model) &&
         j.params.prompt.toLowerCase().includes(search.toLowerCase()),
     );
+  const selected = viewing && cards.find(({ id }) => id === viewing);
   return (
     <main className="page gallery">
       <div className="pageHead">
@@ -29,7 +32,11 @@ export function Gallery({
         <i />
         <label className="search">
           <Search />
-          <input placeholder="搜索提示词" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input
+            placeholder="搜索提示词"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </label>
         <select aria-label="筛选模型" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">全部模型</option>
@@ -45,15 +52,9 @@ export function Gallery({
         </div>
       )}
       <div className="cards">
-        {cards.map(({ id, j, i }) => (
-          <button
-            key={id}
-            onClick={() => {
-              select(j.jobId, i);
-              openImage();
-            }}
-          >
-            <img loading="lazy" src={src(id, true)} />
+        {cards.map(({ id, j }) => (
+          <button key={id} aria-haspopup="dialog" onClick={() => view(id)}>
+            <img alt="" loading="lazy" src={src(id, true)} />
             <b>{j.params.prompt}</b>
             <span>
               {j.name} · {new Date(j.created).toLocaleDateString()}
@@ -62,6 +63,14 @@ export function Gallery({
         ))}
       </div>
       {hasMore && <button onClick={loadMore}>加载更早记录</button>}
+      {selected && (
+        <ImageDetails
+          job={selected.j}
+          index={selected.i}
+          choose={(n) => view(selected.j.results[n])}
+          close={() => view('')}
+        />
+      )}
     </main>
   );
 }

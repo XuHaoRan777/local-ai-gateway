@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
-import type { Report } from '@gateway/contracts/billing';
+import type { Call, Report } from '@gateway/contracts/billing';
+import { Modal } from '../../components/Modal';
+import { RecordFields, recordTime, TokenUsage } from '../../components/RecordDetails';
 import { labels } from '@gateway/contracts/catalog';
 import { api } from '../../api/studio';
 import { statusNames, timestamp, tokens } from '../billing/format';
@@ -15,14 +17,63 @@ const notes = {
 
 type Props = { mode: keyof typeof sources; openStudio: () => void };
 
+function CallDetails({
+  call,
+  mode,
+  close,
+}: {
+  call: Call;
+  mode: Props['mode'];
+  close: () => void;
+}) {
+  const duration = call.ended
+    ? ((Date.parse(call.ended) - Date.parse(call.started)) / 1000).toFixed(2) + ' 秒'
+    : call.status === 'active'
+      ? '进行中'
+      : '—';
+  return (
+    <Modal title={labels[mode] + '调用详情'} close={close}>
+      <div className="historyCallDetails">
+        <div className="row">
+          <b>{call.alias}</b>
+          <i />
+          <span className={call.status}>{statusNames[call.status]}</span>
+        </div>
+        <RecordFields
+          rows={[
+            ['厂商', call.vendor],
+            ['上游模型', call.upstream],
+            ...(call.code ? [['错误码', call.code] as [string, string]] : []),
+            ['开始时间', recordTime(call.started) + ' 北京时间'],
+            ['结束时间', call.ended ? recordTime(call.ended) + ' 北京时间' : '—'],
+            ['耗时', duration],
+          ]}
+        />
+        <TokenUsage units={call.units} />
+        <RecordFields
+          rows={[
+            ['调用 ID', call.id],
+            ['请求 ID', call.request],
+          ]}
+        />
+        <p>{notes[mode]}</p>
+      </div>
+    </Modal>
+  );
+}
+
 export function CallHistory({ mode, openStudio }: Props) {
   const [query, setQuery] = useState({ month: '', page: 1 });
   const [data, setData] = useState<Report>();
+  const [detailId, open] = useState('');
+  // 从最新一页按 ID 取详情，活动会话结束后弹窗也能显示最终用量。
+  const detail = detailId && data?.logs.find((call) => call.id === detailId);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
   const { month, page } = query;
   function load(nextPage = page, nextMonth = month) {
     // Hide the old rows in the same render that changes the month or page.
+    open('');
     setBusy(true);
     setError('');
     setQuery({ month: nextMonth, page: nextPage });
@@ -103,11 +154,12 @@ export function CallHistory({ mode, openStudio }: Props) {
                 <th>模型</th>
                 <th>状态</th>
                 <th>总 Token</th>
+                <th aria-label="详情" />
               </tr>
             </thead>
             <tbody>
               {data.logs.map((call) => (
-                <tr key={call.id}>
+                <tr key={call.id} onClick={() => open(call.id)}>
                   <td>
                     <time dateTime={call.started}>{timestamp(call.started)}</time>
                   </td>
@@ -126,6 +178,9 @@ export function CallHistory({ mode, openStudio }: Props) {
                     <small>
                       输入 {tokens(call.units.input)} · 输出 {tokens(call.units.output)}
                     </small>
+                  </td>
+                  <td>
+                    <button aria-haspopup="dialog">详情</button>
                   </td>
                 </tr>
               ))}
@@ -148,6 +203,7 @@ export function CallHistory({ mode, openStudio }: Props) {
           </div>
         </>
       )}
+      {detail && <CallDetails call={detail} mode={mode} close={() => open('')} />}
     </main>
   );
 }
