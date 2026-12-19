@@ -1,3 +1,5 @@
+import { Editor, type Edit } from './billing/Editors';
+import type { Report } from '../../packages/contracts/billing';
 import React, { useEffect, useState } from 'react';
 import {
   Copy,
@@ -52,6 +54,19 @@ export function Settings({
   notify: (s: string) => void;
   tryModel: (m: Model) => void;
 }) {
+  const [fee, editFee] = useState<Edit>();
+  async function configureFee(alias?: string, owner?: string) {
+    try {
+      const report: Report = await api('billing');
+      const price = report.prices.find((p) => p.alias === alias);
+      const budget = report.budgets.find((b) => b.owner === owner);
+      if (price) editFee({ price });
+      else if (budget) editFee({ budget });
+      else notify('配置已变更，请刷新页面');
+    } catch (e: any) {
+      notify(e.message);
+    }
+  }
   const [headerText, setHeaderText] = useState('{}');
   const [voices, setVoices] = useState(''),
     [filter, setFilter] = useState(''),
@@ -220,6 +235,19 @@ export function Settings({
         return;
       }
       if (generated && (!preview || value.enabled)) throw new Error('请保持停用并先校验预览');
+      if (editing && tab < 2) {
+        const before =
+          tab === 0
+            ? conns.find((c: any) => c.id === value.id)
+            : models.find((m) => m.alias === value.alias);
+        const fields = tab === 0 ? ['vendor', 'base'] : ['protocol', 'upstream', 'connection'];
+        if (
+          before &&
+          fields.some((k) => before[k] !== value[k]) &&
+          !confirm('修改后需重新设置关联模型的价格。设有预算的项目会暂停调用这些模型，继续保存？')
+        )
+          return;
+      }
       const result = await api(paths[tab], value, tab === 1 && editing ? 'PUT' : 'POST');
       if (result.secret) setSecret(result.secret);
       setDraft(null);
@@ -291,7 +319,7 @@ export function Settings({
           [
             '同一连接可供多个模型使用。密钥加密保存在本机。',
             '每类能力可独立设置默认模型。文本模型也可用于图像提示词助手。',
-            '每个令牌对应一个独立项目，仅允许访问自己的任务和图片。',
+            '每个令牌对应一个独立项目，仅可访问自己的任务、图片和用量。签发后可单独设置月预算。',
           ][tab]
         }
       </p>
@@ -367,6 +395,9 @@ export function Settings({
                 {isImage(x) ? '测试' : '试用'}
               </button>
             )}
+            {tab !== 0 && (
+              <button onClick={() => configureFee(x.alias, x.id)}>{tab === 1 ? '价格' : '预算'}</button>
+            )}
             {tab !== 2 && (
               <button title="复制非敏感配置" onClick={() => open(x, true)}>
                 <Copy />
@@ -405,6 +436,16 @@ export function Settings({
             图像 TypeScript ↓
           </a>
         </>
+      )}
+      {fee && (
+        <Editor
+          edit={fee}
+          close={() => editFee(undefined)}
+          saved={() => {
+            editFee(undefined);
+            notify('已保存');
+          }}
+        />
       )}
       {secret && (
         <Modal title="令牌仅展示一次" close={() => setSecret('')}>

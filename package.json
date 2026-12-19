@@ -8,8 +8,8 @@
     "check": "tsc --noEmit",
     "lint": "eslint apps packages tests examples",
     "test": "tsx --test tests/*.test.ts",
-    "integration": "tsx tests/integration.ts && tsx tests/modalities.ts",
-    "browser": "tsx tests/browser.ts && tsx tests/workbench.ts"
+    "integration": "tsx tests/integration.ts && tsx tests/modalities.ts && tsx tests/billing.ts",
+    "browser": "tsx tests/browser.ts && tsx tests/workbench.ts && tsx tests/billing-ui.ts"
   },
   "dependencies": {
     "@fastify/multipart": "^9",

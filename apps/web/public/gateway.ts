@@ -14,6 +14,24 @@ export function gateway(token: string, base = 'http://127.0.0.1:8787') {
     return res;
   }
   return {
+    async usage() {
+      return (await request('usage')).json() as Promise<{
+        month: string;
+        currency: 'CNY';
+        project: string;
+        amount: string | null;
+        available: string | null;
+        held: string;
+        cost: string;
+        unknown: number;
+        uncovered: number;
+        calls: number;
+        success: number;
+        failed: number;
+        active: number;
+        blocked: number;
+      }>;
+    },
     async models() {
       return (await request('models')).json();
     },
@@ -38,6 +56,7 @@ export function gateway(token: string, base = 'http://127.0.0.1:8787') {
           type: string;
           data?: string;
           message?: string;
+          code?: string;
           inputRate?: number;
           outputRate?: number;
         },

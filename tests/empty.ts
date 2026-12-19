@@ -19,6 +19,10 @@ try {
     await page.getByRole('button', { name, exact: true }).click();
     assert(await page.getByRole('button', { name: '去设置', exact: true }).isVisible());
   }
+  await page.getByRole('button', { name: '用量', exact: true }).click();
+  await page.locator('.metrics').waitFor();
+  await page.getByRole('button', { name: '模型价格', exact: true }).click();
+  await page.getByText('先在设置中添加模型，再配置单价').waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: '图像', exact: true }).click();
   await page.getByText('前往设置').click();
   await page.getByText('新建连接').first().click();

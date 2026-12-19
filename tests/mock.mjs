@@ -133,7 +133,12 @@ const server = http
       return json(
         url === '/v1/messages'
           ? { content: [{ type: 'text', text }] }
-          : { choices: [{ message: { content: text } }] },
+          : {
+              choices: [{ message: { content: text } }],
+              usage: raw.includes('no-usage')
+                ? undefined
+                : { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, private: 'hidden' },
+            },
       );
     }
     if (url.startsWith('/poll/'))

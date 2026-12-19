@@ -1,3 +1,4 @@
+import { metered } from './billing.ts';
 import { capabilitiesList, kindOf, protocols, specs } from '../../packages/contracts/catalog.ts';
 import { speechPlan } from '../../packages/model-core/audio.ts';
 import { livePlan } from '../../packages/model-core/live.ts';
@@ -64,6 +65,10 @@ export async function saveConnection(raw: unknown) {
     const old = (await db.query('select * from connections where id=$1 for update', [id])).rows[0];
     requireThat(!c.id || old, '找不到连接', 404);
     if (old) {
+      if (old.cfg.vendor !== c.vendor || old.cfg.base !== c.base)
+        await db.query('delete from prices where alias in (select alias from models where cid=$1)', [
+          id,
+        ]);
       requireThat(
         !(await db.query("select 1 from jobs where conn->>'id'=$1 and ended is null limit 1", [id]))
           .rowCount,
@@ -157,6 +162,11 @@ export async function saveModel(raw: unknown, edit: boolean) {
   await preview(m);
   await transaction(async (db) => {
     await db.query('lock table models in share row exclusive mode');
+    if (edit)
+      await db.query(
+        "delete from prices p using models m where p.alias=m.alias and m.alias=$1 and (m.cid<>$2 or m.cfg->>'upstream'<>$3 or m.cfg->>'protocol'<>$4)",
+        [m.alias, m.connection, m.upstream, m.protocol],
+      );
     if (m.primary)
       await db.query(
         "update models set cfg=cfg||'{\"primary\":false}'::jsonb where cfg->>'protocol'=any($1::text[])",
@@ -179,6 +189,7 @@ export async function token(raw: unknown) {
       scopes: z.array(z.enum(capabilitiesList)).min(1).max(4).optional(),
     })
     .parse(raw);
+  if (v.name) await safe(v.name);
   if (v.id) {
     await q(
       'update tokens set enabled=coalesce($1,enabled),name=coalesce($2,name),scopes=coalesce($4,scopes) where id=$3',
@@ -215,7 +226,7 @@ export async function drop(kind: string, id: string) {
   else throw new Fault('未知类型');
   return {};
 }
-export async function assist(raw: unknown) {
+export async function assist(request: string, raw: unknown) {
   const v = z
     .strictObject({
       alias: z.string(),
@@ -259,27 +270,31 @@ export async function assist(raw: unknown) {
   const id = randomUUID();
   if (!reserve(id, c.id, c.parallel)) throw new Fault('连接繁忙，请稍后再试', 429, 'BUSY', true);
   try {
-    const res = await send(
-      assistant(
-        c,
-        m,
-        c.auth === 'none' ? '' : decrypt(row.secret, c.id),
-        v.mode + '\n' + v.text,
-        photos,
-        system,
-      ),
-      c.timeout,
+    const plan = assistant(
+      c,
+      m,
+      c.auth === 'none' ? '' : decrypt(row.secret, c.id),
+      v.mode + '\n' + v.text,
+      photos,
+      system,
     );
-    const { text } = readText(m, res);
-    await safe(text);
-    if (!draft) return { text };
-    try {
-      return {
-        template: template.parse(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))),
-      };
-    } catch {
-      throw new Fault('草稿结构未通过校验，请补充完整请求与响应样例');
-    }
+    return await metered({ owner: 'studio', request, m, c, source: 'assistant' }, async (units) => {
+      const { text, usage } = readText(m, await send(plan, c.timeout));
+      Object.assign(units, {
+        input: usage.prompt_tokens,
+        output: usage.completion_tokens,
+        total: usage.total_tokens,
+      });
+      await safe(text);
+      if (!draft) return { text };
+      try {
+        return {
+          template: template.parse(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))),
+        };
+      } catch {
+        throw new Fault('草稿结构未通过校验，请补充完整请求与响应样例');
+      }
+    });
   } finally {
     release(id);
   }

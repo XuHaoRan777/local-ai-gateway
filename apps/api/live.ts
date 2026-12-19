@@ -1,17 +1,25 @@
+import { beginCall, endCall } from './billing.ts';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { sessionInput } from '../../packages/contracts/index.ts';
 import { events, incoming, livePlan, type LivePlan } from '../../packages/model-core/live.ts';
-import { requireThat } from '../../packages/model-core/request.ts';
+import { Fault, requireThat } from '../../packages/model-core/request.ts';
 import { acquire, resolveModel } from './modalities.ts';
 import { hash, one } from './db.ts';
 import { target, publicLookup } from './http.ts';
 
-type Ticket = { owner: string; model: string; voice?: string; expires: number; version: string };
+type Ticket = {
+  request: string;
+  owner: string;
+  model: string;
+  voice?: string;
+  expires: number;
+  version: string;
+};
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
-export async function issueTicket(owner: string, raw: unknown) {
+export async function issueTicket(owner: string, request: string, raw: unknown) {
   const input = sessionInput.parse(raw);
   const { m, c } = await resolveModel(input.model, 'realtime');
   const { inputRate, outputRate } = livePlan(c, m, '', input.voice);
@@ -20,6 +28,7 @@ export async function issueTicket(owner: string, raw: unknown) {
     digest = hash(ticket);
   tickets.set(digest, {
     owner,
+    request,
     ...input,
     expires: Date.now() + ttl,
     version: hash(JSON.stringify([m, c])),
@@ -87,13 +96,23 @@ async function bridge(client: WebSocket, t: Ticket) {
   const send = (msg: unknown) => {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(msg));
   };
-  function stop(error?: string) {
+  let callId: string | undefined, readyAt: number | undefined, limit: NodeJS.Timeout | undefined;
+  function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;
     clearInterval(watch);
     clearTimeout(idle);
+    clearTimeout(limit);
     release?.();
-    if (error) send({ type: 'error', message: error });
+    if (callId) {
+      const ms = readyAt == null ? undefined : Math.min(600000, Math.max(1, Date.now() - readyAt));
+      void endCall(t.owner, callId, {
+        units: { ms },
+        known: readyAt != null,
+        code: error || !readyAt ? (code ?? 'SESSION') : undefined,
+      }).catch(() => console.error('实时语音记账失败，预占保留至重启核账'));
+    }
+    if (error) send({ type: 'error', message: error, code });
     client.close(error ? 1011 : 1000);
     remote?.terminate();
   }
@@ -102,9 +121,8 @@ async function bridge(client: WebSocket, t: Ticket) {
     clearTimeout(idle);
     idle = setTimeout(() => stop('会话等待超时'), ms);
   }
-  const started = Date.now();
+
   const watch = setInterval(async () => {
-    if (Date.now() - started > 600000) return stop('本次会话已达 10 分钟');
     try {
       if (!(await permitted(t))) stop('项目权限或模型配置已变更');
     } catch {
@@ -122,6 +140,11 @@ async function bridge(client: WebSocket, t: Ticket) {
     const plan: LivePlan = livePlan(c, m, key, t.voice);
     const url = target(plan.url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    callId = await beginCall({ owner: t.owner, request: t.request, m, c, source: 'realtime' });
+    if (closed) {
+      await endCall(t.owner, callId, { code: 'CANCELLED', free: true });
+      return;
+    }
     const upstream = (remote = new WebSocket(url, {
       headers: plan.headers,
       agent: false,
@@ -153,6 +176,8 @@ async function bridge(client: WebSocket, t: Ticket) {
           }
           if (e.type === 'ready' && state === 'connect') {
             state = 'ready';
+            readyAt = Date.now();
+            limit = setTimeout(() => stop('本次会话已达 10 分钟', 'SESSION_LIMIT'), 600000);
             reset();
             send({ type: 'ready', inputRate: plan.inputRate, outputRate: plan.outputRate });
             continue;
@@ -206,7 +231,8 @@ async function bridge(client: WebSocket, t: Ticket) {
         stop('请在就绪后发送 0.1 到 60 秒单声道 PCM');
       }
     });
-  } catch {
+  } catch (e) {
+    if (e instanceof Fault && e.status === 402) return stop(e.message, e.code);
     stop('无法启动会话，请检查模型配置、并发和项目权限');
   }
 }

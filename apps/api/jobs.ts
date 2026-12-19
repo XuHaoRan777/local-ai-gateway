@@ -1,3 +1,5 @@
+import { admit, settle } from './billing.ts';
+import type { Units } from '../../packages/contracts/billing.ts';
 import { reserve, release } from './concurrency.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 import { input, isImage, type Model, type Connection } from '../../packages/contracts/index.ts';
@@ -15,7 +17,7 @@ import { send, download } from './http.ts';
 import { save, photo } from './storage.ts';
 export const projection =
   'id as "jobId",params,model->>\'name\' as name,status,results,error,usage,created,round(extract(epoch from (coalesce(ended,now())-created)))::int as elapsed';
-export async function create(owner: string, raw: unknown, idem?: string) {
+export async function create(owner: string, raw: unknown, request: string, idem?: string) {
   const v = input.parse(raw),
     digest = hash(JSON.stringify(v));
   if (idem !== undefined) requireThat(/^[!-~]{1,128}$/.test(idem), '幂等键格式错误');
@@ -26,7 +28,7 @@ export async function create(owner: string, raw: unknown, idem?: string) {
   };
   const prev = idem && (await existing());
   if (prev) return { jobId: prev };
-  const id = await transaction(async (db) => {
+  const admission = await transaction(async (db) => {
     const config = (
       await db.query(
         'select m.cfg model,c.cfg conn from models m join connections c on m.cid=c.id where m.alias=$1 for share',
@@ -52,14 +54,28 @@ export async function create(owner: string, raw: unknown, idem?: string) {
       refs.reduce((n, id) => n + assets.find((a) => a.id === id).bytes, 0) <= 25165824,
       '参考图合计超过 24 MB',
     );
-    return (
+    const job = (
       await db.query(
         'insert into jobs(owner,idem,hash,params,model,conn,refs) values($1,$2,$3,$4,$5,$6,$7) on conflict(owner,idem) do nothing returning id',
         [owner, idem, digest, params, config.model, config.conn, refs],
       )
     ).rows[0]?.id;
+    if (!job) return {};
+    const { error } = await admit(db, {
+      owner,
+      request,
+      job,
+      c: config.conn,
+      m: config.model,
+      source: 'image',
+      units: { requested: params.count },
+    });
+    // Only the uncommitted row inserted by this transaction can be discarded.
+    if (error) await db.query('delete from jobs where id=$1', [job]);
+    return { job, error };
   });
-  return { jobId: id ?? (await existing()) };
+  if (admission.error) throw admission.error;
+  return { jobId: admission.job ?? (await existing()) };
 }
 const busy = new Set<string>();
 function finish(id: string) {
@@ -74,8 +90,22 @@ async function execute(j: any) {
   let sent = !!j.upstream,
     saved = j.results.length,
     issue = '';
-  const done = (status: string, msg: string | null) =>
-    q('update jobs set ended=now(),status=$2,error=$3 where id=$1', [j.id, status, msg]);
+  const units: Units = {};
+  const done = (status: string, msg: string | null, code?: string, free = false) =>
+    transaction(async (db) => {
+      await db.query('update jobs set ended=now(),status=$2,error=$3 where id=$1', [j.id, status, msg]);
+      await settle(
+        db,
+        j.owner,
+        { job: j.id },
+        {
+          units,
+          code: code ?? (status === 'succeeded' ? undefined : 'RESULT'),
+          free,
+          known: !!units.images,
+        },
+      );
+    });
   try {
     const row = await one('select secret from connections where id=$1', [c.id]);
     const key = c.auth === 'none' ? '' : decrypt(row.secret, c.id!);
@@ -121,6 +151,12 @@ async function execute(j: any) {
       }
     }
     const { images, usage } = results(t, response);
+    Object.assign(units, {
+      input: usage.input,
+      output: usage.output,
+      total: usage.total,
+      images: usage.images ?? (images.length || undefined),
+    });
     await q('update jobs set usage=$2 where id=$1', [j.id, usage]);
     requireThat(images.length, '未提取到图片，请核实上游结果和图片路径');
     for (const raw of images.slice(saved)) {
@@ -143,6 +179,8 @@ async function execute(j: any) {
     await done(
       sent && !rejected ? 'needs_review' : 'failed',
       e instanceof Fault ? e.message : '执行异常，请检查本地文件和上游记录',
+      e instanceof Fault ? e.code : 'INTERNAL',
+      !sent || (rejected && !j.upstream),
     );
   }
 }

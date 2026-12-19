@@ -221,5 +221,14 @@ await poll(slow.jobId, undefined, 'needs_review');
 await poll(queued.jobId);
 await poll(asyncJob.jobId);
 assert.equal((await stats())['/async'], num + 1);
+for (const [job, status] of [
+  [slow, 'interrupted'],
+  [queued, 'succeeded'],
+  [asyncJob, 'succeeded'],
+] as const) {
+  const report = await call('billing?id=' + job.jobId);
+  assert.equal(report.logs.length, 1);
+  assert.equal(report.logs[0].status, status);
+}
 assert((await call('assets/' + j.results[0] + '/content')).byteLength);
 console.log('PASS revocation, timeout, interrupted submission, queued and polling recovery, decryption');

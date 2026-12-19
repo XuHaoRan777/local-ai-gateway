@@ -1,3 +1,4 @@
+import { report, saveRate, saveBudget, reconcile, ownUsage, adjustments } from './reports.ts';
 import 'reflect-metadata';
 import {
   capabilitiesList,
@@ -119,6 +120,7 @@ class Gateway {
           : {}),
       });
     }
+    if (!admin && r === 'GET /usage') return send(await ownUsage(owner));
     const needed: Capability =
       r === 'POST /chat/completions'
         ? 'text'
@@ -128,12 +130,12 @@ class Gateway {
             ? 'realtime'
             : 'image';
     requireThat(scopes.includes(needed), '项目令牌缺少此能力的权限', 403, 'SCOPE');
-    if (needed === 'text') return send(await chat(b));
+    if (needed === 'text') return send(await chat(owner, req.id, b));
     if (needed === 'speech') {
-      const audio = await speech(b);
+      const audio = await speech(owner, req.id, b);
       return reply.type(audio.mime).send(audio.bytes);
     }
-    if (needed === 'realtime') return send(await issueTicket(owner, b), 201);
+    if (needed === 'realtime') return send(await issueTicket(owner, req.id, b), 201);
     if (r === 'POST /assets') {
       requireThat(req.isMultipart(), '请使用 multipart 上传');
       const f = await req.file();
@@ -143,7 +145,7 @@ class Gateway {
       return send(await save(data, owner), 201);
     }
     if (r === 'POST /images/generations')
-      return send(await create(owner, b, req.headers['idempotency-key'] as string), 202);
+      return send(await create(owner, b, req.id, req.headers['idempotency-key'] as string), 202);
     if (method === 'GET' && group === 'jobs' && id) {
       const job = await one('select ' + projection + ' from jobs where id=$1 and owner=$2', [
         z.uuid().parse(id),
@@ -182,11 +184,16 @@ class Gateway {
         requireThat(c, '找不到连接', 404);
         return send(await checkConnection(c.cfg.base));
       }
+      if (r === 'GET /billing') return send(await report(req.query));
+      if (r === 'GET /billing/adjustments') return send(await adjustments(req.query));
+      if (r === 'PUT /billing/price') return send(await saveRate(b));
+      if (r === 'PUT /billing/budget') return send(await saveBudget(b));
+      if (r === 'PUT /billing/cost') return send(await reconcile(b));
       if (r === 'GET /settings') return send(await settings());
       if (r === 'POST /connections') return send(await saveConnection(b));
       if (r === 'POST /models' || r === 'PUT /models') return send(await saveModel(b, method === 'PUT'));
       if (r === 'POST /preview') return send(await preview(b));
-      if (r === 'POST /assist') return send(await assist(b));
+      if (r === 'POST /assist') return send(await assist(req.id, b));
       if (r === 'POST /tokens') return send(await token(b));
       if (method === 'DELETE' && id)
         return send(await (group === 'assets' ? removeResult(z.uuid().parse(id)) : drop(group, id)));

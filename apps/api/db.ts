@@ -37,6 +37,8 @@ export async function init() {
     await client.query(await readFile('apps/api/001.sql', 'utf8'));
     if (!(await client.query('select 1 from migrations where version=2')).rowCount)
       await client.query(await readFile('apps/api/002.sql', 'utf8'));
+    if (!(await client.query('select 1 from migrations where version=3')).rowCount)
+      await client.query(await readFile('apps/api/003.sql', 'utf8'));
   });
   const marker = await one('select * from vault');
   const file = '/keys/master';
@@ -59,7 +61,9 @@ export async function init() {
   await q(
     "update jobs set status='needs_review',error='执行时服务重启，请核实上游账单和结果',ended=now() where status in ('submitting','running') and upstream is null",
   );
-  console.log('PostgreSQL migration 002 ready');
+  await q(`update calls c set status='interrupted',ended=now(),code='RESTART'
+ where status='active' and (job is null or exists(select 1 from jobs j where j.id=c.job and j.ended is not null))`);
+  console.log('PostgreSQL migration 003 ready');
 }
 export function encrypt(s: string, id: string) {
   const iv = randomBytes(12),

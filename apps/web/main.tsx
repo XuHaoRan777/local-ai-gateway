@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   History,
+  ChartNoAxesCombined,
   MessagesSquare,
   Speech,
   AudioLines,
@@ -38,6 +39,7 @@ import { Canvas } from './Canvas';
 import { Helper } from './Helper';
 import type { Job, Cap } from '../../packages/contracts';
 import './style.css';
+import { Billing } from './billing/Billing';
 import { Studio } from './modalities/Studio';
 import { kindOf, type Entry } from '../../packages/contracts/catalog';
 const blank = {
@@ -336,12 +338,20 @@ function App() {
           取景
         </div>
         <div>
-          {[0, 3, 4, 5, 1, 2].map((i) => {
-            const Icon = [PenLine, Images, Settings2, MessagesSquare, Speech, AudioLines][i];
+          {[0, 3, 4, 5, 1, 6, 2].map((i) => {
+            const Icon = [
+              PenLine,
+              Images,
+              Settings2,
+              MessagesSquare,
+              Speech,
+              AudioLines,
+              ChartNoAxesCombined,
+            ][i];
             return (
               <button key={i} className={i === page ? 'active' : ''} onClick={() => go(i)}>
                 <Icon />
-                {['图像', '图库', '设置', '文本', '语音合成', '实时语音'][i]}
+                {['图像', '图库', '设置', '文本', '语音合成', '实时语音', '用量'][i]}
               </button>
             );
           })}
@@ -376,7 +386,9 @@ function App() {
           }}
         />
       ))}
-      {page >= 3 ? null : page === 2 ? (
+      {page === 6 ? (
+        <Billing setup={() => go(2)} />
+      ) : page >= 3 ? null : page === 2 ? (
         <Settings
           refresh={refresh}
           notify={notify}

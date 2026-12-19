@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "取景 · 本地 AI 网关",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "使用按能力授权的项目令牌。图像任务支持 Idempotency-Key。文本、合成和实时语音按次直接请求，不自动重试。"
   },
   "servers": [
@@ -200,6 +200,16 @@
               }
             }
           },
+          "402": {
+            "description": "预算不足 BUDGET_EXCEEDED、模型未定价 PRICE_REQUIRED 或存在未预占的未知费用 COST_UNKNOWN，未发往厂商",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "default": {
             "description": "错误",
             "content": {
@@ -314,6 +324,16 @@
               }
             }
           },
+          "402": {
+            "description": "预算不足 BUDGET_EXCEEDED、模型未定价 PRICE_REQUIRED 或存在未预占的未知费用 COST_UNKNOWN，未发往厂商",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "default": {
             "description": "错误",
             "content": {
@@ -358,6 +378,16 @@
               }
             }
           },
+          "402": {
+            "description": "预算不足 BUDGET_EXCEEDED、模型未定价 PRICE_REQUIRED 或存在未预占的未知费用 COST_UNKNOWN，未发往厂商",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "default": {
             "description": "错误",
             "content": {
@@ -391,6 +421,125 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LiveSession"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "建立 WebSocket 时检查项目月预算，拦截时返回 error 事件和预算错误码，随后关闭连接。仅领取票据不会预占。"
+      }
+    },
+    "/v1/usage": {
+      "get": {
+        "summary": "仅返回当前项目北京时间本月用量与额度，人民币金额为十进制字符串",
+        "responses": {
+          "200": {
+            "description": "本月用量",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "month": {
+                      "type": "string",
+                      "example": "2026-12"
+                    },
+                    "currency": {
+                      "const": "CNY"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "owner": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "每月上限，空值为不限"
+                    },
+                    "cost": {
+                      "type": "string",
+                      "description": "已入账金额"
+                    },
+                    "held": {
+                      "type": "string",
+                      "description": "当前预占，包含未决费用"
+                    },
+                    "available": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "上限减已入账和预占，可能为负。不设限时为空，uncovered 大于零时需先核账"
+                    },
+                    "calls": {
+                      "type": "integer",
+                      "description": "已受理次数"
+                    },
+                    "active": {
+                      "type": "integer",
+                      "description": "进行中"
+                    },
+                    "success": {
+                      "type": "integer",
+                      "description": "成功"
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "description": "失败与中断"
+                    },
+                    "blocked": {
+                      "type": "integer",
+                      "description": "预算拦截"
+                    },
+                    "unknown": {
+                      "type": "integer",
+                      "description": "已结束待核账"
+                    },
+                    "uncovered": {
+                      "type": "integer",
+                      "description": "未定价且无预占"
+                    },
+                    "excess": {
+                      "type": "integer",
+                      "description": "高于预占的笔数"
+                    }
+                  },
+                  "required": [
+                    "month",
+                    "currency",
+                    "project",
+                    "owner",
+                    "enabled",
+                    "amount",
+                    "cost",
+                    "held",
+                    "available",
+                    "calls",
+                    "active",
+                    "success",
+                    "failed",
+                    "blocked",
+                    "unknown",
+                    "uncovered",
+                    "excess"
+                  ]
                 }
               }
             }
