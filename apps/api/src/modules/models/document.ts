@@ -108,15 +108,29 @@ export async function prepareDraftDocument(text: string) {
     .replace(/\b(?:sk-|AIza|ig_)[\w-]{10,}/gi, mask);
 }
 
+export async function documentText(page: URL, download = downloadDocument) {
+  const { type, body } = await download(page.href);
+  let source: string;
+  try {
+    source = new TextDecoder('utf-8', { fatal: true }).decode(body);
+  } catch {
+    throw new Fault('请提供 UTF-8 文档，或直接粘贴正文');
+  }
+  if (type !== 'text/html') return source;
+  // 选中的文档优先，页面壳可能含有加载提示或同路径下其他模型的摘要。
+  return (await quanzilReference(page, download)) || htmlText(source);
+}
+
+const credentials =
+  /^(?:api[_-]?key|key|(?:(?:access|refresh|id)[_-]?)?token|authorization|secret|password|sig|(?:x-(?:amz|goog)-)?signature)$/i;
+
 export async function readDocument(raw: unknown) {
   // 由 URL 编码空格，保留站点选页所需的查询串。页内锚点不属于 HTTP 请求。
   const page = target(input.parse(raw).url.split('#', 1)[0]);
   const url = page.href;
   for (const name of page.searchParams.keys()) {
     requireThat(
-      !/^(?:api[_-]?key|key|(?:access[_-]?)?token|authorization|secret|password|sig|signature|x-amz-signature)$/i.test(
-        name,
-      ),
+      !credentials.test(name),
       '文档链接中含有密钥、令牌或签名参数，请使用公开链接或粘贴正文',
     );
   }
@@ -128,18 +142,7 @@ export async function readDocument(raw: unknown) {
   }
   await safe(url);
   if (decoded !== url) await safe(decoded);
-  const { type, body } = await downloadDocument(url);
-  let source: string;
-  try {
-    source = new TextDecoder('utf-8', { fatal: true }).decode(body);
-  } catch {
-    throw new Fault('请提供 UTF-8 文档，或直接粘贴正文');
-  }
-  if (type === 'text/html') {
-    source = htmlText(source).trim();
-    if (!source) source = await quanzilReference(page);
-  }
-  const text = normalizeDocumentExamples(source.trim());
+  const text = normalizeDocumentExamples((await documentText(page)).trim());
   requireThat(text && !text.includes('\0'), '没有可用的静态正文，请粘贴文档内容');
   await safe(text);
   return { text };

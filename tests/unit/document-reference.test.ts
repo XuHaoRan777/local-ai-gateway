@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { documentText } from '../../apps/api/src/modules/models/document.ts';
 import { quanzilReference } from '../../apps/api/src/modules/models/quanzil-reference.ts';
 
 const origin = 'https://docs.quanzil.com';
@@ -65,6 +66,25 @@ test('同一路径有不同模型时按 leaf 保留选中条目的请求示例�
   ])
     assert(text.includes(key));
   assert.doesNotMatch(text, /其他模型|other-model/);
+});
+
+test('页面有占位文字时也读取所选条目，普通静态页面保留正文', async () => {
+  const { download } = fixture();
+  const html = {
+    type: 'text/html',
+    body: Buffer.from('<div>Loading… other-model</div><script src="app.js"></script>'),
+  };
+  const text = await documentText(new URL(link), async (url) =>
+    url === link ? html : download(url),
+  );
+  assert.match(text, /gpt-image-2.6-flare/);
+  assert.doesNotMatch(text, /Loading|other-model/);
+  const other = new URL(link.replace('quanzil.com', 'quanzil.com.example'));
+  const body = await documentText(other, async (url) => {
+    assert.equal(url, other.href);
+    return html;
+  });
+  assert.equal(body.trim(), 'Loading… other-model');
 });
 
 test('其他站点和非接口链接不触发附加读取，条目不匹配时不回退到默认模型', async () => {

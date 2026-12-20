@@ -624,6 +624,9 @@ async function checkDocumentImport() {
     url + '?leaf=example&t%6Fken=test#section',
     url + '?api_key=abc',
     url + '?Signature=example',
+    url + '?refresh_token=example',
+    url + '?id%5Ftoken=example',
+    url + '?X-Goog-Signature=example',
     url + '?leaf=' + key.replaceAll('-', '%2D'),
     url + '/' + key.replaceAll('-', '%2D'),
   ]) {
