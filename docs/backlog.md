@@ -29,12 +29,11 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-004 | [修复默认语音合成与 WAV 输出](work/AIG-004-speech-output/spec.md) | `blocked` | 无 | 原 Plus 四组真实复验已通过，待用户确认整体验收后归档。 |
 | AIG-005 | [只读查询公共能力并按相同规则校验调用](work/AIG-005-capability-catalog/spec.md) | `approved` | AIG-004 | 核对 AIG-004 的实际交付，从 T01 开始验证新旧目录兼容性。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01、02 对应已批准的 AIG-004、AIG-005。其余仅排队，正式编号开单时分配。前置列写直接依赖，数字指规划顺序。各阶段可按依赖和上游就绪情况调整。A、B 为建议验收方式，开单批准时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 对应已归档的 AIG-004，02 对应已批准的 AIG-005。其余仅排队，正式编号开单时分配。前置列写直接依赖，数字指规划顺序。各阶段可按依赖和上游就绪情况调整。A、B 为建议验收方式，开单批准时确定。
 
 | 顺序 | 目标 | 前置 | 类型 |
 | --- | --- | --- | --- |
@@ -74,7 +73,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-004 | 原 Plus 四组真实文件属性与完整性已核对。主观听感与工作台下载体验待用户验收。 | [语音输出交接](work/AIG-004-speech-output/plan.md#交接) |
 
 ## 已归档
 
@@ -83,3 +81,4 @@
 | AIG-001 | [外部项目接入指南与统一 TypeScript SDK](work/AIG-001-project-integration/spec.md) | 2026-12-19 | `1427b1d`、`35e7525` |
 | AIG-002 | [分别配置和调用文生图与图生图](work/AIG-002-image-defaults/spec.md) | 2026-12-20 | `95ee01d`、`9252439`，回修至 `1802f84`（[回修记录](work/AIG-002-image-defaults/plan.md#回修)） |
 | AIG-003 | [取景桌面前端整体重做](work/AIG-003-desktop-redesign/spec.md) | 2026-12-20 | `8c58f55`、`210db44`（[验收与审查](work/AIG-003-desktop-redesign/plan.md#证据)） |
+| AIG-004 | [修复默认语音合成与 WAV 输出](work/AIG-004-speech-output/spec.md) | 2026-12-20 | `bf77fd2`、`2bc3476`（[真实复验](work/AIG-004-speech-output/plan.md#真实复验)） |
