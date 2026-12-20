@@ -27,6 +27,8 @@
 | T01、T02、T03、T04 | passed | `python scripts/gate.py` | `9ec28e9165623b69` | workflow 187 项、types、lint、unit 73 项、build、qa 六门全过。修正构建前类型检查发现的视觉操作联合类型和旧 Schema 否定断言的类型收窄。隔离栈 `35cbe3dfa888` 的容器、卷、网络和镜像已清理。 |
 | T01、T04 | passed | `python scripts/gate.py` | [旧契约](../../../tests/fixtures/models-v4.json)、[来源](../../../tests/integration/routes.ts)、[关闭部署和示例](../../../tests/unit/openapi.test.ts) | AC-01、02、06 至 14。冻结旧 Schema 与四个引用，旧查询、未知和重复值严格校验，扩展只多八项操作，工作台助手仍可选。Host、异端口 Origin、站点标记和 Authorization 分别 403，关闭部署两种请求被守卫拒绝。伪造工作台身份无效，停用身份、连接和凭据均不返回。两组 OpenAPI 和指南示例一致。 |
 | T01、T02、T03 | passed | `python scripts/gate.py` | [公共请求](../../../tests/integration/public-api.ts) | AC-01 至 07、13、14。129 次刷新后可领票。缺默认、停用、视觉传图、参数越界和错误音色等拒绝前后比对模拟上游、任务、调用记录与用量。文本默认允许纯文本，图像兼任与分离按各自参数受理，切换后按原键恢复。合成比对省略、WAV、MP3 三行及 16/24 kHz，流式拒绝 WAV，识别按文件内容和大小校验，实时票据与目录音色、模式及音频参数一致。无真实厂商调用。 |
+| T05 | failed | `4aea86f` | OpenAPI Operation | 独立 Subagent 核对全部 AC、旧契约、三处硬线、预检及计量，发现 Schema 允许无别名的 unsupported 项声明厂商支持，与运行时和共享类型不一致。 |
+| T04、T05 | passed | `python scripts/gate.py types lint unit build qa` | `47e1ed8a90292a44` | 增加无别名时只能为 null 的约束和两个布尔反例。五门通过，workflow 输入未变沿用上轮。隔离栈 `e4f6debc83cd` 已清理容器、卷、网络及镜像。 |
 
 ## 回修
 
@@ -35,7 +37,7 @@
 
 ## 决策与偏差
 
-- [当前目录](../../../apps/api/src/modules/models/models.service.ts)只查启用项。扩展视图区分缺默认与停用时，不能对外列出停用模型。读取、选模和预检共用规则。目录只描述读取时刻，提交时继续复核，已受理任务和票据遵守原行为。
+- [原目录](../../../apps/api/src/modules/models/models.service.ts)只查启用项。扩展视图区分缺默认与停用时，不能对外列出停用模型。读取、选模和预检共用规则。目录只描述读取时刻，提交时继续复核，已受理任务和票据遵守原行为。
 - 查[能力描述](../../../packages/contracts/catalog.ts)和[公开输入](../../../packages/contracts/index.ts)。`vision` 是旧配置标记，助手可用不等于公开对话可传图。语音流式与整段格式分别核对，图像请求按默认用途分别校验。未交付的验证状态和字段留给后续评审。
 - 测试使用[公开请求](../../../tests/integration/public-api.ts)、[权限回归](../../../tests/integration/routes.ts)、[关闭本机部署回归](../../../tests/unit/openapi.test.ts)与[模拟厂商](../../../tests/fixtures/mock.mjs)。预检拒绝同时证明未到厂商且无计量变化。
 - [现有契约校验](../../../tests/unit/public-contract.ts)会加载当前组件。兼容测试须固定改动前的响应 Schema 和全部间接引用的组件，单独校验无参数、未知、重复查询。扩展查询独立断言操作项及原字段，不只校验新版联合 Schema。

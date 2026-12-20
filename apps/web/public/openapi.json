@@ -2088,7 +2088,18 @@
             },
             "then": {
               "properties": {
-                "alias": false,
+                "alias": false
+              }
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "required": ["alias"]
+              }
+            },
+            "then": {
+              "properties": {
                 "providerSupport": {
                   "const": null
                 }

@@ -281,6 +281,8 @@ test('both catalog examples select a closed schema, including hidden and unavail
     { alias: 'disabled-model' },
     { limits: {} },
     { providerSupport: true },
+    { status: 'unsupported', providerSupport: true },
+    { status: 'unsupported', providerSupport: false },
     { operation: 'vision' },
     { status: 'callable' },
     { verified: true },
