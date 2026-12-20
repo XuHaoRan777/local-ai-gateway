@@ -69,7 +69,8 @@ export async function modelSetup(
       const withoutRoles = (value: typeof m) => ({ ...value, primary: false, editPrimary: false });
       if (
         credentialChanged ||
-        !isDeepStrictEqual(before.connection, { ...c, id, primary: false }) ||
+        // 旧共享连接分拆时新分配的行 ID 和重加密不改变其他用途的调用配置。
+        !isDeepStrictEqual(before.connection, { ...c, primary: false }) ||
         !isDeepStrictEqual(withoutRoles(before.model), withoutRoles(m))
       ) {
         invalidate(m.alias);

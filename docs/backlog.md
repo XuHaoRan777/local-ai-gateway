@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-006 | [按公共操作查看最近一次能力验证结果](work/AIG-006-capability-verification/spec.md) | `in_progress` | AIG-005 | 按全部 AC 对代码、契约、硬线和隔离证据做独立审查。 |
+| AIG-006 | [按公共操作查看最近一次能力验证结果](work/AIG-006-capability-verification/spec.md) | `in_progress` | AIG-005 | 独立补审 AC-07 修复，完成本机重部署和归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 

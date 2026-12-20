@@ -63,15 +63,28 @@ export async function writeConnection(
   // Detach an edited model from a legacy shared record. The encrypted key is bound to its row ID.
   const id = !c.id || old.shared ? randomUUID() : c.id;
   let secret = old?.secret ?? null;
-  if (clear) secret = null;
-  else if (key) secret = encrypt(key, id);
-  else if (secret && c.id && id !== c.id) secret = encrypt(decrypt(secret, c.id), id);
+  let credentialChanged = false;
+  if (clear) {
+    credentialChanged = !!secret;
+    secret = null;
+  } else if (key) {
+    // 重填同值仍按原规则刷新票据版本。验证样本只关心实际密钥是否变化。
+    credentialChanged = true;
+    if (secret && c.id) {
+      try {
+        credentialChanged = decrypt(secret, c.id) !== key;
+      } catch {
+        // 旧密文无法读取时仍允许替换，原验证不再有效。
+      }
+    }
+    secret = encrypt(key, id);
+  } else if (secret && c.id && id !== c.id) secret = encrypt(decrypt(secret, c.id), id);
   requireThat(!c.enabled || c.auth === 'none' || secret, '请填入密钥或先停用模型');
   await db.query(
     'insert into connections values($1,$2,$3) on conflict(id) do update set cfg=$2,secret=$3',
     [id, { ...c, id, primary: false }, secret],
   );
-  return { id, credentialChanged: secret !== old?.secret };
+  return { id, credentialChanged };
 }
 
 export async function testConnection(raw: unknown) {

@@ -327,6 +327,8 @@ console.log(
   'PASS read-only checks, ticket and invalid requests do not call vendors or change usage',
 );
 
+// 旧数据中两路共用连接。后续让 illustrator 兼任图生图会自动拆分连接、重加密。
+shareEndpoint('illustrator', 'alternative');
 const originalKey = randomUUID();
 const first = await marked(images, example(images), 202, originalKey);
 const generated = await finished(first.jobId);
@@ -374,6 +376,7 @@ assert.equal(sampleEdit.params.model, 'alternative');
 assert.equal((await marked(edits, editExample, 202, editKey)).jobId, editId);
 await expectResult('image_edit', 'unverified');
 await setImage(true, true);
+assert.equal(sql("select count(distinct cid) from models where alias in ('illustrator','alternative')"), '2');
 assert.deepEqual(await sampleFor('image_generate'), firstSample);
 const callsBeforeRetry = (await usage()).calls;
 assert.equal((await request(edits, editExample, 202, editKey)).jobId, editId);

@@ -104,6 +104,9 @@ async function configuration() {
   assert.deepEqual(await stats(), noCalls);
   assert.deepEqual(await usage(), noUsage);
   await setDefault(true);
+  assert.deepEqual(await sampleFor('chat'), good);
+  await edit(alias, { key });
+  assert.deepEqual(await sampleFor('chat'), good);
   const previous = await saved(alias);
   await post(
     '/studio/models',
