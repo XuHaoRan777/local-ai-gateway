@@ -116,10 +116,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
   }
   async function generate() {
     if (!helper || editing || !docs.trim()) return;
-    if (key.trim() && docs.includes(key.trim())) {
-      setMessage('请先移除文档中的 API Key');
-      return;
-    }
+    const text = key.trim() ? docs.replaceAll(key.trim(), '{{apiKey}}') : docs;
     setBusy(true);
     setMessage('');
     try {
@@ -127,7 +124,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
         template,
         base = '',
         upstream,
-      } = await api('assist', { alias: helper.alias, mode: '配置草稿', text: docs });
+      } = await api('assist', { alias: helper.alias, mode: '配置草稿', text });
       const modelId = upstream || (generated || existing?.copy ? '' : draft.upstream);
       const next = makeDraft('configurable-http', base + template.route, modelId, template);
       replaceTemplate(next);
@@ -434,13 +431,16 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                   className="code"
                   value={docs}
                   onChange={(e) => setDocs(e.target.value)}
-                  placeholder="粘贴已去除密钥的请求和响应示例"
+                  placeholder="可直接粘贴登录后复制的文档，包含请求和响应示例"
                 />
               </label>
               {docs.length > 32000 && (
                 <strong role="alert">正文超过 32000 字，请只保留相关段落。</strong>
               )}
-              <p>生成时会把上方正文发送给 {helper.name}，可能产生费用。请先移除密钥和私密内容。</p>
+              <p>
+                生成时会自动替换常见密钥、Cookie 和图片数据，再将正文发送给 {helper.name}
+                ，可能产生费用。 请检查其他个人信息。
+              </p>
             </>
           ) : (
             <p>需要先添加并启用一个文本模型，才能生成配置草稿。</p>

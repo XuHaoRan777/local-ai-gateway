@@ -249,6 +249,19 @@ const server = http
       if (raw.includes('FORBIDDEN_HEADER')) template.headers = { 'Content-Type': 'text/plain' };
       if (raw.includes('配置草稿') && /sk-your-api-key|Bearer <token>|data:image\//i.test(raw))
         return json({ error: { message: 'Unsanitized example' } });
+      if (raw.includes('COPIED_DOC_SAMPLE')) {
+        const key = req.headers.authorization?.replace(/^Bearer /, '') || req.headers['x-api-key'];
+        if (
+          (key && raw.includes(key)) ||
+          raw.includes('private-') ||
+          raw.includes(data.slice(0, 64)) ||
+          !raw.includes('保留提示词') ||
+          !raw.includes('POST http://mock:9090/v1/images/edits multipart/form-data') ||
+          !raw.includes('响应路径 data[].b64_json') ||
+          !raw.includes('Bearer {{apiKey}}')
+        )
+          return json({ error: { message: 'Incorrect document text' } });
+      }
       const text = raw.includes('INVALID_IMAGE_CONFIG')
         ? '{"method":"UNKNOWN"}'
         : raw.includes('SECRET_IMAGE_CONFIG')

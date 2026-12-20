@@ -173,9 +173,19 @@ try {
   await click('新增图像模型');
   await label('配置名称').fill('自动草稿 ' + uid);
   await label('模型快照').fill('sample-' + uid);
+  const enteredKey = randomUUID();
+  await label('API Key').fill(enteredKey);
   await click('AI 配置');
-  await label('接口文档').fill('example');
+  await label('接口文档').fill(
+    'POST /v1/images/generations\nAuthorization: Bearer ' +
+      enteredKey +
+      '\n示例图片 https://example.invalid/img?signature=private-example',
+  );
+  const sent = page.waitForRequest((r) => r.url().endsWith('/studio/assist'));
   await click('生成停用草稿');
+  const submittedText = (await sent).postDataJSON().text;
+  assert(!submittedText.includes(enteredKey));
+  assert(submittedText.includes('Bearer {{apiKey}}'));
   await label('请求地址').waitFor();
   assert.equal(await label('请求地址').inputValue(), '/v1/images/generations');
   await label('请求地址').fill('http://mock:9090/v1/images/generations');

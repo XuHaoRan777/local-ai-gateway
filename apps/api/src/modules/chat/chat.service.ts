@@ -11,7 +11,7 @@ import { inspect } from '../images/storage.ts';
 import { metered, reportedTokens } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
 import { modelSetup } from '../models/model-setup.ts';
-import { normalizeDocumentExamples } from '../models/document.ts';
+import { prepareDraftDocument } from '../models/document.ts';
 
 export async function chat(owner: string, request: string, raw: unknown) {
   const input =
@@ -110,9 +110,12 @@ export async function assist(request: string, raw: unknown) {
     c = row?.conn;
   requireThat(m?.enabled && kindOf(m) === 'text' && c.enabled, '辅助模型不可用');
   const draft = v.mode === '配置草稿';
-  if (draft) v.text = normalizeDocumentExamples(v.text);
-  await safe(v.text);
-  requireThat(!draft || (!v.images.length && v.text.trim()), '请提供非空文本形式的接口文档');
+  if (draft) {
+    requireThat(!v.images.length && v.text.trim(), '请提供非空文本形式的接口文档');
+    v.text = await prepareDraftDocument(v.text);
+  } else {
+    await safe(v.text);
+  }
   const photos: Photo[] = [];
   for (const s of v.images) {
     const data = s.split(',')[1] ?? '',

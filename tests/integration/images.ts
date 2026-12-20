@@ -439,22 +439,35 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
     ).text,
   );
   assert((await call('assist', { alias, text: 'example', mode: '配置草稿' })).template);
-  await call('assist', { alias, text: key, mode: '配置草稿' }, undefined, undefined, 400);
   const draft = { alias, text: 'example', mode: '配置草稿' };
   const example =
     'Authorization: Bearer  <token>\nAuthorization: Bearer\tsk-xxx\n' +
     'API_KEY = "sk-your-api-key"\ndata:image/png;base64,iVBORw0KGgo...';
   assert((await call('assist', { ...draft, text: example })).template);
+  const copiedPage = [
+    'COPIED_DOC_SAMPLE',
+    'POST http://mock:9090/v1/images/edits multipart/form-data',
+    'Authorization: Bearer sk-your-api-key-actual',
+    'Cookie: session="private-session"; other=private-cookie',
+    '{"Cookie":"private-value","prompt":"保留提示词"}',
+    'password: "two private-words"',
+    'API Key: private-label',
+    'API_KEY = "private-example"',
+    'https://example.invalid/img?signature=private-signature',
+    '{"b64_json":"data:image/png;base64,' + img + '"}',
+    '{"b64_json":"' + img + '"}',
+    '个人中心 ' + key,
+    '响应路径 data[].b64_json',
+  ].join('\n');
+  assert((await call('assist', { ...draft, text: copiedPage })).template);
   const beforeDraft = await stats();
+  await call('assist', { alias, text: key, mode: '优化提示词' }, 'studio', undefined, 400);
+  await call('assist', { alias, text: copiedPage, mode: '测试' }, 'studio', undefined, 400);
   for (const invalid of [
     { alias: def.alias },
     { alias: 'missing' },
     { images: [img] },
     { text: '  ' },
-    { text: example + '\nAuthorization: Bearer sk-your-api-key-actual' },
-    { text: example + '\nhttps://example.invalid/img?signature=abc' },
-    { text: example + '\ndata:image/png;base64,' + img },
-    { text: example + '\n' + key },
   ])
     await call('assist', { ...draft, ...invalid }, 'studio', undefined, 400);
   await update(alias, { enabled: false });

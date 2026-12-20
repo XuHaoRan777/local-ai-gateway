@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Fault, requireThat } from '@gateway/ai-core';
 import { downloadDocument } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
+import { decrypt, q } from '@api/database/db.ts';
 
 const input = z.strictObject({ url: z.string().trim().min(1).max(2048) });
 const entities: Record<string, string> = {
@@ -52,7 +53,7 @@ function htmlText(html: string) {
 }
 
 // 只处理文档中的示例值。网址、模型输出和保存的配置仍按原规则检查。
-export function normalizeDocumentExamples(text: string) {
+function normalizeDocumentExamples(text: string) {
   const cleaned = text
     .replace(
       /(?:\bBearer[ \t]+|(\bapi[_-]?key["']?[ \t]*[:=][ \t]*["']?))(?:<token>|sk-xxx|sk-your-api-key|your_api_key|\{\{apiKey\}\})(?=$|[\s"'`,;）。，)\]}])/gi,
@@ -62,8 +63,47 @@ export function normalizeDocumentExamples(text: string) {
       /data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/]{0,32}(?:\.{3}|…)(?=$|[\s"'`,;）。，)\]}])/gi,
       '[Base64 图片示例]',
     );
-  requireThat(Math.max(text.length, cleaned.length) <= 32000, '文档正文超过 32000 字，请粘贴需要的部分');
+  requireThat(
+    Math.max(text.length, cleaned.length) <= 32000,
+    '文档正文超过 32000 字，请粘贴需要的部分',
+  );
   return cleaned;
+}
+
+// 登录后的整页文字可能包含账号栏、示例请求和临时图片链接。只改发给助手的副本。
+export async function prepareDraftDocument(text: string) {
+  const mask = '{{apiKey}}';
+  const saved = await q('select id,secret from connections where secret is not null');
+  const keys = saved
+    .map(({ id, secret }) => decrypt(secret, id))
+    .sort((a, b) => b.length - a.length);
+  for (const key of keys) if (key) text = text.replaceAll(key, mask);
+
+  return text
+    .replace(
+      /-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)/g,
+      mask,
+    )
+    .replace(
+      /\b((?:set-)?cookie["']?[ \t]*[:=][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\r\n]*)/gi,
+      '$1"[已省略]"',
+    )
+    .replace(/data:image\/[^\s"'`<>)]+/gi, '[Base64 图片示例]')
+    .replace(/(\bb64_json["']?\s*:\s*["']?)[a-z0-9+/=_-]{32,}/gi, '$1[Base64 图片示例]')
+    .replace(
+      /([?&](?:key|api[_-]?key|token|access_token|sig|signature|x-amz-signature)=)[^&\s"'`<>]*/gi,
+      '$1[已省略]',
+    )
+    .replace(
+      /(\b(?:authorization|api[ _-]?key|secret|password|access[ _-]?token|token)["']?[ \t]*[:=][ \t]*)(?:(Bearer|Basic|Token)[ \t]+)?("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s"'`,;]+)/gi,
+      (_, prefix: string, scheme: string | undefined, value: string) => {
+        const quote = /^["']/.test(value) ? value[0] : '';
+        const auth = scheme ?? /^["'](Bearer|Basic|Token)\s/i.exec(value)?.[1];
+        return prefix + quote + (auth ? auth + ' ' : '') + mask + quote;
+      },
+    )
+    .replace(/\bBearer[ \t]+[^\s"'`,;]+/gi, 'Bearer ' + mask)
+    .replace(/\b(?:sk-|AIza|ig_)[\w-]{10,}/gi, mask);
 }
 
 export async function readDocument(raw: unknown) {
