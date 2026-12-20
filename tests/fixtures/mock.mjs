@@ -54,6 +54,31 @@ const server = http
         return res.end();
       }
       if (url === '/docs/json') return json({ method: 'POST' });
+      if (url.startsWith('/docs/dynamic?')) {
+        res.setHeader('content-type', 'text/html');
+        return res.end(
+          '<div id="app">Loading…</div><script type="module" src="/docs/app.js"></script>',
+        );
+      }
+      if (url === '/docs/app.js') {
+        res.setHeader('content-type', 'text/javascript');
+        return res.end(`
+          const item = new URL(location.href).searchParams.get('item');
+          document.cookie='private=1';
+          const previous=localStorage.getItem('sample');
+          localStorage.setItem('sample',item);
+          const blocked=await Promise.allSettled([
+            fetch('/docs/unsafe',{method:'POST',body:'no'}),
+            fetch('/docs/redirect'),
+            fetch('http://127.0.0.1:8080/health',{mode:'no-cors'})
+          ]);
+          if(previous || blocked.some(r=>r.status==='fulfilled')) throw new Error('not isolated');
+          const doc=await fetch('/docs/spec?item='+encodeURIComponent(item),{headers:{Authorization:'Bearer demo'}}).then(x=>x.json());
+          document.getElementById('app').innerHTML='<main>'+doc.text+' '+location.hash+'<p>Authorization: Bearer &lt;API Key&gt;</p></main>';
+        `);
+      }
+      if (url === '/docs/spec?item=example')
+        return json({ text: 'POST /images/new model example' });
       const imageDoc =
         url === '/docs/image' || url === '/docs/image?leaf=c%3A1793871933171&title=Image%20API';
       if (imageDoc || url === '/docs/empty') {

@@ -438,7 +438,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                   读取文档
                 </button>
               </div>
-              <p>可直接粘贴带查询参数或锚点的公开 HTTPS 链接。需要登录或无法读取时，请粘贴正文。</p>
+              <p>可直接粘贴公开 HTTPS 链接。动态页面会用本机临时浏览器读取，需登录时请粘贴正文。</p>
               <p>自动替换常见凭据和图片数据后发给 {helper.name}，可能产生费用。请留意个人信息。</p>
               <label>
                 接口文档

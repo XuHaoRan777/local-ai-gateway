@@ -14,6 +14,7 @@ RUN pnpm build && pnpm prune --prod
 FROM ${NODE_IMAGE}
 WORKDIR /srv
 ENV NODE_ENV=production
+RUN apk add --no-cache chromium
 RUN mkdir /images /keys && chown node:node /images /keys && chmod 700 /keys
 COPY --from=build /srv/node_modules ./node_modules
 COPY --from=build /srv/apps/api/dist ./dist

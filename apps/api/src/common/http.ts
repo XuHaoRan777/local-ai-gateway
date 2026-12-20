@@ -63,23 +63,27 @@ function readBody(res: IncomingMessage, limit: number) {
 }
 
 // Document requests have no access to model credentials, client headers or cookies.
-export function downloadDocument(raw: string) {
+export function downloadDocument(raw: string, resource?: AbortSignal) {
   const url = target(raw);
+  const types = ['text/html', 'text/plain', 'text/markdown', 'application/json'];
+  if (resource)
+    types.push('text/javascript', 'application/javascript', 'text/css', 'application/x-javascript');
   return downloadLimit(
     () =>
       new Promise<{ type: string; body: Buffer }>((resolve, reject) => {
-        const client = request(url, { ...direct, signal: AbortSignal.timeout(10000) }, (res) => {
+        const signal = resource ?? AbortSignal.timeout(10000);
+        const client = request(url, { ...direct, signal }, (res) => {
           const type = res.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? '';
           if (res.statusCode !== 200) {
             reject(new Fault('读取文档失败，请使用无需登录且不跳转的最终地址', 502, 'TRANSPORT'));
             res.destroy();
-          } else if (
-            !['text/html', 'text/plain', 'text/markdown', 'application/json'].includes(type)
-          ) {
+          } else if (!types.includes(type)) {
             reject(new Fault('仅支持 HTML、纯文本、Markdown 或 JSON 文档'));
             res.destroy();
           } else {
-            resolve(readBody(res, 1024 * 1024).then((body) => ({ type, body })));
+            resolve(
+              readBody(res, (resource ? 4 : 1) * 1024 * 1024).then((body) => ({ type, body })),
+            );
           }
         });
         client.on('error', () => reject(new Fault('文档无法访问或读取超时', 502, 'TRANSPORT')));

@@ -3,7 +3,7 @@ import { Fault, requireThat } from '@gateway/ai-core';
 import { downloadDocument, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { decrypt, q } from '@api/database/db.ts';
-import { quanzilReference } from './quanzil-reference.ts';
+import { renderDocument } from './render-document.ts';
 
 const input = z.strictObject({ url: z.string().trim().min(1).max(2048) });
 const entities: Record<string, string> = {
@@ -57,7 +57,7 @@ function htmlText(html: string) {
 function normalizeDocumentExamples(text: string) {
   const cleaned = text
     .replace(
-      /(?:\bBearer[ \t]+|(\bapi[_-]?key["']?[ \t]*[:=][ \t]*["']?))(?:<token>|sk-xxx|sk-your-api-key|your_api_key|\{\{apiKey\}\})(?=$|[\s"'`,;）。，)\]}])/gi,
+      /(?:\bBearer[ \t]+|(\bapi[_-]?key["']?[ \t]*[:=][ \t]*["']?))(?:<[^<>\r\n]{1,100}>|sk-xxx|sk-your-api-key|your_api_key|\{\{apiKey\}\})(?=$|[\s"'`,;）。，)\]}])/gi,
       (_, assignment?: string) => (assignment ?? 'Bearer ') + '{{apiKey}}',
     )
     .replace(
@@ -108,8 +108,12 @@ export async function prepareDraftDocument(text: string) {
     .replace(/\b(?:sk-|AIza|ig_)[\w-]{10,}/gi, mask);
 }
 
-export async function documentText(page: URL, download = downloadDocument) {
-  const { type, body } = await download(page.href);
+export async function documentText(
+  page: URL,
+  download = downloadDocument,
+  render = renderDocument,
+) {
+  const { type, body } = await download(page.href.split('#', 1)[0]);
   let source: string;
   try {
     source = new TextDecoder('utf-8', { fatal: true }).decode(body);
@@ -117,8 +121,14 @@ export async function documentText(page: URL, download = downloadDocument) {
     throw new Fault('请提供 UTF-8 文档，或直接粘贴正文');
   }
   if (type !== 'text/html') return source;
-  // 选中的文档优先，页面壳可能含有加载提示或同路径下其他模型的摘要。
-  return (await quanzilReference(page, download)) || htmlText(source);
+  const text = htmlText(source).trim();
+  if (
+    !/<script\b/i.test(source) ||
+    (!page.hash.startsWith('#/') &&
+      /\b(?:GET|POST|PUT|PATCH|DELETE)\s+(?:https?:\/\/|\/)|\bcurl\s|requestBody/i.test(text))
+  )
+    return text;
+  return render(page, body);
 }
 
 const credentials =
@@ -126,7 +136,9 @@ const credentials =
 
 export async function readDocument(raw: unknown) {
   // 由 URL 编码空格，保留站点选页所需的查询串。页内锚点不属于 HTTP 请求。
-  const page = target(input.parse(raw).url.split('#', 1)[0]);
+  const link = input.parse(raw).url;
+  const page = target(link.split('#', 1)[0]);
+  page.hash = new URL(link).hash;
   const url = page.href;
   for (const name of page.searchParams.keys()) {
     requireThat(
@@ -143,7 +155,7 @@ export async function readDocument(raw: unknown) {
   await safe(url);
   if (decoded !== url) await safe(decoded);
   const text = normalizeDocumentExamples((await documentText(page)).trim());
-  requireThat(text && !text.includes('\0'), '没有可用的静态正文，请粘贴文档内容');
+  requireThat(text && !text.includes('\0'), '未读到正文，请粘贴文档内容');
   await safe(text);
   return { text };
 }
