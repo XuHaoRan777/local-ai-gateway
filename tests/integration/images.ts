@@ -441,12 +441,20 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   assert((await call('assist', { alias, text: 'example', mode: '配置草稿' })).template);
   await call('assist', { alias, text: key, mode: '配置草稿' }, undefined, undefined, 400);
   const draft = { alias, text: 'example', mode: '配置草稿' };
+  const example =
+    'Authorization: Bearer  <token>\nAuthorization: Bearer\tsk-xxx\n' +
+    'API_KEY = "sk-your-api-key"\ndata:image/png;base64,iVBORw0KGgo...';
+  assert((await call('assist', { ...draft, text: example })).template);
   const beforeDraft = await stats();
   for (const invalid of [
     { alias: def.alias },
     { alias: 'missing' },
     { images: [img] },
     { text: '  ' },
+    { text: example + '\nAuthorization: Bearer sk-your-api-key-actual' },
+    { text: example + '\nhttps://example.invalid/img?signature=abc' },
+    { text: example + '\ndata:image/png;base64,' + img },
+    { text: example + '\n' + key },
   ])
     await call('assist', { ...draft, ...invalid }, 'studio', undefined, 400);
   await update(alias, { enabled: false });
@@ -545,7 +553,9 @@ async function checkDocumentImport() {
   assert.deepEqual(await stats(), before);
   const content = await read(url);
   assert.deepEqual(content, {
-    text: 'DOCS_IMAGE_EXAMPLE\nPOST http://mock:9090/v1/images/generations\n{"prompt":"清晨"}\nimages: data[].b64_json',
+    text:
+      'DOCS_IMAGE_EXAMPLE\nPOST http://mock:9090/v1/images/generations\n{"prompt":"清晨"}\nimages: data[].b64_json\n' +
+      'Authorization: Bearer {{apiKey}}\nAPI_KEY = "{{apiKey}}"\nBearer {{apiKey}}）\n{"b64_json":"[Base64 图片示例]"}',
   });
   for (const ext of ['md', 'txt'])
     assert.equal((await read(cfg.base + '/docs/' + ext)).text, '## POST');

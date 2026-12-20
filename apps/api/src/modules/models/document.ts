@@ -51,6 +51,21 @@ function htmlText(html: string) {
     .replace(/\n\s*\n/g, '\n');
 }
 
+// 只处理文档中的示例值。网址、模型输出和保存的配置仍按原规则检查。
+export function normalizeDocumentExamples(text: string) {
+  const cleaned = text
+    .replace(
+      /(?:\bBearer[ \t]+|(\bapi[_-]?key["']?[ \t]*[:=][ \t]*["']?))(?:<token>|sk-xxx|sk-your-api-key|your_api_key|\{\{apiKey\}\})(?=$|[\s"'`,;）。，)\]}])/gi,
+      (_, assignment?: string) => (assignment ?? 'Bearer ') + '{{apiKey}}',
+    )
+    .replace(
+      /data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/]{0,32}(?:\.{3}|…)(?=$|[\s"'`,;）。，)\]}])/gi,
+      '[Base64 图片示例]',
+    );
+  requireThat(Math.max(text.length, cleaned.length) <= 32000, '文档正文超过 32000 字，请粘贴需要的部分');
+  return cleaned;
+}
+
 export async function readDocument(raw: unknown) {
   const { url } = input.parse(raw);
   requireThat(!/[?#\\\s]/.test(url), '文档地址请勿附带查询参数、片段或空格');
@@ -69,9 +84,8 @@ export async function readDocument(raw: unknown) {
   } catch {
     throw new Fault('请提供 UTF-8 文档，或直接粘贴正文');
   }
-  const text = (type === 'text/html' ? htmlText(source) : source).trim();
+  const text = normalizeDocumentExamples((type === 'text/html' ? htmlText(source) : source).trim());
   requireThat(text && !text.includes('\0'), '没有可用的静态正文，请粘贴文档内容');
-  requireThat(text.length <= 32000, '文档正文超过 32000 字，请粘贴需要的部分');
   await safe(text);
   return { text };
 }

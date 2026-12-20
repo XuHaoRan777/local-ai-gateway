@@ -59,7 +59,9 @@ const server = http
         const example =
           url === '/docs/image'
             ? '<h2>DOCS_IMAGE_EXAMPLE</h2><p>POST http://mock:9090/v1/images/generations</p>' +
-              '<pre>{&quot;prompt&quot;:&#34;清晨&#x22;}</pre><p>images: data[].b64_json</p>'
+              '<pre>{&quot;prompt&quot;:&#34;清晨&#x22;}</pre><p>images: data[].b64_json</p>' +
+              '<pre>Authorization: Bearer &lt;token&gt;\nAPI_KEY = "sk-your-api-key"\n' +
+              'Bearer sk-xxx）\n{"b64_json":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."}</pre>'
             : '';
         return res.end(
           '<head><title>hidden</title></head><body><style>hidden</style>' +
@@ -69,7 +71,8 @@ const server = http
         );
       }
       res.setHeader('content-type', url === '/docs/md' ? 'text/markdown' : 'text/plain');
-      if (url === '/docs/secret') return res.end('password: ' + 'x'.repeat(12));
+      if (url === '/docs/secret')
+        return res.end('Authorization: Bearer <token>\npassword: ' + 'x'.repeat(12));
       if (url === '/docs/large') return res.end('x'.repeat(1024 * 1024 + 1));
       if (url === '/docs/long') return res.end('x'.repeat(32001));
       if (url === '/docs/invalid') return res.end(Buffer.from([255]));
@@ -244,6 +247,8 @@ const server = http
         template.refs = { mode: 'multipart', max: 1, path: 'image' };
       }
       if (raw.includes('FORBIDDEN_HEADER')) template.headers = { 'Content-Type': 'text/plain' };
+      if (raw.includes('配置草稿') && /sk-your-api-key|Bearer <token>|data:image\//i.test(raw))
+        return json({ error: { message: 'Unsanitized example' } });
       const text = raw.includes('INVALID_IMAGE_CONFIG')
         ? '{"method":"UNKNOWN"}'
         : raw.includes('SECRET_IMAGE_CONFIG')
