@@ -144,7 +144,7 @@ export function readImageDraft(
   const urlMode = t.refs?.mode === 'url' || t.refs?.mode === 'urlArray';
   if (typeof candidate.base === 'string' && candidate.base) {
     const prefix = candidate.base.replace(/\/$/, '');
-    // 模型有时把 /v1 放进 base。只在拼接后与文档完整地址一致时才拆分。
+    // 只拆分可由文档核实的完整地址或公共前缀，避免把生成路径加到查询路径上。
     if (example && prefix.startsWith(example.base + '/')) {
       const path = prefix.slice(example.base.length);
       const fullRoute = (route: unknown) =>
@@ -154,7 +154,10 @@ export function readImageDraft(
         !route.startsWith(path + '/')
           ? path + route
           : route;
-      if (fullRoute(t.route) === example.template.route && t.route !== path) {
+      if (path === example.template.route && (t.route === '' || t.route === path)) {
+        candidate.base = example.base;
+        t.route = path;
+      } else if (fullRoute(t.route) === example.template.route) {
         candidate.base = example.base;
         t.route = example.template.route;
         if (t.editRoute) t.editRoute = fullRoute(t.editRoute);

@@ -216,6 +216,21 @@ test('从站点拆出的前缀在生成、编辑和查询三个请求中都只�
   }
 });
 
+test('站点含完整提交地址时只拆分一次，保留独立的查询路径', () => {
+  const draft = exampleDraft();
+  const endpoint = base + draft.template.route;
+  draft.base = endpoint;
+  for (const route of ['', draft.template.route]) {
+    draft.template.route = route;
+    assert.deepEqual(
+      previewDraft(draft).map((r) => r.url),
+      [endpoint, base + '/v1/tasks/TASK_ID'],
+    );
+  }
+  draft.template.route = '/different';
+  assert.throws(() => previewDraft(draft), /站点/);
+});
+
 test('可选公网链接清除嵌套或平铺的示例图片，预览保留同级参数', () => {
   const draft = exampleDraft();
   const refs = { mode: 'urlArray', path: 'input.image_urls[]', required: false };
