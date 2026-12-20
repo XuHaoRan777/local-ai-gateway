@@ -62,11 +62,19 @@
 | 文档链接回修 | passed | `python scripts/gate.py qa`、`python scripts/gate.py --status`、`python scripts/validate_docs.py` | `8b3171300c589808` | 同一版本重跑隔离 QA 通过，覆盖编码参数、锚点、令牌和签名拒绝且无请求、空页面及来源限制。核对浏览器截图 `.local/reports/image-document.png` 和 12 个 HTTP 接口回归。隔离资源已清理，workflow 复用输入未变的记录。 |
 | 文档链接回修 | passed | `.\package.ps1 gateway`、`docker compose`、`curl.exe` | `127.0.0.1:8787` | 仅重建 gateway，镜像与隔离 QA 均为 `6edbf555de65`。健康检查正常，重启 0 次。旧镜像 `8b0357bba4e9` 已删除，仅保留 latest。 |
 | 文档链接回修 | passed | `4d66114`、`5323555` | AC-07 补审 | 独立 Subagent 复核选页、占位文本与凭据参数检查。已覆盖编码形式的凭据和签名，确认条目优先与普通静态页面处理，未发现新增问题。 |
+| 通用文档回修 | failed | `python scripts/gate.py types lint unit build qa` | `d443704fcd1d1fbc` | 动态文档连续读取通过，旧夹具用同一路径模拟脚本和重定向目标导致误报，已区分两者。 |
+| 通用文档回修 | failed | `459fad0` | AC-07 补审 | 独立 Subagent 指出选页查询在静态占位摘要中被忽略、锚点中的令牌参数可能交给页面。新增两类回归并修复。 |
+| 通用文档回修 | passed | `node --import tsx --experimental-test-module-mocks`、`docker run --rm --read-only` | 用户提供的公开文档链接 | Windows 测试使用空凭据库，临时浏览器渲染正文，处理 API Key 占位示例并展开 JSON 响应。另用最终 Linux QA 镜像一次性运行文档读取函数，取得 GPT Image 2.6、完整请求地址、prompt、response_format 和 b64_json。未调用模型或挂载个人数据。 |
+| 通用文档回修 | failed | `python scripts/gate.py types lint unit build qa` | `0d272388bcc4002a` | 类型、lint、54 项单测和构建通过，隔离 QA 通过动态渲染、来源拦截和空会话复测，后续用量测试期间发生连接重置（`ECONNRESET`）。已清理该轮资源。 |
+| 通用文档回修 | passed | `node --import tsx --experimental-test-module-mocks` | `1fbb40c` | 使用同一读取入口交叉验证用户先前提供的 API易公开图像编辑文档，识别到 `/v1/images/edits`、multipart 和模型名。凭据库为空，未调用模型。 |
+| 通用文档回修 | passed | `python scripts/gate.py qa`、`python scripts/gate.py --status`、`python scripts/validate_docs.py` | `0d272388bcc4002a` | 原版本重跑通过完整隔离 QA、浏览器和 12 个 HTTP 接口回归。核对 `.local/reports/image-document.png`。模拟页在两次独立会话中按查询和锚点选页，阻止跨站、重定向和 POST，未转发 Cookie 或认证头。隔离资源已清理，workflow 复用输入未变的通过记录。 |
+| 通用文档回修 | passed | `.\package.ps1 gateway`、`docker compose`、`curl.exe` | `127.0.0.1:8787` | 仅重建 gateway，运行镜像与隔离 QA 均为 `4b3800ea8e6e`。健康检查正常，重启 0 次。旧镜像 `6edbf555de65` 已清理，仅保留 latest。内置浏览器后镜像约 1.17 GB。 |
+| 通用文档回修 | passed | `459fad0`、`1fbb40c` | AC-07 补审 | 独立 Subagent 复核选页参数与哈希路由的凭据检查，确认两项修正和回归测试，未发现新增问题。 |
 
 ## 交接
 
 - 和讨论时不一样的：无
-- 需要你测的：直接读取带 leaf 的 Quanzil 链接，确认显示 GPT Image 2.6。检查粘贴文档生成的参考图提示、轮询和取图路径及两种默认模型。真实调用可能计费，Data URL 是否可用取决于厂商。
+- 需要你测的：用常用的静态和动态文档链接检查正文及模型选择。核对参考图提示、轮询和取图路径及两种默认模型。真实调用可能计费，Data URL 是否可用取决于厂商。
 
 ## 回修
 
@@ -79,6 +87,7 @@
 | 2026-12-20 | 我插一句，保持本地参考图上限8张就行 | 做了 | 本地参考图上限仍为 8，单独按厂商支持的张数取较低值。 | `b5d081e` |
 | 2026-12-20 | 我需要减少干预，但也不要出现旧项目的问题 | 做了 | 保留 AI 已给出的可执行映射，只按匹配示例补缺。可预览内联或文件上传，公网链接模式在草稿阶段提示或拒绝。恢复路径前缀，清除嵌套示例原图。 | `1d629e6`、`1ecb1a3`、`ddab886` |
 | 2026-12-20 | 网页地址又出问题了：“文档地址请勿附带查询参数、片段或空格”，这又是什么限制？我插一句，这是文档地址：[Quanzil 接口文档](https://docs.quanzil.com/en/reference/v1/images/generations?leaf=c%3A1793871933171)。把限制去掉，能访问文档就行 | 做了 | 保留查询参数，自动编码空格、忽略锚点。该站点按选中的 `leaf` 读取同站公开的请求和返回说明。 | `4d66114`、`5323555` |
+| 2026-12-20 | 你这是专门针对 Quanzil 做的适配？那以后每个生图平台都要单独适配一次么？我需要的是通用的方案，不行旧不校验，直接访问我放的链接。允许，通用读取静态和动态页面 | 做了 | 移除平台专用读取，按原链接获取文档并按需在本机临时渲染。 | `459fad0`、`1fbb40c` |
 
 ## 决策与偏差
 
@@ -88,4 +97,4 @@
 - 整页粘贴回修改为处理文本模型收到的正文副本，避免请求头、签名链接和图片示例阻断生成。网址读取、助手返回结果和配置保存沿用原校验。自动替换无法覆盖所有个人信息，发送前仍需检查正文。
 - 异步文档回修按 AC-06、AC-08 处理一次模型返回，不自动重试付费请求。示例中的 `n` 是出图数，和本地参考图数量分别受限。
 - AI 映射回修在 AC-06、AC-08 范围内收窄网关干预。保留可执行的模板，能核对同一接口的 cURL 和 Python 查询时补缺，缺少 JSON 时才使用完整示例。仅建议公网链接时允许生成待验证的 Data URL 草稿。网关不托管原图，明确只接受公网链接时不提供本地上传模式。草稿提示不写入配置。验收后同步到 `docs/specs/gateway.md`「生图配置与验证」。
-- 文档链接回修按 AC-07 保留选页参数。Quanzil 的同一个提交路径对应多份文档，先按目录核对路径与条目，再合并该条目的请求和对应的接口响应。只取同站公开数据，不执行页面脚本，不改变模型请求地址的规则。验收后同步到 `docs/specs/gateway.md`「生图配置与验证」。
+- 文档链接回修按 AC-07 保留选页参数。最初的单站读取已由通用方案取代。静态内容直接读取，动态页面由单服务内临时 Chromium 渲染。仅网关代取同站公开 GET 资源，不复用登录状态，结束关闭。无需用户安装浏览器，镜像体积相应增加。验收后同步到 `docs/specs/gateway.md`「生图配置与验证」。
