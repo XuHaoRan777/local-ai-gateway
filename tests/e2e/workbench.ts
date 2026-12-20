@@ -243,7 +243,9 @@ try {
   await click('新增图像模型');
   await label('模型快照').fill('old-image');
   await click('AI 配置');
-  await label('文档网址').fill('http://mock:9090/docs/image');
+  await label('文档网址').fill(
+    'http://mock:9090/docs/image?leaf=c%3A1793871933171&title=Image API#response',
+  );
   await click('读取文档');
   await page.getByText(/已读取，请检查/).waitFor();
   assert.match(await label('接口文档').inputValue(), /DOCS_IMAGE_EXAMPLE/);

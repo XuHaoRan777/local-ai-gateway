@@ -54,15 +54,16 @@ const server = http
         return res.end();
       }
       if (url === '/docs/json') return json({ method: 'POST' });
-      if (url === '/docs/image' || url === '/docs/empty') {
+      const imageDoc =
+        url === '/docs/image' || url === '/docs/image?leaf=c%3A1793871933171&title=Image%20API';
+      if (imageDoc || url === '/docs/empty') {
         res.setHeader('content-type', 'text/html; charset=UTF-8');
-        const example =
-          url === '/docs/image'
-            ? '<h2>DOCS_IMAGE_EXAMPLE</h2><p>POST http://mock:9090/v1/images/generations</p>' +
-              '<pre>{&quot;prompt&quot;:&#34;清晨&#x22;}</pre><p>images: data[].b64_json</p>' +
-              '<pre>Authorization: Bearer &lt;token&gt;\nAPI_KEY = "sk-your-api-key"\n' +
-              'Bearer sk-xxx）\n{"b64_json":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."}</pre>'
-            : '';
+        const example = imageDoc
+          ? '<h2>DOCS_IMAGE_EXAMPLE</h2><p>POST http://mock:9090/v1/images/generations</p>' +
+            '<pre>{&quot;prompt&quot;:&#34;清晨&#x22;}</pre><p>images: data[].b64_json</p>' +
+            '<pre>Authorization: Bearer &lt;token&gt;\nAPI_KEY = "sk-your-api-key"\n' +
+            'Bearer sk-xxx）\n{"b64_json":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."}</pre>'
+          : '';
         return res.end(
           '<head><title>hidden</title></head><body><style>hidden</style>' +
             '<script src="/docs/followed">hidden</script><!-- hidden -->' +

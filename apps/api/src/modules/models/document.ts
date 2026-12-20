@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { Fault, requireThat } from '@gateway/ai-core';
-import { downloadDocument } from '@api/common/http.ts';
+import { downloadDocument, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { decrypt, q } from '@api/database/db.ts';
+import { quanzilReference } from './quanzil-reference.ts';
 
 const input = z.strictObject({ url: z.string().trim().min(1).max(2048) });
 const entities: Record<string, string> = {
@@ -108,8 +109,17 @@ export async function prepareDraftDocument(text: string) {
 }
 
 export async function readDocument(raw: unknown) {
-  const { url } = input.parse(raw);
-  requireThat(!/[?#\\\s]/.test(url), '文档地址请勿附带查询参数、片段或空格');
+  // 由 URL 编码空格，保留站点选页所需的查询串。页内锚点不属于 HTTP 请求。
+  const page = target(input.parse(raw).url.split('#', 1)[0]);
+  const url = page.href;
+  for (const name of page.searchParams.keys()) {
+    requireThat(
+      !/^(?:api[_-]?key|key|(?:access[_-]?)?token|authorization|secret|password|sig|signature|x-amz-signature)$/i.test(
+        name,
+      ),
+      '文档链接中含有密钥、令牌或签名参数，请使用公开链接或粘贴正文',
+    );
+  }
   let decoded: string;
   try {
     decoded = decodeURIComponent(url);
@@ -125,7 +135,11 @@ export async function readDocument(raw: unknown) {
   } catch {
     throw new Fault('请提供 UTF-8 文档，或直接粘贴正文');
   }
-  const text = normalizeDocumentExamples((type === 'text/html' ? htmlText(source) : source).trim());
+  if (type === 'text/html') {
+    source = htmlText(source).trim();
+    if (!source) source = await quanzilReference(page);
+  }
+  const text = normalizeDocumentExamples(source.trim());
   requireThat(text && !text.includes('\0'), '没有可用的静态正文，请粘贴文档内容');
   await safe(text);
   return { text };

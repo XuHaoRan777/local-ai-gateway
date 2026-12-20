@@ -621,7 +621,10 @@ async function checkDocumentImport() {
     'file:///docs/image',
     'http://user@mock:9090/docs/image',
     url + '?token=test',
-    url + '#fragment',
+    url + '?leaf=example&t%6Fken=test#section',
+    url + '?api_key=abc',
+    url + '?Signature=example',
+    url + '?leaf=' + key.replaceAll('-', '%2D'),
     url + '/' + key.replaceAll('-', '%2D'),
   ]) {
     const error = await read(link, 400);
@@ -630,6 +633,12 @@ async function checkDocumentImport() {
   await call(path, { url, headers: {} }, 'studio', undefined, 400);
   assert.deepEqual(await stats(), before);
   const content = await read(url);
+  const query = '?leaf=c%3A1793871933171&title=Image API';
+  assert.deepEqual(await read('  ' + url + query + '#response  '), content);
+  assert.deepEqual(await read(url + '#fragment'), content);
+  const requests = await stats();
+  assert.equal(requests['/docs/image?leaf=c%3A1793871933171&title=Image%20API'], 1);
+  assert.equal(requests['/docs/image'], (before['/docs/image'] ?? 0) + 2);
   assert.deepEqual(content, {
     text:
       'DOCS_IMAGE_EXAMPLE\nPOST http://mock:9090/v1/images/generations\n{"prompt":"清晨"}\nimages: data[].b64_json\n' +
