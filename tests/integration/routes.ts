@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { get } from 'node:http';
+import { get, request } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { api, checkResponse } from '../unit/public-contract.ts';
 
@@ -32,7 +32,10 @@ async function check(
 }
 
 const extended = '/v1/models?view=capabilities';
-for (const path of ['/v1/models', extended]) {
+const view = '/v1/models?view=verification';
+const mark = { 'X-Verify-Capability': '1' };
+const posts = Object.keys(api.paths).filter((p) => api.paths[p].post && p !== '/v1/assets');
+for (const path of ['/v1/models', extended, view]) {
   const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
     get(base + path, { headers: { Host: 'example.invalid' } }, resolve).on('error', reject);
   });
@@ -41,6 +44,30 @@ for (const path of ['/v1/models', extended]) {
   assert.equal(res.statusCode, 403);
   assert.equal(JSON.parse(raw).code, 'FORBIDDEN');
   checkResponse(api.paths['/v1/models'].get, 403, 'application/json', JSON.parse(raw));
+}
+for (const path of posts) {
+  for (const invalid of [
+    { Host: 'example.invalid' },
+    { 'X-Verify-Capability': ['1', '1'] },
+    { 'X-Verify-Capability': '0' },
+  ]) {
+    const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+      request(
+        base + path,
+        { method: 'POST', headers: { ...mark, ...invalid, 'Content-Type': 'application/json' } },
+        resolve,
+      )
+        .on('error', reject)
+        .end('{}');
+    });
+    let raw = '';
+    for await (const part of res) raw += part;
+    assert.equal(res.statusCode, invalid.Host ? 403 : 400);
+    const error = JSON.parse(raw);
+    assert.equal(error.code, invalid.Host ? 'FORBIDDEN' : 'INVALID');
+    checkResponse(api.paths[path].post, res.statusCode!, 'application/json', error);
+    if (!invalid.Host) assert.match(error.message, /X-Verify-Capability/);
+  }
 }
 const health = await check('/health', 200);
 assert.deepEqual(health, { ok: true });
@@ -53,6 +80,9 @@ for (const headers of [
   { Authorization: 'Bearer obsolete' },
 ] as Record<string, string>[]) {
   await check(extended, 403, 'FORBIDDEN', headers);
+  await check(view, 403, 'FORBIDDEN', headers);
+  for (const path of posts)
+    await check(path, 403, 'FORBIDDEN', { ...headers, ...mark }, 'POST', {});
   for (const path of Object.keys(api.paths).filter((p) => p.startsWith('/v1/'))) {
     const route = path.replace(/\{[^}]+\}/, randomUUID());
     const method = api.paths[path].get ? 'GET' : 'POST';
@@ -107,8 +137,10 @@ assert.deepEqual([empty.models, empty.catalog], [[], []]);
 assert.equal(empty.operations.length, 8);
 for (const op of empty.operations) {
   assert.deepEqual(op, {
-    operation: op.operation, adapted: op.operation !== 'vision',
-    providerSupport: null, status: 'unconfigured',
+    operation: op.operation,
+    adapted: op.operation !== 'vision',
+    providerSupport: null,
+    status: 'unconfigured',
   });
 }
 await check('/v1/models', 200, undefined, {
@@ -117,7 +149,10 @@ await check('/v1/models', 200, undefined, {
 });
 await check('/v1/usage', 200);
 await check('/v1/assets', 400, 'INVALID', {}, 'POST', {});
-await check('/v1/images/edits', 422, 'UNAVAILABLE', {}, 'POST', {prompt:'edit',referenceAssetIds:[randomUUID()]});
+await check('/v1/images/edits', 422, 'UNAVAILABLE', {}, 'POST', {
+  prompt: 'edit',
+  referenceAssetIds: [randomUUID()],
+});
 for (const [path, body] of [
   ['images/generations', { prompt: 'test' }],
   ['chat/completions', { messages: [{ role: 'user', content: 'test' }] }],
@@ -130,6 +165,7 @@ for (const [path, body] of [
   await check('/studio/' + path, 400, 'INVALID', studio, 'POST', body);
   await check('/studio/' + path, 422, 'UNAVAILABLE', studio, 'POST', { ...body, model: 'missing' });
 }
+assert.deepEqual(await check(view, 200), { ...empty, verification: [] });
 assert.equal((await check('/v1/usage', 200)).calls, 0);
 for (const path of ['settings', 'billing', 'tokens', 'jobs', 'no-such-route'])
   await check('/v1/' + path, 404, 'NOT_FOUND');

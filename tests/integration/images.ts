@@ -25,6 +25,7 @@ async function call(
   idem?: string,
   status?: number,
   method = body ? 'POST' : 'GET',
+  verify = false,
 ) {
   const multi = body instanceof FormData;
   const response = await fetch(base + space + '/' + path, {
@@ -32,6 +33,7 @@ async function call(
     headers: {
       ...(space === 'studio' ? { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' } : {}),
       ...(body && !multi ? { 'Content-Type': 'application/json' } : {}),
+      ...(verify ? { 'X-Verify-Capability': '1' } : {}),
       ...(idem ? { 'Idempotency-Key': idem } : {}),
     },
     body: multi ? body : JSON.stringify(body),
@@ -404,7 +406,10 @@ assert.equal(j.results.length, 2);
 assert.equal(j.usage.input, 0);
 await call('jobs/' + j.jobId, undefined, 'v1', undefined, 404);
 await call('assets/' + j.results[0] + '/content', undefined, 'v1', undefined, 404);
-await call('images/edits', { ...request, referenceAssetIds: [j.results[0]] }, 'v1', undefined, 404);
+const samples = async () => (await call('models?view=verification', undefined, 'v1')).verification;
+const beforeForeign = [await samples(), await stats(), await call('usage', undefined, 'v1')];
+await call('images/edits', { ...request, referenceAssetIds: [j.results[0]] }, 'v1', undefined, 404, 'POST', true);
+assert.deepEqual([await samples(), await stats(), await call('usage', undefined, 'v1')], beforeForeign);
 const ref = await gen('reuse', { referenceAssetIds: [j.results[0]] });
 assert.equal(
   (await call('assets/' + j.results[0], undefined, undefined, undefined, 200, 'DELETE')).retained,
@@ -569,6 +574,11 @@ console.log('PASS multi, partial, reuse, failure, disconnect, Gemini, text, visi
 await update(def.alias, { timeout: 1 });
 await poll((await gen('slow')).jobId, undefined, 'needs_review');
 await update(def.alias, { timeout: cfg.timeout });
+const marked = (prompt: string) => call('images/generations', {prompt}, 'v1', prompt, 202, 'POST', true);
+const generation = async () => (await samples()).find((s: any) => s.operation === 'image_generate');
+await poll((await marked('before-restart')).jobId, 'v1');
+const verified = await generation();
+assert.equal(verified.status, 'verified');
 const num = (await stats())['/async'] || 0;
 const asyncJob = await gen('async', { model: asyncModel.alias });
 await poll(asyncJob.jobId, undefined, 'running');
@@ -576,7 +586,9 @@ const slow = await gen('slow');
 await poll(slow.jobId, undefined, 'submitting');
 await update(def.alias, { timeout: 23 }, 409);
 await call('models/' + def.alias, undefined, undefined, undefined, 409, 'DELETE');
-const queued = await gen('after');
+const queued = await marked('after');
+assert.deepEqual(await generation(), verified);
+assert.equal((await call('jobs/'+queued.jobId,undefined,'v1')).status,'queued');
 execFileSync('docker', [
   'compose',
   '-p',
@@ -595,7 +607,9 @@ for (let i = 0; i < 40; i++) {
   await wait(500);
 }
 await poll(slow.jobId, undefined, 'needs_review');
-await poll(queued.jobId);
+await poll(queued.jobId,'v1');
+assert.equal((await marked('after')).jobId, queued.jobId);
+assert.deepEqual(await generation(),{operation:'image_generate',status:'unverified',conditions:{}});
 await poll(asyncJob.jobId);
 assert.equal((await stats())['/async'], num + 1);
 for (const [job, status] of [

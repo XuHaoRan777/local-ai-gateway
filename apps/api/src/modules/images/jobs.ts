@@ -10,6 +10,10 @@ import { hash, q, one, decrypt, transaction } from '@api/database/db.ts';
 import { send, download } from '@api/common/http.ts';
 import { save, photo } from './storage.ts';
 import { readModel } from '../models/models.service.ts';
+import { capture, withConfiguration } from '../models/verification.ts';
+
+// 只关联本进程首次受理、尚未结束的验证任务。任务号不进入样本。
+const pending = new Map<string, (code?: string) => void>();
 const projection =
   'id as "jobId",params,model->>\'name\' as name,status,results,error,usage,created,round(extract(epoch from (coalesce(ended,now())-created)))::int as elapsed';
 export async function getJob(id: string, owner: string) {
@@ -42,6 +46,7 @@ export async function create(
   request: string,
   idem?: string,
   operation: 'generate' | 'edit' = 'generate',
+  verify = false,
 ) {
   const schema = operation === 'edit' ? apiInputs.edit : apiInputs.image;
   const v = owner === 'studio' ? input.parse(raw) : { ...schema.parse(raw), model: undefined };
@@ -55,34 +60,52 @@ export async function create(
   };
   const prev = idem && (await existing());
   if (prev) return { jobId: prev };
-  const jobId = await transaction(async (db) => {
-    const { m, c } = await readModel(v.model, 'image', db, operation);
-    const params = normalize(m, { ...v, model: m.alias });
-    // PostgreSQL returns lower-case UUIDs. Keep the original spelling in the digest and job params.
-    const refs = v.referenceAssetIds.map((id) => id.toLowerCase());
-    const assets = (
-      await db.query('select id,bytes from assets where id=any($1) and owner=$2 for share', [
-        refs,
-        owner,
-      ])
-    ).rows;
-    requireThat(assets.length === new Set(refs).size, '找不到参考图', 404, 'NOT_FOUND');
-    requireThat(
-      refs.reduce((n, id) => n + assets.find((a) => a.id === id).bytes, 0) <= editLimits.maxTotalBytes,
-      '参考图合计超过 24 MB',
+  const enqueue = () =>
+    transaction(async (db) => {
+      const { m, c } = await readModel(v.model, 'image', db, operation);
+      const params = normalize(m, { ...v, model: m.alias });
+      // PostgreSQL returns lower-case UUIDs. Keep the original spelling in the digest and job params.
+      const refs = v.referenceAssetIds.map((id) => id.toLowerCase());
+      const assets = (
+        await db.query('select id,bytes from assets where id=any($1) and owner=$2 for share', [
+          refs,
+          owner,
+        ])
+      ).rows;
+      requireThat(assets.length === new Set(refs).size, '找不到参考图', 404, 'NOT_FOUND');
+      requireThat(
+        refs.reduce((n, id) => n + assets.find((a) => a.id === id).bytes, 0) <=
+          editLimits.maxTotalBytes,
+        '参考图合计超过 24 MB',
+      );
+      const job = (
+        await db.query(
+          'insert into jobs(owner,idem,hash,params,model,conn,refs) values($1,$2,$3,$4,$5,$6,$7) on conflict(owner,idem) do nothing returning id',
+          [owner, idem, digest, params, m, c, refs],
+        )
+      ).rows[0]?.id;
+      if (job) {
+        await recordCall(db, { owner, request, job, c, m, source: 'image' });
+      }
+      return { job, alias: m.alias, count: params.count, referenceCount: refs.length };
+    });
+  if (!verify) return { jobId: (await enqueue()).job ?? (await existing()) };
+  return withConfiguration(async () => {
+    const { job, alias, count, referenceCount } = await enqueue();
+    if (!job) return { jobId: await existing() };
+    const edit = operation === 'edit';
+    pending.set(
+      job,
+      capture(
+        alias,
+        edit,
+      )({
+        operation: edit ? 'image_edit' : 'image_generate',
+        conditions: { count, referenceCount },
+      }),
     );
-    const job = (
-      await db.query(
-        'insert into jobs(owner,idem,hash,params,model,conn,refs) values($1,$2,$3,$4,$5,$6,$7) on conflict(owner,idem) do nothing returning id',
-        [owner, idem, digest, params, m, c, refs],
-      )
-    ).rows[0]?.id;
-    if (job) {
-      await recordCall(db, { owner, request, job, c, m, source: 'image' });
-    }
-    return job;
+    return { jobId: job };
   });
-  return { jobId: jobId ?? (await existing()) };
 }
 const busy = new Set<string>();
 function finish(id: string) {
@@ -98,8 +121,8 @@ async function execute(j: any) {
     saved = j.results.length,
     issue = '';
   const units: Units = {};
-  const done = (status: string, msg: string | null, code?: string) =>
-    transaction(async (db) => {
+  const done = async (status: string, msg: string | null, code?: string) => {
+    await transaction(async (db) => {
       await db.query('update jobs set ended=now(),status=$2,error=$3 where id=$1', [
         j.id,
         status,
@@ -115,6 +138,14 @@ async function execute(j: any) {
         },
       );
     });
+    if (j.owner === 'local')
+      await withConfiguration(() => {
+        const finish = pending.get(j.id);
+        pending.delete(j.id);
+        if (status === 'failed') finish?.(code ?? 'RESULT');
+        if (status === 'succeeded') finish?.(msg ? 'INCOMPLETE' : undefined);
+      });
+  };
   try {
     const row = await one('select secret from connections where id=$1', [c.id]);
     const key = c.auth === 'none' ? '' : decrypt(row.secret, c.id!);

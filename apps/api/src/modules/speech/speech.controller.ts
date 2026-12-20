@@ -3,10 +3,11 @@ import { once } from 'node:events';
 import { alias } from '@gateway/contracts';
 import { requireThat } from '@gateway/ai-core';
 import type { FastifyReply } from 'fastify';
-import type { GatewayRequest } from '@api/common/access.guard.ts';
+import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { speech, transcribe } from './speech.service.ts';
 
 async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: boolean) {
+  const verify = wantsVerification(req);
   const out = reply.raw;
   const aborter = new AbortController();
   const cancel = () => aborter.abort();
@@ -23,6 +24,7 @@ async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: bool
   };
   try {
     const result = await speech(req.owner, req.id, req.body, {
+      verify,
       signal: aborter.signal,
       write: stream ? write : undefined,
     });
@@ -54,6 +56,7 @@ export class SpeechController {
   @Post('audio/transcriptions')
   @HttpCode(200)
   async recognize(@Req() req: GatewayRequest) {
+    const verify = wantsVerification(req);
     requireThat(req.isMultipart(), '请使用 multipart 上传录音');
     let bytes: Buffer | undefined, model: string | undefined;
     for await (const part of req.parts()) {
@@ -70,6 +73,6 @@ export class SpeechController {
       }
     }
     requireThat(bytes && (req.owner !== 'studio' || model), '请提供录音并选择模型');
-    return transcribe(req.owner, req.id, model, bytes);
+    return transcribe(req.owner, req.id, model, bytes, verify ? () => req.raw.socket.destroyed : undefined);
   }
 }

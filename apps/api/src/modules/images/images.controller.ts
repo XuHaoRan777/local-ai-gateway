@@ -14,7 +14,7 @@ import { createReadStream } from 'node:fs';
 import { z } from 'zod';
 import type { FastifyReply } from 'fastify';
 import { requireThat } from '@gateway/ai-core';
-import type { GatewayRequest } from '@api/common/access.guard.ts';
+import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { create, getJob, studioJobs } from './jobs.ts';
 import { findFile, removeResult, save } from './storage.ts';
 
@@ -33,13 +33,13 @@ export class ImagesController {
   @Post(['studio/images/generations', 'v1/images/generations'])
   @HttpCode(202)
   generate(@Req() req: GatewayRequest, @Headers('idempotency-key') idem?: string) {
-    return create(req.owner, req.body, req.id, idem);
+    return create(req.owner, req.body, req.id, idem, 'generate', wantsVerification(req));
   }
 
   @Post('v1/images/edits')
   @HttpCode(202)
   edit(@Req() req: GatewayRequest, @Headers('idempotency-key') idem?: string) {
-    return create(req.owner, req.body, req.id, idem, 'edit');
+    return create(req.owner, req.body, req.id, idem, 'edit', wantsVerification(req));
   }
 
   @Get(['studio/jobs/:id', 'v1/jobs/:id'])

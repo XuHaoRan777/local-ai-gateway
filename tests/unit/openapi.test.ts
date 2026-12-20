@@ -34,6 +34,8 @@ test('without local deployment both the API and workspace fail closed', () => {
     for (const url of [
       '/v1/models',
       '/v1/models?view=capabilities',
+      '/v1/models?view=verification',
+      ...Object.keys(api.paths).filter((p) => api.paths[p].post),
       '/v1/usage',
       '/studio/settings',
     ]) {
@@ -41,8 +43,8 @@ test('without local deployment both the API and workspace fail closed', () => {
         url,
         query: Object.fromEntries(new URL(url, 'http://localhost').searchParams),
         routeOptions: { url: url.split('?')[0] },
-        method: 'GET',
-        headers: { 'x-studio': '1', 'sec-fetch-site': 'same-origin' },
+        method: api.paths[url]?.post ? 'POST' : 'GET',
+        headers: { 'x-verify-capability': '1', 'x-studio': '1', 'sec-fetch-site': 'same-origin' },
       };
       const context = { switchToHttp: () => ({ getRequest: () => req }) } as ExecutionContext;
       assert.throws(() => guard.canActivate(context), { status: 403, code: 'FORBIDDEN' });
@@ -291,4 +293,48 @@ test('both catalog examples select a closed schema, including hidden and unavail
     Object.assign(data.operations[0], change);
     assert(!matches(media.schema, data));
   }
+});
+
+test('only public model calls accept the opt-in header, verification has a separate closed schema', () => {
+  const header = api.components.parameters.VerifyCapability;
+  assert.equal(header.name, 'X-Verify-Capability');
+  assert.equal(header.in, 'header');
+  assert(!header.required && matches(header.schema, '1'));
+  for (const value of ['0', '', '1, 1', 1]) assert(!matches(header.schema, value));
+  const paths = Object.keys(api.paths).filter((path) =>
+    api.paths[path].post?.parameters?.some(
+      (p: any) => p.$ref === '#/components/parameters/VerifyCapability',
+    ),
+  );
+  assert.deepEqual(paths.sort(), [
+    '/v1/audio/speech',
+    '/v1/audio/speech/stream',
+    '/v1/audio/transcriptions',
+    '/v1/chat/completions',
+    '/v1/images/edits',
+    '/v1/images/generations',
+    '/v1/realtime/sessions',
+  ]);
+  const media = api.paths['/v1/models'].get.responses[200].content[json];
+  const { response, section } = guideExample('get', '/v1/models?view=verification');
+  assert.deepEqual(response, media.examples.verification.value);
+  assert(section.includes(header.name + ': 1'));
+  assert(!matchesLegacyModels(response));
+  assert(!matches(api.components.schemas.CapabilityCatalog, response));
+  assert(matches(api.components.schemas.VerificationCatalog, response));
+  const [good, bad] = response.verification;
+  for (const entry of [
+    { ...good, checkedAt: undefined },
+    { ...bad, code: undefined },
+    { ...good, code: 'FORMAT' },
+    { ...good, source: 'client' },
+    { ...good, operation: 'vision' },
+    { ...good, status: 'stale' },
+    { ...good, conditions: { ...good.conditions, prompt: 'x' } },
+    { ...bad, jobId: 'x' },
+    { operation: 'speech', status: 'unverified', conditions: {} },
+    { operation: 'speech_stream', status: 'stale', conditions: { format: 'wav' } },
+    { operation: 'realtime', status: 'unverified', conditions: { voice: 'x' } },
+  ])
+    assert(!matches(media.schema, { ...response, verification: [entry] }));
 });

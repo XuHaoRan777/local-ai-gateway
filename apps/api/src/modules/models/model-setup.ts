@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { connection, isImage, model } from '@gateway/contracts';
@@ -5,6 +6,7 @@ import { modelAuth } from '@gateway/contracts/presets.ts';
 import { requireThat } from '@gateway/ai-core';
 import { transaction } from '@api/database/db.ts';
 import { parseConnection, writeConnection } from '../providers/providers.service.ts';
+import { invalidate, withConfiguration } from './verification.ts';
 import { preview, writeModel } from './models.service.ts';
 
 const setup = z.strictObject({
@@ -14,7 +16,11 @@ const setup = z.strictObject({
 });
 
 // Model, endpoint and encrypted credential are saved as a single user action.
-export async function modelSetup(raw: unknown, mode: 'preview' | 'create' | 'edit', imagesOnly = false) {
+export async function modelSetup(
+  raw: unknown,
+  mode: 'preview' | 'create' | 'edit',
+  imagesOnly = false,
+) {
   const input = setup.parse(raw);
   const parsed = await parseConnection(input.connection);
   const c = connection.strip().parse(parsed);
@@ -28,30 +34,50 @@ export async function modelSetup(raw: unknown, mode: 'preview' | 'create' | 'edi
   if (mode === 'preview') return plans;
   const edit = mode === 'edit';
   requireThat(edit === !!c.id && (edit || !input.previous), '模型标识与操作不匹配');
-  return transaction(async (db) => {
-    await db.query('lock table connections, models in share row exclusive mode');
-    if (edit) {
-      const before = input.previous;
-      requireThat(before, '请刷新后重新编辑模型', 409, 'CONFLICT');
-      const saved = await db.query(
-        `select 1 from models m join connections c on c.id=m.cid
+  return withConfiguration(async () => {
+    const { id, credentialChanged, displaced } = await transaction(async (db) => {
+      await db.query('lock table connections, models in share row exclusive mode');
+      if (edit) {
+        const before = input.previous;
+        requireThat(before, '请刷新后重新编辑模型', 409, 'CONFLICT');
+        const saved = await db.query(
+          `select 1 from models m join connections c on c.id=m.cid
          where m.alias=$1 and m.cid=$2 and m.cfg=$3::jsonb and c.cfg=$4::jsonb for update`,
-        [m.alias, c.id, before.model, before.connection],
-      );
-      requireThat(saved.rowCount, '模型已变更，请刷新后重新编辑', 409, 'CONFLICT');
-      requireThat(
-        !(
-          await db.query("select 1 from jobs where model->>'alias'=$1 and ended is null limit 1", [
-            m.alias,
-          ])
-        ).rowCount,
-        '此模型仍有未完成任务，请稍后编辑',
-        409,
-        'CONFLICT',
-      );
+          [m.alias, c.id, before.model, before.connection],
+        );
+        requireThat(saved.rowCount, '模型已变更，请刷新后重新编辑', 409, 'CONFLICT');
+        requireThat(
+          !(
+            await db.query(
+              "select 1 from jobs where model->>'alias'=$1 and ended is null limit 1",
+              [m.alias],
+            )
+          ).rowCount,
+          '此模型仍有未完成任务，请稍后编辑',
+          409,
+          'CONFLICT',
+        );
+      }
+      const saved = await writeConnection(db, { ...parsed, auth: c.auth });
+      const displaced = await writeModel(db, { ...m, connection: saved.id }, edit);
+      return { ...saved, displaced };
+    });
+    // 锁内已核对 previous 与数据库一致。只在 COMMIT 后淘汰结果，包括被挤掉的默认项。
+    for (const item of displaced) invalidate(item.alias, item.role);
+    const before = input.previous;
+    if (before) {
+      const withoutRoles = (value: typeof m) => ({ ...value, primary: false, editPrimary: false });
+      if (
+        credentialChanged ||
+        !isDeepStrictEqual(before.connection, { ...c, id, primary: false }) ||
+        !isDeepStrictEqual(withoutRoles(before.model), withoutRoles(m))
+      ) {
+        invalidate(m.alias);
+      } else {
+        if (m.primary !== before.model.primary) invalidate(m.alias, 'primary');
+        if (!!m.editPrimary !== !!before.model.editPrimary) invalidate(m.alias, 'editPrimary');
+      }
     }
-    const { id } = await writeConnection(db, { ...parsed, auth: c.auth });
-    await writeModel(db, { ...m, connection: id }, edit);
     return { id, alias: m.alias };
   });
 }

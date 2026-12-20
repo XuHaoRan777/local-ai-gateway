@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.1.0",
+    "version": "4.2.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -64,6 +64,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/CapabilityCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VerificationCatalog"
                     }
                   ]
                 },
@@ -203,6 +206,128 @@
                         }
                       ]
                     }
+                  },
+                  "verification": {
+                    "summary": "view=verification，模拟文生图通过，图生图缺图",
+                    "value": {
+                      "catalog": [
+                        {
+                          "name": "插画",
+                          "alias": "illustrator",
+                          "kind": "image",
+                          "primary": true,
+                          "voices": [],
+                          "speed": false,
+                          "vision": false,
+                          "editPrimary": true
+                        }
+                      ],
+                      "models": [
+                        {
+                          "name": "插画",
+                          "alias": "illustrator",
+                          "primary": true,
+                          "aspectRatio": [
+                            "1:1"
+                          ],
+                          "resolution": [],
+                          "defaultCount": 1,
+                          "min": 1,
+                          "max": 4,
+                          "maxReferences": 4,
+                          "defaults": {
+                            "count": 1,
+                            "aspectRatio": "1:1"
+                          },
+                          "editPrimary": true
+                        }
+                      ],
+                      "operations": [
+                        {
+                          "operation": "chat",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "disabled"
+                        },
+                        {
+                          "operation": "vision",
+                          "providerSupport": null,
+                          "adapted": false,
+                          "status": "disabled"
+                        },
+                        {
+                          "operation": "image_generate",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "callable",
+                          "alias": "illustrator"
+                        },
+                        {
+                          "operation": "image_edit",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "callable",
+                          "alias": "illustrator",
+                          "limits": {
+                            "formats": [
+                              "png",
+                              "jpeg",
+                              "webp"
+                            ],
+                            "maxBytes": 12582912,
+                            "maxPixels": 32000000,
+                            "maxTotalBytes": 25165824
+                          }
+                        },
+                        {
+                          "operation": "speech",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        },
+                        {
+                          "operation": "speech_stream",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        },
+                        {
+                          "operation": "transcription",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        },
+                        {
+                          "operation": "realtime",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        }
+                      ],
+                      "verification": [
+                        {
+                          "operation": "image_generate",
+                          "status": "verified",
+                          "conditions": {
+                            "count": 1,
+                            "referenceCount": 0
+                          },
+                          "checkedAt": "2026-12-21T01:02:03.000Z",
+                          "source": "mock"
+                        },
+                        {
+                          "operation": "image_edit",
+                          "status": "failed",
+                          "conditions": {
+                            "count": 2,
+                            "referenceCount": 1
+                          },
+                          "checkedAt": "2026-12-21T01:03:04.000Z",
+                          "source": "mock",
+                          "code": "INCOMPLETE"
+                        }
+                      ]
+                    }
                   }
                 }
               }
@@ -223,14 +348,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "仅唯一且精确的 capabilities 返回扩展视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。只描述查询时的本机预检，未提供厂商或账号验证结果。新请求复核默认项，不接受选模。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。"
       }
     },
     "/v1/assets": {
@@ -329,6 +454,9 @@
               "minLength": 1,
               "pattern": "^[!-~]{1,128}$"
             }
+          },
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
           }
         ],
         "requestBody": {
@@ -407,6 +535,9 @@
               "minLength": 1,
               "pattern": "^[!-~]{1,128}$"
             }
+          },
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
           }
         ],
         "requestBody": {
@@ -697,7 +828,12 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
+          }
+        ]
       }
     },
     "/v1/audio/speech": {
@@ -762,7 +898,12 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
+          }
+        ]
       }
     },
     "/v1/realtime/sessions": {
@@ -821,7 +962,12 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。"
+        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
+          }
+        ]
       }
     },
     "/v1/usage": {
@@ -1061,7 +1207,12 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "仅限 streaming 为 true 的型号。首帧前错误返回 JSON，开始后出错中断传输，须丢弃未完成音频。"
+        "description": "仅限 streaming 为 true 的型号。首帧前错误返回 JSON，开始后出错中断传输，须丢弃未完成音频。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
+          }
+        ]
       }
     },
     "/v1/audio/transcriptions": {
@@ -1138,7 +1289,12 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
+          }
+        ]
       }
     }
   },
@@ -2095,7 +2251,9 @@
           {
             "if": {
               "not": {
-                "required": ["alias"]
+                "required": [
+                  "alias"
+                ]
               }
             },
             "then": {
@@ -2476,6 +2634,423 @@
           "formats"
         ],
         "additionalProperties": false
+      },
+      "VerificationCatalog": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/models"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/catalog"
+          },
+          "operations": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/operations"
+          },
+          "verification": {
+            "type": "array",
+            "maxItems": 11,
+            "items": {
+              "$ref": "#/components/schemas/VerificationEntry"
+            },
+            "description": "只列 callable，按 operation 和 conditions.format 分组，按受理先后保留各组最近有结论的样本。省略合成格式用 null，采样率和音色仅描述样本。只在本进程保留。"
+          }
+        },
+        "required": [
+          "models",
+          "catalog",
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "VerificationEntry": {
+        "type": "object",
+        "description": "unverified 未测，stale 旧配置已失效。verified 协议通过，failed 按 code 定位网关分类。checkedAt 是 UTC 完成时间。mock 仅代表隔离模拟，upstream 表示走配置的上游。无自动重试。",
+        "required": [
+          "operation",
+          "conditions",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "conditions": {
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "unverified",
+              "stale",
+              "verified",
+              "failed"
+            ]
+          },
+          "source": {
+            "enum": [
+              "mock",
+              "upstream"
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "status": {
+              "enum": [
+                "unverified",
+                "stale"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": false,
+            "checkedAt": false,
+            "code": false
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "chat",
+                    "image_generate",
+                    "image_edit",
+                    "realtime"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {},
+                  "required": [],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "speech"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "enum": [
+                        null,
+                        "mp3",
+                        "wav"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "speech_stream"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "enum": [
+                        null,
+                        "mp3"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "transcription"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "enum": [
+                        "mp3",
+                        "wav"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ]
+        },
+        "else": {
+          "required": [
+            "source",
+            "checkedAt"
+          ],
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          },
+          "else": {
+            "properties": {
+              "code": false
+            }
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "chat"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {},
+                  "required": [],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "image_generate"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    },
+                    "referenceCount": {
+                      "const": 0
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "referenceCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "image_edit"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    },
+                    "referenceCount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "referenceCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "realtime"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "manual",
+                        "auto"
+                      ]
+                    },
+                    "voice": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "voice"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "speech"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "enum": [
+                        null,
+                        "mp3",
+                        "wav"
+                      ]
+                    },
+                    "voice": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "sampleRate": {
+                      "enum": [
+                        null,
+                        8000,
+                        12000,
+                        16000,
+                        22050,
+                        24000,
+                        44100,
+                        48000
+                      ]
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "voice",
+                    "sampleRate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "speech_stream"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "enum": [
+                        null,
+                        "mp3"
+                      ]
+                    },
+                    "voice": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "sampleRate": {
+                      "enum": [
+                        null,
+                        8000,
+                        12000,
+                        16000,
+                        22050,
+                        24000,
+                        44100,
+                        48000
+                      ]
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "voice",
+                    "sampleRate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "transcription"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "enum": [
+                        "mp3",
+                        "wav"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ]
+        }
       }
     },
     "responses": {
@@ -2712,6 +3287,18 @@
             }
           }
         }
+      }
+    },
+    "parameters": {
+      "VerifyCapability": {
+        "name": "X-Verify-Capability",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "const": "1"
+        },
+        "description": "只允许单个值 1。非法或重复返回 400 INVALID。将这一次正常调用作为样本，可能计费，无额外请求。未受理或取消不更新。图像只在首次受理时绑定，完整交付才通过，缺图记失败，待核实不更新。合成按请求格式区分，流必须正常结束。转写按实际文件格式，空字符串也通过。实时只在领票时指定，至少一轮有效音频完成且发出 close 控制帧正常结束才通过，直接断开不更新。用 GET /v1/models?view=verification 读取。"
       }
     }
   }

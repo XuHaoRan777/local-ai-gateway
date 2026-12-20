@@ -202,7 +202,7 @@ export function isEncodedMp3(bytes: Buffer) {
 export function recordingMime(bytes: Buffer) {
   try {
     const mime = inspectAudio(bytes, false);
-    return { mime, ext: mime === 'audio/wav' ? 'wav' : 'mp3' };
+    return { mime, ext: mime === 'audio/wav' ? 'wav' : 'mp3' } as const;
   } catch {
     throw new Fault('请上传完整的 MP3 或 WAV 录音', 400, 'FORMAT');
   }

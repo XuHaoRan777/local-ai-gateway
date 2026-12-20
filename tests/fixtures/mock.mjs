@@ -60,6 +60,7 @@ const server = http
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(obj));
     };
+    if ('x-verify-capability' in req.headers) counts.leaked = true;
     if (url === '/stats') return json(counts);
     if (url === '/finish-audio') {
       releaseAudio?.();
@@ -269,6 +270,7 @@ const server = http
         res.writeHead(400);
         return res.end();
       }
+      if (raw.includes('empty-asr')) return json({ text: '' });
       if (raw.includes('invalid-asr')) return json({ unexpected: true });
       return json({
         text: '早上好',
@@ -276,6 +278,7 @@ const server = http
       });
     }
     if (url === '/v1/audio/speech' && b.voice) {
+      if (b.input === 'verify-delayed') await new Promise((r) => setTimeout(r, 800));
       if (b.input === 'wrong-default') return res.end(wav);
       if (b.response_format === 'wav') return res.end(wav);
       if (b.response_format !== 'mp3') return json({ error: 'format' });
@@ -431,6 +434,13 @@ const server = http
         usageMetadata: { totalTokenCount: 15 },
       });
     if (url === '/v1/messages' || url.endsWith('/chat/completions')) {
+      const message = b.messages?.at(-1)?.content;
+      if (message === 'verify-delayed') await new Promise((r) => setTimeout(r, 1500));
+      if (message === 'verify-reject') {
+        res.statusCode = 403;
+        return json({ error: { message: 'upstream-private' } });
+      }
+      if (message === 'verify-length') return json({choices:[{message:{content:'short'},finish_reason:'length'}]});
       const template = {
         method: 'POST',
         route: '/v1/images/generations',
@@ -600,6 +610,7 @@ const server = http
 
 new WebSocketServer({ server }).on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://mock:9090');
+  if ('x-verify-capability' in req.headers) counts.leaked = true;
   const route = 'WS ' + url.pathname;
   counts[route] = (counts[route] || 0) + 1;
   const gem = url.pathname.endsWith('.BidiGenerateContent');
@@ -669,6 +680,8 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
       return;
     }
     if (x.type === 'session.update') {
+      if (x.session.instructions === 'verify-error') return send({type:'error',error:'private'});
+      if (x.session.instructions === 'verify-stall') return;
       hold = x.session.instructions === 'hold-first';
       if (model === 'qwen3.8-omni-flash-realtime') {
         const audio = x.session.audio;

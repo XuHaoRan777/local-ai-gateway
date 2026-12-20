@@ -4,85 +4,37 @@ import { on, once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { chromium } from 'playwright-core';
-import { preset } from '../../packages/contracts/index.ts';
-import { capabilitiesList, type Protocol } from '../../packages/contracts/catalog.ts';
+import { capabilitiesList } from '../../packages/contracts/catalog.ts';
 import type { CapabilityCatalog, Operation } from '../../packages/contracts/operations.ts';
-import {
-  api,
-  checkResponse,
-  guideExample,
-  matches,
-  matchesLegacyModels,
-} from '../unit/public-contract.ts';
+import { api, checkResponse, matches, matchesLegacyModels } from '../unit/public-contract.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 
-const baseURL = 'http://127.0.0.1:18787';
-const mock = 'http://127.0.0.1:19090';
-const stats = async () => (await fetch(mock + '/stats')).json();
-const key = randomUUID();
-
-async function studio(path: string, body?: object, method = 'POST') {
-  const res = await fetch(baseURL + '/studio/' + path, {
-    method,
-    body: JSON.stringify(body),
-    headers: {
-      'Sec-Fetch-Site': 'same-origin',
-      'X-Studio': '1',
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-  });
-  assert(res.ok, method + ' ' + path + ' ' + res.status);
-  return res.json();
-}
-const conn = {
-  enabled: true,
-  primary: false,
-  base: 'http://mock:9090',
-  timeout: 10,
-  auth: 'bearer',
-  parallel: 1,
+import {
+  baseURL,
+  mock,
+  stats,
   key,
-};
-const standard = { ...conn, parallel: 2, name: 'HTTP' };
-const google = { ...conn, auth: 'x-goog-api-key', name: 'HTTP Google' };
-async function model(
-  alias: string,
-  protocol: Protocol,
-  primary = true,
-  connection = standard,
-  enabled = true,
-) {
-  const template = preset(protocol);
-  if (protocol === 'OpenAI') {
-    if (alias === 'alternative') template.refs.max = 1;
-    template.resolution = [{ label: '2k', value: 'high' }];
-    template.fields.resolution = 'quality';
-  }
-  const config = {
-    name: alias,
-    alias,
-    protocol,
-    upstream: alias,
-    primary,
-    ...(protocol === 'OpenAI' ? { editPrimary: primary } : {}),
-    enabled,
-    template,
-    system: alias === 'writer' ? 'private-helper-instructions' : '',
-    vision: alias === 'writer',
-  };
-  await studio('models', { model: config, connection: { ...connection, enabled } });
-  return async (primary: boolean, editPrimary?: boolean) => {
-    const { models } = await studio('settings', undefined, 'GET');
-    const previous = snapshot(models.find((m: SavedModel) => m.alias === alias));
-    const model = {
-      ...previous.model,
-      primary,
-      ...(editPrimary === undefined ? {} : { editPrimary }),
-    };
-    return studio('models', { ...previous, model, previous }, 'PUT');
-  };
-}
+  studio,
+  standard,
+  google,
+  model,
+  seen,
+  request,
+  images,
+  example,
+  marked,
+  verifiedView,
+  sampleFor,
+  expectResult,
+  usage,
+  edits,
+  chat,
+  speech,
+  sessions,
+} from './public-helpers.ts';
+import { checkVerification } from './verification.ts';
+
 const setImage = await model('illustrator', 'OpenAI');
 const setSecond = await model('alternative', 'OpenAI', false);
 const setWriter = await model('writer', 'Chat Completions');
@@ -99,45 +51,6 @@ sql(
 
 // Exercise the public endpoints without a workbench identity or a vendor credential.
 assert.deepEqual(await (await fetch(baseURL + '/openapi.json')).json(), api);
-const seen = new Set<string>();
-async function request(path: string, body?: object, status = 200, idem?: string) {
-  const route = path
-    .split('?')[0]
-    .replace(/\/jobs\/[^/]+/, '/jobs/{jobId}')
-    .replace(/\/assets\/[^/]+\//, '/assets/{assetId}/');
-  const method = body ? 'post' : 'get';
-  const op = api.paths[route][method];
-  const multipart = body instanceof FormData;
-  if (body && !multipart && status !== 400)
-    assert(matches(op.requestBody.content['application/json'].schema, body), route);
-  const res = await fetch(baseURL + path, {
-    method,
-    headers: {
-      ...(body && !multipart ? { 'Content-Type': 'application/json' } : {}),
-      ...(idem ? { 'Idempotency-Key': idem } : {}),
-    },
-    body: multipart ? body : JSON.stringify(body),
-  });
-  assert.equal(res.status, status, path);
-  const mime = res.headers.get('content-type')!.split(';')[0];
-  const json = mime === 'application/json';
-  const data = json ? await res.json() : Buffer.from(await res.arrayBuffer());
-  checkResponse(op, status, mime, data);
-  if (res.ok) seen.add(route);
-  else {
-    assert.equal(data.requestId, res.headers.get('x-request-id'));
-    assert.equal(data.retryable, status === 429);
-    assert(!JSON.stringify(data).includes(key));
-  }
-  return json ? data : { mime, bytes: data, disposition: res.headers.get('content-disposition') };
-}
-const images = '/v1/images/generations',
-  edits = '/v1/images/edits',
-  chat = '/v1/chat/completions',
-  speech = '/v1/audio/speech',
-  sessions = '/v1/realtime/sessions';
-const example = (path: string) => guideExample('post', path).request;
-const usage = () => request('/v1/usage');
 const models = () => request('/v1/models');
 const extended = '/v1/models?view=capabilities';
 const discover = async (): Promise<CapabilityCatalog> => {
@@ -189,7 +102,12 @@ assert.deepEqual(real.limits, {
 const radio = initialView.catalog.find((m) => m.alias === real.alias)!;
 // 超过票据池容量，刷新后仍要能领票。查询不占名额或留下验证状态。
 for (let i = 0; i < 129; i++) assert.deepEqual(await request(extended), initialView);
-const issued = await request(
+const { verification: initialSamples, ...sameCatalog } = await verifiedView();
+assert.deepEqual(sameCatalog, initialView);
+assert(initialSamples.every((s) => s.status === 'unverified'));
+assert(!initialSamples.some((s) => String(s.operation) === 'vision' || s.operation === 'chat'));
+for (let i = 0; i < 129; i++) assert.deepEqual((await verifiedView()).verification, initialSamples);
+const issued = await marked(
   sessions,
   {
     ...example(sessions),
@@ -216,7 +134,7 @@ for (const disabled of ['offline', 'inactive']) {
   }
   assert(!JSON.stringify(disabledView).includes(disabled));
   assert(!(await models()).catalog.some((m: { kind: string }) => m.kind === 'text'));
-  assert.equal((await request(chat, example(chat), 422)).code, 'UNAVAILABLE');
+  assert.equal((await marked(chat, example(chat), 422)).code, 'UNAVAILABLE');
 }
 await setWriter(true);
 await setImage(false, false);
@@ -237,6 +155,10 @@ const shared = await discover();
 for (const suffix of [
   '',
   '?view=other',
+  '?view=Verification',
+  '?view=verification%20',
+  '?view=verification&view=verification',
+  '?view=verification&view=capabilities',
   '?view=Capabilities',
   '?view=capabilities%20',
   '?view=capabilities&view=capabilities',
@@ -376,7 +298,12 @@ assert.deepEqual(
 );
 const workbench = await studio('models', undefined, 'GET');
 assert.deepEqual(await studio('models?view=capabilities', undefined, 'GET'), workbench);
+assert.deepEqual(await studio('models?view=verification', undefined, 'GET'), workbench);
 assert(!('operations' in workbench));
+assert.equal((await verifiedView()).verification.length, 11);
+await marked(chat, { ...example(chat), verification: { status: 'verified' } }, 400);
+await marked(speech, { input: 'test', voice: 'unknown' }, 422);
+assert((await verifiedView()).verification.every((s) => s.status === 'unverified'));
 assert(workbench.helpers.some((m: SavedModel) => m.alias === 'writer' && m.vision));
 assert(workbench.models.some((m: SavedModel) => m.alias === 'alternative'));
 for (const alias of ['inactive', 'offline'])
@@ -400,10 +327,15 @@ console.log(
   'PASS read-only checks, ticket and invalid requests do not call vendors or change usage',
 );
 
-const first = await request(images, example(images), 202, randomUUID());
+const originalKey = randomUUID();
+const first = await marked(images, example(images), 202, originalKey);
 const generated = await finished(first.jobId);
 assert.equal(generated.params.model, 'illustrator');
 assert.equal(generated.status, 'succeeded');
+const firstSample = await expectResult('image_generate', 'verified');
+assert.deepEqual(firstSample.conditions, { count: 1, referenceCount: 0 });
+assert.equal((await marked(images, example(images), 202, originalKey)).jobId, first.jobId);
+assert.deepEqual(await sampleFor('image_generate'), firstSample);
 const asset = generated.results[0];
 for (const part of ['content', 'thumb']) {
   const path = '/v1/assets/' + asset + '/' + part;
@@ -439,7 +371,10 @@ const editId = (await request(edits, editExample, 202, editKey)).jobId;
 const sampleEdit = await finished(editId);
 assert.equal(sampleEdit.status, 'succeeded');
 assert.equal(sampleEdit.params.model, 'alternative');
+assert.equal((await marked(edits, editExample, 202, editKey)).jobId, editId);
+await expectResult('image_edit', 'unverified');
 await setImage(true, true);
+assert.deepEqual(await sampleFor('image_generate'), firstSample);
 const callsBeforeRetry = (await usage()).calls;
 assert.equal((await request(edits, editExample, 202, editKey)).jobId, editId);
 await request(images, example(images), 409, editKey);
@@ -451,25 +386,51 @@ const input = {
   resolution: '2k',
   aspectRatio: '3:2',
 };
-const edited = await finished((await request(edits, input, 202)).jobId);
+const edited = await finished((await marked(edits, input, 202)).jobId);
 assert.equal(edited.status, 'succeeded');
 assert.deepEqual(edited.params, { ...input, operation: 'edit', model: 'illustrator' });
-const partial = await finished((await request(images, { prompt: 'partial', count: 2 }, 202)).jobId);
+// 模拟厂商的 multipart 编辑固定返回一张，缺图不影响原任务的成功状态。
+assert.equal(edited.results.length, 1);
+assert.match(edited.error, /缺少 1 张/);
+const editedSample = await expectResult('image_edit', 'failed', undefined, 'INCOMPLETE');
+assert.deepEqual(editedSample.conditions, { count: 2, referenceCount: 2 });
+const completeEdit = await finished((await marked(edits, { ...input, count: 1 }, 202)).jobId);
+assert.equal(completeEdit.status, 'succeeded');
+assert.equal(completeEdit.error, null);
+assert.deepEqual((await expectResult('image_edit', 'verified')).conditions, {
+  count: 1,
+  referenceCount: 2,
+});
+await setSecond(false, true);
+await expectResult('image_edit', 'unverified');
+assert.deepEqual(await sampleFor('image_generate'), firstSample);
+await setImage(true, true);
+await expectResult('image_edit', 'stale');
+assert.deepEqual(await sampleFor('image_generate'), firstSample);
+const partial = await finished((await marked(images, { prompt: 'partial', count: 2 }, 202)).jobId);
 assert.equal(partial.status, 'succeeded');
 assert.equal(partial.results.length, 1);
 assert.match(partial.error, /缺少 1 张/);
-for (const [prompt, status] of [
-  ['reject', 'failed'],
-  ['disconnect', 'needs_review'],
-])
-  assert.equal((await finished((await request(images, { prompt }, 202)).jobId)).status, status);
+await expectResult('image_generate', 'failed', undefined, 'INCOMPLETE');
+assert.equal(
+  (await finished((await marked(images, { prompt: 'reject' }, 202)).jobId)).status,
+  'failed',
+);
+const rejectedImage = await expectResult('image_generate', 'failed', undefined, 'REJECTED');
+assert.equal(
+  (await finished((await marked(images, { prompt: 'disconnect' }, 202)).jobId)).status,
+  'needs_review',
+);
+assert.deepEqual(await sampleFor('image_generate'), rejectedImage);
 console.log('PASS upload, ordered edits, partial results, terminal states and binary downloads');
 
 const initial = await usage();
 const sent = await stats();
 const idem = randomUUID();
 const replay = { prompt: 'slow' };
-const accepted = await request(images, replay, 202, idem);
+const accepted = await marked(images, replay, 202, idem);
+await job(accepted.jobId);
+assert.deepEqual(await sampleFor('image_generate'), rejectedImage);
 await setSecond(true);
 const copies = await Promise.all(
   Array.from({ length: 4 }, () => request(images, replay, 202, idem)),
@@ -480,7 +441,12 @@ const active = await usage();
 assert.equal(active.calls, initial.calls + 1);
 assert.equal(active.active, 1);
 assert.equal(active.tokens, initial.tokens);
+await expectResult('image_generate', 'unverified');
 const completed = await finished(accepted.jobId);
+await expectResult('image_generate', 'unverified');
+await setImage(true, true);
+await expectResult('image_generate', 'stale');
+await setSecond(true);
 assert.equal(completed.params.model, 'illustrator');
 assert.equal(completed.status, 'succeeded');
 const done = await usage();
@@ -499,13 +465,20 @@ const reply = await request(chat, { ...example(chat), max_tokens: text.limits.ma
 assert.equal(reply.model, 'writer');
 assert(reply.choices[0].message.content);
 assert.equal(reply.usage.total_tokens, 120);
-const voice = await request(speech, example(speech));
+await expectResult('chat', 'unverified');
+const voice = await marked(speech, example(speech));
+assert.deepEqual((await expectResult('speech', 'verified', null)).conditions, {
+  format: null,
+  sampleRate: null,
+  voice: 'alloy',
+});
 assert.equal(voice.mime, 'audio/mpeg');
 assert.equal(voice.bytes.readUInt16BE(), 0xfffb);
 await setReader(true);
 const reader = await discover();
 assert.equal(operation(reader, 'speech_stream').status, 'unsupported');
-const wav = await request(speech, {
+assert(!(await verifiedView()).verification.some((s) => s.operation === 'speech_stream'));
+const wav = await marked(speech, {
   input: 'test',
   voice: reader.catalog.find((m) => m.alias === 'reader')!.voices[0],
 });
@@ -526,7 +499,7 @@ async function frame(ws: WebSocket) {
   return JSON.parse(data.toString());
 }
 await setInterrupt(true);
-const socket = connect(await request(sessions, {}, 201));
+const socket = connect(await marked(sessions, {}, 201));
 const ready = await frame(socket);
 assert.equal(ready.type, 'ready');
 assert.equal(ready.inputRate, 16000);
@@ -534,7 +507,8 @@ socket.send('{"type":"start"}');
 socket.send(Buffer.alloc(ready.inputRate));
 socket.send('{"type":"commit"}');
 assert.equal((await frame(socket)).type, 'interrupted');
-socket.close();
+await wait(180); // 让已打断轮次的迟到结束事件到达
+socket.send('{"type":"close"}');
 await once(socket, 'close', { signal: AbortSignal.timeout(3000) });
 let after = await usage();
 for (let i = 0; after.active && i < 30; i++) {
@@ -542,6 +516,7 @@ for (let i = 0; after.active && i < 30; i++) {
   after = await usage();
 }
 assert.equal(after.active, 0);
+await expectResult('realtime', 'unverified');
 assert.equal(Number(after.tokens), Number(prior.tokens) + 120 + 8);
 assert.equal(after.reported, prior.reported + 2);
 assert.equal(after.calls, prior.calls + 4);
@@ -559,12 +534,15 @@ assert.equal(res.statusCode, 403);
 res.resume();
 expired.terminate();
 assert.deepEqual(await usage(), after);
+await expectResult('realtime', 'unverified');
 
 await setInterrupt(true);
 shareEndpoint('reader', 'interrupt-fixture');
 const live = connect(await request(sessions, {}, 201));
 assert.equal((await frame(live)).type, 'ready');
-const busy = await request(speech, { input: 'busy' }, 429);
+const beforeBusy = await sampleFor('speech', null);
+const busy = await marked(speech, { input: 'busy' }, 429);
+assert.deepEqual(await sampleFor('speech', null), beforeBusy);
 assert.equal(busy.code, 'BUSY');
 assert.equal(busy.message, '连接繁忙，请稍后再试');
 const warning = frame(live);
@@ -604,13 +582,19 @@ await request(recognize, shortFile, 400);
 assert.deepEqual(await stats(), beforeInvalid);
 assert.deepEqual(await usage(), usageBeforeInvalid);
 const startASR = await usage();
-assert.deepEqual(await request(recognize, recording()), { text: '早上好' });
+assert.deepEqual(await marked(recognize, recording()), { text: '早上好' });
 const transcribed = await usage();
 assert.equal(transcribed.calls, startASR.calls + 1);
 assert.equal(Number(transcribed.tokens), Number(startASR.tokens) + 7);
+await expectResult('transcription', 'verified', 'wav');
 await model('invalid-asr', 'OpenAI Transcription');
-assert.equal((await request(recognize, recording(), 502)).code, 'FORMAT');
+assert.equal((await marked(recognize, recording(), 502)).code, 'FORMAT');
+await expectResult('transcription', 'failed', 'wav', 'FORMAT');
+await model('empty-asr', 'OpenAI Transcription');
+assert.equal((await marked(recognize, recording())).text, '');
+await expectResult('transcription', 'verified', 'wav');
 await setTranscriber(true);
+await expectResult('transcription', 'stale', 'wav');
 assert.deepEqual((await request(speech, { input: 'wrapped' })).bytes, wav.bytes);
 for (const input of ['truncated', 'max-tokens']) await request(speech, { input }, 502);
 for (const input of ['odd-pcm', 'mp3-as-pcm', 'short-mp3-as-pcm'])
@@ -626,10 +610,12 @@ assert.equal((await request(speech, { input: 'test' }, 422)).code, 'UNAVAILABLE'
 assert.deepEqual(await stats(), beforeMissing);
 assert.deepEqual(await usage(), missingUsage);
 await model('public-speaker', 'OpenAI Speech');
-const binaryWave = await request(speech, { input: 'sample', format: 'wav' });
+const binaryWave = await marked(speech, { input: 'sample', format: 'wav' });
 assert.equal(binaryWave.mime, 'audio/wav');
 assert.deepEqual(binaryWave.bytes, wav.bytes);
-assert.equal((await request(speech, { input: 'wrong-default' }, 502)).code, 'FORMAT');
+assert.equal((await marked(speech, { input: 'wrong-default' }, 502)).code, 'FORMAT');
+await expectResult('speech', 'failed', null, 'FORMAT');
+await expectResult('speech', 'verified', 'wav');
 await request(speech, { input: 'broken-audio' }, 502);
 assert.equal((await request(stream, example(stream))).mime, 'audio/mpeg');
 assert.deepEqual([...seen].sort(), Object.keys(api.paths).sort());
@@ -660,11 +646,13 @@ await request(recognize, oversized, 413);
 assert.deepEqual(await usage(), asrBefore);
 const spoken = recording();
 spoken.set('file', new Blob([voice.bytes]), 'secret-name.mp3');
-assert.equal((await request(recognize, spoken)).text, '早上好');
+assert.equal((await marked(recognize, spoken)).text, '早上好');
+await expectResult('transcription', 'verified', 'mp3');
+await expectResult('transcription', 'stale', 'wav');
 function streaming(body: object) {
   return fetch(baseURL + stream, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'X-Verify-Capability': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(6000),
   });
@@ -672,6 +660,7 @@ function streaming(body: object) {
 const cancelled = (await stats()).cancelledAudio ?? 0;
 for (const input of ['early-audio', 'cancel-audio']) {
   const beforeStream = await settled();
+  const previousStream = await sampleFor('speech_stream', null);
   const res = await streaming({ input });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'audio/mpeg');
@@ -681,6 +670,7 @@ for (const input of ['early-audio', 'cancel-audio']) {
   // The server will not send the rest until we have read the first complete MP3 frame.
   assert.deepEqual(Buffer.from((await reader.read()).value!), voice.bytes.subarray(0, 417));
   assert.equal((await usage()).active, 1);
+  assert.deepEqual(await sampleFor('speech_stream', null), previousStream);
   if (input === 'early-audio') {
     await fetch(mock + '/finish-audio');
     const chunks = [];
@@ -692,6 +682,8 @@ for (const input of ['early-audio', 'cancel-audio']) {
     assert.deepEqual(Buffer.concat(chunks), voice.bytes.subarray(417));
   } else await reader.cancel();
   const end = await settled();
+  const streamResult = await expectResult('speech_stream', 'verified', null);
+  if (input === 'cancel-audio') assert.deepEqual(streamResult, previousStream);
   assert.equal(end.calls, beforeStream.calls + 1);
   assert.equal(end.failed, beforeStream.failed + Number(input === 'cancel-audio'));
 }
@@ -705,6 +697,8 @@ async function brokenStream(body: object) {
   assert.equal((await settled()).failed, before.failed + 1);
 }
 await brokenStream({ input: 'late-failure' });
+await expectResult('speech_stream', 'failed', null);
+await expectResult('speech_stream', 'unverified', 'mp3');
 await request(stream, { input: 'broken-audio' }, 502);
 await model('mini-speech', 'MiniMax T2A');
 const hex = await request(speech, { input: 'test' });
@@ -766,10 +760,13 @@ await unchanged(async () => {
   await request(stream, { input: 'test', sampleRate: 9000 }, 422);
 });
 const beforeQwen = await usage();
-const mp3 = await request(stream, { input: 'test', ...qwenOptions });
+const mp3 = await marked(stream, { input: 'test', ...qwenOptions });
+const streamSample = await expectResult('speech_stream', 'verified', null);
+assert.equal('sampleRate' in streamSample.conditions && streamSample.conditions.sampleRate, 24000);
 assert.equal(mp3.mime, 'audio/mpeg');
 assert.equal(Number((await usage()).tokens), Number(beforeQwen.tokens) + 6);
 await brokenStream({ input: 'missing-stop', ...qwenOptions });
+await expectResult('speech_stream', 'failed', null, 'INCOMPLETE');
 assert.equal((await request(stream, { input: 'wrong-rate', ...qwenOptions }, 502)).code, 'FORMAT');
 console.log(
   'PASS ASR upload limits, native MP3 first frame, cancellation, truncated streams and cumulative SSE usage',
@@ -821,7 +818,7 @@ try {
       (f) => f.format === ('format' in options ? options.format : null),
     );
     assert(row && (!('sampleRate' in options) || row.sampleRates.includes(options.sampleRate)));
-    const result = await request(speech, { ...example(speech), ...options });
+    const result = await marked(speech, { ...example(speech), ...options });
     assert.equal(result.mime, format === 'wav' ? 'audio/wav' : 'audio/mpeg');
     if (format === 'wav') {
       assert.equal(result.bytes.readUInt32LE(24), rate);
@@ -839,6 +836,9 @@ try {
 const good = await stats();
 assert.equal(good[synthesisPath] - initialCounts[synthesisPath], cases.length + 1);
 assert.equal(good.downloads - initialCounts.downloads, cases.length + 1);
+const goodMp3 = await expectResult('speech', 'verified', 'mp3');
+await expectResult('speech', 'verified', null);
+await expectResult('speech', 'verified', 'wav');
 const failures = [
   ['wrong-rate', 'wav', 'FORMAT', 1],
   ['wrong-rate', 'mp3', 'FORMAT', 1],
@@ -853,7 +853,10 @@ const failures = [
 ] as const;
 for (const [input, format, code, downloads] of failures) {
   const before = await stats();
-  const error = await request(speech, { input, format, sampleRate: 24000 }, 502);
+  const error = await marked(speech, { input, format, sampleRate: 24000 }, 502);
+  await expectResult('speech', 'failed', format, code);
+  if (input === 'wrong-rate' && format === 'wav')
+    assert.deepEqual(await sampleFor('speech', 'mp3'), goodMp3);
   assert.equal(error.code, code);
   const after = await stats();
   assert.equal(after[synthesisPath], before[synthesisPath] + 1);
@@ -904,10 +907,10 @@ assert.equal(Number((await settled()).tokens), Number(beforeLive.tokens) + 20);
 const alias = 'turn-check';
 await model(alias, 'OpenAI Realtime', true, { ...standard, parallel: 1 });
 const options = { mode: 'auto', instructions: 'hold-first' };
-const auto = connect(await request(sessions, options, 201));
+const auto = connect(await marked(sessions, options, 201));
 const nextEvent = queue(auto);
 const rate = (await nextEvent('ready')).inputRate;
-const second = connect(await request(sessions, {}, 201));
+const second = connect(await marked(sessions, {}, 201));
 const denied = await frame(second);
 assert.equal(denied.code, 'BUSY');
 assert.match(denied.requestId, /^[\da-f-]{36}$/);
@@ -924,7 +927,8 @@ for (const first of [true, false]) {
 await nextEvent('done');
 auto.send('{"type":"commit"}');
 assert.equal((await nextEvent('capture_stopped')).waiting, false);
-const unused = await request(sessions, {}, 201);
+await expectResult('realtime', 'unverified');
+const unused = await marked(sessions, {}, 201);
 const settings = await studio('settings', undefined, 'GET');
 const previous = snapshot(settings.models.find((m: SavedModel) => m.alias === alias));
 assert(!JSON.stringify(previous).includes('hold-first'));
@@ -941,28 +945,32 @@ assert(!JSON.stringify(changed).includes(newKey));
 assert.equal((await change)[0], 1011);
 const old = connect(unused);
 assert.equal((await frame(old)).code, 'CONFIG_CHANGED');
+await expectResult('realtime', 'unverified');
 const afterChange = await settled();
 assert.equal(afterChange.calls, beforeLive.calls + 2);
 assert.equal(afterChange.failed, beforeLive.failed + 1);
 assert.equal(Number(afterChange.tokens), Number(beforeLive.tokens) + 31);
-const disconnected = connect(await request(sessions, {}, 201));
+const disconnected = connect(await marked(sessions, {}, 201));
 await frame(disconnected);
 disconnected.terminate();
 await once(disconnected, 'close');
 assert.equal((await settled()).failed, afterChange.failed + 1);
+await expectResult('realtime', 'unverified');
 await model('short-timeout', 'OpenAI Realtime', true, { ...standard, timeout: 1 });
-const limited = connect(await request(sessions, { instructions: 'hold-first' }, 201));
+const limited = connect(await marked(sessions, { instructions: 'hold-first' }, 201));
 const nextLimited = queue(limited);
 const inputRate = (await nextLimited('ready')).inputRate;
 utterance(limited, inputRate);
 await nextLimited('transcript');
 await nextLimited('audio');
 assert.equal((await nextLimited('error')).code, 'TIMEOUT');
-const invalidFrame = connect(await request(sessions, {}, 201));
+const timedOut = await expectResult('realtime', 'failed', undefined, 'TIMEOUT');
+const invalidFrame = connect(await marked(sessions, {}, 201));
 await frame(invalidFrame);
 invalidFrame.send(Buffer.of(1));
 assert.equal((await frame(invalidFrame)).code, 'FRAME');
 assert.equal((await settled()).failed, afterChange.failed + 3);
+assert.deepEqual(await sampleFor('realtime'), timedOut);
 assert.equal(
   sql(
     "select count(*) from calls where row_to_json(calls)::text ~ 'hold-first|secret-name|早上好'",
@@ -972,3 +980,5 @@ assert.equal(
 console.log(
   'PASS delayed Gemini terminal, split usage, barge-in, BUSY, key-only rotation and abnormal disconnect',
 );
+
+await checkVerification();

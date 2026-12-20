@@ -7,6 +7,7 @@ import {
   requireThat,
   audioSource,
   readTokenUsage,
+  selectVoice,
   speechPlan,
   transcriptionPlan,
 } from '@gateway/ai-core';
@@ -42,18 +43,18 @@ function wave(pcm: Buffer, rate: number) {
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]);
 }
-type Synthesis = { signal?: AbortSignal; write?: AudioSink };
+type Synthesis = { verify?: boolean; signal?: AbortSignal; write?: AudioSink };
 export async function speech(
   owner: string,
   request: string,
   raw: unknown,
-  { signal, write }: Synthesis = {},
+  { signal, write, verify }: Synthesis = {},
 ) {
   const v =
     owner === 'studio'
       ? speechInput.parse(raw)
       : { ...apiInputs.speech.parse(raw), model: undefined };
-  const { c, m, key, credentialVersion } = await resolveModel(v.model, 'speech');
+  const { c, m, key, credentialVersion, accept } = await resolveModel(v.model, 'speech', verify);
   const req = speechPlan(c, m, key, { ...v, model: m.alias }, !!write);
   const stop = acquire(c);
   try {
@@ -105,6 +106,19 @@ export async function speech(
           throw e;
         }
       },
+      () => {
+        if (!accept) return;
+        const common = { voice: selectVoice(m, v.voice, c.base), sampleRate: v.sampleRate ?? null };
+        return accept(
+          write
+            ? {
+                operation: 'speech_stream',
+                conditions: { ...common, format: v.format ? 'mp3' : null },
+              }
+            : { operation: 'speech', conditions: { ...common, format: v.format ?? null } },
+          () => !!signal?.aborted,
+        );
+      },
     );
   } finally {
     stop();
@@ -116,9 +130,14 @@ export async function transcribe(
   request: string,
   alias: string | undefined,
   bytes: Buffer,
+  cancelled?: () => boolean,
 ) {
   const recording = { ...recordingMime(bytes), bytes };
-  const { m, c, key, credentialVersion } = await resolveModel(alias, 'transcription');
+  const { m, c, key, credentialVersion, accept } = await resolveModel(
+    alias,
+    'transcription',
+    !!cancelled,
+  );
   const req = transcriptionPlan(c, m, key);
   const stop = acquire(c);
   try {
@@ -136,6 +155,8 @@ export async function transcribe(
         );
         return { text };
       },
+      () =>
+        accept?.({ operation: 'transcription', conditions: { format: recording.ext } }, cancelled),
     );
   } finally {
     stop();

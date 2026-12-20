@@ -16,7 +16,7 @@ export const editLimits = {
   maxPixels: 32000000,
   maxTotalBytes: 24 * 1024 * 1024,
 };
-export const transcriptionLimits = { formats: ['mp3', 'wav'], maxBytes: uploadBytes };
+export const transcriptionLimits = { formats: ['mp3', 'wav'] as const, maxBytes: uploadBytes };
 export const pcm = { format: 'pcm_s16le', channels: 1 } as const;
 export const realtimeLimits = {
   ...pcm,
@@ -77,3 +77,34 @@ export type CapabilityCatalog = {
   models: Cap[];
   operations: OperationEntry[];
 };
+
+type AudioFormat = 'mp3' | 'wav';
+type SpeechGroup = { format: AudioFormat | null };
+type Conditions = {
+  chat: Record<string, never>;
+  image_generate: { count: number; referenceCount: number };
+  image_edit: { count: number; referenceCount: number };
+  speech: SpeechGroup & { voice: string; sampleRate: number | null };
+  speech_stream: { format: 'mp3' | null; voice: string; sampleRate: number | null };
+  transcription: { format: AudioFormat };
+  realtime: { mode: 'manual' | 'auto'; voice: string };
+};
+export type VerificationSample = {
+  [K in keyof Conditions]: { operation: K; conditions: Conditions[K] };
+}[keyof Conditions];
+export type VerificationEntry =
+  | ({
+      status: 'stale' | 'unverified';
+    } & (
+      | { operation: 'speech'; conditions: SpeechGroup }
+      | { operation: 'speech_stream'; conditions: { format: 'mp3' | null } }
+      | { operation: 'transcription'; conditions: Conditions['transcription'] }
+      | {
+          operation: 'chat' | 'image_generate' | 'image_edit' | 'realtime';
+          conditions: Record<string, never>;
+        }
+    ))
+  | (VerificationSample & { checkedAt: string; source: 'mock' | 'upstream' } & (
+        { status: 'verified' } | { status: 'failed'; code: string }
+      ));
+export type VerificationCatalog = CapabilityCatalog & { verification: VerificationEntry[] };

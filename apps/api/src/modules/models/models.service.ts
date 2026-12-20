@@ -15,9 +15,22 @@ import { kindOf, protocols, specs, describe, type Capability } from '@gateway/co
 import { q, transaction, decrypt, hash } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target } from '@api/common/http.ts';
-import { acceptsReferences, defaultField, enabled, operations, type ModelRow } from './operations.ts';
+import {
+  acceptsReferences,
+  defaultField,
+  enabled,
+  operations,
+  type ModelRow,
+} from './operations.ts';
+import { capture, forget, verification, withConfiguration } from './verification.ts';
 
-export async function listModels(admin: boolean, extended = false) {
+export function listModels(admin: boolean, view?: 'capabilities' | 'verification') {
+  return !admin && view === 'verification'
+    ? withConfiguration(() => catalogView(false, view))
+    : catalogView(admin, view);
+}
+
+async function catalogView(admin: boolean, view?: 'capabilities' | 'verification') {
   // 同一条查询内取得默认标记和启停状态。停用项仅用于判断状态，不参与目录投影。
   const rows: ModelRow[] = await q(
     `select m.cfg, c.cfg->>'base' as base, (c.cfg->>'enabled')::boolean as connected
@@ -28,10 +41,12 @@ export async function listModels(admin: boolean, extended = false) {
   const visible = rows.filter(({ cfg, connected }) => enabled(cfg, connected));
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
+  const ops = !admin && view ? operations(rows) : undefined;
   return {
     catalog,
     models: models.filter(isImage).map(capabilities),
-    ...(!admin && extended ? { operations: operations(rows) } : {}),
+    ...(ops ? { operations: ops } : {}),
+    ...(ops && view === 'verification' ? { verification: verification(ops) } : {}),
     ...(admin
       ? {
           helpers: models
@@ -77,11 +92,17 @@ export async function readModel(
   return { m, c, secret: row.secret };
 }
 
-export async function resolveModel(alias: string | undefined, kind: Capability) {
-  const { m, c, secret } = await readModel(alias, kind);
+export async function resolveModel(alias: string | undefined, kind: Capability, verify = false) {
+  const { m, c, secret, accept } = verify
+    ? await withConfiguration(async () => {
+        const row = await readModel(alias, kind);
+        return { ...row, accept: capture(row.m.alias) };
+      })
+    : { ...(await readModel(alias, kind)), accept: undefined };
   return {
     m,
     c,
+    accept,
     key: c.auth === 'none' ? '' : decrypt(secret, c.id!),
     credentialVersion: hash(secret ?? ''),
   };
@@ -158,22 +179,33 @@ export async function preview(raw: unknown, c: Connection) {
 }
 export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   await db.query('lock table models in share row exclusive mode');
+  const displaced = [];
   for (const role of ['primary', 'editPrimary'] as const) {
     if (!m[role]) continue;
-    await db.query(
+    const replaced = await db.query(
       `update models set cfg=jsonb_set(cfg,array[$2::text],'false')
-       where cfg->>'protocol'=any($1::text[]) and (cfg->>$2::text)::boolean and alias<>$3`,
+       where cfg->>'protocol'=any($1::text[]) and (cfg->>$2::text)::boolean and alias<>$3 returning alias`,
       [protocolsFor(kindOf(m)), role, m.alias],
     );
+    for (const { alias } of replaced.rows) displaced.push({ alias, role });
   }
   const r = await db.query(
     edit ? 'update models set cid=$2,cfg=$3 where alias=$1' : 'insert into models values($1,$2,$3)',
     [m.alias, m.connection, m],
   );
   requireThat(r.rowCount, '模型已删除', 404);
+  return displaced;
 }
 
-export async function deleteModel(id: string) {
+export function deleteModel(id: string) {
+  return withConfiguration(async () => {
+    const result = await removeModel(id);
+    forget(id);
+    return result;
+  });
+}
+
+async function removeModel(id: string) {
   return transaction(async (db) => {
     await db.query('lock table connections, models in share row exclusive mode');
     const row = (await db.query('select cid from models where alias=$1 for update', [id])).rows[0];

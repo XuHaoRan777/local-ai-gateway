@@ -6,7 +6,7 @@
 - 新请求只使用对应用途的默认配置。该配置缺失或停用时返回 `422`。图像分文生图和图生图，升级后请在「设置 → 图像」单独指定图生图默认模型。已受理的图像任务继续按原配置执行。
 - 本机调用方共享任务、素材和用量，与工作台作品隔离。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
 
-[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
+[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [最近验证](#最近验证) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
 
 ## 文生图
 
@@ -264,7 +264,7 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 
 `GET http://127.0.0.1:8787/v1/models?view=capabilities`
 
-返回 `200`。只有一个 `view` 且值精确为 `capabilities` 时才附加 `operations`。省略、未知或重复时返回[旧视图](#默认配置)。两种查询和健康检查均不联系厂商、不领票、不创建任务、不计量。以下示例沿用上面的图像配置，另有停用的文本默认项。
+返回 `200`。单个 `view=capabilities` 附加 `operations`，单个 `view=verification` 另附[最近验证](#最近验证)。省略、未知或重复时返回[旧视图](#默认配置)。所有目录查询和健康检查均不联系厂商、不领票、不创建任务、不计量。以下示例沿用上面的图像配置，另有停用的文本默认项。
 
 ```json
 {
@@ -287,7 +287,7 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 }
 ```
 
-1. 按 `operation` 查找，不依赖顺序。厂商型号声明 `providerSupport` 取支持、明确不支持或未知（`true/false/null`）。`adapted` 说明网关是否开放该种公共输入。**没有验证结果，一律按未验证处理**，刷新不改变这一点。
+1. 按 `operation` 查找，不依赖顺序。厂商型号声明 `providerSupport` 取支持、明确不支持或未知（`true/false/null`）。`adapted` 说明网关是否开放该种公共输入。本视图只描述本机预检，查样本请用下方验证视图。
 2. 先看 `status`。无默认为 `unconfigured`，模型或连接停用为 `disabled`。默认启用后，入口未适配或没有合法组合为 `unsupported`。仅 `callable` 允许尝试至少一种组合。未列出的能力、组合不可选。缺少扩展视图时不据旧字段推断。
 3. 按 `alias` 在同一响应的 `catalog` 找到参数，图像再查 `models`。别名仅作关联，不随请求提交。新请求按当时的默认配置复核。配置改变后重新读取，生图重试仍按[原键和原请求体](#两路共用参数)恢复。
 
@@ -312,6 +312,52 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
   "volume":{"min":0,"max":100},"pitch":{"min":0.5,"max":2},"maxInstructionsLength":4096
 }
 ```
+
+## 最近验证
+
+`GET http://127.0.0.1:8787/v1/models?view=verification`
+
+返回 `200`。先在同一份响应的 `operations` 找到 `callable` 操作及其别名。只有这些操作出现在 `verification`，没有条目时请先查默认配置和入口支持情况。下例中模拟文生图通过，图生图缺图。
+
+```json
+{
+  "catalog":[{"kind":"image","alias":"illustrator","name":"插画","primary":true,"editPrimary":true,"voices":[],"speed":false,"vision":false}],
+  "models":[{
+    "alias":"illustrator","name":"插画","primary":true,"editPrimary":true,
+    "aspectRatio":["1:1"],"resolution":[],"defaultCount":1,
+    "min":1,"max":4,"maxReferences":4,"defaults":{"count":1,"aspectRatio":"1:1"}
+  }],
+  "operations":[
+    {"operation":"chat","providerSupport":null,"adapted":true,"status":"disabled"},
+    {"operation":"vision","providerSupport":null,"adapted":false,"status":"disabled"},
+    {"operation":"image_generate","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator"},
+    {"operation":"image_edit","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator","limits":{"formats":["png","jpeg","webp"],"maxBytes":12582912,"maxPixels":32000000,"maxTotalBytes":25165824}},
+    {"operation":"speech","providerSupport":null,"adapted":true,"status":"unconfigured"},
+    {"operation":"speech_stream","providerSupport":null,"adapted":true,"status":"unconfigured"},
+    {"operation":"transcription","providerSupport":null,"adapted":true,"status":"unconfigured"},
+    {"operation":"realtime","providerSupport":null,"adapted":true,"status":"unconfigured"}
+  ],
+  "verification":[
+    {"operation":"image_generate","status":"verified","conditions":{"count":1,"referenceCount":0},"checkedAt":"2026-12-21T01:02:03.000Z","source":"mock"},
+    {"operation":"image_edit","status":"failed","conditions":{"count":2,"referenceCount":1},"checkedAt":"2026-12-21T01:03:04.000Z","source":"mock","code":"INCOMPLETE"}
+  ]
+}
+```
+
+要验证某次调用，在[文本对话](#文本对话)、文生图、图生图、整段或流式合成、录音转写、实时领票的 POST 上加一次 `X-Verify-Capability: 1`。重复或其他值返回 `400 INVALID`。请求体和返回不变，**仍会按正常调用产生费用**。例如确认文本可调用后，在 PowerShell 中执行一次，再读取该操作的结果。
+
+```powershell
+$base = 'http://127.0.0.1:8787/v1'
+$body = '{"messages":[{"role":"user","content":"用一句话描写清晨"}]}'
+Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Capability'='1'} -ContentType 'application/json; charset=utf-8' -Body $body
+(Invoke-RestMethod "$base/models?view=verification").verification | Where-Object operation -eq chat
+```
+
+- `unverified` 表示当前进程没有该组结论，重启或删除重建后从这里开始。`stale` 表示配置、默认项或密钥改变，改回也不会恢复旧结论。停用时隐藏。
+- `verified` 和 `failed` 都给出 UTC 完成时间 `checkedAt`、条件 `conditions` 及来源 `source`。隔离模拟为 `mock`，走配置的上游为 `upstream`。一次通过不能证明账号持续可用、其他参数可用或输出质量。失败时结合操作与 `code` 排查，例如 `REJECTED` 检查上游拒绝，`FORMAT` 检查响应格式，`TRANSPORT` 检查超时或传输中断，`INCOMPLETE` 检查缺图或未完整结束。先核对用量，勿自动重试。
+- 按操作找样本。整段和流式合成再按请求的 `format` 区分，省略为 `null`。音色和请求采样率（省略为 `null`）描述最近样本。流须正常结束。转写按文件实际格式分组，返回空字符串也算协议通过。文本因长度结束但有有效正文仍通过。
+- 图像记录请求张数和参考图数。仅首次提交可标记，幂等恢复不会补记。等任务结束再查，缺图即使任务成功也记验证失败。实时见[会话结束规则](realtime.md#结束与重连)。
+- 同机调用方共享结论。组内按受理顺序保留最近一次有确定结果的样本，不能用来追踪某个请求。普通调用、工作台、未受理、本机校验失败、主动取消和待核实均不覆盖。验证结果不影响选模和操作限制。
 
 ## 用量
 

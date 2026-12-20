@@ -71,7 +71,7 @@ export async function writeConnection(
     'insert into connections values($1,$2,$3) on conflict(id) do update set cfg=$2,secret=$3',
     [id, { ...c, id, primary: false }, secret],
   );
-  return { id };
+  return { id, credentialChanged: secret !== old?.secret };
 }
 
 export async function testConnection(raw: unknown) {

@@ -85,16 +85,25 @@ export async function finishCall(
 export const endCall = (owner: string, id: string, outcome: Outcome) =>
   transaction((db) => finishCall(db, owner, { id }, outcome));
 
-export async function metered<T>(intent: Intent, fn: (units: Units) => Promise<T>) {
+export async function metered<T>(
+  intent: Intent,
+  fn: (units: Units) => Promise<T>,
+  accepted?: () => ((code?: string) => void) | undefined,
+) {
   const id = await beginCall(intent);
+  const complete = accepted?.();
   const units: Units = {};
   let result: T;
   try {
     result = await fn(units);
   } catch (e) {
-    await endCall(intent.owner, id, { code: e instanceof Fault ? e.code : 'INTERNAL', units });
+    const code = e instanceof Fault ? e.code : 'INTERNAL';
+    await endCall(intent.owner, id, { code, units });
+    // 本机预检在受理前完成。响应解析和音频下载也可能报非 502 的网关错误。
+    if (code !== 'CANCELLED') complete?.(code);
     throw e;
   }
   await endCall(intent.owner, id, { units });
+  complete?.();
   return result;
 }

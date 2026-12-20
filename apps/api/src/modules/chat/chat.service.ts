@@ -14,28 +14,37 @@ import { modelSetup } from '../models/model-setup.ts';
 import { prepareDraftDocument } from '../models/document.ts';
 import { readImageDraft } from '../models/image-draft.ts';
 
-export async function chat(owner: string, request: string, raw: unknown) {
+export async function chat(
+  owner: string,
+  request: string,
+  raw: unknown,
+  cancelled?: () => boolean,
+) {
   const input =
     owner === 'studio' ? chatInput.parse(raw) : { ...apiInputs.text.parse(raw), model: undefined };
-  const { m, c, key } = await resolveModel(input.model, 'text');
+  const { m, c, key, accept } = await resolveModel(input.model, 'text', !!cancelled);
   const plan = textPlan(c, m, key, { ...input, model: m.alias });
   const stop = acquire(c);
   try {
-    return await metered({ owner, request, m, c, source: 'chat' }, async (units) => {
-      const { text, usage, reason } = readText(m, await send(plan, c.timeout));
-      Object.assign(units, reportedTokens(usage));
-      requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
-      return {
-        id: 'chatcmpl-' + randomUUID(),
-        object: 'chat.completion',
-        created: Math.floor(Date.now() / 1000),
-        model: m.alias,
-        choices: [
-          { index: 0, message: { role: 'assistant', content: text }, finish_reason: reason },
-        ],
-        usage,
-      };
-    });
+    return await metered(
+      { owner, request, m, c, source: 'chat' },
+      async (units) => {
+        const { text, usage, reason } = readText(m, await send(plan, c.timeout));
+        Object.assign(units, reportedTokens(usage));
+        requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
+        return {
+          id: 'chatcmpl-' + randomUUID(),
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model: m.alias,
+          choices: [
+            { index: 0, message: { role: 'assistant', content: text }, finish_reason: reason },
+          ],
+          usage,
+        };
+      },
+      () => accept?.({ operation: 'chat', conditions: {} }, cancelled),
+    );
   } finally {
     stop();
   }

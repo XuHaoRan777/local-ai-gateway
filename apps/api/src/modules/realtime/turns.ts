@@ -26,6 +26,16 @@ type Transport = {
 export class LiveTurns {
   private state: 'ready' | 'record' | 'reply' = 'ready';
   private bytes = 0;
+  private played = false;
+  private answered = false;
+
+  get waitingForReply() {
+    return this.state === 'reply';
+  }
+
+  get completedAudio() {
+    return this.answered;
+  }
   private detector?: VoiceActivity;
   private draining = false;
   private buffered: Buffer[] = [];
@@ -96,6 +106,7 @@ export class LiveTurns {
   private commit() {
     requireThat(this.state === 'record' && this.bytes >= this.plan.inputRate * 0.2, '发言过短');
     this.state = 'reply';
+    this.played = false;
     this.completed = this.units;
     this.last = undefined;
     this.partial = {};
@@ -166,11 +177,14 @@ export class LiveTurns {
       this.draining = this.plan.gem;
       this.endInterrupted();
     } else if (event.type === 'done') {
+      this.answered ||= this.played;
       this.last = { ...this.partial, ...reportedTokens(event.usage) };
       this.state = 'ready';
       this.io.reset();
       this.io.notify({ type: 'done' });
-    } else if (event.type === 'audio') this.io.play(event.data);
-    else if (event.type === 'transcript') this.io.notify(event);
+    } else if (event.type === 'audio') {
+      this.io.play(event.data);
+      this.played = true;
+    } else if (event.type === 'transcript') this.io.notify(event);
   }
 }

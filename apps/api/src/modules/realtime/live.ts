@@ -6,13 +6,15 @@ import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { apiInputs, sessionInput } from '@gateway/contracts';
-import { Fault, incoming, livePlan, requireThat } from '@gateway/ai-core';
+import { Fault, incoming, livePlan, requireThat, selectVoice } from '@gateway/ai-core';
 import { acquire } from '@api/common/concurrency.ts';
 import { resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
 import { target, publicLookup } from '@api/common/http.ts';
+import type { capture } from '../models/verification.ts';
 
 type Ticket = {
+  accept?: ReturnType<typeof capture>;
   request: string;
   owner: string;
   model: string;
@@ -24,17 +26,18 @@ type Ticket = {
 };
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
-export async function issueTicket(owner: string, request: string, raw: unknown) {
+export async function issueTicket(owner: string, request: string, raw: unknown, verify = false) {
   const input =
     owner === 'studio'
       ? sessionInput.parse(raw)
       : { ...apiInputs.realtime.parse(raw), model: undefined };
-  const { m, c, credentialVersion } = await resolveModel(input.model, 'realtime');
+  const { m, c, credentialVersion, accept } = await resolveModel(input.model, 'realtime', verify);
   const { inputRate, outputRate } = livePlan(c, m, '', input.voice);
   requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
   const ticket = randomBytes(32).toString('hex'),
     digest = hash(ticket);
   tickets.set(digest, {
+    accept,
     owner,
     request,
     model: m.alias,
@@ -104,6 +107,7 @@ async function bridge(client: WebSocket, t: Ticket) {
     release: (() => void) | undefined,
     closed = false;
   let turns: LiveTurns | undefined;
+  let finish: ((code?: string) => void) | undefined;
   const send = (msg: unknown) => {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(msg));
   };
@@ -116,6 +120,12 @@ async function bridge(client: WebSocket, t: Ticket) {
     clearTimeout(limit);
     release?.();
     if (callId) {
+      if (
+        code &&
+        (['UPSTREAM', 'UPSTREAM_CLOSED', 'UPSTREAM_RESPONSE', 'HANDSHAKE_TIMEOUT'].includes(code) ||
+          (code === 'TIMEOUT' && turns?.waitingForReply))
+      )
+        finish?.(code);
       void endCall(t.owner, callId, {
         units: turns?.units,
         code: code ?? (error || !turns ? 'SESSION' : undefined),
@@ -148,7 +158,11 @@ async function bridge(client: WebSocket, t: Ticket) {
     try {
       if (!binary) {
         const { type } = JSON.parse(data.toString());
-        if (type === 'close') return stop();
+        if (type === 'close') {
+          // 主动断开套接字和明确结束会话沿用各自计量规则，只有后者确认本次验证。
+          if (turns?.completedAudio) finish?.();
+          return stop();
+        }
         requireThat(turns, '尚未就绪');
         turns.control(type);
       } else {
@@ -185,6 +199,10 @@ async function bridge(client: WebSocket, t: Ticket) {
       await endCall(t.owner, callId, { code: 'CANCELLED' });
       return;
     }
+    finish = t.accept?.({
+      operation: 'realtime',
+      conditions: { mode: t.auto ? 'auto' : 'manual', voice: selectVoice(m, t.voice, c.base) },
+    });
     const upstream = (remote = new WebSocket(url, {
       headers: plan.headers,
       agent: false,
