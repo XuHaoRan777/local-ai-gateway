@@ -121,3 +121,8 @@
 
 - 2026-12-20 实测 `qwen-audio-3.1-tts-plus` 默认与 WAV 24000 Hz 各一次，收到 stop 且完成下载，RIFF 与 data 仍分别声明为 `0x7fffffbf` 和 `0x7fffff9b`。直接按 RIFF 声明长度校验会返回 502 FORMAT。
 - 仅在[下载完成](../apps/api/src/common/http.ts)且命中[已知头部结构](../apps/api/src/modules/speech/audio.ts)时按实际长度修正这两个值。禁止对任意截断文件或上传录音套用。用 `python scripts/gate.py unit qa` 检查[实测布局与反例](../tests/unit/audio.test.ts)及[传输截断](../tests/integration/public-api.ts)。厂商更改封装或结束信号时复核。首次记录于 `AIG-004`。
+
+### 同值重加密导致验证样本误过期
+
+- 重填相同密钥仍会生成新密文。旧共享连接在单独编辑时也会分配新 ID，保留的密钥须重新加密。如果用密文或新 ID 判断验证失效，单独切换图生图默认项也会误清文生图结论。
+- 验证按锁内确认的原配置和密钥实际值比较，仅在提交成功后按用途失效。实时票据仍按原密钥版本判断。用 `python scripts/gate.py qa` 核对[同值重填与换钥](../tests/integration/verification.ts)及[共享连接拆分](../tests/integration/public-api.ts)。连接拆分、密钥版本或验证失效规则改变时复核。首次记录于 AIG-006。
