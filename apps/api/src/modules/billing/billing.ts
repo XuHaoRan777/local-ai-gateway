@@ -3,15 +3,16 @@ import { kindOf } from '@gateway/contracts/catalog.ts';
 import type { Connection, Model } from '@gateway/contracts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { Fault, requireThat } from '@gateway/ai-core';
-import { transaction } from '@api/database/db.ts';
+import { transaction, hash } from '@api/database/db.ts';
 
 type Intent = {
   owner: string;
   request: string;
   m: Model;
   c: Connection;
-  source: 'image' | 'assistant' | 'chat' | 'speech' | 'realtime';
+  source: 'image' | 'assistant' | 'chat' | 'speech' | 'realtime' | 'transcription';
   job?: string;
+  credentialVersion?: string;
 };
 
 export function reportedTokens(usage: Record<string, number>) {
@@ -32,13 +33,22 @@ export function tokenUnits(raw: Units) {
 }
 
 // 图像任务和模型快照在同一事务中写入。
-export async function recordCall(db: PoolClient, { owner, request, m, c, source, job }: Intent) {
+export async function recordCall(
+  db: PoolClient,
+  { owner, request, m, c, source, job, credentialVersion }: Intent,
+) {
   const config = await db.query(
-    `select 1 from models m join connections c on c.id=m.cid
+    `select ${credentialVersion ? 'c.secret' : '1'} from models m join connections c on c.id=m.cid
      where m.alias=$1 and m.cfg=$2 and c.cfg=$3 for share of m,c`,
     [m.alias, m, c],
   );
-  requireThat(config.rowCount, '模型配置已更新，请重新提交', 409, 'UNAVAILABLE');
+  requireThat(
+    config.rowCount &&
+      (!credentialVersion || credentialVersion === hash(config.rows[0].secret ?? '')),
+    '模型配置已更新，请重新提交',
+    409,
+    'UNAVAILABLE',
+  );
   // 兼容旧表中非空的 project 快照列，现有记录保持原样。
   const space = owner === 'studio' ? '个人工作台' : '本机 API';
   const vendor = c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;

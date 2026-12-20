@@ -8,11 +8,17 @@ import { api } from '../../api/studio';
 import { statusNames, timestamp, tokens } from '../billing/format';
 import './history.css';
 
-const sources = { text: 'chat', speech: 'speech', realtime: 'realtime' } as const;
+const sources = {
+  text: 'chat',
+  speech: 'speech',
+  realtime: 'realtime',
+  transcription: 'transcription',
+} as const;
 const notes = {
   text: '每轮对话记录一次，不保存对话正文。',
   speech: '每次合成记录一次，不保存朗读文本和音频。',
   realtime: '按会话记录，不保存录音。',
+  transcription: '每次识别记录一次，不保存录音和识别文本。',
 };
 
 type Props = { mode: keyof typeof sources; openStudio: () => void };

@@ -127,6 +127,10 @@ dialog.navDrawer {
   }
 }
 @media (max-width: 720px) {
+  .navBar nav {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
   .navBar,
   .navBar nav {
     gap: 2px;

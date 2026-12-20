@@ -127,7 +127,7 @@ export function ModelFields({
           </p>
         </>
       ) : (
-        kind !== 'text' && (
+        (kind === 'speech' || live) && (
           <label className="full">
             可用音色 ID · 第一项为默认
             <input
@@ -189,7 +189,7 @@ export function ModelFields({
             />
           </label>
           <label>
-            超时（秒）
+            {live ? '每轮回复超时（秒）' : '超时（秒）'}
             <input
               type="number"
               min={1}

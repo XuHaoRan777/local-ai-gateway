@@ -20,6 +20,10 @@ export class Errors implements ExceptionFilter {
     else if (e.code === '23505') err = new Fault('模型别名已存在', 409, 'CONFLICT');
     else if (e.code === '23503') err = new Fault('请检查关联的连接和模型，先解除引用', 409, 'IN_USE');
     else if (e.code === 'ENOSPC') err = new Fault('磁盘空间不足', 507, 'DISK_FULL');
+    else if (e.code === 'FST_PROTO_VIOLATION' || e.code === 'FST_INVALID_JSON_FIELD_ERROR')
+      err = new Fault('上传字段格式错误', 400, 'INVALID');
+    else if (e.code === 'FST_FILES_LIMIT' || e.code === 'FST_PARTS_LIMIT' || e.code === 'FST_FIELDS_LIMIT')
+      err = new Fault('上传文件或字段数量超限', 400, 'INVALID');
     else if (e.statusCode === 413 || e.code === 'FST_REQ_FILE_TOO_LARGE')
       err = new Fault('文件或请求过大', 413, 'TOO_LARGE');
     else if (e instanceof HttpException) err = new Fault('路径或请求格式错误', e.getStatus(), 'REQUEST');

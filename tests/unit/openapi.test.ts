@@ -77,7 +77,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
       }
     }
   }
-  assert.equal(found.length, 12);
+  assert.equal(found.length, 14);
   assert.deepEqual(documented.sort(), found.sort());
 });
 
@@ -153,14 +153,30 @@ test('OpenAPI request examples and boundary values agree with the project valida
       apiInputs.speech,
       speechInput,
       { speed: 0.5, input: 'x'.repeat(4000), voice: 'Ono Anna' },
-      [{ input: 'x'.repeat(4001) }, { speed: 2.1 }, { voice: 'bad voice' }],
+      [
+        { input: 'x'.repeat(4001) },
+        { speed: 2.1 },
+        { voice: 'bad voice' },
+        { volume: -1 },
+        { pitch: 2.1 },
+        { sampleRate: 96000 },
+        { format: 'ogg' },
+        { instructions: ' ' },
+      ],
     ],
     [
       'realtime/sessions',
       apiInputs.realtime,
       sessionInput,
-      { voice: 'Liora Mira' },
-      [{ voice: 'x'.repeat(101) }, { voice: 'Eldric Sage' }, { voice: 'Liora  Mira' }],
+      { voice: 'Liora Mira', mode: 'auto', instructions: '例子' },
+      [
+        { voice: 'x'.repeat(101) },
+        { voice: 'Eldric Sage' },
+        { voice: 'Liora  Mira' },
+        { mode: 'unknown' },
+        { instructions: ' '.repeat(2) },
+        { instructions: 'x'.repeat(5001) },
+      ],
     ],
   ] as const;
   for (const [route, validator, studio, valid, invalid] of samples) {
@@ -196,6 +212,17 @@ test('upload, idempotency, download parameters and media types are explicit', ()
   const form = post.requestBody.content['multipart/form-data'].schema;
   assert.deepEqual(form.required, ['file']);
   assert.equal(form.properties.file.format, 'binary');
+  const recognize = api.paths['/v1/audio/transcriptions'].post;
+  const upload = recognize.requestBody.content['multipart/form-data'].schema;
+  assert.deepEqual(upload.required, ['file']);
+  assert.equal(upload.properties.file.format, 'binary');
+  assert(!matches(upload, { file: 'audio', model: 'forbidden' }));
+  const stream = api.paths['/v1/audio/speech/stream'].post;
+  const input = stream.requestBody.content[json].schema;
+  assert.deepEqual(Object.keys(stream.responses[200].content), ['audio/mpeg']);
+  assert(matches(input, { input: '🎵'.repeat(4000), format: 'mp3' }));
+  assert(!matches(input, { input: 'test', format: 'wav' }));
+  assert(!matches(input, { input: 'test', model: 'forbidden' }));
   const generation = api.paths['/v1/images/generations'].post;
   const [key] = generation.parameters;
   assert.equal(key.name, 'Idempotency-Key');

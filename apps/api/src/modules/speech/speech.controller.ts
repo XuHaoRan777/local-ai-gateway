@@ -1,14 +1,75 @@
 import { Controller, Post, Req, Res, HttpCode } from '@nestjs/common';
+import { once } from 'node:events';
+import { alias } from '@gateway/contracts';
+import { requireThat } from '@gateway/ai-core';
 import type { FastifyReply } from 'fastify';
 import type { GatewayRequest } from '@api/common/access.guard.ts';
-import { speech } from './speech.service.ts';
+import { speech, transcribe } from './speech.service.ts';
+
+async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: boolean) {
+  const out = reply.raw;
+  const aborter = new AbortController();
+  const cancel = () => aborter.abort();
+  out.once('close', cancel);
+  const write = async (chunk: Buffer) => {
+    aborter.signal.throwIfAborted();
+    if (!out.headersSent) {
+      reply.hijack();
+      for (const [name, value] of Object.entries(reply.getHeaders()))
+        if (value !== undefined) out.setHeader(name, value);
+      out.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+    }
+    if (!out.write(chunk)) await once(out, 'drain', { signal: aborter.signal });
+  };
+  try {
+    const result = await speech(req.owner, req.id, req.body, {
+      signal: aborter.signal,
+      write: stream ? write : undefined,
+    });
+    if (result) return reply.type(result.mime).send(result.bytes);
+    out.end();
+  } catch (e) {
+    // After the first MP3 frame a JSON error would corrupt the recording.
+    if (out.headersSent || out.destroyed) out.destroy();
+    else throw e;
+  } finally {
+    out.off('close', cancel);
+  }
+}
 
 @Controller(['studio', 'v1'])
 export class SpeechController {
   @Post('audio/speech')
   @HttpCode(200)
   async synthesize(@Req() req: GatewayRequest, @Res() reply: FastifyReply) {
-    const audio = await speech(req.owner, req.id, req.body);
-    return reply.type(audio.mime).send(audio.bytes);
+    return synthesize(req, reply, false);
+  }
+
+  @Post('audio/speech/stream')
+  @HttpCode(200)
+  stream(@Req() req: GatewayRequest, @Res() reply: FastifyReply) {
+    return synthesize(req, reply, true);
+  }
+
+  @Post('audio/transcriptions')
+  @HttpCode(200)
+  async recognize(@Req() req: GatewayRequest) {
+    requireThat(req.isMultipart(), '请使用 multipart 上传录音');
+    let bytes: Buffer | undefined, model: string | undefined;
+    for await (const part of req.parts()) {
+      if (part.type === 'file') {
+        requireThat(part.fieldname === 'file' && !bytes, '只允许上传一份录音');
+        bytes = await part.toBuffer();
+        requireThat(!part.file.truncated, '录音超过 12 MiB', 413, 'TOO_LARGE');
+      } else {
+        requireThat(
+          req.owner === 'studio' && part.fieldname === 'model' && !model && !part.valueTruncated,
+          '不支持的录音参数',
+        );
+        model = alias.parse(part.value);
+      }
+    }
+    requireThat(bytes && (req.owner !== 'studio' || model), '请提供录音并选择模型');
+    return transcribe(req.owner, req.id, model, bytes);
   }
 }

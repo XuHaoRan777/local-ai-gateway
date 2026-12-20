@@ -39,7 +39,7 @@ const filters = z.strictObject({
     .string()
     .regex(/^20\d\d-(0[1-9]|1[012])$/)
     .optional(),
-  source: z.enum(['chat', 'speech', 'realtime']).optional(),
+  source: z.enum(['chat', 'speech', 'realtime', 'transcription']).optional(),
   alias: alias.optional(),
   vendor: z.string().max(100).optional(),
   group: z.enum(['vendor', 'model']).default('vendor'),

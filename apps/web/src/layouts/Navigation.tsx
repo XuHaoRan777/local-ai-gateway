@@ -10,12 +10,13 @@ import {
   PanelsTopLeft,
   Settings,
   AudioWaveform,
+  FileAudio,
   X,
 } from 'lucide-react';
 import { capabilitiesList, labels, type Capability } from '@gateway/contracts/catalog';
 
 export type Page = Capability | `history-${Capability}` | `settings-${Capability}` | 'billing';
-const icons = { image: Image, text: MessagesSquare, speech: AudioLines, realtime: AudioWaveform };
+const icons = { image: Image, text: MessagesSquare, speech: AudioLines, realtime: AudioWaveform, transcription:FileAudio };
 const sections = [
   { name: '工作台', icon: PanelsTopLeft, prefix: '' },
   { name: '历史', icon: History, prefix: 'history-' },

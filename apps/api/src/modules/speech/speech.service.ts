@@ -1,5 +1,14 @@
 import { apiInputs, speechInput } from '@gateway/contracts';
-import { Fault, requireThat, audioSource, readTokenUsage, speechPlan } from '@gateway/ai-core';
+import { audioMime, decodeAudio, recordingMime } from './audio.ts';
+import { pipeAudio, type AudioSink } from './stream.ts';
+import {
+  Fault,
+  requireThat,
+  audioSource,
+  readTokenUsage,
+  speechPlan,
+  transcriptionPlan,
+} from '@gateway/ai-core';
 import { send, downloadAudio, synthesizeBinary } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { metered, reportedTokens } from '../billing/billing.ts';
@@ -7,7 +16,11 @@ import { resolveModel } from '../models/models.service.ts';
 
 function wave(pcm: Buffer, rate: number) {
   requireThat(
-    pcm.length > 0 && pcm.length % 2 === 0 && Number.isInteger(rate) && rate >= 8000 && rate <= 96000,
+    pcm.length > 0 &&
+      pcm.length % 2 === 0 &&
+      Number.isInteger(rate) &&
+      rate >= 8000 &&
+      rate <= 96000,
     '不支持的 PCM 音频',
     502,
     'FORMAT',
@@ -27,37 +40,91 @@ function wave(pcm: Buffer, rate: number) {
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]);
 }
-function audioMime(bytes: Buffer) {
-  const magic = bytes.subarray(0, 12).toString('latin1');
-  requireThat(bytes.length > 44 && bytes.length <= 32 * 1024 * 1024, '音频过大或为空', 502, 'FORMAT');
-  if (magic.startsWith('RIFF') && magic.endsWith('WAVE')) return 'audio/wav';
-  if (magic.startsWith('ID3') || (bytes[0] === 255 && (bytes[1] & 224) === 224)) return 'audio/mpeg';
-  throw new Fault('厂商未返回有效的 MP3 或 WAV 音频', 502, 'FORMAT');
-}
-export async function speech(owner: string, request: string, raw: unknown) {
+type Synthesis = { signal?: AbortSignal; write?: AudioSink };
+export async function speech(
+  owner: string,
+  request: string,
+  raw: unknown,
+  { signal, write }: Synthesis = {},
+) {
   const v =
-    owner === 'studio' ? speechInput.parse(raw) : { ...apiInputs.speech.parse(raw), model: undefined };
-  const { c, m, key } = await resolveModel(v.model, 'speech');
-  const req = speechPlan(c, m, key, { ...v, model: m.alias });
+    owner === 'studio'
+      ? speechInput.parse(raw)
+      : { ...apiInputs.speech.parse(raw), model: undefined };
+  const { c, m, key, credentialVersion } = await resolveModel(v.model, 'speech');
+  const req = speechPlan(c, m, key, { ...v, model: m.alias }, !!write);
   const stop = acquire(c);
   try {
     return await metered(
-      { owner, request, m, c, source: 'speech' },
+      { owner, request, m, c, credentialVersion, source: 'speech' },
       async (units) => {
-        let bytes: Buffer;
-        if (m.protocol === 'OpenAI Speech') bytes = await synthesizeBinary(req, c.timeout);
-        else {
-          const response = await send(req, c.timeout);
-          Object.assign(units, reportedTokens(readTokenUsage(response)));
-          const source = audioSource(m, response);
-          bytes =
-            source.kind === 'url'
-              ? await downloadAudio(source.data)
-              : source.kind === 'hex'
-                ? Buffer.from(source.data, 'hex')
-                : wave(Buffer.from(source.data, 'base64'), source.rate);
+        try {
+          if (write) {
+            await synthesizeBinary(req, c.timeout, {
+              signal,
+              stream: (res) => pipeAudio(res, m.protocol === 'Qwen TTS', units, write),
+            });
+            return;
+          }
+          let bytes: Buffer;
+          if (m.protocol === 'OpenAI Speech')
+            bytes = await synthesizeBinary(req, c.timeout, { signal });
+          else {
+            const response = await send(req, c.timeout, false, { signal });
+            Object.assign(units, reportedTokens(readTokenUsage(response)));
+            const source = audioSource(m, response);
+            if (source.kind === 'url') bytes = await downloadAudio(source.data, signal);
+            else if (source.kind === 'hex') bytes = Buffer.from(source.data, 'hex');
+            else {
+              const data = decodeAudio(source.data);
+              const riff = data.toString('latin1', 0, 4) === 'RIFF';
+              requireThat(source.kind !== 'wav' || riff, '厂商未返回 WAV 音频', 502, 'FORMAT');
+              bytes = source.kind === 'wav' || riff ? data : wave(data, source.rate);
+            }
+          }
+          const mime = audioMime(bytes);
+          requireThat(
+            !v.format || (v.format === 'wav') === (mime === 'audio/wav'),
+            '厂商返回的音频格式与请求不一致',
+            502,
+            'FORMAT',
+          );
+          return { bytes, mime };
+        } catch (e) {
+          if (signal?.aborted) throw new Fault('合成已取消', 499, 'CANCELLED');
+          throw e;
         }
-        return { bytes, mime: audioMime(bytes) };
+      },
+    );
+  } finally {
+    stop();
+  }
+}
+
+export async function transcribe(
+  owner: string,
+  request: string,
+  alias: string | undefined,
+  bytes: Buffer,
+) {
+  const recording = { ...recordingMime(bytes), bytes };
+  const { m, c, key, credentialVersion } = await resolveModel(alias, 'transcription');
+  const req = transcriptionPlan(c, m, key);
+  const stop = acquire(c);
+  try {
+    return await metered(
+      { owner, request, m, c, credentialVersion, source: 'transcription' },
+      async (units) => {
+        const response = await send(req, c.timeout, false, { recording });
+        Object.assign(units, reportedTokens(readTokenUsage(response)));
+        const text = response?.text;
+        requireThat(
+          typeof text === 'string' && (!key || !text.includes(key)),
+          '厂商未返回有效的识别文本',
+          502,
+          'FORMAT',
+        );
+        return { text };
       },
     );
   } finally {

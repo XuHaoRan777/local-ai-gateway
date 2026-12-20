@@ -142,7 +142,7 @@ export function readTokenUsage(raw: any) {
   const usage: Record<string, number> = {};
   for (const [k, n] of Object.entries({
     prompt_tokens: u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount,
-    completion_tokens: u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount,
+    completion_tokens: u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? u.responseTokenCount,
     total_tokens: u.total_tokens ?? u.totalTokenCount,
   })) {
     if (typeof n === 'number' && Number.isFinite(n)) usage[k] = n;

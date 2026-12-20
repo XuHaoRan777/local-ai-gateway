@@ -7,10 +7,16 @@ import { requestBase, requireThat } from '../providers/request.ts';
 import { readTokenUsage } from '../text/index.ts';
 import { gemVoice, selectVoice } from '../speech/index.ts';
 
-export function livePlan(c: Connection, m: Model, key: string, voiceId?: string) {
+export function livePlan(
+  c: Connection,
+  m: Model,
+  key: string,
+  voiceId?: string,
+  override?: string,
+) {
   const req = requestBase(c, m, key),
     voice = selectVoice(m, voiceId, c.base),
-    instructions = m.system || undefined;
+    instructions = override ?? (m.system || undefined);
   const gem = m.protocol === 'Gemini Live',
     qwen = m.protocol === 'Qwen Omni Realtime';
   const format = { type: 'audio/pcm', rate: 24000 };
@@ -70,10 +76,14 @@ export function livePlan(c: Connection, m: Model, key: string, voiceId?: string)
   };
 }
 export type LivePlan = ReturnType<typeof livePlan>;
-export function events(plan: LivePlan, type: 'start' | 'audio' | 'commit', audio?: string) {
+export function events(
+  plan: LivePlan,
+  type: 'start' | 'audio' | 'commit' | 'interrupt',
+  audio?: string,
+) {
   if (plan.gem) {
     const value =
-      type === 'start'
+      type === 'start' || type === 'interrupt'
         ? { activityStart: {} }
         : type === 'commit'
           ? { activityEnd: {} }
@@ -81,12 +91,13 @@ export function events(plan: LivePlan, type: 'start' | 'audio' | 'commit', audio
     return [{ realtimeInput: value }];
   }
   if (type === 'start') return [];
+  if (type === 'interrupt') return [{ type: 'response.cancel' }];
   if (type === 'audio') return [{ type: 'input_audio_buffer.append', audio }];
   return [{ type: 'input_audio_buffer.commit' }, { type: 'response.create' }];
 }
 export type LiveEvent =
   | { type: 'configure' | 'ready' | 'interrupted' }
-  | { type: 'done'; usage: Record<string, number> }
+  | { type: 'done' | 'usage'; usage: Record<string, number> }
   | { type: 'audio' | 'transcript'; data: string };
 export function incoming(plan: LivePlan, msg: any): LiveEvent[] {
   requireThat(
@@ -99,13 +110,19 @@ export function incoming(plan: LivePlan, msg: any): LiveEvent[] {
   if (plan.gem) {
     if (msg.setupComplete) out.push({ type: 'ready' });
     const s = msg.serverContent;
-    if (s?.interrupted) return [{ type: 'interrupted' }];
+    if (s?.interrupted) {
+      out.push({ type: 'interrupted' });
+      if (s.turnComplete) out.push({ type: 'done', usage: {} });
+      return out;
+    }
     for (const part of s?.modelTurn?.parts ?? []) {
       const a = part.inlineData;
       if (a?.data && a.mimeType?.startsWith('audio/pcm')) out.push({ type: 'audio', data: a.data });
     }
-    if (s?.outputTranscription?.text) out.push({ type: 'transcript', data: s.outputTranscription.text });
+    if (s?.outputTranscription?.text)
+      out.push({ type: 'transcript', data: s.outputTranscription.text });
     if (s?.turnComplete) out.push({ type: 'done', usage: readTokenUsage(msg) });
+    else if (msg.usageMetadata) out.push({ type: 'usage', usage: readTokenUsage(msg) });
   } else {
     switch (msg.type) {
       case 'session.created':
@@ -123,6 +140,10 @@ export function incoming(plan: LivePlan, msg: any): LiveEvent[] {
         out.push({ type: 'transcript', data: msg.delta });
         break;
       case 'response.done':
+        if (msg.response?.status === 'cancelled') {
+          out.push({ type: 'interrupted' });
+          break;
+        }
         requireThat(
           !msg.response?.status || msg.response.status === 'completed',
           '实时语音响应未完成',

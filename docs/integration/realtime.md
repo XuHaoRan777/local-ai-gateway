@@ -20,8 +20,15 @@
 | 4 | 接收 | 按 `outputRate` 顺序播放音频帧。若收到 `{"type":"transcript","data":"早上好"}`，将 `data` 追加到转录文本 |
 | 5 | 接收 | 收到 `{"type":"done"}` 或 `{"type":"interrupted"}` 后才可开始下一轮 |
 
+## 自动断句与打断
+
+- 领票时指定 `"mode":"auto"`，就绪后发一次 `start` 并持续传送 PCM，包含停顿期间的静音帧。网关在本机按 20 毫秒窗口检测音量，持续约 100 毫秒的有效声音触发 `speech_started`，停顿约 600 毫秒或累计 60 秒触发 `speech_stopped` 并提交本轮。背景噪声可能触发误判，建议使用耳机。上游保持手动提交。
+- 自动收音时可在回复中继续说话。收到 `speech_started` 或 `interrupted` 立即停止播放并清空排队音频。每次收到 `done` 只表示本轮生成结束，无需再发 `start`。发送 `commit` 停止持续收音并提交尚未结束的有效语音。收到 `capture_stopped` 时，`waiting` 为真表示仍须等回复结束。
+- 两种模式均可在等待或播放中发送 `{"type":"interrupt"}` 并清空本机播放队列。正在生成时网关通知 `interrupted`，已收到 `done` 时直接停止本机播放即可。中断轮次不计用量，已完成轮次按会话汇总。响应等待时限沿用模型配置的秒数。
+- 保留领票的 `X-Request-Id`。连接建立后的 `error` 携带同一个 `requestId`、`code` 和 `message`。`BUSY` 表示连接已满，稍后重新领票。`CONFIG_CHANGED` 表示模型、默认项、连接或凭据已变更，请刷新目录。`FRAME` 表示帧格式或顺序错误。`TIMEOUT`、`SESSION_LIMIT` 表示超时。上游失败或异常断开后先核实调用记录。
+
 ## 结束与重连
 
 - 使用完毕发送 `{"type":"close"}` 或主动关闭套接字。
-- 收到 `error` 时读取 `message` 和可选的 `code`，结束本次连接。握手被拒时检查主机、来源、子协议顺序和票据是否过期或已用过。
+- 收到 `error` 时读取 `message` 、`code` 和 `requestId`，结束本次连接。握手被拒时检查主机、来源、子协议顺序和票据是否过期或已用过。
 - 每次重连先申请新票据。配置变更、空闲及会话时限见[实时语音规格](../specs/conversations.md#实时语音)。可对照[直连测试](../../tests/integration/modalities.ts)核查事件顺序。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { on, once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { preset } from '../../packages/contracts/index.ts';
@@ -79,6 +79,7 @@ const setImage = await model('illustrator', 'OpenAI');
 const setSecond = await model('alternative', 'OpenAI', false);
 const setWriter = await model('writer', 'Chat Completions');
 await model('narrator', 'OpenAI Speech');
+const setTranscriber = await model('transcriber', 'OpenAI Transcription');
 const setRadio = await model('radio', 'OpenAI Realtime');
 const setReader = await model('reader', 'Gemini TTS', false, google);
 const setInterrupt = await model('interrupt-fixture', 'Gemini Live', false, google);
@@ -158,7 +159,7 @@ assert.equal((await request(images, example(images), 422)).code, 'UNAVAILABLE');
 await setImage(true, true);
 const catalog = await models();
 assert(!JSON.stringify(catalog).includes(key));
-assert.equal(catalog.catalog.length, 4);
+assert.equal(catalog.catalog.length, 5);
 assert(catalog.catalog.every((m: { primary: boolean }) => m.primary));
 assert.deepEqual(
   catalog.models.map((m: { alias: string }) => m.alias),
@@ -213,6 +214,7 @@ for (const [route, model] of [
   [edits, 'illustrator'],
   [chat, 'writer'],
   [speech, 'reader'],
+  ['/v1/audio/speech/stream', 'reader'],
   [sessions, 'interrupt-fixture'],
 ]) {
   const fault = await request(route, { ...example(route), model }, 400);
@@ -389,5 +391,229 @@ assert.equal(error.type, 'error');
 assert.match(error.message, /模型配置/);
 assert.equal((await closed)[0], 1011);
 assert.equal((await request(sessions, {}, 422)).code, 'UNAVAILABLE');
+const recognize = '/v1/audio/transcriptions',
+  stream = '/v1/audio/speech/stream';
+function recording(extra = false) {
+  const form = new FormData();
+  form.append('file', new Blob([wav.bytes]), 'secret-name.wav');
+  if (extra) form.append('model', 'transcriber');
+  return form;
+}
+await setTranscriber(false);
+await request(recognize, recording(), 422);
+await setTranscriber(true);
+await request(recognize, recording(true), 400);
+const invalidFile = new FormData();
+invalidFile.append('file', new Blob(['bad data']), 'sample.mp3');
+await request(recognize, invalidFile, 400);
+const startASR = await usage();
+assert.deepEqual(await request(recognize, recording()), { text: '早上好' });
+const transcribed = await usage();
+assert.equal(transcribed.calls, startASR.calls + 1);
+assert.equal(Number(transcribed.tokens), Number(startASR.tokens) + 7);
+await model('invalid-asr', 'OpenAI Transcription');
+assert.equal((await request(recognize, recording(), 502)).code, 'FORMAT');
+await setTranscriber(true);
+assert.deepEqual((await request(speech, { input: 'wrapped' })).bytes, wav.bytes);
+for (const input of ['truncated', 'max-tokens']) await request(speech, { input }, 502);
+await request(stream, example(stream), 422);
+await model('public-speaker', 'OpenAI Speech');
+assert.equal((await request(speech, { input: 'sample', format: 'wav' })).mime, 'audio/wav');
+await request(speech, { input: 'broken-audio' }, 502);
+assert.equal((await request(stream, example(stream))).mime, 'audio/mpeg');
 assert.deepEqual([...seen].sort(), Object.keys(api.paths).sort());
-console.log('PASS expired ticket, 429, model removal and all 12 HTTP responses against OpenAPI');
+console.log(
+  'PASS expired ticket, 429, model removal, ASR, complete WAV and all 14 HTTP responses against OpenAPI',
+);
+
+async function settled() {
+  for (let i = 0; i < 60; i++) {
+    const u = await usage();
+    if (!u.active) return u;
+    await wait(80);
+  }
+  assert.fail('call still active');
+}
+
+const duplicate = recording();
+duplicate.append('file', new Blob([wav.bytes]), 'second.wav');
+const oversized = new FormData();
+oversized.set('file', new Blob([new Uint8Array(12 * 1024 * 1024 + 1)]), 'too-big.wav');
+const asrBefore = await settled();
+await request(recognize, {}, 400);
+const badField = recording();
+badField.append('constructor', 'ignored');
+await request(recognize, badField, 400);
+await request(recognize, duplicate, 400);
+await request(recognize, oversized, 413);
+assert.deepEqual(await usage(), asrBefore);
+const spoken = recording();
+spoken.set('file', new Blob([voice.bytes]), 'secret-name.mp3');
+assert.equal((await request(recognize, spoken)).text, '早上好');
+function streaming(body: object) {
+  return fetch(baseURL + stream, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(6000),
+  });
+}
+for (const input of ['early-audio', 'cancel-audio']) {
+  const beforeStream = await settled();
+  const res = await streaming({ input });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert(res.headers.get('x-request-id'));
+  const reader = res.body!.getReader();
+  // The server will not send the rest until we have read the first complete MP3 frame.
+  assert.deepEqual(Buffer.from((await reader.read()).value!), voice.bytes.subarray(0, 417));
+  assert.equal((await usage()).active, 1);
+  if (input === 'early-audio') {
+    await fetch(mock + '/finish-audio');
+    const chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+    }
+    assert.deepEqual(Buffer.concat(chunks), voice.bytes.subarray(417));
+  } else await reader.cancel();
+  const end = await settled();
+  assert.equal(end.calls, beforeStream.calls + 1);
+  assert.equal(end.failed, beforeStream.failed + Number(input === 'cancel-audio'));
+}
+async function brokenStream(body: object) {
+  const before = await settled();
+  const res = await streaming(body);
+  assert.equal(res.status, 200);
+  await assert.rejects(res.arrayBuffer());
+  assert.equal((await settled()).failed, before.failed + 1);
+}
+await brokenStream({ input: 'late-failure' });
+await request(stream, { input: 'broken-audio' }, 502);
+await model('qwen3-tts-flash', 'Qwen TTS');
+const currentSpeech = async () =>
+  (await models()).catalog.find((m: SavedModel) => m.alias.startsWith('qwen'));
+assert.equal((await currentSpeech()).capabilities.maxInputLength, 600);
+const rejected = await usage();
+assert.equal((await request(speech, { input: '中'.repeat(601) }, 422)).code, 'INPUT_LENGTH');
+await request(speech, { input: 'test', volume: 1 }, 422);
+await request(stream, { input: 'test' }, 422);
+assert.deepEqual(await usage(), rejected);
+await request(speech, { input: '中'.repeat(600) });
+await model('qwen-audio-3.1-tts-flash', 'Qwen TTS');
+assert((await currentSpeech()).capabilities.streaming);
+const qwenOptions = { speed: 1.2, pitch: 1.1, volume: 0, sampleRate: 24000, instructions: 'demo' };
+const beforeQwen = await usage();
+const mp3 = await request(stream, { input: 'test', ...qwenOptions });
+assert.deepEqual(mp3.bytes, voice.bytes.subarray(0, 834));
+assert.equal(Number((await usage()).tokens), Number(beforeQwen.tokens) + 6);
+await brokenStream({ input: 'missing-stop', ...qwenOptions });
+console.log(
+  'PASS ASR upload limits, native MP3 first frame, cancellation, truncated streams and cumulative SSE usage',
+);
+
+function queue(ws: WebSocket) {
+  const messages = on(ws, 'message', { signal: AbortSignal.timeout(10000), close: ['close'] });
+  return async (type: string) => {
+    const { value } = await messages.next();
+    assert(value, 'closed before ' + type);
+    const [data, binary] = value;
+    if (type === 'audio') return assert(binary);
+    assert(!binary);
+    const event = JSON.parse(data.toString());
+    assert.equal(event.type, type, JSON.stringify(event));
+    return event;
+  };
+}
+function utterance(ws: WebSocket, rate: number) {
+  ws.send('{"type":"start"}');
+  ws.send(Buffer.alloc(rate));
+  ws.send('{"type":"commit"}');
+}
+await model('late-gemini', 'Gemini Live', true, google);
+const beforeLive = await settled();
+const delayed = connect(await request(sessions, {}, 201));
+const nextGemini = queue(delayed);
+const geminiRate = (await nextGemini('ready')).inputRate;
+utterance(delayed, geminiRate);
+await nextGemini('interrupted');
+utterance(delayed, geminiRate);
+await nextGemini('audio');
+assert.equal((await nextGemini('transcript')).data, 'Gemini live OK');
+await nextGemini('done');
+delayed.close(1000);
+await once(delayed, 'close');
+assert.equal(Number((await settled()).tokens), Number(beforeLive.tokens) + 20);
+const alias = 'turn-check';
+await model(alias, 'OpenAI Realtime', true, { ...standard, parallel: 1 });
+const options = { mode: 'auto', instructions: 'hold-first' };
+const auto = connect(await request(sessions, options, 201));
+const nextEvent = queue(auto);
+const rate = (await nextEvent('ready')).inputRate;
+const second = connect(await request(sessions, {}, 201));
+const denied = await frame(second);
+assert.equal(denied.code, 'BUSY');
+assert.match(denied.requestId, /^[\da-f-]{36}$/);
+auto.send('{"type":"start"}');
+for (const first of [true, false]) {
+  auto.send(Buffer.alloc(rate * 0.4, 13));
+  auto.send(Buffer.alloc(rate * 1.2));
+  if (!first) await nextEvent('interrupted');
+  await nextEvent('speech_started');
+  await nextEvent('speech_stopped');
+  assert.equal((await nextEvent('transcript')).data, first ? 'waiting' : 'OpenAI live OK');
+  await nextEvent('audio');
+}
+await nextEvent('done');
+auto.send('{"type":"commit"}');
+assert.equal((await nextEvent('capture_stopped')).waiting, false);
+const unused = await request(sessions, {}, 201);
+const settings = await studio('settings', undefined, 'GET');
+const previous = snapshot(settings.models.find((m: SavedModel) => m.alias === alias));
+assert(!JSON.stringify(previous).includes('hold-first'));
+const newKey = randomUUID();
+const change = once(auto, 'close', { signal: AbortSignal.timeout(6000) });
+await studio(
+  'models',
+  { ...previous, connection: { ...previous.connection, key: newKey }, previous },
+  'PUT',
+);
+const changed = await nextEvent('error');
+assert.equal(changed.code, 'CONFIG_CHANGED');
+assert(!JSON.stringify(changed).includes(newKey));
+assert.equal((await change)[0], 1011);
+const old = connect(unused);
+assert.equal((await frame(old)).code, 'CONFIG_CHANGED');
+const afterChange = await settled();
+assert.equal(afterChange.calls, beforeLive.calls + 2);
+assert.equal(afterChange.failed, beforeLive.failed + 1);
+assert.equal(Number(afterChange.tokens), Number(beforeLive.tokens) + 31);
+const disconnected = connect(await request(sessions, {}, 201));
+await frame(disconnected);
+disconnected.terminate();
+await once(disconnected, 'close');
+assert.equal((await settled()).failed, afterChange.failed + 1);
+await model('short-timeout', 'OpenAI Realtime', true, { ...standard, timeout: 1 });
+const limited = connect(await request(sessions, { instructions: 'hold-first' }, 201));
+const nextLimited = queue(limited);
+const inputRate = (await nextLimited('ready')).inputRate;
+utterance(limited, inputRate);
+await nextLimited('transcript');
+await nextLimited('audio');
+assert.equal((await nextLimited('error')).code, 'TIMEOUT');
+const invalidFrame = connect(await request(sessions, {}, 201));
+await frame(invalidFrame);
+invalidFrame.send(Buffer.of(1));
+assert.equal((await frame(invalidFrame)).code, 'FRAME');
+assert.equal((await settled()).failed, afterChange.failed + 3);
+assert.equal(
+  sql(
+    "select count(*) from calls where row_to_json(calls)::text ~ 'hold-first|secret-name|早上好'",
+  ),
+  '0',
+);
+console.log(
+  'PASS delayed Gemini terminal, split usage, barge-in, BUSY, key-only rotation and abnormal disconnect',
+);

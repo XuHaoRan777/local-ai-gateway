@@ -1,14 +1,15 @@
-import { classicTtsRoute } from './qwen-tts.ts';
+import { classicTtsRoute, ttsModels } from './qwen-tts.ts';
 import { omniRoute } from './qwen-omni.ts';
 import { qwenAudio } from './qwen-audio.ts';
 
-export const capabilitiesList = ['image', 'text', 'speech', 'realtime'] as const;
+export const capabilitiesList = ['image', 'text', 'speech', 'realtime', 'transcription'] as const;
 export type Capability = (typeof capabilitiesList)[number];
 export const labels: Record<Capability, string> = {
   image: '图像',
   text: '文本',
   speech: '语音合成',
   realtime: '实时语音',
+  transcription: '语音识别',
 };
 export const protocols = [
   'OpenAI',
@@ -27,6 +28,7 @@ export const protocols = [
   'OpenAI Realtime',
   'Gemini Live',
   'Qwen Omni Realtime',
+  'OpenAI Transcription',
 ] as const;
 export type Protocol = (typeof protocols)[number];
 const gemRoute = '/v1beta/models/{{model}}:generateContent';
@@ -55,6 +57,7 @@ export const specs: Record<Protocol, Spec> = {
     voices: ['Cherry'],
   },
   'MiniMax T2A': { kind: 'speech', route: '/v1/t2a_v2', voices: ['male-qn-qingse'], speed: true },
+  'OpenAI Transcription': { kind: 'transcription', route: '/v1/audio/transcriptions' },
   'OpenAI Realtime': {
     kind: 'realtime',
     route: '/v1/realtime',
@@ -76,6 +79,23 @@ export const specs: Record<Protocol, Spec> = {
 };
 export const kindOf = (m: { protocol: Protocol }) => specs[m.protocol].kind;
 type VoiceModel = { protocol: Protocol; upstream?: string; voices?: string[] };
+export function speechCapabilities(m: VoiceModel) {
+  const id = m.upstream ?? '';
+  const knownQwen = m.protocol === 'Qwen TTS' && ttsModels.has(id);
+  const audio = knownQwen && id.startsWith('qwen-audio-');
+  const open = m.protocol === 'OpenAI Speech';
+  const mini = m.protocol === 'MiniMax T2A';
+  return {
+    maxInputLength: knownQwen && !audio ? 600 : 4000,
+    streaming: open || audio,
+    formats: open || audio ? ['mp3', 'wav'] : mini ? ['mp3'] : ['wav'],
+    sampleRates: audio ? [8000, 12000, 16000, 22050, 24000, 44100, 48000] : [],
+    speed: specs[m.protocol].speed || audio ? { min: 0.5, max: 2 } : null,
+    volume: audio,
+    pitch: audio,
+    instructions: audio || (open && /^gpt-4o-mini-tts(?:-|$)/.test(id)),
+  };
+}
 export function voiceList(m: VoiceModel, base = '') {
   const audio = qwenAudio(m.protocol);
   if (audio && m.upstream) {
@@ -97,7 +117,8 @@ export function describe(
 ) {
   const voices = voiceList(m, base);
   const audio = studio && qwenAudio(m.protocol);
-  const { kind, speed, inputRate } = specs[m.protocol];
+  const { kind, inputRate } = specs[m.protocol];
+  const options = kind === 'speech' ? speechCapabilities(m) : undefined;
   return {
     name: m.name,
     alias: m.alias,
@@ -107,7 +128,8 @@ export function describe(
     vision: kind === 'text' && m.vision,
     voices,
     ...(audio ? { voiceLabels: audio.labels(voices) } : {}),
-    speed: !!speed,
+    speed: !!options?.speed,
+    ...(options ? { capabilities: options } : {}),
     inputRate,
     outputRate: inputRate ? 24000 : undefined,
   };
@@ -135,7 +157,14 @@ export const providers: Record<Vendor, VendorConfig> = {
   OpenAI: {
     base: 'https://api.openai.com',
     auth: 'bearer',
-    protocols: ['OpenAI', 'Responses', 'Chat Completions', 'OpenAI Speech', 'OpenAI Realtime'],
+    protocols: [
+      'OpenAI',
+      'Responses',
+      'Chat Completions',
+      'OpenAI Speech',
+      'OpenAI Realtime',
+      'OpenAI Transcription',
+    ],
   },
   'Google Gemini': {
     base: 'https://generativelanguage.googleapis.com',
@@ -167,6 +196,10 @@ export const providers: Record<Vendor, VendorConfig> = {
     chat: '/chat/completions',
   },
   MiniMax: { base: 'https://api.minimaxi.com', auth: 'bearer', protocols: ['MiniMax T2A'] },
-  Anthropic: { base: 'https://api.anthropic.com', auth: 'x-api-key', protocols: ['Anthropic Messages'] },
+  Anthropic: {
+    base: 'https://api.anthropic.com',
+    auth: 'x-api-key',
+    protocols: ['Anthropic Messages'],
+  },
   自定义: { base: '', auth: 'bearer', protocols },
 };

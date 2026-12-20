@@ -4,6 +4,7 @@ import {
   requireThat,
   livePlan,
   speechPlan,
+  transcriptionPlan,
   textPlan,
   plan,
   normalize,
@@ -11,7 +12,7 @@ import {
 } from '@gateway/ai-core';
 import { model, isImage, capabilities, type Connection, type Model } from '@gateway/contracts';
 import { kindOf, protocols, specs, describe, type Capability } from '@gateway/contracts/catalog.ts';
-import { q, transaction, decrypt } from '@api/database/db.ts';
+import { q, transaction, decrypt, hash } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target } from '@api/common/http.ts';
 
@@ -75,7 +76,12 @@ export async function readModel(
 
 export async function resolveModel(alias: string | undefined, kind: Capability) {
   const { m, c, secret } = await readModel(alias, kind);
-  return { m, c, key: c.auth === 'none' ? '' : decrypt(secret, c.id!) };
+  return {
+    m,
+    c,
+    key: c.auth === 'none' ? '' : decrypt(secret, c.id!),
+    credentialVersion: hash(secret ?? ''),
+  };
 }
 
 export async function preview(raw: unknown, c: Connection) {
@@ -131,12 +137,14 @@ export async function preview(raw: unknown, c: Connection) {
           : []),
         ...(m.template.poll ? [plan(c, m, key, undefined, [], 'TASK_ID')] : []),
       ]
-    : kindOf(m) === 'speech'
-      ? [speechPlan(c, m, key, { model: m.alias, input: '[示例文本]' })]
-      : [
-          textPlan(c, m, key, { model: m.alias, messages: [{ role: 'user', content: prompt }] }),
-          assistant(c, m, key, prompt, [], '[助手系统提示词]'),
-        ];
+    : kindOf(m) === 'transcription'
+      ? [transcriptionPlan(c, m, key)]
+      : kindOf(m) === 'speech'
+        ? [speechPlan(c, m, key, { model: m.alias, input: '[示例文本]' })]
+        : [
+            textPlan(c, m, key, { model: m.alias, messages: [{ role: 'user', content: prompt }] }),
+            assistant(c, m, key, prompt, [], '[助手系统提示词]'),
+          ];
   for (const r of reqs) {
     target(r.url);
     requireThat(!(r.method === 'GET' && r.files.length), 'GET 不支持 multipart');

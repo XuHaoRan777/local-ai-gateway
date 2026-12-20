@@ -127,7 +127,7 @@ console.log('PASS Seedream and Qwen Image inline edits');
 const catalog = await call('models', undefined, 'v1');
 assert.deepEqual(
   new Set(catalog.catalog.map((m: any) => m.kind)),
-  new Set(['image', 'text', 'speech', 'realtime']),
+  new Set(['image', 'text', 'speech', 'realtime','transcription']),
 );
 assert(!JSON.stringify(catalog).includes('upstream'));
 const speech = 'audio/speech',
@@ -228,10 +228,13 @@ await call(
   400,
 );
 console.log('PASS text, speech, vendor routes, strict parameters');
-const connect = (ticket: string, origin?: string) =>
-  new WebSocket(root.replace('http:', 'ws:') + '/v1/realtime', ['gateway.v1', 'ticket.' + ticket], { origin });
-async function refused(ticket: string, origin?: string) {
-  const socket = connect(ticket, origin);
+const connect = (ticket: string, origin?: string, headers?: Record<string, string>) =>
+  new WebSocket(root.replace('http:', 'ws:') + '/v1/realtime', ['gateway.v1', 'ticket.' + ticket], {
+    origin,
+    headers,
+  });
+async function refused(ticket: string, origin?: string, headers?: Record<string, string>) {
+  const socket = connect(ticket, origin, headers);
   socket.on('error', () => {});
   const [, res] = await once(socket, 'unexpected-response');
   assert.equal(res.statusCode, 403);
@@ -270,6 +273,8 @@ await refused('0'.repeat(64));
 }
 const sameOriginOnly = await call(sessions, { model: aliases.get('Gemini Live') }, 'studio', 201);
 await refused(sameOriginOnly.ticket);
+await refused(sameOriginOnly.ticket, root, { Authorization: 'Bearer obsolete' });
+await refused(sameOriginOnly.ticket, root, { 'Sec-Fetch-Site': 'cross-site' });
 await refused(sameOriginOnly.ticket, 'http://127.0.0.1:5173');
 for (const [p, model] of aliases)
   if (specs[p as Protocol]?.kind === 'realtime') {

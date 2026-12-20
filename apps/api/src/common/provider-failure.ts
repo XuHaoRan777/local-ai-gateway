@@ -27,7 +27,7 @@ function category(code: number, body: string) {
   if (code === 403) return '厂商拒绝访问，请检查令牌权限、来源限制和模型分组';
   if (code === 404) return '请求地址或模型不存在，请检查完整路径和模型 ID';
   if (code === 429) return '请求受限，请核对厂商频率限制和可用额度';
-  if (code === 400 || code === 422) return '厂商拒绝参数，请核对请求体、尺寸、数量与参考图格式';
+  if (code === 400 || code === 422) return '厂商拒绝参数，请核对请求内容与模型支持的参数范围';
   if (code >= 300 && code < 400) return '厂商返回了重定向，请直接填写最终 HTTPS 地址';
   if (code >= 500 || code === 408) return '上游服务异常，请先核对厂商日志和账单，避免重复提交';
   return '厂商拒绝了请求，请检查接口文档和调用记录';

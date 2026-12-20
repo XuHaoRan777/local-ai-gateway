@@ -158,7 +158,7 @@ try {
   await navigate(page, '图像', '工作台');
   assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
   await page
-    .locator('input[type=file]')
+    .locator('main.workspace input[type=file]')
     .first()
     .setInputFiles({
       name: 'second.png',

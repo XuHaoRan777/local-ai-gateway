@@ -202,6 +202,72 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.synthesisScript {
+  min-height: 204px;
+  gap: 12px;
+}
+.script label .overLimit {
+  color: var(--danger);
+}
+.soundOptions,
+.soundOptions label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-size: var(--small);
+  color: var(--sub);
+}
+.soundOptions {
+  gap: 12px 24px;
+}
+.soundOptions button {
+  margin-left: auto;
+}
+.soundOptions button[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--tint);
+}
+.soundOptions .direction {
+  flex: 1 1 300px;
+}
+.soundOptions select,
+.soundOptions input[type="text"] {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--wash);
+  height: 36px;
+  padding-inline: 10px;
+}
+.soundOptions input[type="text"] {
+  flex: 1;
+}
+.liveOptions {
+  margin-top: 12px;
+}
+.liveOptions .system {
+  margin-top: 8px;
+  display: block;
+}
+.liveOptions textarea {
+  width: 100%;
+}
+.voiceFile small,
+.recognition small {
+  font-size: var(--small);
+  color: var(--muted);
+}
+.voiceFile .row > svg {
+  color: var(--ink);
+  width: 24px;
+  height: 24px;
+}
+.recognition .answer {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
 .livePanel {
   flex: 1;
   display: flex;

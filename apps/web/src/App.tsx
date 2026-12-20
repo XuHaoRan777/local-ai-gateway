@@ -11,7 +11,7 @@ import { useImageEditor } from './features/images/useImageEditor';
 import { Gallery } from './features/images/Gallery';
 import { CallHistory } from './features/modalities/CallHistory';
 
-const modes = ['text', 'speech', 'realtime'] as const;
+const modes = ['text', 'speech', 'realtime','transcription'] as const;
 
 export function App() {
   const [page, go] = useState<Page>('image');

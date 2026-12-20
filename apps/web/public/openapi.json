@@ -3,7 +3,7 @@
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
     "version": "4.0.0",
-    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
+    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
     {
@@ -606,9 +606,7 @@
                 "$ref": "#/components/schemas/SpeechInput"
               },
               "example": {
-                "input": "早上好",
-                "voice": "alloy",
-                "speed": 1
+                "input": "早上好"
               }
             }
           }
@@ -663,7 +661,7 @@
     },
     "/v1/realtime/sessions": {
       "post": {
-        "summary": "取得实时会话票据。连接后等 ready，发送 start、若干二进制 PCM 帧、commit。接收二进制 PCM 与 transcript，done 后可再发言。",
+        "summary": "领取一次性实时语音票据。就绪后发送 start、PCM、commit，支持 interrupt 打断、自动断句和本次会话指令。",
         "requestBody": {
           "required": true,
           "content": {
@@ -671,9 +669,7 @@
               "schema": {
                 "$ref": "#/components/schemas/LiveInput"
               },
-              "example": {
-                "voice": "alloy"
-              }
+              "example": {}
             }
           }
         },
@@ -885,6 +881,153 @@
           },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      }
+    },
+    "/v1/audio/speech/stream": {
+      "post": {
+        "summary": "流式合成 MP3，接收完整文本后逐帧返回音频",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/SpeechInput"
+                  },
+                  {
+                    "properties": {
+                      "format": {
+                        "const": "mp3"
+                      }
+                    }
+                  }
+                ]
+              },
+              "example": {
+                "input": "早上好"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Changed"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        },
+        "description": "仅限 streaming 为 true 的型号。首帧前错误返回 JSON，开始后出错中断传输，须丢弃未完成音频。"
+      }
+    },
+    "/v1/audio/transcriptions": {
+      "post": {
+        "summary": "使用独立默认语音识别模型转写一份录音",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "一份 MP3 或 WAV，最大 12 MiB"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "example": {
+                  "text": "早上好"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Changed"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
           },
           "default": {
             "$ref": "#/components/responses/Other"
@@ -1187,7 +1330,8 @@
               "image",
               "text",
               "speech",
-              "realtime"
+              "realtime",
+              "transcription"
             ]
           },
           "vision": {
@@ -1211,6 +1355,9 @@
           "editPrimary": {
             "type": "boolean",
             "description": "仅图像，是否为图生图默认"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/SpeechCapabilities"
           }
         },
         "required": [
@@ -1426,12 +1573,40 @@
             "minimum": 0.5,
             "maximum": 2,
             "description": "仅 catalog 的 speed 为 true 时传入"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "wav"
+            ]
+          },
+          "sampleRate": {
+            "type": "integer",
+            "minimum": 8000,
+            "maximum": 48000
+          },
+          "volume": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "pitch": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 2
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 4096,
+            "pattern": "\\S"
           }
         },
         "required": [
           "input"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "按 catalog 中 speech.capabilities 核对型号的字数、格式、语速、采样率、音量、音调和朗读指令。"
       },
       "LiveInput": {
         "type": "object",
@@ -1454,6 +1629,20 @@
               }
             ],
             "description": "按实时模型目录中的完整音色 ID 传入，省略使用首项"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 5000,
+            "pattern": "\\S",
+            "description": "仅本次会话覆盖模型指令"
+          },
+          "mode": {
+            "enum": [
+              "manual",
+              "auto"
+            ],
+            "default": "manual",
+            "description": "手动提交或连续收音自动断句"
           }
         },
         "additionalProperties": false
@@ -1508,7 +1697,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 100,
-        "pattern": "^[\\p{L}\\d_.:-]+$",
+        "pattern": "^\\s*[\\p{L}\\d_.:-]+\\s*$",
         "description": "去掉首尾空白后须在该模型 voices 列表中，省略时使用首项"
       },
       "EditInput": {
@@ -1526,6 +1715,78 @@
         "required": [
           "referenceAssetIds"
         ]
+      },
+      "SpeechCapabilities": {
+        "type": "object",
+        "properties": {
+          "maxInputLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4000
+          },
+          "streaming": {
+            "type": "boolean"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "mp3",
+                "wav"
+              ]
+            }
+          },
+          "sampleRates": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "volume": {
+            "type": "boolean"
+          },
+          "pitch": {
+            "type": "boolean"
+          },
+          "instructions": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "maxInputLength",
+          "streaming",
+          "formats",
+          "sampleRates",
+          "speed",
+          "volume",
+          "pitch",
+          "instructions"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -1626,7 +1887,7 @@
         }
       },
       "Error422": {
-        "description": "该类别没有可用的默认配置 UNAVAILABLE，音色不匹配 VOICE 或语速不受支持 SPEED",
+        "description": "默认配置不可用、音色不匹配、文本超出型号限制或音频选项不支持",
         "content": {
           "application/json": {
             "schema": {
@@ -1642,7 +1903,7 @@
         }
       },
       "Error429": {
-        "description": "连接名额或待连接票据已满。不要自动重发",
+        "description": "连接并发已满，请稍后重试",
         "content": {
           "application/json": {
             "schema": {

@@ -195,17 +195,27 @@ const chatBody = z
   );
 export const chatInput = chatBody.safeExtend({ model: alias });
 export type ChatInput = z.infer<typeof chatInput>;
+// OpenAPI maxLength counts Unicode code points. Bound the string before expanding it.
+const audioText = (limit: number) =>
+  z.string().max(2 * limit).refine((x) => !!x.trim() && [...x].length <= limit);
 export const speechInput = z.strictObject({
   model: alias,
-  input: z
-    .string()
-    .max(4000)
-    .refine((x) => !!x.trim()),
+  input: audioText(4000),
   voice: speechVoice.optional(),
   speed: z.number().min(0.5).max(2).optional(),
+  format: z.enum(['mp3', 'wav']).optional(),
+  sampleRate: z.int().min(8000).max(48000).optional(),
+  volume: z.int().min(0).max(100).optional(),
+  pitch: z.number().min(0.5).max(2).optional(),
+  instructions: audioText(4096).optional(),
 });
 export type SpeechInput = z.infer<typeof speechInput>;
-export const sessionInput = z.strictObject({ model: alias, voice: realtimeVoice.optional() });
+export const sessionInput = z.strictObject({
+  model: alias,
+  voice: realtimeVoice.optional(),
+  instructions: audioText(5000).optional(),
+  mode: z.enum(['manual', 'auto']).optional(),
+});
 
 // /v1 只接受业务参数。工作台和调用核心仍使用带别名的完整输入。
 const publicImage = input.omit({ model: true });

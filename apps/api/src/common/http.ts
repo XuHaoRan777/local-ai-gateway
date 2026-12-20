@@ -96,11 +96,24 @@ export async function checkConnection(base: string) {
   const raw = await submitLimit(() => transfer(base, 10000, undefined, true));
   return { status: Number(raw.toString()) };
 }
-async function transfer(raw: string, timeout: number, req?: RequestPlan, head = false) {
+type AudioTransfer = {
+  signal?: AbortSignal;
+  recording?: { bytes: Buffer; mime: string; ext: string };
+  stream?: (response: IncomingMessage) => Promise<void>;
+};
+async function transfer(
+  raw: string,
+  timeout: number,
+  req?: RequestPlan,
+  head = false,
+  audio?: AudioTransfer,
+) {
   const u = target(raw),
     method = head ? 'HEAD' : (req?.method ?? 'GET'),
     headers = { ...req?.headers };
-  const signal = AbortSignal.timeout(timeout);
+  const deadline = AbortSignal.timeout(timeout);
+  const signal = audio?.signal ? AbortSignal.any([deadline, audio.signal]) : deadline;
+  requireThat(!signal.aborted, '请求已取消', 499, 'CANCELLED');
   let payload: Buffer | undefined;
   if (req) {
     // Like the original HTTP client, identify the client even with a minimal provider template.
@@ -113,6 +126,10 @@ async function transfer(raw: string, timeout: number, req?: RequestPlan, head = 
       requireThat(!req.files.length, 'GET 不支持文件');
     } else if (req.format === 'multipart') {
       const form = new FormData();
+      if (audio?.recording) {
+        const { bytes, mime, ext } = audio.recording;
+        form.append('file', new Blob([Buffer.from(bytes)], { type: mime }), 'voice.' + ext);
+      }
       for (const [k, v] of Object.entries(req.body))
         form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
       for (const { key, photo } of req.files)
@@ -146,7 +163,14 @@ async function transfer(raw: string, timeout: number, req?: RequestPlan, head = 
         resolve(providerFailure(res, code));
         return;
       }
-      resolve(readBody(res, req ? 64 * 1024 * 1024 : maxBytes));
+      if (audio?.stream) {
+        resolve(
+          audio
+            .stream(res)
+            .then(() => Buffer.alloc(0))
+            .finally(() => res.destroy()),
+        );
+      } else resolve(readBody(res, req ? 64 * 1024 * 1024 : maxBytes));
     });
     client.on('error', fail);
     client.end(payload);
@@ -161,9 +185,9 @@ async function retryRead<T>(fn: () => Promise<T>) {
     return fn();
   }
 }
-export function send(req: RequestPlan, seconds: number, poll = false) {
+export function send(req: RequestPlan, seconds: number, poll = false, audio?: AudioTransfer) {
   return (poll ? pollLimit : submitLimit)(async () => {
-    const read = () => transfer(req.url, seconds * 1000, req);
+    const read = () => transfer(req.url, seconds * 1000, req, false, audio);
     const b = await (poll ? retryRead(read) : read());
     try {
       return JSON.parse(b.toString());
@@ -184,10 +208,10 @@ export function download(raw: string) {
   });
 }
 
-export const synthesizeBinary = (req: RequestPlan, seconds: number) =>
-  submitLimit(() => transfer(req.url, seconds * 1000, req));
-export function downloadAudio(raw: string) {
+export const synthesizeBinary = (req: RequestPlan, seconds: number, audio?: AudioTransfer) =>
+  submitLimit(() => transfer(req.url, seconds * 1000, req, false, audio));
+export function downloadAudio(raw: string, signal?: AbortSignal) {
   // Some DashScope examples use HTTP for OSS. Only attempt a TLS connection with the same host and path.
   const url = testOnly ? raw : raw.replace(/^http:\/\//i, 'https://');
-  return downloadLimit(() => retryRead(() => transfer(url, 30000)));
+  return downloadLimit(() => retryRead(() => transfer(url, 30000, undefined, false, { signal })));
 }

@@ -27,6 +27,7 @@ try {
       '文本',
       '语音合成',
       '实时语音',
+      '语音识别',
     ]);
     assert.equal(await menu.locator('[aria-current=page]').innerText(), '图像');
   }
@@ -77,7 +78,7 @@ try {
     (route) => route.fulfill({ status: 503, json: { message: '暂时无法读取' } }),
     { times: 1 },
   );
-  for (const name of ['文本', '语音合成', '实时语音']) {
+  for (const name of ['文本', '语音合成', '实时语音','语音识别']) {
     await navigate(page, name, '历史');
     if (name === '文本') {
       await page.getByRole('alert').getByText('重试').click();

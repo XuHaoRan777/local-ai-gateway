@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Phone, PhoneOff, Square, AudioLines, Volume2 } from 'lucide-react';
 import { api } from '../../api/studio';
 import type { Entry } from '@gateway/contracts/catalog';
-type Stage = 'idle' | 'connecting' | 'ready' | 'permission' | 'record' | 'waiting' | 'playing';
+type Stage =
+  'idle' | 'connecting' | 'ready' | 'permission' | 'record' | 'waiting' | 'playing' | 'listening';
 const labels = {
   idle: '开始实时对话',
   connecting: '正在连接',
@@ -11,12 +12,18 @@ const labels = {
   record: '正在聆听',
   waiting: '等待回复',
   playing: '正在播放',
+  listening: '自动收音中',
 };
 class Call {
   socket?: WebSocket;
   node?: AudioWorkletNode;
   mic?: MediaStream;
   next = 0;
+  auto = false;
+  private sources = new Set<AudioBufferSourceNode>();
+  private replyDone = false;
+  private ignoreReply = false;
+  private flushing = false;
   count = 0;
   closed = false;
   speaker: AudioContext;
@@ -33,11 +40,17 @@ class Call {
   ) {
     this.speaker = new AudioContext();
   }
-  async connect(model: string, voice: string) {
+  async connect(model: string, voice: string, auto: boolean, instructions: string) {
+    this.auto = auto;
     this.stage('connecting');
     try {
       await this.speaker.resume();
-      const s = await api('realtime/sessions', { model, voice });
+      const s = await api('realtime/sessions', {
+        model,
+        voice,
+        mode: auto ? 'auto' : 'manual',
+        instructions: instructions.trim() ? instructions : undefined,
+      });
       if (this.closed) return;
       this.inputRate = s.inputRate;
       this.outputRate = s.outputRate;
@@ -53,6 +66,7 @@ class Call {
       socket.onmessage = (e) => {
         if (this.closed) return;
         if (e.data instanceof ArrayBuffer) {
+          if (this.ignoreReply) return;
           const samples = new Int16Array(e.data);
           const buffer = this.speaker.createBuffer(1, samples.length, this.outputRate);
           const channel = buffer.getChannelData(0);
@@ -65,6 +79,8 @@ class Call {
           source.buffer = buffer;
           source.connect(this.speaker.destination);
           this.next = Math.max(this.next, this.speaker.currentTime + 0.025);
+          this.sources.add(source);
+          source.onended = () => this.sources.delete(source);
           source.start(this.next);
           this.next += buffer.duration;
           this.level(peak);
@@ -72,15 +88,38 @@ class Call {
           return;
         }
         const msg = JSON.parse(e.data);
-        if (msg.type === 'ready') this.stage('ready');
+        if (msg.type === 'ready') {
+          this.inputRate = msg.inputRate;
+          this.outputRate = msg.outputRate;
+          this.stage('ready');
+        }
+        if (this.ignoreReply && ['done', 'interrupted', 'transcript'].includes(msg.type)) {
+          if (msg.type !== 'transcript') this.ignoreReply = false;
+          return;
+        }
+        if (msg.type === 'speech_started') {
+          this.ignoreReply = false;
+          this.clearPlayback();
+          this.replyDone = false;
+          this.write('');
+          this.stage('record');
+        }
+        if (msg.type === 'speech_stopped') this.stage('waiting');
+        if (msg.type === 'capture_stopped' && !msg.waiting && !this.sources.size)
+          this.stage('ready');
         if (msg.type === 'error') this.finish(msg.message);
         if (msg.type === 'transcript') this.write(msg.data);
-        if (msg.type === 'done' || msg.type === 'interrupted') {
+        if (msg.type === 'interrupted') {
+          this.clearPlayback();
+          this.stage(this.mic && this.auto ? 'listening' : 'ready');
+        }
+        if (msg.type === 'done') {
+          this.replyDone = true;
           window.clearTimeout(this.completeTimer);
           this.completeTimer = window.setTimeout(
             () => {
               if (!this.closed) {
-                this.stage('ready');
+                this.stage(this.mic && this.auto ? 'listening' : 'ready');
                 this.level(0);
               }
             },
@@ -91,6 +130,24 @@ class Call {
     } catch (e: any) {
       this.finish(e.message || '无法打开音频设备');
     }
+  }
+  clearPlayback() {
+    window.clearTimeout(this.completeTimer);
+    for (const source of this.sources) {
+      source.stop();
+      source.disconnect();
+    }
+    this.sources.clear();
+    this.next = 0;
+    this.level(0);
+  }
+  interrupt() {
+    this.clearPlayback();
+    if (!this.replyDone && this.socket?.readyState === WebSocket.OPEN) {
+      this.ignoreReply = true;
+      this.socket.send(JSON.stringify({ type: 'interrupt' }));
+    }
+    this.stage(this.mic && this.auto ? 'listening' : 'ready');
   }
   async start() {
     this.stage('permission');
@@ -112,14 +169,17 @@ class Call {
       mic.getAudioTracks()[0].onended = () => this.finish('麦克风已断开');
       const node = (this.node = new AudioWorkletNode(capture, 'gateway-capture'));
       this.count = 0;
-      this.stage('record');
+      this.flushing = false;
+      this.replyDone = false;
+      this.stage(this.auto ? 'listening' : 'record');
       this.write('');
       this.socket!.send(JSON.stringify({ type: 'start' }));
       node.port.onmessage = (e) => {
-        if (this.closed) return;
+        if (this.closed || this.node !== node) return;
         if (e.data === null) {
           this.stopMic();
-          if (this.count < this.inputRate * 0.1) return this.finish('录音过短，请重新连接并发言');
+          if (!this.auto && this.count < this.inputRate * 0.1)
+            return this.finish('录音过短，请重新连接并发言');
           this.socket!.send(JSON.stringify({ type: 'commit' }));
           this.stage('waiting');
           this.level(0);
@@ -139,15 +199,15 @@ class Call {
       };
       capture.createMediaStreamSource(mic).connect(node);
       node.connect(capture.destination);
-      this.recordTimer = window.setTimeout(() => this.commit(), 59000);
+      if (!this.auto) this.recordTimer = window.setTimeout(() => this.commit(), 59000);
     } catch {
       this.finish('无法使用麦克风，请检查浏览器权限和音频设备');
     }
   }
   commit() {
-    if (!this.closed && this.node) {
+    if (!this.closed && this.node && !this.flushing) {
+      this.flushing = true;
       window.clearTimeout(this.recordTimer);
-      this.stage('waiting');
       this.node.port.postMessage('flush');
     }
   }
@@ -155,6 +215,7 @@ class Call {
     window.clearTimeout(this.recordTimer);
     this.mic?.getTracks().forEach((x) => x.stop());
     this.mic = undefined;
+    if (this.node) this.node.port.onmessage = null;
     this.node?.disconnect();
     this.node = undefined;
     if (this.capture) {
@@ -165,7 +226,7 @@ class Call {
   finish(message?: string) {
     if (this.closed) return;
     this.closed = true;
-    window.clearTimeout(this.completeTimer);
+    this.clearPlayback();
     this.stopMic();
     this.socket?.close();
     void this.speaker.close();
@@ -189,7 +250,12 @@ export function Live({
     [error, fail] = useState(''),
     [level, meter] = useState(0),
     [elapsed, time] = useState(0);
+  const [auto, automatic] = useState(false),
+    [instructions, instruct] = useState(''),
+    [custom, toggle] = useState(false);
   const active = stage !== 'idle';
+  const listening = auto && !!call.current?.mic;
+  const speaking = stage === 'waiting' || stage === 'playing';
   useEffect(() => {
     lock(active);
     if (active) {
@@ -215,8 +281,16 @@ export function Live({
     write('');
     time(0);
     try {
-      call.current = new Call(set, (s) => write((old) => (s ? old + s : '')), fail, meter);
-      void call.current.connect(entry.alias, voice);
+      call.current = new Call(
+        (state) => {
+          if (state === 'ready') instruct('');
+          set(state);
+        },
+        (s) => write((old) => (s ? old + s : '')),
+        fail,
+        meter,
+      );
+      void call.current.connect(entry.alias, voice, auto, instructions);
     } catch {
       fail('当前浏览器不支持 Web Audio');
     }
@@ -236,6 +310,31 @@ export function Live({
         <i />
         {entry && <span>{entry.inputRate! / 1000} kHz 输入 · 24 kHz 输出</span>}
       </div>
+      {!active && (
+        <div className="liveOptions">
+          <div className="soundOptions">
+            <label className="check">
+              <input type="checkbox" checked={auto} onChange={(e) => automatic(e.target.checked)} />
+              自动断句
+            </label>
+            <button aria-expanded={custom} onClick={() => toggle(!custom)}>
+              本次会话指令{instructions.trim() ? ' · 已设置' : ''}
+            </button>
+          </div>
+          {custom && (
+            <label className="system">
+              本次会话指令
+              <textarea
+                aria-label="本次会话指令"
+                maxLength={5000}
+                value={instructions}
+                onChange={(e) => instruct(e.target.value)}
+                placeholder="留空沿用模型设置，填写后仅覆盖本次会话"
+              />
+            </label>
+          )}
+        </div>
+      )}
       <div className="liveCenter">
         <div className={'micMark live-' + stage}>
           {stage === 'playing' ? <Volume2 /> : stage === 'record' ? <Mic /> : <AudioLines />}
@@ -243,18 +342,24 @@ export function Live({
         <h2>{labels[stage]}</h2>
         <p>
           {stage === 'idle'
-            ? '连接后点击「开始说话」才会发送麦克风音频'
-            : stage === 'record'
-              ? '点击「结束发言」发送本轮，最长 60 秒'
-              : stage === 'ready'
-                ? '麦克风已关闭，可以继续下一轮'
-                : '实时音频不在本机留存'}
+            ? auto
+              ? '点击「开始收音」后将持续使用麦克风，自动断句，开口可打断回复'
+              : '连接后点击「开始说话」才会发送麦克风音频'
+            : listening
+              ? '麦克风开启 · 停顿后自动提交，继续说话可打断回复'
+              : stage === 'record'
+                ? '点击「结束发言」发送本轮，最长 60 秒'
+                : stage === 'ready'
+                  ? '麦克风已关闭，可以继续下一轮'
+                  : '实时音频不在本机留存'}
         </p>
         <div className="signal" aria-hidden>
           {Array.from({ length: 45 }, (_, i) => (
             <span
               key={i}
-              style={{ height: 3 + Math.min(1, level * 4) * (9 + 29 * Math.abs(Math.sin(i * 9.3))) }}
+              style={{
+                height: 3 + Math.min(1, level * 4) * (9 + 29 * Math.abs(Math.sin(i * 9.3))),
+              }}
             />
           ))}
         </div>
@@ -269,10 +374,16 @@ export function Live({
           </button>
         ) : (
           <>
-            {stage === 'record' ? (
+            {speaking && (
+              <button onClick={() => call.current?.interrupt()}>
+                <Square />
+                打断回复
+              </button>
+            )}
+            {stage === 'record' || listening ? (
               <button className="primary" onClick={() => call.current?.commit()}>
                 <Square />
-                结束发言
+                {auto ? '停止收音' : '结束发言'}
               </button>
             ) : (
               <button
@@ -281,7 +392,7 @@ export function Live({
                 onClick={() => call.current?.start()}
               >
                 <Mic />
-                开始说话
+                {auto ? '开始收音' : '开始说话'}
               </button>
             )}
             <button onClick={() => call.current?.finish()}>

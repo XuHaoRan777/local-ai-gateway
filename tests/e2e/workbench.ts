@@ -249,7 +249,7 @@ try {
   await generated.getByTitle('删除', { exact: true }).click();
   await generated.waitFor({ state: 'detached' });
   await click('从文档添加');
-  assert(await page.getByLabel('识别模型').isVisible());
+  assert(await page.locator('dialog[open]').getByLabel('识别模型').isVisible());
   await label('接口文档').fill('PARTIAL_DRAFT');
   await click('从粘贴内容生成');
   await page.getByText(/已忽略无效的可选错误路径/).waitFor();
@@ -852,7 +852,7 @@ try {
   await navigate(page, '文本', '工作台');
   assert((await page.locator('.turns').innerText()).includes('清晨'));
   for (const part of ['.answer', '.turnTools']) {
-    const box = (await page.locator(part).last().boundingBox())!;
+    const box = (await page.locator('.turns').locator(part).last().boundingBox())!;
     assert(box.x >= 0 && box.x + box.width <= 390);
   }
   await shot('mobile-text');
@@ -885,7 +885,89 @@ try {
   await hidden;
   await page.getByText('页面已隐藏，实时会话已断开').waitFor();
   assert.equal(await mic.evaluate((tracks) => tracks.at(-1)?.readyState), 'ended');
+  await click('本次会话指令');
+  await label('本次会话指令').fill('hold-first');
+  await click('连接会话');
+  await click('开始说话');
+  await btn('结束发言').waitFor();
+  await page.waitForTimeout(320);
+  await click('结束发言');
+  await page.getByRole('heading', { name: '正在播放' }).waitFor();
+  await page.getByText('waiting', { exact: true }).waitFor();
+  await click('打断回复');
+  await page.getByRole('heading', { name: '可以开始说话' }).waitFor({ timeout: 2000 });
+  await click('断开');
+  assert.equal(await label('本次会话指令').inputValue(), '');
+  await label('自动断句').check();
+  const nextTicket = page.waitForRequest('**/studio/realtime/sessions');
+  await click('连接会话');
+  assert.equal((await nextTicket).postDataJSON().instructions, undefined);
+  await click('开始收音');
+  await btn('停止收音').waitFor();
+  await shot('auto-capture');
+  await click('停止收音');
+  await btn('开始收音').waitFor();
+  assert(await mic.evaluate((tracks) => tracks.every((t) => t.readyState === 'ended')));
+  await click('断开');
   await mic.dispose();
+  await navigate(page, '语音识别', '工作台');
+  const recordingSample = await fetch('http://127.0.0.1:19090/voice.wav');
+  await page.locator('input[aria-label="选择录音文件"]').setInputFiles({
+    name: 'secret-name.wav',
+    mimeType: 'audio/wav',
+    buffer: Buffer.from(await recordingSample.arrayBuffer()),
+  });
+  await click('开始识别');
+  await page.locator('.recognition .answer').filter({ hasText: '早上好' }).waitFor();
+  await shot('recognition');
+  await navigate(page, '语音识别', '历史');
+  await history.getByText('成功', { exact: true }).first().waitFor();
+  assert.doesNotMatch(await history.innerText(), /secret-name|早上好/);
+  await navigate(page, '语音识别', '设置');
+  await click('新增语音识别模型');
+  await page.locator('dialog[open]').waitFor();
+  assert.equal(await page.locator('dialog[open]').getByLabel('音色列表').count(), 0);
+  await shot('recognition-settings');
+  await page.keyboard.press('Escape');
+  await navigate(page, '语音合成', '工作台');
+  const synth = label('语音合成模型');
+  const option = await synth
+    .locator('option')
+    .filter({ hasText: 'OpenAI Speech' })
+    .first()
+    .getAttribute('value');
+  await synth.selectOption(option!);
+  await label('边合成边播放').check();
+  for (const input of ['play-before-end', 'cancel-audio']) {
+    await label('朗读文本').fill(input);
+    await click('合成语音');
+    await page.getByText('正在合成', { exact: true }).waitFor();
+    if (input === 'play-before-end') {
+      await page.waitForFunction(() => {
+        const audio = document.querySelector<HTMLAudioElement>('main:not([hidden]) .clip audio');
+        return audio && audio.currentTime > 0;
+      });
+      assert.equal(await page.getByRole('link', { name: '下载音频' }).count(), 0);
+      await fetch('http://127.0.0.1:19090/finish-audio');
+      await page.getByRole('link', { name: '下载音频' }).waitFor();
+      await page.waitForFunction(() =>
+        Array.from(
+          document.querySelectorAll<HTMLAudioElement>('main:not([hidden]) .clip audio'),
+        ).some(
+          (a) =>
+            a.currentSrc.startsWith('blob:') &&
+            Number.isFinite(a.duration) &&
+            a.duration > 0 &&
+            !a.error,
+        ),
+      );
+      await shot('speech-stream');
+    } else {
+      await click('取消合成');
+      await page.getByText(/已取消合成/).waitFor();
+      assert.equal(await page.getByRole('link', { name: '下载音频' }).count(), 0);
+    }
+  }
   await navigate(page, '图像', '工作台');
   await shot('workbench-image');
   // Reproduce a call settling while its details are open, without any additional model traffic.

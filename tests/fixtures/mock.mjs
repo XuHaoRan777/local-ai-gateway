@@ -26,6 +26,7 @@ const pic = await sharp({ create: { width: 768, height: 480, channels: 3, backgr
   .toBuffer();
 const data = pic.toString('base64');
 const counts = {};
+let releaseAudio;
 const server = http
   .createServer(async (req, res) => {
     const chunks = [];
@@ -37,6 +38,10 @@ const server = http
       res.end(JSON.stringify(obj));
     };
     if (url === '/stats') return json(counts);
+    if (url === '/finish-audio') {
+      releaseAudio?.();
+      return json({ok:true});
+    }
     if (url.startsWith('/docs/')) {
       counts[url] = (counts[url] || 0) + 1;
       if (
@@ -213,8 +218,44 @@ const server = http
       res.writeHead(400);
       return res.end();
     }
-    if (url === '/v1/audio/speech' && b.response_format === 'mp3' && b.voice)
+    if (url === '/v1/audio/transcriptions' && multi) {
+      if (
+        !raw.includes('name="model"') ||
+        !raw.includes('name="file"; filename="voice.') ||
+        !raw.includes('name="response_format"') ||
+        raw.includes('secret-name')
+      ) {
+        res.writeHead(400);
+        return res.end();
+      }
+      if (raw.includes('invalid-asr')) return json({ unexpected: true });
+      return json({
+        text: '早上好',
+        usage: { input_tokens: 5, output_tokens: 2, total_tokens: 7 },
+      });
+    }
+    if (url === '/v1/audio/speech' && b.voice) {
+      if (b.response_format === 'wav') return res.end(wav);
+      if (b.response_format !== 'mp3') return json({ error: 'format' });
+      if (b.input === 'broken-audio') return res.end(wav.subarray(0, 50));
+      if (['early-audio', 'cancel-audio', 'play-before-end'].includes(b.input)) {
+        const cutoff = b.input === 'play-before-end' ? 32 * 417 : 417;
+        res.setHeader('content-type', 'audio/mpeg');
+        res.write(fakeMP3.subarray(0, 12));
+        res.write(fakeMP3.subarray(12, cutoff));
+        releaseAudio = () => res.end(fakeMP3.subarray(cutoff));
+        res.on('close', () => {
+          releaseAudio = undefined;
+        });
+        return;
+      }
+      if (b.input === 'late-failure') {
+        res.write(frame);
+        setTimeout(() => res.end(frame.subarray(0, 14)), 150);
+        return;
+      }
       return res.end(fakeMP3);
+    }
     if (url === '/v1/t2a_v2' && b.voice_setting.voice_id && b.output_format === 'hex')
       return json({ data: { audio: fakeMP3.toString('hex') } });
     if (
@@ -226,6 +267,33 @@ const server = http
         usage: { image_count: 1 },
       });
     if (url === '/api/v1/services/audio/tts/SpeechSynthesizer') {
+      if (req.headers['x-dashscope-sse'] === 'enable') {
+        if (
+          b.input.format !== 'mp3' ||
+          b.input.rate !== 1.2 ||
+          b.input.pitch !== 1.1 ||
+          b.input.sample_rate !== 24000 ||
+          b.input.volume !== 0 ||
+          b.input.instruction !== 'demo'
+        )
+          return res.end();
+        res.setHeader('content-type', 'text/event-stream');
+        const packet =
+          'data:' +
+          JSON.stringify({
+            output: { audio: { data: frame.toString('base64') } },
+            usage: { total_tokens: 2 },
+          }) +
+          '\r\n\r\n';
+        res.write(packet.slice(0, 12));
+        res.write(packet.slice(12) + packet);
+        if (b.input.text === 'missing-stop') return setTimeout(() => res.end(), 120);
+        return res.end(
+          'data:' +
+            JSON.stringify({ output: { finish_reason: 'stop' }, usage: { total_tokens: 6 } }) +
+            '\n\n',
+        );
+      }
       if (
         b.model !== 'qwen-audio-3.1-tts-plus' ||
         ![
@@ -256,7 +324,19 @@ const server = http
       url.endsWith(':generateContent') &&
       b.generationConfig?.responseModalities?.[0] === 'AUDIO' &&
       b.generationConfig.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName
-    )
+    ) {
+      const text = b.contents[0].parts[0].text;
+      if (text === 'wrapped' || text === 'truncated' || text === 'max-tokens') {
+        const data = (text === 'truncated' ? wav.subarray(0, 50) : wav).toString('base64');
+        return json({
+          candidates: [
+            {
+              finishReason: text === 'max-tokens' ? 'MAX_TOKENS' : 'STOP',
+              content: { parts: [{ inlineData: { mimeType: 'audio/wav', data } }] },
+            },
+          ],
+        });
+      }
       return json({
         usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 6, totalTokenCount: 8 },
         candidates: [
@@ -274,6 +354,7 @@ const server = http
           },
         ],
       });
+    }
     if (
       url.endsWith(':generateContent') &&
       !b.generationConfig?.responseModalities &&
@@ -469,6 +550,9 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
     return ws.close();
   if (!gem) send({ type: 'session.created' });
   let interrupt = false,
+    delayed = false,
+    first = true,
+    hold = false,
     bytes = 0,
     commit = false,
     active = false;
@@ -477,6 +561,7 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
     const pcm = audio.subarray(0, 6400).toString('base64');
     if (gem) {
       if (x.setup?.model === 'models/interrupt-fixture') interrupt = true;
+      if (x.setup?.model === 'models/late-gemini') delayed = true;
       if (
         x.setup?.model?.startsWith('models/') &&
         x.setup.realtimeInputConfig?.automaticActivityDetection?.disabled
@@ -491,18 +576,34 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
         bytes += Buffer.from(input.audio.data, 'base64').length;
       if (input?.activityEnd && bytes > 0) {
         active = false;
-        if (interrupt) return send({ serverContent: { interrupted: true } });
+        if (interrupt || (delayed && first)) {
+          first = false;
+          send({ serverContent: { interrupted: true } });
+          setTimeout(() => {
+            if (ws.readyState === 1)
+              send({
+                serverContent: { turnComplete: true },
+                usageMetadata: { totalTokenCount: 99 },
+              });
+          }, 120);
+          return;
+        }
         send({
           serverContent: {
             modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcm } }] },
             outputTranscription: { text: 'Gemini live OK' },
           },
         });
+        if (delayed)
+          send({
+            usageMetadata: { promptTokenCount: 12, responseTokenCount: 8, totalTokenCount: 20 },
+          });
         send({ serverContent: { turnComplete: true } });
       }
       return;
     }
     if (x.type === 'session.update') {
+      hold = x.session.instructions === 'hold-first';
       if (model === 'qwen3.8-omni-flash-realtime') {
         const audio = x.session.audio;
         if (
@@ -526,11 +627,24 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
         return ws.close();
       send({ type: 'session.updated' });
     }
+    if (x.type === 'response.cancel') {
+      send({ type: 'response.done', response: { status: 'cancelled' } });
+      return;
+    }
     if (x.type === 'input_audio_buffer.append') bytes += Buffer.from(x.audio, 'base64').length;
     if (x.type === 'input_audio_buffer.commit' && bytes > 0) commit = true;
     if (commit && x.type === 'response.create') {
       commit = false;
       bytes = 0;
+      if (hold && first) {
+        first = false;
+        send({ type: 'response.output_audio_transcript.delta', delta: 'waiting' });
+        send({
+          type: 'response.output_audio.delta',
+          delta: Buffer.alloc(240000).toString('base64'),
+        });
+        return;
+      }
       send({
         type: qwen ? 'response.audio_transcript.delta' : 'response.output_audio_transcript.delta',
         delta: qwen ? 'Qwen live OK' : 'OpenAI live OK',

@@ -1,10 +1,11 @@
-import type { Units } from '@gateway/contracts/billing.ts';
-import { beginCall, endCall, reportedTokens } from '../billing/billing.ts';
+import { LiveTurns } from './turns.ts';
+export { sessionTokens } from './turns.ts';
+import { beginCall, endCall } from '../billing/billing.ts';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { apiInputs, sessionInput } from '@gateway/contracts';
-import { events, incoming, livePlan, type LivePlan, requireThat } from '@gateway/ai-core';
+import { Fault, incoming, livePlan, requireThat } from '@gateway/ai-core';
 import { acquire } from '@api/common/concurrency.ts';
 import { resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
@@ -15,6 +16,8 @@ type Ticket = {
   owner: string;
   model: string;
   voice?: string;
+  instructions?: string;
+  auto: boolean;
   expires: number;
   version: string;
 };
@@ -22,8 +25,10 @@ const tickets = new Map<string, Ticket>();
 const ttl = 30000;
 export async function issueTicket(owner: string, request: string, raw: unknown) {
   const input =
-    owner === 'studio' ? sessionInput.parse(raw) : { ...apiInputs.realtime.parse(raw), model: undefined };
-  const { m, c } = await resolveModel(input.model, 'realtime');
+    owner === 'studio'
+      ? sessionInput.parse(raw)
+      : { ...apiInputs.realtime.parse(raw), model: undefined };
+  const { m, c, credentialVersion } = await resolveModel(input.model, 'realtime');
   const { inputRate, outputRate } = livePlan(c, m, '', input.voice);
   requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
   const ticket = randomBytes(32).toString('hex'),
@@ -33,8 +38,10 @@ export async function issueTicket(owner: string, request: string, raw: unknown) 
     request,
     model: m.alias,
     voice: input.voice,
+    instructions: input.instructions,
+    auto: input.mode === 'auto',
     expires: Date.now() + ttl,
-    version: hash(JSON.stringify([m, c])),
+    version: hash(JSON.stringify([m, c, credentialVersion])),
   });
   setTimeout(() => tickets.delete(digest), ttl).unref();
   return {
@@ -49,10 +56,10 @@ export async function issueTicket(owner: string, request: string, raw: unknown) 
 }
 async function modelUnchanged(t: Ticket) {
   const row = await one(
-    `select m.cfg model,c.cfg conn from models m join connections c on m.cid=c.id where m.alias=$1`,
+    `select m.cfg model,c.cfg conn,c.secret from models m join connections c on m.cid=c.id where m.alias=$1`,
     [t.model],
   );
-  return !!row && hash(JSON.stringify([row.model, row.conn])) === t.version;
+  return !!row && hash(JSON.stringify([row.model, row.conn, hash(row.secret ?? '')])) === t.version;
 }
 export function attachLive(server: Server) {
   const ws = new WebSocketServer({
@@ -68,6 +75,9 @@ export function attachLive(server: Server) {
     const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     if (
       req.url !== '/v1/realtime' ||
+      h.authorization !== undefined ||
+      (h['sec-fetch-site'] !== undefined &&
+        !['same-origin', 'none'].includes(String(h['sec-fetch-site']))) ||
       !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h.host ?? '') ||
       (h.origin !== undefined && h.origin !== 'http://' + h.host) ||
       offered.length !== 2 ||
@@ -93,13 +103,11 @@ async function bridge(client: WebSocket, t: Ticket) {
   let remote: WebSocket | undefined,
     release: (() => void) | undefined,
     closed = false;
-  let state: 'connect' | 'ready' | 'record' | 'reply' = 'connect',
-    bytes = 0;
+  let turns: LiveTurns | undefined;
   const send = (msg: unknown) => {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(msg));
   };
   let callId: string | undefined, limit: NodeJS.Timeout | undefined;
-  let units: Units | undefined;
   function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;
@@ -109,38 +117,70 @@ async function bridge(client: WebSocket, t: Ticket) {
     release?.();
     if (callId) {
       void endCall(t.owner, callId, {
-        units,
-        code: error || state === 'connect' ? (code ?? 'SESSION') : undefined,
+        units: turns?.units,
+        code: code ?? (error || !turns ? 'SESSION' : undefined),
       }).catch(() => console.error('实时语音调用状态记录失败'));
     }
-    if (error) send({ type: 'error', message: error, code });
+    if (error)
+      send({ type: 'error', message: error, code: code ?? 'SESSION', requestId: t.request });
     client.close(error ? 1011 : 1000);
     remote?.terminate();
   }
-  let idle = setTimeout(() => stop('上游握手超时'), 15000);
+  let idle = setTimeout(() => stop('上游握手超时', 'HANDSHAKE_TIMEOUT'), 15000);
   function reset(ms = 90000) {
     clearTimeout(idle);
-    idle = setTimeout(() => stop('会话等待超时'), ms);
+    idle = setTimeout(() => stop('会话等待超时', 'TIMEOUT'), ms);
   }
 
   const watch = setInterval(async () => {
     try {
-      if (!(await modelUnchanged(t))) stop('模型配置已变更');
+      if (!(await modelUnchanged(t))) stop('模型配置已变更', 'CONFIG_CHANGED');
     } catch {
-      stop('无法检查模型配置');
+      stop('无法检查模型配置', 'CONFIG_CHECK');
     }
   }, 3000);
-  client.on('close', () => stop());
-  client.on('error', () => stop());
+  client.on('close', (code) =>
+    stop(undefined, code === 1000 || code === 1005 ? undefined : 'DISCONNECTED'),
+  );
+  client.on('error', () => stop(undefined, 'DISCONNECTED'));
+  client.on('message', (data, binary) => {
+    if (closed) return;
+    try {
+      if (!binary) {
+        const { type } = JSON.parse(data.toString());
+        if (type === 'close') return stop();
+        requireThat(turns, '尚未就绪');
+        turns.control(type);
+      } else {
+        requireThat(turns && Buffer.isBuffer(data), '无效音频');
+        turns.pcm(data);
+      }
+    } catch (e) {
+      if (e instanceof Fault && e.code === 'CONGESTION') stop('实时音频发送拥塞', 'CONGESTION');
+      else stop('请在就绪后按协议发送 0.1 到 60 秒单声道 PCM', 'FRAME');
+    }
+  });
   try {
-    const { c, m, key } = await resolveModel(t.model, 'realtime');
-    requireThat(hash(JSON.stringify([m, c])) === t.version, '模型已变更');
+    const { c, m, key, credentialVersion } = await resolveModel(t.model, 'realtime');
+    requireThat(
+      hash(JSON.stringify([m, c, credentialVersion])) === t.version,
+      '模型已变更',
+      409,
+      'UNAVAILABLE',
+    );
     if (closed) return;
     release = acquire(c);
-    const plan: LivePlan = livePlan(c, m, key, t.voice);
+    const plan = livePlan(c, m, key, t.voice, t.instructions);
     const url = target(plan.url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    callId = await beginCall({ owner: t.owner, request: t.request, m, c, source: 'realtime' });
+    callId = await beginCall({
+      owner: t.owner,
+      request: t.request,
+      m,
+      c,
+      credentialVersion,
+      source: 'realtime',
+    });
     if (closed) {
       await endCall(t.owner, callId, { code: 'CANCELLED' });
       return;
@@ -159,94 +199,65 @@ async function bridge(client: WebSocket, t: Ticket) {
       requireThat(
         upstream.readyState === WebSocket.OPEN && upstream.bufferedAmount < 512000,
         '上游拥塞',
+        502,
+        'CONGESTION',
       );
       upstream.send(JSON.stringify(msg));
     };
-    upstream.on('error', () => stop('无法连接实时模型，请检查地址、凭据和协议'));
-    upstream.on('close', () => stop('上游已结束会话'));
+    upstream.on('error', () => stop('无法连接实时模型，请检查地址、凭据和协议', 'UPSTREAM'));
+    upstream.on('close', () => stop('上游已结束会话', 'UPSTREAM_CLOSED'));
     upstream.on('open', () => {
-      if (plan.gem && !closed) push(plan.setup);
+      if (plan.gem && !closed) {
+        try {
+          push(plan.setup);
+        } catch {
+          stop('无法配置实时模型', 'UPSTREAM');
+        }
+      }
     });
     upstream.on('message', (data) => {
+      if (closed) return;
       try {
         for (const e of incoming(plan, JSON.parse(data.toString()))) {
-          if (e.type === 'configure') {
-            if (state === 'connect') push(plan.setup);
-            continue;
-          }
-          if (e.type === 'ready' && state === 'connect') {
-            state = 'ready';
+          if (!turns && e.type === 'configure') push(plan.setup);
+          else if (!turns && e.type === 'ready') {
+            turns = new LiveTurns(plan, t.auto, c.timeout * 1000, {
+              upstream: push,
+              reset,
+              notify: (msg) => {
+                requireThat(client.bufferedAmount < 1048576, '客户端拥塞');
+                send(msg);
+              },
+              play: (data) => {
+                requireThat(
+                  client.bufferedAmount < 1048576 && typeof data === 'string',
+                  '客户端拥塞',
+                );
+                const pcm = Buffer.from(data, 'base64');
+                requireThat(pcm.length > 0 && pcm.length % 2 === 0, '无效音频');
+                client.send(pcm);
+              },
+            });
             limit = setTimeout(() => stop('本次会话已达 10 分钟', 'SESSION_LIMIT'), 600000);
             reset();
             send({ type: 'ready', inputRate: plan.inputRate, outputRate: plan.outputRate });
-            continue;
-          }
-          if (e.type === 'audio') {
-            requireThat(client.bufferedAmount < 1048576 && typeof e.data === 'string', '客户端拥塞');
-            const pcm = Buffer.from(e.data, 'base64');
-            requireThat(pcm.length > 0 && pcm.length % 2 === 0, '无效音频');
-            client.send(pcm);
-          } else if (e.type === 'transcript') {
-            requireThat(typeof e.data === 'string' && (!key || !e.data.includes(key)), '转录异常');
-            send(e);
-          } else if (e.type === 'done' || e.type === 'interrupted') {
-            if (e.type === 'done' && state === 'reply') {
-              units = sessionTokens(units, reportedTokens(e.usage));
-            }
-            state = 'ready';
-            reset();
-            send({ type: e.type });
+          } else {
+            if (e.type === 'transcript')
+              requireThat(
+                typeof e.data === 'string' && (!key || !e.data.includes(key)),
+                '转录异常',
+              );
+            turns?.receive(e);
           }
         }
       } catch {
-        stop('实时模型响应异常，请核对模型 ID、音色和协议');
+        stop('实时模型响应异常，请核对模型 ID、音色和协议', 'UPSTREAM_RESPONSE');
       }
     });
-    client.on('message', (data, binary) => {
-      try {
-        if (binary) {
-          requireThat(
-            state === 'record' &&
-              Buffer.isBuffer(data) &&
-              data.length % 2 === 0 &&
-              data.length > 0 &&
-              data.length <= plan.inputRate * 2,
-            '音频格式错误',
-          );
-          bytes += data.length;
-          requireThat(bytes <= plan.inputRate * 2 * 60, '发言太长');
-          for (const event of events(plan, 'audio', data.toString('base64'))) push(event);
-          return;
-        }
-        const { type } = JSON.parse(data.toString());
-        if (type === 'close') return stop();
-        if (type === 'start' && state === 'ready') {
-          bytes = 0;
-          state = 'record';
-          reset(65000);
-        } else if (type === 'commit' && state === 'record' && bytes >= plan.inputRate * 0.2) {
-          state = 'reply';
-          reset(Math.min(120000, Math.max(10000, c.timeout * 1000)));
-        } else throw new Error();
-        for (const event of events(plan, type)) push(event);
-      } catch {
-        stop('请在就绪后发送 0.1 到 60 秒单声道 PCM');
-      }
-    });
-  } catch {
-    stop('无法启动会话，请检查模型配置和并发上限');
+  } catch (e) {
+    if (e instanceof Fault && e.code === 'BUSY') stop('连接繁忙，请稍后重新领票', 'BUSY');
+    else if (e instanceof Fault && e.code === 'UNAVAILABLE')
+      stop('模型配置已变更，请重新领票', 'CONFIG_CHANGED');
+    else stop('无法启动会话，请检查模型配置', 'START_FAILED');
   }
-}
-
-// Only sum complete turn counters. Missing fields in different turns must not fill each other in.
-export function sessionTokens(previous: Units | undefined, turn: Units): Units {
-  const next = { ...turn };
-  if (next.total == null && next.input != null && next.output != null)
-    next.total = next.input + next.output;
-  if (!previous) return next;
-  const combined: Units = {};
-  for (const key of ['input', 'output', 'total'] as const) {
-    if (previous[key] != null && next[key] != null) combined[key] = previous[key] + next[key];
-  }
-  return combined;
 }

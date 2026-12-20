@@ -2,7 +2,7 @@
 
 ## 接入厂商
 
-1. 在「设置」中选择图像、文本、语音合成或实时语音，点击新增。图像模型按[生图 HTTP 模板](image-templates.md)配置。其他类别先选协议，再填完整接口地址、上游模型 ID 和 API Key。密钥栏只填原值。
+1. 在「设置」中选择图像、文本、语音合成、实时语音或语音识别，点击新增。图像模型按[生图 HTTP 模板](image-templates.md)配置。其他类别先选协议，再填完整接口地址、上游模型 ID 和 API Key。密钥栏只填原值。
 2. 如需固定工作台使用的模型别名，首次保存前在「高级设置」填写。留空会自动生成，保存后不能更改。这里也可调整超时和并发上限。请按厂商账号额度设置并发，实时会话会占用一个名额。
 3. 点击「校验并预览」在本机检查样例。保存后在模型表格中启用，按需设为默认。点击「试用」进入工作台。**提交实际请求可能产生费用。** [本机 HTTP 接口](../integration/README.md)使用对应用途的默认模型，图像需要[分别设置文生图和图生图默认项](image-templates.md#设置两种默认模型)。
 4. 修改已有模型时，留空 API Key 会沿用原值。跨站改址请先核对提示中的新域名，后续请求会把原密钥发往该站点。旧免认证模型要启用认证时请重填密钥。若图像任务尚未结束，等任务完成后再编辑。
@@ -13,21 +13,22 @@
 
 按自己的厂商控制台核对模型 ID、域名、可用音色和地域权限。
 
-| 厂商 | 图像 | 文本 | 合成 | 实时语音 |
-| --- | --- | --- | --- | --- |
-| OpenAI | Images 生成和编辑 | Responses、Chat Completions | OpenAI Speech | OpenAI Realtime |
-| Google Gemini | Nano Banana | Gemini Text | Gemini TTS | Gemini Live |
-| 阿里云百炼 | Qwen Image | 兼容 Chat Completions | Qwen TTS | Qwen Omni Realtime |
-| 火山方舟 | Seedream | 豆包等兼容 Chat Completions 的模型 | — | — |
-| DeepSeek | — | Chat Completions | — | — |
-| 智谱 GLM | — | Chat Completions | — | — |
-| MiniMax 中国站 | — | — | T2A | — |
-| Anthropic | — | Messages | — | — |
+| 厂商 | 图像 | 文本 | 合成 | 实时语音 | 识别 |
+| --- | --- | --- | --- | --- | --- |
+| OpenAI | Images 生成和编辑 | Responses、Chat Completions | OpenAI Speech | OpenAI Realtime | OpenAI Transcription |
+| Google Gemini | Nano Banana | Gemini Text | Gemini TTS | Gemini Live | — |
+| 阿里云百炼 | Qwen Image | 兼容 Chat Completions | Qwen TTS | Qwen Omni Realtime | — |
+| 火山方舟 | Seedream | 豆包等兼容 Chat Completions 的模型 | — | — | — |
+| DeepSeek | — | Chat Completions | — | — | — |
+| 智谱 GLM | — | Chat Completions | — | — | — |
+| MiniMax 中国站 | — | — | T2A | — | — |
+| Anthropic | — | Messages | — | — | — |
 
 「—」表示当前没有专用预设。自定义中转可指定完整 URL、认证头和受支持协议。请先核对[网络访问限制](../specs/gateway.md#运行边界)，内网地址、自签名证书或依赖重定向的接口可能无法使用。地址包含完整 HTTPS 路径，实时协议由服务端切换为 WSS。实时语音使用标准认证，不支持自定义握手头。
 
 ### OpenAI 和 Gemini
 
+- [录音转写](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create) 在「设置 → 语音识别」选择 OpenAI Transcription，使用支持 multipart 文件上传和 JSON 文本响应的模型，地址以 `/v1/audio/transcriptions` 结尾。单独设置识别默认模型。选取文件只会在浏览器内预览，点击「开始识别」才会把录音发送给配置的厂商。
 - [OpenAI 文本](https://developers.openai.com/api/docs/guides/text)、[语音合成](https://developers.openai.com/api/docs/guides/text-to-speech)、[实时会话](https://developers.openai.com/api/docs/guides/realtime-conversations)。Speech 使用独立的 /v1/audio/speech 协议，限仍提供该接口的服务及模型。Realtime 采用 GA 事件，不能把实时模型 ID 直接用于 Speech。
 - [Gemini 图像](https://ai.google.dev/gemini-api/docs/image-generation)、[文本](https://ai.google.dev/gemini-api/docs/text-generation)、[合成](https://ai.google.dev/gemini-api/docs/speech-generation)、[Live WebSocket](https://ai.google.dev/gemini-api/docs/live-api/get-started-websocket)。前三者使用 generateContent，Live 使用 BidiGenerateContent。认证选 x-goog-api-key，服务端对 Live 单独处理握手。Nano Banana 是图像系列，模型 ID 例如 gemini-2.5-flash-image 或 gemini-3.1-flash-image。不同版本尺寸选项有差异，第一次建议自动比例、自动分辨率。Gemini 模型 ID 直接填名称，省略 models/ 前缀。
 

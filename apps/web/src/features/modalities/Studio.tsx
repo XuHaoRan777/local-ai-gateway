@@ -1,20 +1,13 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import {
-  ArrowUp,
-  AudioLines,
-  Copy,
-  Download,
-  Feather,
-  Plus,
-  SlidersHorizontal,
-  Volume2,
-} from 'lucide-react';
+import { ArrowUp, Copy, Feather, Plus, SlidersHorizontal } from 'lucide-react';
 import { api } from '../../api/studio';
 import { Live } from './Live';
+import { Synthesizer } from './Synthesizer';
+import { Transcription } from './Transcription';
 import { labels, type Entry } from '@gateway/contracts/catalog';
 
 type Message = { role: 'user' | 'assistant'; content: string };
-type Mode = 'text' | 'speech' | 'realtime';
+type Mode = 'text' | 'speech' | 'realtime' | 'transcription';
 type Props = {
   catalog: Entry[];
   mode: Mode;
@@ -27,7 +20,6 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
   const entries = catalog.filter((m) => m.kind === mode);
   const [model, setModel] = useState(''),
     [voice, setVoice] = useState(''),
-    [speed, setSpeed] = useState(1),
     [busy, lock] = useState(false);
   const [input, setInput] = useState(''),
     [messages, setMessages] = useState<Message[]>([]),
@@ -35,7 +27,6 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
     [usage, setUsage] = useState(''),
     [error, setError] = useState(''),
     [advanced, toggle] = useState(false);
-  const [clip, setClip] = useState<{ url: string; ext: string; name: string; voice: string }>();
   const entry =
     entries.find((x) => x.alias === model) ||
     (!model ? entries.find((x) => x.primary) || entries[0] : undefined);
@@ -58,12 +49,6 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
     setModel(preferred.alias);
     setVoice('');
   }, [preferred]);
-  useEffect(
-    () => () => {
-      if (clip) URL.revokeObjectURL(clip.url);
-    },
-    [clip],
-  );
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [messages, busy, active]);
@@ -81,7 +66,6 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
     setMessages([]);
     setModel(next);
     setVoice('');
-    setSpeed(1);
     setError('');
     setUsage('');
   }
@@ -92,44 +76,23 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
     setError('');
     const submitted = input;
     try {
-      if (mode === 'text') {
-        const turns: Message[] = [...messages, { role: 'user', content: submitted }];
-        const request = [...(system.trim() ? [{ role: 'system', content: system }] : []), ...turns];
-        if (request.length > 64 || request.reduce((n, x) => n + x.content.length, 0) > 96000)
-          throw new Error('上下文过长，请新建会话后重试');
-        // 以默认模型开始对话后，目录刷新不能让已有上下文转给新的默认模型。
-        setModel(entry.alias);
-        const r = await api('chat/completions', { model: entry.alias, messages: request });
-        setMessages([...turns, r.choices[0].message]);
-        setInput((v) => (v === submitted ? '' : v));
-        setUsage(
-          [
-            r.usage.total_tokens != null ? r.usage.total_tokens + ' tokens' : '',
-            r.choices[0].finish_reason === 'length' ? '输出已达到长度限制' : '',
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        );
-      } else {
-        const res = await fetch('/studio/audio/speech', {
-          method: 'POST',
-          headers: { 'X-Studio': '1', 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: entry.alias,
-            voice: chosen,
-            input: submitted,
-            speed: entry.speed ? speed : undefined,
-          }),
-        });
-        if (!res.ok) throw new Error((await res.json()).message);
-        const blob = await res.blob();
-        setClip({
-          url: URL.createObjectURL(blob),
-          ext: blob.type === 'audio/wav' ? 'wav' : 'mp3',
-          name: entry.name,
-          voice: voiceName,
-        });
-      }
+      const turns: Message[] = [...messages, { role: 'user', content: submitted }];
+      const request = [...(system.trim() ? [{ role: 'system', content: system }] : []), ...turns];
+      if (request.length > 64 || request.reduce((n, x) => n + x.content.length, 0) > 96000)
+        throw new Error('上下文过长，请新建会话后重试');
+      // 以默认模型开始对话后，目录刷新不能让已有上下文转给新的默认模型。
+      setModel(entry.alias);
+      const r = await api('chat/completions', { model: entry.alias, messages: request });
+      setMessages([...turns, r.choices[0].message]);
+      setInput((v) => (v === submitted ? '' : v));
+      setUsage(
+        [
+          r.usage.total_tokens != null ? r.usage.total_tokens + ' tokens' : '',
+          r.choices[0].finish_reason === 'length' ? '输出已达到长度限制' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      );
     } catch (e: any) {
       setError(e.message || '请求失败，请先核对厂商调用记录');
     } finally {
@@ -143,7 +106,6 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
       () => notify('请手动复制回复'),
     );
   }
-  const Icon = mode === 'speech' ? Volume2 : mode === 'text' ? Feather : AudioLines;
   const text = mode === 'text';
   return (
     <main className="modality" hidden={!active}>
@@ -171,7 +133,7 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
               配置模型
             </button>
           )}
-          {!text && entry && (
+          {(mode === 'realtime' || mode === 'speech') && entry && (
             <select
               aria-label="选择音色"
               value={chosen}
@@ -219,9 +181,19 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
         )}
         {mode === 'realtime' ? (
           active && <Live entry={entry} voice={chosen} lock={lock} />
+        ) : mode === 'speech' ? (
+          <Synthesizer
+            entry={entry}
+            voice={chosen}
+            voiceName={voiceName}
+            lock={lock}
+            active={active}
+          />
+        ) : mode === 'transcription' ? (
+          <Transcription entry={entry} lock={lock} notify={notify} active={active} />
         ) : (
           <>
-            {text && advanced && (
+            {advanced && (
               <label className="system">
                 系统指令
                 <textarea
@@ -232,111 +204,58 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
                 />
               </label>
             )}
-            {text ? (
-              <div className="turns" ref={list}>
-                {!messages.length && !busy && (
-                  <div className="intent">
-                    <Icon />
-                    <h2>从一个问题开始</h2>
-                    <p>本次上下文随每轮请求发送，刷新后清空</p>
-                  </div>
-                )}
-                {messages.map((msg, i) => (
-                  <div key={i} className={msg.role === 'user' ? 'turn user' : 'turn'}>
-                    <div className="byline">
-                      {msg.role === 'user' ? '你' : entry?.name || '模型'}
-                    </div>
-                    <div className="answer">{msg.content}</div>
-                    {msg.role === 'assistant' && (
-                      <div className="turnTools">
-                        <button onClick={() => copy(msg.content)}>
-                          <Copy />
-                          复制
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-                {busy && <p role="status">正在等待模型回复…</p>}
-              </div>
-            ) : (
-              <div className="script">
-                <label>
-                  朗读文本<span>{input.length} / 4000</span>
-                </label>
-                <textarea
-                  aria-label="朗读文本"
-                  placeholder="输入或粘贴需要朗读的内容…"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  maxLength={4000}
-                />
-                {entry?.speed && (
-                  <label>
-                    语速
-                    <input
-                      aria-label="语速"
-                      type="range"
-                      min=".5"
-                      max="2"
-                      step=".1"
-                      value={speed}
-                      onChange={(e) => setSpeed(Number(e.target.value))}
-                    />
-                    {speed.toFixed(1)}×
-                  </label>
-                )}
-              </div>
-            )}
-            {error && <strong role="alert">{error}</strong>}
-            <div className={text ? 'composer' : 'synth'}>
-              {text && (
-                <textarea
-                  aria-label="文本消息"
-                  maxLength={48000}
-                  placeholder="输入消息，Ctrl + Enter 发送"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === 'Enter' &&
-                      (e.ctrlKey || e.metaKey) &&
-                      !e.nativeEvent.isComposing
-                    ) {
-                      e.preventDefault();
-                      void submit();
-                    }
-                  }}
-                />
+            <div className="turns" ref={list}>
+              {!messages.length && !busy && (
+                <div className="intent">
+                  <Feather />
+                  <h2>从一个问题开始</h2>
+                  <p>本次上下文随每轮请求发送，刷新后清空</p>
+                </div>
               )}
+              {messages.map((msg, i) => (
+                <div key={i} className={msg.role === 'user' ? 'turn user' : 'turn'}>
+                  <div className="byline">{msg.role === 'user' ? '你' : entry?.name || '模型'}</div>
+                  <div className="answer">{msg.content}</div>
+                  {msg.role === 'assistant' && (
+                    <div className="turnTools">
+                      <button onClick={() => copy(msg.content)}>
+                        <Copy />
+                        复制
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {busy && <p role="status">正在等待模型回复…</p>}
+            </div>
+            {error && <strong role="alert">{error}</strong>}
+            <div className="composer">
+              <textarea
+                aria-label="文本消息"
+                maxLength={48000}
+                placeholder="输入消息，Ctrl + Enter 发送"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+              />
               <div className="row">
-                <p>{text ? usage || '会话仅在此页面保留' : '音频由 AI 合成，刷新前请下载'}</p>
+                <p>{usage || '会话仅在此页面保留'}</p>
                 <i />
                 <button
                   className="primary"
                   onClick={submit}
-                  disabled={!input.trim() || busy || !entry || (!text && input.length > 4000)}
+                  disabled={!input.trim() || busy || !entry}
                 >
-                  {busy ? '请求中…' : text ? '发送' : '合成语音'}
-                  {text ? <ArrowUp /> : <AudioLines />}
+                  {busy ? '请求中…' : '发送'}
+                  <ArrowUp />
                 </button>
               </div>
             </div>
-            {!text && clip && (
-              <div className="clip">
-                <div className="row">
-                  <b>
-                    {clip.name} · {clip.voice}
-                  </b>
-                  <i />
-                  <a download={'speech-' + clip.voice + '.' + clip.ext} href={clip.url}>
-                    <Download />
-                    下载音频
-                  </a>
-                </div>
-                <audio key={clip.url} controls src={clip.url} />
-              </div>
-            )}
           </>
         )}
       </div>

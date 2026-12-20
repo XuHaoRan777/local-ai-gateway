@@ -13,7 +13,7 @@ export function guideExample(method: string, path: string) {
   assert(start >= 0, 'Missing in HTTP guide: ' + address);
   const section = guide.slice(start).split(/^## /m, 1)[0];
   const examples = Array.from(section.matchAll(/```json\r?\n([\s\S]*?)```/g), (m) => JSON.parse(m[1]));
-  const request = method === 'post' && path !== '/v1/assets' ? examples.shift() : undefined;
+  const request = api.paths[path][method].requestBody?.content['application/json'] ? examples.shift() : undefined;
   return { section, request, response: examples.shift() };
 }
 

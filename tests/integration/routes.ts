@@ -108,6 +108,7 @@ for (const [path, body] of [
   ['images/generations', { prompt: 'test' }],
   ['chat/completions', { messages: [{ role: 'user', content: 'test' }] }],
   ['audio/speech', { input: 'test' }],
+  ['audio/speech/stream', { input: 'test' }],
   ['realtime/sessions', {}],
 ] as const) {
   await check('/v1/' + path, 422, 'UNAVAILABLE', {}, 'POST', body);

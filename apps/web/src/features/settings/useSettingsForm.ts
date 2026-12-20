@@ -49,11 +49,13 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
   const [draft, set] = useState(() => {
     const protocol =
       row?.protocol ??
-      (category === 'speech'
-        ? 'OpenAI Speech'
-        : category === 'realtime'
-          ? 'OpenAI Realtime'
-          : 'Chat Completions');
+      (category === 'transcription'
+        ? 'OpenAI Transcription'
+        : category === 'speech'
+          ? 'OpenAI Speech'
+          : category === 'realtime'
+            ? 'OpenAI Realtime'
+            : 'Chat Completions');
     const d = {
       ...defaults(protocol),
       name: '',
@@ -145,7 +147,8 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
         : [...new Set(draft.voices.split(/[,，\s]+/).filter(Boolean))];
       if (qwen && voices.length > 64)
         throw new Error('已保存的自定义音色已达上限，请选择其中一个作为默认音色');
-      if (kind !== 'text' && voices.length === 0) throw new Error('请配置至少一种音色');
+      const hasVoice = kind === 'speech' || kind === 'realtime';
+      if (hasVoice && voices.length === 0) throw new Error('请配置至少一种音色');
       let headers: Record<string, string> = {};
       let auth: Connection['auth'] = protocolAuth(draft.protocol);
       const enteredKey = !!draft.key.trim();
@@ -178,7 +181,7 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
         system: draft.system,
         vision: draft.vision,
         template: { ...draft.template, route, headers },
-        ...(kind === 'text' ? {} : { voices }),
+        ...(hasVoice ? { voices } : {}),
       };
       const connection: Connection = {
         base,
