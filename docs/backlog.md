@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-004 | [修复默认语音合成与 WAV 输出](work/AIG-004-speech-output/spec.md) | `approved` | 无 | 从 T01 开始，核对脱敏样本或实测结构，复现默认与 WAV 失败。 |
+| AIG-004 | [修复默认语音合成与 WAV 输出](work/AIG-004-speech-output/spec.md) | `blocked` | 无 | 原 Plus 配置试听并下载默认、WAV 16/24 kHz 和 MP3 24 kHz，确认整体验收后归档。 |
 | AIG-005 | [只读查询公共能力并按相同规则校验调用](work/AIG-005-capability-catalog/spec.md) | `approved` | AIG-004 | 核对 AIG-004 的实际交付，从 T01 开始验证新旧目录兼容性。 |
 
 ## 待开单元（未批准，按建议顺序）
@@ -74,6 +74,7 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
+| AIG-004 | 原 Plus 配置试听并下载默认、WAV 16000 和 24000 Hz、MP3 24000 Hz，核对格式、采样率及末尾是否完整。 | [语音输出交接](work/AIG-004-speech-output/plan.md#交接) |
 
 ## 已归档
 
