@@ -164,10 +164,20 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 - `input` 必填，非空文本。按 `catalog` 中 `speech.capabilities.maxInputLength` 限制，经典千问合成型号最多 600 个字符，其他型号网关上限 4000。超过网关上限返回 400，在网关范围内超过型号限制返回 `422 INPUT_LENGTH`，不会自动拆分。
 - `voice` 可选，取[默认配置](#默认配置)中 `speech` 的 `voices` 里的音色 ID，省略用首项。
 - `speed` 可选，仅当该配置的 `speed` 为 `true` 时可传，范围 0.5 至 2。
-- 其余字段按 `capabilities` 选择。`format` 从 `formats` 取 `mp3` 或 `wav`，`sampleRate` 从 `sampleRates` 取 Hz 整数。仅在对应能力为真时传 `volume`（整数 0 至 100）、`pitch`（0.5 至 2）或 `instructions`（非空朗读指令，最多 4096 字符）。不支持的选项返回 422。
+- 其余字段按 `capabilities` 选择。`format` 从 `formats` 取 `mp3` 或 `wav`，`sampleRate` 从 `sampleRates` 取 Hz 整数。空数组表示不接受显式采样率。两个列表分别枚举选项，不保证任意配对可用。仅在对应能力为真时传 `volume`（整数 0 至 100）、`pitch`（0.5 至 2）或 `instructions`（非空朗读指令，最多 4096 字符）。
 - 只有完整的响应可以保存。取消、断线或超时后厂商可能已经受理，保留响应头 `X-Request-Id` 在工作台用量中核对，请勿自动重发。
 
-返回 `200`。将响应体直接写入文件，`audio/mpeg` 保存为 MP3，`audio/wav` 保存为 WAV。
+省略选项时按当前默认配置处理。OpenAI Speech 默认请求 MP3，MiniMax T2A 请求 32000 Hz MP3，Gemini TTS 和经典千问输出 WAV。已匹配的 Qwen-Audio 3.0、3.1 由上游决定未传的选项。以下示例仅用于支持对应组合的合成配置。
+
+```json
+{"input":"早上好","format":"wav","sampleRate":16000}
+```
+
+```json
+{"input":"早上好","format":"mp3","sampleRate":24000}
+```
+
+成功返回 `200`。根据响应头决定文件扩展名，`audio/mpeg` 保存为 MP3，`audio/wav` 保存为 WAV。网关不重采样。已知不支持的选项在调用前返回 `422`，没有可用默认项返回 `422 UNAVAILABLE`，不会换模型。音频损坏、格式或指定采样率不符返回 `502 FORMAT`，缺少正常结束信号返回 `502 INCOMPLETE`。失败时读取 JSON，不要把错误响应保存成音频。
 
 ```http
 HTTP/1.1 200 OK

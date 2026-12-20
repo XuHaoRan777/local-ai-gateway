@@ -19,37 +19,53 @@ export function decodeAudio(data: string) {
 
 // RIFF chunks have a size excluding the optional padding byte. Skip metadata, never
 // treat bytes beyond the declared container or a partial sample as synthesized audio.
-function validateWave(bytes: Buffer) {
+function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) {
   valid(
     bytes.length >= 44 &&
       bytes.readUInt32LE(4) === bytes.length - 8 &&
-      bytes.toString('ascii', 8, 12) === 'WAVE',
+      bytes.toString('latin1', 8, 12) === 'WAVE',
   );
   let offset = 12,
     align = 0,
     hasAudio = false;
   while (offset < bytes.length) {
     valid(offset + 8 <= bytes.length);
-    const type = bytes.toString('ascii', offset, offset + 4);
+    const type = bytes.toString('latin1', offset, offset + 4);
     const size = bytes.readUInt32LE(offset + 4);
     offset += 8;
     valid(offset + size <= bytes.length);
     if (type === 'fmt ') {
       valid(size >= 16 && !align);
-      const format = bytes.readUInt16LE(offset),
-        channels = bytes.readUInt16LE(offset + 2);
+      let format = bytes.readUInt16LE(offset);
+      const channels = bytes.readUInt16LE(offset + 2);
       const rate = bytes.readUInt32LE(offset + 4);
+      const bits = bytes.readUInt16LE(offset + 14);
       align = bytes.readUInt16LE(offset + 12);
       valid(format && channels && rate && align);
+      valid(expectedRate === undefined || rate === expectedRate);
+      if (synthesis) {
+        valid(size === 16 || (size >= 18 && bytes.readUInt16LE(offset + 16) <= size - 18));
+        if (format === 0xfffe) {
+          // WAVEFORMATEXTENSIBLE: validate the subformat GUID before reading the codec tag.
+          valid(size >= 40 && bytes.readUInt16LE(offset + 16) >= 22);
+          valid(bytes.toString('hex', offset + 26, offset + 40) === '000000001000800000aa00389b71');
+          valid(bytes.readUInt16LE(offset + 18) <= bits);
+          format = bytes.readUInt16LE(offset + 24);
+        }
+        valid(
+          (format === 1 && [8, 16, 24, 32].includes(bits)) ||
+            (format === 3 && [32, 64].includes(bits)),
+        );
+      }
       if (format === 1 || format === 3) {
         valid(
-          align === channels * Math.ceil(bytes.readUInt16LE(offset + 14) / 8) &&
+          align === channels * Math.ceil(bits / 8) &&
             bytes.readUInt32LE(offset + 8) === rate * align,
         );
       }
     }
     if (type === 'data') {
-      valid(align && size && size % align === 0);
+      valid(align && size && size % align === 0 && (!synthesis || !hasAudio));
       hasAudio = true;
     }
     offset += size + (size & 1);
@@ -62,7 +78,7 @@ const bitrates = [
   [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
 ];
 // MPEG Layer III frame lengths vary with the bitrate, version and padding flag.
-function frameSize(b: Buffer, offset: number) {
+function frameSize(b: Buffer, offset: number, expectedRate?: number) {
   const second = b[offset + 1],
     third = b[offset + 2];
   const version = (second >> 3) & 3;
@@ -71,6 +87,7 @@ function frameSize(b: Buffer, offset: number) {
     [44100, 48000, 32000][(third >> 2) & 3] / (version === 3 ? 1 : version === 2 ? 2 : 4);
   const bitrate = bitrates[version === 3 ? 1 : 0][third >> 4];
   valid(rate && bitrate);
+  valid(expectedRate === undefined || rate === expectedRate);
   return Math.floor(((version === 3 ? 144000 : 72000) * bitrate) / rate) + ((third >> 1) & 1);
 }
 
@@ -79,6 +96,7 @@ export class Mp3Frames {
   private pending: Buffer = Buffer.alloc(0);
   private started = false;
   private size = 0;
+  constructor(private readonly expectedRate?: number) {}
   feed(chunk: Buffer, final = false) {
     this.size += chunk.length;
     requireThat(this.size <= audioLimit, '音频过大', 502, 'LIMIT');
@@ -104,7 +122,7 @@ export class Mp3Frames {
         }
         break;
       }
-      const length = frameSize(b, pos);
+      const length = frameSize(b, pos, this.expectedRate);
       if (pos + length > b.length) break;
       pos += length;
       this.started = true;
@@ -116,19 +134,40 @@ export class Mp3Frames {
   }
 }
 
-export function audioMime(bytes: Buffer) {
+function inspectAudio(bytes: Buffer, synthesis: boolean, expectedRate?: number) {
   valid(bytes.length > 0 && bytes.length <= audioLimit);
   if (bytes.toString('latin1', 0, 4) === 'RIFF') {
-    validateWave(bytes);
+    validateWave(bytes, synthesis, expectedRate);
     return 'audio/wav';
   }
-  new Mp3Frames().feed(bytes, true);
+  new Mp3Frames(expectedRate).feed(bytes, true);
   return 'audio/mpeg';
+}
+
+export function audioMime(bytes: Buffer, expectedRate?: number) {
+  return inspectAudio(bytes, true, expectedRate);
+}
+
+// A sync prefix can be a PCM sample. Check frame boundaries without requiring
+// the tail to be intact: a truncated MP3 is still not raw PCM.
+export function isEncodedMp3(bytes: Buffer) {
+  if (bytes.toString('latin1', 0, 3) === 'ID3' && [2, 3, 4].includes(bytes[3])) return true;
+  if (bytes[0] !== 0xff || bytes.length < 4) return false;
+  try {
+    const next = frameSize(bytes, 0);
+    if (next === bytes.length) return true;
+    if (next + 4 > bytes.length) return false;
+    frameSize(bytes, next);
+    return true;
+  } catch (error) {
+    if (error instanceof Fault && error.code === 'FORMAT') return false;
+    throw error;
+  }
 }
 
 export function recordingMime(bytes: Buffer) {
   try {
-    const mime = audioMime(bytes);
+    const mime = inspectAudio(bytes, false);
     return { mime, ext: mime === 'audio/wav' ? 'wav' : 'mp3' };
   } catch {
     throw new Fault('请上传完整的 MP3 或 WAV 录音', 400, 'FORMAT');

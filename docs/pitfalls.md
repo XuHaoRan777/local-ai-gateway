@@ -111,3 +111,8 @@
 
 - 各工作台切页后仍在 DOM 中。全页第一个文件控件可能是隐藏的录音选择器，模糊查找「识别模型」也会命中「语音识别模型」。
 - 将定位器限定在当前工作区或打开的弹窗中。用 `python scripts/gate.py qa` 同时核对[图片上传](../tests/e2e/browser.ts)与[录音转写](../tests/e2e/workbench.ts)。工作台改为按页卸载时复核。首次修复于 `965dc69`。
+
+### 比对 MP3 字节仍可能漏掉错采样率
+
+- 千问流请求 24000 Hz，旧模拟端和预期值都复用了 44100 Hz 的 MPEG-1 帧，字节完全相同也会通过。Chrome 的 `decodeAudioData` 会按音频上下文重采样，直接读解码后缓冲区的采样率也会误判。
+- 用 `python scripts/gate.py unit qa` 核对[逐帧校验](../tests/unit/audio.test.ts)和[独立解码](../tests/integration/public-api.ts)。模拟数据固定样本数，用解码时长反推原采样率。更换夹具编码、帧数或引入编码器延迟时复核样本数。首次记录于 `AIG-004`。

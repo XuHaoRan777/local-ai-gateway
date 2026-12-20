@@ -88,21 +88,41 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput,
   }
   return req;
 }
+// Gemini TTS returns signed little-endian PCM16 mono (24 kHz by default).
+// Never silently reinterpret conflicting format parameters as that layout.
+function geminiPcmRate(mime: string) {
+  const params = new Map<string, string>();
+  for (const field of mime.toLowerCase().split(';').slice(1)) {
+    const match = /^\s*(\w+)\s*=\s*([\w-]+)\s*$/.exec(field);
+    requireThat(match && !params.has(match[1]), '无效的 PCM 参数', 502, 'FORMAT');
+    params.set(match[1], match[2]);
+  }
+  const rate = params.get('rate') ?? '24000';
+  const supported: Record<string, string> = { codec: 'pcm', channels: '1', bits: '16', rate };
+  requireThat(
+    /^\d+$/.test(rate) && [...params].every(([key, value]) => supported[key] === value),
+    '不支持的 PCM 格式',
+    502,
+    'FORMAT',
+  );
+  return Number(rate);
+}
 export function audioSource(m: Model, raw: any) {
   if (m.protocol === 'Gemini TTS') {
     const candidate = raw?.candidates?.[0];
     requireThat(
-      !candidate?.finishReason || candidate.finishReason === 'STOP',
+      candidate?.finishReason === 'STOP',
       '语音合成未完成，请检查文本或缩短后重试',
       502,
       'INCOMPLETE',
     );
     const parts = candidate?.content?.parts;
-    const files = Array.isArray(parts) ? parts.filter((p) => p?.inlineData?.data) : [];
+    const files = Array.isArray(parts) ? parts.filter((p) => p?.inlineData) : [];
     const part = files[0]?.inlineData;
     requireThat(
       files.length === 1 &&
         typeof part?.data === 'string' &&
+        typeof part.mimeType === 'string' &&
         /^audio\/(L16|pcm|wav|x-wav)(;|$)/i.test(part.mimeType),
       '未收到完整的 PCM 或 WAV 音频',
       502,
@@ -112,16 +132,11 @@ export function audioSource(m: Model, raw: any) {
     return {
       kind: 'pcm',
       data: part.data,
-      rate: Number(/rate=(\d+)/.exec(part.mimeType)?.[1] ?? 24000),
+      rate: geminiPcmRate(part.mimeType),
     } as const;
   }
   if (m.protocol === 'Qwen TTS') {
-    requireThat(
-      !raw?.output?.finish_reason || raw.output.finish_reason === 'stop',
-      '语音合成未完成',
-      502,
-      'INCOMPLETE',
-    );
+    requireThat(raw?.output?.finish_reason === 'stop', '语音合成未完成', 502, 'INCOMPLETE');
     const url = raw?.output?.audio?.url;
     requireThat(
       typeof url === 'string' && /^https?:\/\//.test(url),
@@ -141,6 +156,7 @@ export function audioSource(m: Model, raw: any) {
     502,
     'FORMAT',
   );
+  requireThat(raw.data.status === 2, '语音合成未完成', 502, 'INCOMPLETE');
   return { kind: 'hex', data } as const;
 }
 

@@ -43,8 +43,9 @@ export async function pipeAudio(
   sse: boolean,
   units: Units,
   write: AudioSink,
+  sampleRate?: number,
 ) {
-  const frames = new Mp3Frames();
+  const frames = new Mp3Frames(sampleRate);
   try {
     for await (const chunk of sse ? dashScope(response, units) : response) {
       const audio = frames.feed(chunk);

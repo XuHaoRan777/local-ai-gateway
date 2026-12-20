@@ -1,5 +1,6 @@
 import { apiInputs, speechInput } from '@gateway/contracts';
-import { audioMime, decodeAudio, recordingMime } from './audio.ts';
+import { speechCapabilities } from '@gateway/contracts/catalog.ts';
+import { audioMime, decodeAudio, isEncodedMp3, recordingMime } from './audio.ts';
 import { pipeAudio, type AudioSink } from './stream.ts';
 import {
   Fault,
@@ -18,6 +19,7 @@ function wave(pcm: Buffer, rate: number) {
   requireThat(
     pcm.length > 0 &&
       pcm.length % 2 === 0 &&
+      !isEncodedMp3(pcm) &&
       Number.isInteger(rate) &&
       rate >= 8000 &&
       rate <= 96000,
@@ -62,11 +64,13 @@ export async function speech(
           if (write) {
             await synthesizeBinary(req, c.timeout, {
               signal,
-              stream: (res) => pipeAudio(res, m.protocol === 'Qwen TTS', units, write),
+              stream: (res) =>
+                pipeAudio(res, m.protocol === 'Qwen TTS', units, write, v.sampleRate),
             });
             return;
           }
           let bytes: Buffer;
+          let expectedRate = v.sampleRate ?? req.body.audio_setting?.sample_rate;
           if (m.protocol === 'OpenAI Speech')
             bytes = await synthesizeBinary(req, c.timeout, { signal });
           else {
@@ -79,12 +83,16 @@ export async function speech(
               const data = decodeAudio(source.data);
               const riff = data.toString('latin1', 0, 4) === 'RIFF';
               requireThat(source.kind !== 'wav' || riff, '厂商未返回 WAV 音频', 502, 'FORMAT');
+              if (source.kind === 'pcm') expectedRate = source.rate;
               bytes = source.kind === 'wav' || riff ? data : wave(data, source.rate);
             }
           }
-          const mime = audioMime(bytes);
+          const mime = audioMime(bytes, expectedRate);
+          const format = mime === 'audio/wav' ? 'wav' : 'mp3';
+          // OpenAI and MiniMax send an explicit wire default. Qwen can delegate to the provider.
+          const requested = v.format ?? req.body.response_format ?? req.body.audio_setting?.format;
           requireThat(
-            !v.format || (v.format === 'wav') === (mime === 'audio/wav'),
+            requested ? format === requested : speechCapabilities(m).formats.includes(format),
             '厂商返回的音频格式与请求不一致',
             502,
             'FORMAT',

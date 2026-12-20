@@ -163,6 +163,13 @@ async function transfer(
         resolve(providerFailure(res, code));
         return;
       }
+      // No synthesis or audio download request asks for a byte range. A partial
+      // response may still end on a valid MP3 frame boundary.
+      if (audio && !audio.recording && (code === 206 || res.headers['content-range'])) {
+        res.destroy();
+        reject(new Fault('上游只返回了部分音频', 502, 'INCOMPLETE'));
+        return;
+      }
       if (audio?.stream) {
         resolve(
           audio

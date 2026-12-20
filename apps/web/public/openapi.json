@@ -598,6 +598,7 @@
     "/v1/audio/speech": {
       "post": {
         "summary": "合成语音，直接返回音频字节",
+        "description": "使用可用的合成默认项，缺失时返回 422 UNAVAILABLE。省略格式时 OpenAI Speech 和 MiniMax T2A 请求 MP3，Gemini TTS 和经典千问输出 WAV，Qwen-Audio 按上游默认处理。请按实际 Content-Type 保存完整文件。不支持的选项在调用前返回 422。损坏或与请求格式、采样率不符返回 502 FORMAT，未正常完成返回 502 INCOMPLETE。请勿自动重发。",
         "requestBody": {
           "required": true,
           "content": {
@@ -1576,6 +1577,7 @@
           },
           "format": {
             "type": "string",
+            "description": "整段按当前配置的 formats 选择，省略时采用协议默认。流式只支持 MP3。",
             "enum": [
               "mp3",
               "wav"
@@ -1583,6 +1585,7 @@
           },
           "sampleRate": {
             "type": "integer",
+            "description": "单位为 Hz。按当前配置的 sampleRates 选择，空列表时须省略。省略按配置处理，网关不重采样。",
             "minimum": 8000,
             "maximum": 48000
           },
@@ -1739,6 +1742,7 @@
           },
           "sampleRates": {
             "type": "array",
+            "description": "可指定的采样率。与 formats 分别列举，不保证任意配对可用。",
             "items": {
               "type": "integer"
             }

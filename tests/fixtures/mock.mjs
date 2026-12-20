@@ -19,6 +19,25 @@ audio.copy(wav, 44);
 const frame = Buffer.alloc(417);
 frame.set([0xff, 0xfb, 0x90, 0x64]);
 const fakeMP3 = Buffer.concat(Array(40).fill(frame));
+// MPEG-2 Layer III, 64 kbps mono. Forty frames contain 23040 samples.
+function mp3Frame(rate) {
+  const bytes = Buffer.alloc(4608000 / rate);
+  bytes.set([0xff, 0xf3, rate === 24000 ? 0x84 : 0x88, 0xc0]);
+  return bytes;
+}
+function voiceFile(format, rate, scenario) {
+  if (format === 'mp3') return Buffer.concat(Array(40).fill(mp3Frame(rate)));
+  const file = Buffer.from(wav);
+  file.writeUInt32LE(rate, 24);
+  file.writeUInt32LE(rate * 2, 28);
+  if (scenario === 'truncated') return file.subarray(0, -2);
+  if (scenario === 'metadata') {
+    const junk = Buffer.from('4a554e4b0300000001020300', 'hex');
+    file.writeUInt32LE(file.length + junk.length - 8, 4);
+    return Buffer.concat([file.subarray(0, 36), junk, file.subarray(36)]);
+  }
+  return file;
+}
 import http from 'node:http';
 import sharp from 'sharp';
 const pic = await sharp({ create: { width: 768, height: 480, channels: 3, background: '#627e81' } })
@@ -129,9 +148,22 @@ const server = http
       res.writeHead(410);
       return res.end();
     }
-    if (url === '/voice.wav') {
-      if (req.headers.authorization || req.headers['x-goog-api-key']) res.writeHead(403);
-      return res.end(wav);
+    if (url === '/voice.wav' || url.startsWith('/voice/')) {
+      counts.downloads = (counts.downloads || 0) + 1;
+      const forbidden = ['authorization', 'cookie', 'x-api-key', 'x-goog-api-key', 'x-access'];
+      if (req.method !== 'GET' || raw || forbidden.some((h) => req.headers[h])) {
+        counts.unsafeDownloads = (counts.unsafeDownloads || 0) + 1;
+        res.writeHead(403);
+        return res.end();
+      }
+      if (url === '/voice.wav') return res.end(wav);
+      const [, , format, rate, scenario] = url.split('/');
+      if (scenario === 'unavailable') {
+        res.writeHead(503);
+        return res.end();
+      }
+      if (scenario === 'range') res.writeHead(206);
+      return res.end(voiceFile(format, Number(rate), scenario));
     }
     if (url === '/v1/images/generations' && req.method === 'HEAD') {
       res.writeHead(!req.headers.authorization && !req.headers['x-api-key'] && !raw ? 405 : 400);
@@ -235,6 +267,7 @@ const server = http
       });
     }
     if (url === '/v1/audio/speech' && b.voice) {
+      if (b.input === 'wrong-default') return res.end(wav);
       if (b.response_format === 'wav') return res.end(wav);
       if (b.response_format !== 'mp3') return json({ error: 'format' });
       if (b.input === 'broken-audio') return res.end(wav.subarray(0, 50));
@@ -245,6 +278,7 @@ const server = http
         res.write(fakeMP3.subarray(12, cutoff));
         releaseAudio = () => res.end(fakeMP3.subarray(cutoff));
         res.on('close', () => {
+          if (!res.writableEnded) counts.cancelledAudio = (counts.cancelledAudio || 0) + 1;
           releaseAudio = undefined;
         });
         return;
@@ -256,8 +290,12 @@ const server = http
       }
       return res.end(fakeMP3);
     }
-    if (url === '/v1/t2a_v2' && b.voice_setting.voice_id && b.output_format === 'hex')
-      return json({ data: { audio: fakeMP3.toString('hex') } });
+    if (url === '/v1/t2a_v2' && b.voice_setting.voice_id && b.output_format === 'hex') {
+      const mono = Buffer.alloc(576); // MPEG-1, 128 kbps, 32 kHz
+      mono.set([0xff, 0xfb, 0x98, 0xc0]);
+      const file = Buffer.concat(Array(40).fill(mono));
+      return json({ data: { status: b.text === 'partial' ? 1 : 2, audio: file.toString('hex') } });
+    }
     if (
       url.endsWith('/multimodal-generation/generation') &&
       b.input?.messages?.[0]?.content?.[1]?.image?.startsWith('data:image/png;base64,')
@@ -278,21 +316,39 @@ const server = http
         )
           return res.end();
         res.setHeader('content-type', 'text/event-stream');
+        const payload = mp3Frame(b.input.text === 'wrong-rate' ? 16000 : 24000);
         const packet =
           'data:' +
           JSON.stringify({
-            output: { audio: { data: frame.toString('base64') } },
+            output: { audio: { data: payload.toString('base64') } },
             usage: { total_tokens: 2 },
           }) +
           '\r\n\r\n';
         res.write(packet.slice(0, 12));
-        res.write(packet.slice(12) + packet);
+        res.write(packet.slice(12) + packet.repeat(39));
         if (b.input.text === 'missing-stop') return setTimeout(() => res.end(), 120);
         return res.end(
           'data:' +
             JSON.stringify({ output: { finish_reason: 'stop' }, usage: { total_tokens: 6 } }) +
             '\n\n',
         );
+      }
+      if (b.model === 'qwen-audio-3.1-tts-flash' && b.input?.voice) {
+        const { format = 'wav', sample_rate = 24000, text } = b.input;
+        if (!['mp3', 'wav'].includes(format) || ![16000, 24000].includes(sample_rate))
+          return json({ code: 'options' });
+        if (text === 'bad-envelope') return json({ output: { finish_reason: 'stop', audio: {} } });
+        const rate = text === 'wrong-rate' ? 16000 : sample_rate;
+        const kind = text === 'wrong-format' ? 'mp3' : format;
+        const scenario = ['metadata', 'unavailable', 'truncated', 'range'].includes(text)
+          ? text
+          : 'normal';
+        return json({
+          output: {
+            finish_reason: text === 'partial' ? 'null' : 'stop',
+            audio: { url: 'http://mock:9090/voice/' + [kind, rate, scenario].join('/') },
+          },
+        });
       }
       if (
         b.model !== 'qwen-audio-3.1-tts-plus' ||
@@ -308,14 +364,14 @@ const server = http
         res.writeHead(400);
         return res.end();
       }
-      return json({ output: { audio: { url: 'http://mock:9090/voice.wav' } } });
+      return json({ output: { finish_reason: 'stop', audio: { url: 'http://mock:9090/voice.wav' } } });
     }
     if (
       url.endsWith('/multimodal-generation/generation') &&
       b.input?.voice &&
       !b.model.startsWith('qwen-audio-')
     )
-      return json({ output: { audio: { url: 'http://mock:9090/voice.wav' } } });
+      return json({ output: { finish_reason: 'stop', audio: { url: 'http://mock:9090/voice.wav' } } });
     if (url === '/v1/responses' && b.input?.length)
       return json({
         output: [{ type: 'message', content: [{ type: 'output_text', text: 'Responses OK' }] }],
@@ -326,6 +382,10 @@ const server = http
       b.generationConfig.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName
     ) {
       const text = b.contents[0].parts[0].text;
+      let rawPcm = audio;
+      if (text === 'odd-pcm') rawPcm = audio.subarray(1);
+      if (text === 'mp3-as-pcm') rawPcm = fakeMP3;
+      if (text === 'short-mp3-as-pcm') rawPcm = fakeMP3.subarray(0, -2);
       if (text === 'wrapped' || text === 'truncated' || text === 'max-tokens') {
         const data = (text === 'truncated' ? wav.subarray(0, 50) : wav).toString('base64');
         return json({
@@ -341,12 +401,13 @@ const server = http
         usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 6, totalTokenCount: 8 },
         candidates: [
           {
+            finishReason: 'STOP',
             content: {
               parts: [
                 {
                   inlineData: {
                     mimeType: 'audio/L16;codec=pcm;rate=24000',
-                    data: audio.toString('base64'),
+                    data: rawPcm.toString('base64'),
                   },
                 },
               ],

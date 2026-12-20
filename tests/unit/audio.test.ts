@@ -13,6 +13,7 @@ import {
 import {
   audioMime,
   decodeAudio,
+  isEncodedMp3,
   Mp3Frames,
   recordingMime,
 } from '../../apps/api/src/modules/speech/audio.ts';
@@ -45,6 +46,9 @@ test('audio validation requires complete MPEG layer III frames, not just ID3 or 
   const second = Buffer.alloc(418);
   second.set([255, 251, 146, 100]);
   const mp3 = Buffer.concat([header, first, second]);
+  assert(isEncodedMp3(mp3.subarray(0, -2)));
+  assert(isEncodedMp3(Buffer.concat([first, second]).subarray(0, -2)));
+  assert(!isEncodedMp3(Buffer.from([0xff, 0xfb, 0x90, 0x64, 0, 0])));
   assert.deepEqual(recordingMime(mp3), { mime: 'audio/mpeg', ext: 'mp3' });
   const frames = new Mp3Frames();
   const chunks = [];
@@ -68,13 +72,49 @@ test('WAV validation checks RIFF boundaries, sample alignment and metadata paddi
     'hex',
   );
   assert.equal(audioMime(wave), 'audio/wav');
+  assert.equal(audioMime(wave, 24000), 'audio/wav');
+  assert.throws(() => audioMime(wave, 16000), { status: 502, code: 'FORMAT' });
   for (const index of [4, 24, 32, 40, 50]) {
     const invalid = Buffer.from(wave);
     invalid[index] += 2;
     assert.throws(() => audioMime(invalid), { code: 'FORMAT' });
   }
   assert.throws(() => audioMime(wave.subarray(0, -2)), { code: 'FORMAT' });
+  for (const size of [0, 1, 0xffffffff]) {
+    const bad = Buffer.from(wave);
+    bad.writeUInt32LE(size, 50);
+    assert.throws(() => audioMime(bad), { code: 'FORMAT' });
+    assert.throws(() => recordingMime(bad), { status: 400, code: 'FORMAT' });
+  }
+  const extended = Buffer.concat([
+    wave.subarray(0, 36),
+    Buffer.from('16001000040000000100000000001000800000aa00389b71', 'hex'),
+    wave.subarray(36),
+  ]);
+  extended.writeUInt32LE(extended.length - 8, 4);
+  extended.writeUInt32LE(40, 16);
+  extended.writeUInt16LE(0xfffe, 20);
+  const original = Buffer.from(extended);
+  assert.equal(audioMime(extended, 24000), 'audio/wav');
+  assert.deepEqual(extended, original);
+  for (const offset of [32, 38, 44, 59]) {
+    const bad = Buffer.from(extended);
+    bad[offset]++;
+    assert.throws(() => audioMime(bad), { code: 'FORMAT' });
+  }
   assert.throws(() => decodeAudio('AAAA?'), { code: 'FORMAT' });
+});
+test('synthesis checks the requested rate on every MP3 frame, including split headers', () => {
+  const frame = Buffer.alloc(192);
+  frame.set([0xff, 0xf3, 0x84, 0xc0]); // MPEG-2 Layer III, 64 kbps, 24 kHz
+  const other = Buffer.alloc(288);
+  other.set([0xff, 0xf3, 0x88, 0xc0]); // 16 kHz
+  assert.equal(audioMime(frame, 24000), 'audio/mpeg');
+  assert.equal(audioMime(other, 16000), 'audio/mpeg');
+  assert.throws(() => audioMime(Buffer.concat([frame, other]), 24000), { code: 'FORMAT' });
+  const stream = new Mp3Frames(24000);
+  assert.deepEqual(stream.feed(Buffer.concat([frame, other.subarray(0, 3)])), frame);
+  assert.throws(() => stream.feed(other.subarray(3)), { code: 'FORMAT' });
 });
 test('Gemini selects one PCM or WAV payload and rejects a partial or ambiguous answer', () => {
   const m = create('Gemini TTS');
@@ -87,8 +127,41 @@ test('Gemini selects one PCM or WAV payload and rejects a partial or ambiguous a
     data: 'AAAA',
   });
   assert.equal(answer([part('audio/wav')]).kind, 'wav');
+  assert.throws(
+    () => audioSource(m, { candidates: [{ content: { parts: [part('audio/wav')] } }] }),
+    {
+      code: 'INCOMPLETE',
+    },
+  );
   assert.throws(() => answer([part('audio/wav')], 'MAX_TOKENS'), { code: 'INCOMPLETE' });
   assert.throws(() => answer([part('audio/wav'), part('audio/pcm')]), { code: 'FORMAT' });
+  for (const mime of [
+    'audio/L16;rate=24000;channels=2',
+    'audio/L16;rate=16000Hz',
+    'audio/pcm;codec=mp3',
+    'audio/L16;rate=24000;rate=16000',
+    'audio/pcm;bits=8',
+  ])
+    assert.throws(() => answer([part(mime)]), { code: 'FORMAT' });
+});
+test('incomplete or invalid envelopes never provide a download or a final file', () => {
+  const qwen = create('Qwen TTS', 'qwen-audio-3.1-tts-flash');
+  const mini = create('MiniMax T2A');
+  const output = { audio: { url: 'https://example.invalid/test' } };
+  assert.throws(() => audioSource(qwen, { output }), { code: 'INCOMPLETE' });
+  assert.throws(() => audioSource(qwen, { output: { ...output, finish_reason: 'null' } }), {
+    code: 'INCOMPLETE',
+  });
+  assert.throws(
+    () => audioSource(qwen, { output: { finish_reason: 'stop', audio: { data: 'AAAA' } } }),
+    { code: 'FORMAT' },
+  );
+  assert.throws(() => audioSource(mini, { data: { status: 1, audio: 'fffb' } }), {
+    code: 'INCOMPLETE',
+  });
+  for (const audio of ['', 'fff', 'zz']) {
+    assert.throws(() => audioSource(mini, { data: { status: 2, audio } }), { code: 'FORMAT' });
+  }
 });
 test('per-model synthesis limits and options match upstream wire parameters', () => {
   const v = { model: 'sample', input: 'text' };
@@ -102,6 +175,14 @@ test('per-model synthesis limits and options match upstream wire parameters', ()
   assert(!apiInputs.speech.safeParse({ input: '🎵'.repeat(4001) }).success);
   assert.throws(() => speechPlan(conn, classic, '', { ...v, speed: 1 }), { code: 'SPEED' });
   const model = create('Qwen TTS', 'qwen-audio-3.0-tts-plus');
+  for (const format of [undefined, 'wav', 'mp3'] as const) {
+    for (const sampleRate of [undefined, 16000, 24000]) {
+      const request = speechPlan(conn, model, '', { ...v, format, sampleRate });
+      const sent = JSON.parse(JSON.stringify(request.body.input));
+      assert.equal(sent.format, format);
+      assert.equal(sent.sample_rate, sampleRate);
+    }
+  }
   const data = speechPlan(
     conn,
     model,
