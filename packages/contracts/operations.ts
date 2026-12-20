@@ -1,0 +1,79 @@
+import type { Cap } from './index.ts';
+import type { Entry, speechCapabilities } from './catalog.ts';
+
+export const chatLimits = {
+  maxMessages: 64,
+  maxMessageLength: 48000,
+  maxTotalLength: 96000,
+  maxOutputTokens: 16384,
+  contextTokens: null as number | null,
+};
+
+export const uploadBytes = 12 * 1024 * 1024;
+export const editLimits = {
+  formats: ['png', 'jpeg', 'webp'],
+  maxBytes: uploadBytes,
+  maxPixels: 32000000,
+  maxTotalBytes: 24 * 1024 * 1024,
+};
+export const transcriptionLimits = { formats: ['mp3', 'wav'], maxBytes: uploadBytes };
+export const pcm = { format: 'pcm_s16le', channels: 1 } as const;
+export const realtimeLimits = {
+  ...pcm,
+  modes: ['manual', 'auto'],
+  interrupt: true,
+  transcript: 'output',
+} as const;
+
+export const volume = { min: 0, max: 100 };
+export const pitch = { min: 0.5, max: 2 };
+export const maxInstructionsLength = 4096;
+
+// null 是省略 format 的独立分支。现有型号未确认额外的采样率禁配。
+export function speechLimits(caps: ReturnType<typeof speechCapabilities>, stream: boolean) {
+  const explicit = caps.formats.filter((format) => !stream || format === 'mp3');
+  const available = (!stream || caps.streaming) && explicit.length > 0;
+  return {
+    formats: available
+      ? [null, ...explicit].map((format) => ({ format, sampleRates: caps.sampleRates }))
+      : [],
+    ...(caps.volume ? { volume } : {}),
+    ...(caps.pitch ? { pitch } : {}),
+    ...(caps.instructions ? { maxInstructionsLength } : {}),
+  };
+}
+
+type Limits = {
+  chat: typeof chatLimits;
+  image_generate: undefined;
+  image_edit: typeof editLimits;
+  speech: ReturnType<typeof speechLimits>;
+  speech_stream: ReturnType<typeof speechLimits>;
+  transcription: typeof transcriptionLimits;
+  realtime: typeof realtimeLimits;
+};
+export type Operation = keyof Limits | 'vision';
+export type OperationEntry = {
+  operation: Operation;
+  adapted: boolean;
+} & (
+  | {
+      status: 'unconfigured' | 'disabled' | 'unsupported';
+      providerSupport: null;
+      alias?: never;
+      limits?: never;
+    }
+  | ({ alias: string; providerSupport: boolean | null } & (
+      | { status: 'unsupported'; limits?: never }
+      | ({ status: 'callable' } & {
+          [K in keyof Limits]: { operation: K } & (Limits[K] extends undefined
+            ? { limits?: never }
+            : { limits: Limits[K] });
+        }[keyof Limits])
+    ))
+);
+export type CapabilityCatalog = {
+  catalog: Omit<Entry, 'voiceLabels'>[];
+  models: Cap[];
+  operations: OperationEntry[];
+};

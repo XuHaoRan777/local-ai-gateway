@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { uploadBytes } from '@gateway/contracts/operations.ts';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import multipart from '@fastify/multipart';
@@ -46,7 +47,7 @@ async function main() {
         .code(403)
         .send({ code: 'FORBIDDEN', message: '来源受限', requestId: req.id, retryable: false });
   });
-  await app.register(multipart as any, { limits: { fileSize: 12582912, files: 1, parts: 3 } });
+  await app.register(multipart as any, { limits: { fileSize: uploadBytes, files: 1, parts: 3 } });
   await app.register(serve as any, {
     root: resolve('apps/web/dist'),
     wildcard: false,

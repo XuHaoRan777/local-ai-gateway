@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-005 | [只读查询公共能力并按相同规则校验调用](work/AIG-005-capability-catalog/spec.md) | `approved` | AIG-004 | 核对 AIG-004 的实际交付，从 T01 开始验证新旧目录兼容性。 |
+| AIG-005 | [只读查询公共能力并按相同规则校验调用](work/AIG-005-capability-catalog/spec.md) | `in_progress` | AIG-004 | 按最终差异和全门结果完成独立审查，本机重部署并归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 

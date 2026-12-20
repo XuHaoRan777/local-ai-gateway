@@ -1,3 +1,4 @@
+import { editLimits } from '@gateway/contracts/operations.ts';
 import { z } from 'zod';
 import { recordCall, finishCall } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
@@ -67,7 +68,7 @@ export async function create(
     ).rows;
     requireThat(assets.length === new Set(refs).size, '找不到参考图', 404, 'NOT_FOUND');
     requireThat(
-      refs.reduce((n, id) => n + assets.find((a) => a.id === id).bytes, 0) <= 25165824,
+      refs.reduce((n, id) => n + assets.find((a) => a.id === id).bytes, 0) <= editLimits.maxTotalBytes,
       '参考图合计超过 24 MB',
     );
     const job = (

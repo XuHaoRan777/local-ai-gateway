@@ -17,21 +17,35 @@ import {
   speechInput,
   sessionInput,
 } from '../../packages/contracts/index.ts';
-import { api, checkResponse, guideExample, matches, responseFor } from './public-contract.ts';
+import {
+  api,
+  checkResponse,
+  guideExample,
+  matches,
+  matchesLegacyModels,
+  responseFor,
+} from './public-contract.ts';
 
 test('without local deployment both the API and workspace fail closed', () => {
   const local = process.env.LOCAL_STUDIO;
   try {
     delete process.env.LOCAL_STUDIO;
     const guard = new AccessGuard();
-    for (const url of ['/v1/models', '/v1/usage', '/studio/settings']) {
+    for (const url of [
+      '/v1/models',
+      '/v1/models?view=capabilities',
+      '/v1/usage',
+      '/studio/settings',
+    ]) {
       const req = {
-        routeOptions: { url },
+        url,
+        query: Object.fromEntries(new URL(url, 'http://localhost').searchParams),
+        routeOptions: { url: url.split('?')[0] },
         method: 'GET',
         headers: { 'x-studio': '1', 'sec-fetch-site': 'same-origin' },
       };
       const context = { switchToHttp: () => ({ getRequest: () => req }) } as ExecutionContext;
-      assert.throws(() => guard.canActivate(context), { code: 'FORBIDDEN' });
+      assert.throws(() => guard.canActivate(context), { status: 403, code: 'FORBIDDEN' });
     }
   } finally {
     if (local === undefined) delete process.env.LOCAL_STUDIO;
@@ -70,7 +84,13 @@ test('OpenAPI matches every public Nest route, local access and success status',
           for (const status of Object.keys(op.responses)) {
             const media = responseFor(op, status).content[json];
             if (media && status !== 'default') {
-              assert(media.example && matches(media.schema, media.example), key + ' ' + status);
+              const examples = media.examples
+                ? Object.values<{ value: unknown }>(media.examples).map((e) => e.value)
+                : [media.example];
+              assert(
+                examples.length && examples.every((e) => e && matches(media.schema, e)),
+                key + ' ' + status,
+              );
             }
           }
         }
@@ -246,4 +266,27 @@ test('upload, idempotency, download parameters and media types are explicit', ()
     'audio/mpeg',
     'audio/wav',
   ]);
+});
+
+test('both catalog examples select a closed schema, including hidden and unavailable operations', () => {
+  const media = api.paths['/v1/models'].get.responses[200].content[json];
+  const legacy = guideExample('get', '/v1/models').response;
+  const extended = guideExample('get', '/v1/models?view=capabilities').response;
+  assert.deepEqual(legacy, media.examples.default.value);
+  assert.deepEqual(extended, media.examples.capabilities.value);
+  assert(matchesLegacyModels(legacy));
+  assert(!matchesLegacyModels(extended));
+  assert(matches(api.components.schemas.CapabilityCatalog, extended));
+  for (const change of [
+    { alias: 'disabled-model' },
+    { limits: {} },
+    { providerSupport: true },
+    { operation: 'vision' },
+    { status: 'callable' },
+    { verified: true },
+  ]) {
+    const data = structuredClone(extended);
+    Object.assign(data.operations[0], change);
+    assert(!matches(media.schema, data));
+  }
 });

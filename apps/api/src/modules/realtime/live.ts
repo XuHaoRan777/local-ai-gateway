@@ -1,3 +1,4 @@
+import { pcm } from '@gateway/contracts/operations.ts';
 import { LiveTurns } from './turns.ts';
 export { sessionTokens } from './turns.ts';
 import { beginCall, endCall } from '../billing/billing.ts';
@@ -50,8 +51,7 @@ export async function issueTicket(owner: string, request: string, raw: unknown) 
     expiresIn: ttl / 1000,
     inputRate,
     outputRate,
-    format: 'pcm_s16le',
-    channels: 1,
+    ...pcm,
   };
 }
 async function modelUnchanged(t: Ticket) {

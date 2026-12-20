@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Put, Delete, Param, Req, HttpCode } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put, Delete, Param, Query, Req, HttpCode } from '@nestjs/common';
 import type { GatewayRequest } from '@api/common/access.guard.ts';
 import { listModels, deleteModel } from './models.service.ts';
 import { modelSetup } from './model-setup.ts';
@@ -30,8 +30,9 @@ export class ModelsController {
   }
 
   @Get(['studio/models', 'v1/models'])
-  list(@Req() req: GatewayRequest) {
-    return listModels(req.admin);
+  list(@Req() req: GatewayRequest, @Query('view') view: unknown) {
+    // Fastify 将重复的查询键解析为数组。
+    return listModels(req.admin, view === 'capabilities');
   }
 
   @Post('studio/preview')

@@ -1,5 +1,8 @@
 import { kindOf, protocols, vendors } from './catalog.ts';
 import { qwenAudio, qwenOmni, qwenTts } from './qwen-audio.ts';
+import {
+  chatLimits, maxInstructionsLength, pitch, realtimeLimits, volume,
+} from './operations.ts';
 import { z } from 'zod';
 const label = z.string().trim().min(1).max(100);
 export const alias = z.string().regex(/^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$/);
@@ -175,23 +178,23 @@ export type Job = {
 
 const content = z
   .string()
-  .max(48000)
+  .max(chatLimits.maxMessageLength)
   .refine((s) => !!s.trim());
 const chatBody = z
   .strictObject({
     messages: z
       .array(z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content }))
       .min(1)
-      .max(64),
+      .max(chatLimits.maxMessages),
     temperature: z.number().min(0).max(2).optional(),
-    max_tokens: z.int().min(1).max(16384).optional(),
+    max_tokens: z.int().min(1).max(chatLimits.maxOutputTokens).optional(),
     stream: z.literal(false).optional(),
   })
   .refine(
     (x) =>
       x.messages.at(-1)?.role === 'user' &&
       x.messages.every((m, i) => m.role !== 'system' || i === 0) &&
-      x.messages.reduce((n, m) => n + m.content.length, 0) <= 96000,
+      x.messages.reduce((n, m) => n + m.content.length, 0) <= chatLimits.maxTotalLength,
   );
 export const chatInput = chatBody.safeExtend({ model: alias });
 export type ChatInput = z.infer<typeof chatInput>;
@@ -205,16 +208,16 @@ export const speechInput = z.strictObject({
   speed: z.number().min(0.5).max(2).optional(),
   format: z.enum(['mp3', 'wav']).optional(),
   sampleRate: z.int().min(8000).max(48000).optional(),
-  volume: z.int().min(0).max(100).optional(),
-  pitch: z.number().min(0.5).max(2).optional(),
-  instructions: audioText(4096).optional(),
+  volume: z.int().min(volume.min).max(volume.max).optional(),
+  pitch: z.number().min(pitch.min).max(pitch.max).optional(),
+  instructions: audioText(maxInstructionsLength).optional(),
 });
 export type SpeechInput = z.infer<typeof speechInput>;
 export const sessionInput = z.strictObject({
   model: alias,
   voice: realtimeVoice.optional(),
   instructions: audioText(5000).optional(),
-  mode: z.enum(['manual', 'auto']).optional(),
+  mode: z.enum(realtimeLimits.modes).optional(),
 });
 
 // /v1 只接受业务参数。工作台和调用核心仍使用带别名的完整输入。

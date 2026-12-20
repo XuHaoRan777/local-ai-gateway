@@ -15,19 +15,23 @@ import { kindOf, protocols, specs, describe, type Capability } from '@gateway/co
 import { q, transaction, decrypt, hash } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target } from '@api/common/http.ts';
+import { acceptsReferences, defaultField, enabled, operations, type ModelRow } from './operations.ts';
 
-export async function listModels(admin: boolean) {
-  const rows = await q(
-    `select m.cfg, c.cfg->>'base' as base from models m join connections c on c.id=m.cid
-     where (m.cfg->>'enabled')::boolean and (c.cfg->>'enabled')::boolean
-       and ($1 or (m.cfg->>'primary')::boolean or (m.cfg->>'editPrimary')::boolean) order by m.alias`,
+export async function listModels(admin: boolean, extended = false) {
+  // 同一条查询内取得默认标记和启停状态。停用项仅用于判断状态，不参与目录投影。
+  const rows: ModelRow[] = await q(
+    `select m.cfg, c.cfg->>'base' as base, (c.cfg->>'enabled')::boolean as connected
+     from models m join connections c on c.id=m.cid
+     where $1 or (m.cfg->>'primary')::boolean or (m.cfg->>'editPrimary')::boolean order by m.alias`,
     [admin],
   );
-  const models = rows.map((row) => row.cfg);
-  const catalog = rows.map(({ cfg, base }) => describe(cfg, base, admin));
+  const visible = rows.filter(({ cfg, connected }) => enabled(cfg, connected));
+  const models = visible.map((row) => row.cfg);
+  const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
   return {
     catalog,
     models: models.filter(isImage).map(capabilities),
+    ...(!admin && extended ? { operations: operations(rows) } : {}),
     ...(admin
       ? {
           helpers: models
@@ -48,7 +52,7 @@ export async function readModel(
   operation: 'generate' | 'edit' = 'generate',
 ) {
   const byDefault = alias === undefined;
-  const field = operation === 'edit' ? 'editPrimary' : 'primary';
+  const field = defaultField(operation === 'edit');
   const from =
     ' from models m join connections c on m.cid=c.id where ' +
     (byDefault
@@ -63,10 +67,9 @@ export async function readModel(
     c: Connection = row?.conn;
   requireThat(
     rows.length === 1 &&
-      m.enabled &&
-      c.enabled &&
+      enabled(m, c.enabled) &&
       kindOf(m) === kind &&
-      (operation !== 'edit' || m.template.refs.max > 0),
+      (operation !== 'edit' || acceptsReferences(m)),
     byDefault ? '请在设置中为该用途启用一个默认模型' : '未找到该用途的可用模型',
     422,
     'UNAVAILABLE',

@@ -1,3 +1,4 @@
+import { editLimits } from '@gateway/contracts/operations.ts';
 import { mkdir, readFile, rename, rm, writeFile, readdir, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
@@ -20,13 +21,13 @@ export async function prepare() {
 export async function inspect(data: Buffer) {
   return decode(async () => {
     try {
-      requireThat(data.length <= 12582912, '图片超过 12 MB');
-      const img = sharp(data, { limitInputPixels: 32000000, failOn: 'error', animated: true }).timeout({
+      requireThat(data.length <= editLimits.maxBytes, '图片超过 12 MB');
+      const img = sharp(data, { limitInputPixels: editLimits.maxPixels, failOn: 'error', animated: true }).timeout({
         seconds: 10,
       });
       const meta = await img.metadata();
       requireThat(
-        ['png', 'jpeg', 'webp'].includes(meta.format) && !(meta.pages && meta.pages > 1),
+        editLimits.formats.includes(meta.format) && !(meta.pages && meta.pages > 1),
         '仅支持静态 PNG、JPEG、WebP',
       );
       const thumb = await img

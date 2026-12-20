@@ -1,5 +1,6 @@
 import type { Connection, Model, SpeechInput } from '../../../contracts/index.ts';
 import { speechCapabilities, voiceList } from '../../../contracts/catalog.ts';
+import { speechLimits } from '../../../contracts/operations.ts';
 import { qwenTts } from '../../../contracts/qwen-audio.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
 
@@ -26,17 +27,19 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput,
   );
   requireThat(v.speed == null || caps.speed, '此型号不支持语速', 422, 'SPEED');
   requireThat(!stream || caps.streaming, '当前型号不支持流式合成', 422, 'STREAM');
+  const limits = speechLimits(caps, stream);
+  const choice = limits.formats.find(({ format }) => format === (v.format ?? null));
   requireThat(
-    !v.format || (caps.formats.includes(v.format) && (!stream || v.format === 'mp3')),
+    choice,
     '当前型号或合成方式不支持该音频格式',
     422,
     'FORMAT',
   );
   requireThat(
-    (!v.sampleRate || caps.sampleRates.includes(v.sampleRate)) &&
-      (v.volume == null || caps.volume) &&
-      (!v.pitch || caps.pitch) &&
-      (!v.instructions || caps.instructions),
+    (v.sampleRate == null || choice.sampleRates.includes(v.sampleRate)) &&
+      (v.volume == null || limits.volume) &&
+      (v.pitch == null || limits.pitch) &&
+      (!v.instructions || limits.maxInstructionsLength),
     '当前型号不支持所选合成参数，请核对模型目录',
     422,
     'OPTIONS',

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -51,67 +51,159 @@
     },
     "/v1/models": {
       "get": {
-        "summary": "返回各类已启用的默认配置 catalog 和默认图像配置 models",
+        "summary": "读取启用的默认配置，可选公共能力和组合限制",
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "models": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Model"
-                      }
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DefaultCatalog"
                     },
-                    "catalog": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Entry"
-                      }
-                    }
-                  },
-                  "required": [
-                    "models",
-                    "catalog"
-                  ],
-                  "additionalProperties": false
-                },
-                "example": {
-                  "catalog": [
                     {
-                      "name": "插画",
-                      "alias": "illustrator",
-                      "kind": "image",
-                      "primary": true,
-                      "voices": [],
-                      "speed": false,
-                      "vision": false,
-                      "editPrimary": true
-                    }
-                  ],
-                  "models": [
-                    {
-                      "name": "插画",
-                      "alias": "illustrator",
-                      "primary": true,
-                      "aspectRatio": [
-                        "1:1"
-                      ],
-                      "resolution": [],
-                      "defaultCount": 1,
-                      "min": 1,
-                      "max": 4,
-                      "maxReferences": 4,
-                      "defaults": {
-                        "count": 1,
-                        "aspectRatio": "1:1"
-                      },
-                      "editPrimary": true
+                      "$ref": "#/components/schemas/CapabilityCatalog"
                     }
                   ]
+                },
+                "examples": {
+                  "default": {
+                    "summary": "默认视图",
+                    "value": {
+                      "catalog": [
+                        {
+                          "name": "插画",
+                          "alias": "illustrator",
+                          "kind": "image",
+                          "primary": true,
+                          "voices": [],
+                          "speed": false,
+                          "vision": false,
+                          "editPrimary": true
+                        }
+                      ],
+                      "models": [
+                        {
+                          "name": "插画",
+                          "alias": "illustrator",
+                          "primary": true,
+                          "aspectRatio": [
+                            "1:1"
+                          ],
+                          "resolution": [],
+                          "defaultCount": 1,
+                          "min": 1,
+                          "max": 4,
+                          "maxReferences": 4,
+                          "defaults": {
+                            "count": 1,
+                            "aspectRatio": "1:1"
+                          },
+                          "editPrimary": true
+                        }
+                      ]
+                    }
+                  },
+                  "capabilities": {
+                    "summary": "view=capabilities，图像兼任、文本停用",
+                    "value": {
+                      "catalog": [
+                        {
+                          "name": "插画",
+                          "alias": "illustrator",
+                          "kind": "image",
+                          "primary": true,
+                          "voices": [],
+                          "speed": false,
+                          "vision": false,
+                          "editPrimary": true
+                        }
+                      ],
+                      "models": [
+                        {
+                          "name": "插画",
+                          "alias": "illustrator",
+                          "primary": true,
+                          "aspectRatio": [
+                            "1:1"
+                          ],
+                          "resolution": [],
+                          "defaultCount": 1,
+                          "min": 1,
+                          "max": 4,
+                          "maxReferences": 4,
+                          "defaults": {
+                            "count": 1,
+                            "aspectRatio": "1:1"
+                          },
+                          "editPrimary": true
+                        }
+                      ],
+                      "operations": [
+                        {
+                          "operation": "chat",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "disabled"
+                        },
+                        {
+                          "operation": "vision",
+                          "providerSupport": null,
+                          "adapted": false,
+                          "status": "disabled"
+                        },
+                        {
+                          "operation": "image_generate",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "callable",
+                          "alias": "illustrator"
+                        },
+                        {
+                          "operation": "image_edit",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "callable",
+                          "alias": "illustrator",
+                          "limits": {
+                            "formats": [
+                              "png",
+                              "jpeg",
+                              "webp"
+                            ],
+                            "maxBytes": 12582912,
+                            "maxPixels": 32000000,
+                            "maxTotalBytes": 25165824
+                          }
+                        },
+                        {
+                          "operation": "speech",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        },
+                        {
+                          "operation": "speech_stream",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        },
+                        {
+                          "operation": "transcription",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        },
+                        {
+                          "operation": "realtime",
+                          "providerSupport": null,
+                          "adapted": true,
+                          "status": "unconfigured"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -125,7 +217,20 @@
           "default": {
             "$ref": "#/components/responses/Other"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "仅唯一且精确的 capabilities 返回扩展视图。省略、未知或重复均返回旧视图。",
+            "schema": {
+              "type": "string"
+            },
+            "example": "capabilities"
+          }
+        ],
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。只描述查询时的本机预检，未提供厂商或账号验证结果。新请求复核默认项，不接受选模。"
       }
     },
     "/v1/assets": {
@@ -1585,7 +1690,7 @@
           },
           "sampleRate": {
             "type": "integer",
-            "description": "单位为 Hz。按当前配置的 sampleRates 选择，空列表时须省略。省略按配置处理，网关不重采样。",
+            "description": "单位为 Hz。按相应操作 limits.formats 中匹配 format 的行选择 sampleRates，空列表时须省略。省略按配置处理，网关不重采样。",
             "minimum": 8000,
             "maximum": 48000
           },
@@ -1609,7 +1714,7 @@
           "input"
         ],
         "additionalProperties": false,
-        "description": "按 catalog 中 speech.capabilities 核对型号的字数、格式、语速、采样率、音量、音调和朗读指令。"
+        "description": "从 view=capabilities 按 speech 或 speech_stream 的 alias 读取音色、字数和语速，按 limits 检查格式与采样率的组合、音量、音调和指令长度。"
       },
       "LiveInput": {
         "type": "object",
@@ -1789,6 +1894,575 @@
           "volume",
           "pitch",
           "instructions"
+        ],
+        "additionalProperties": false
+      },
+      "DefaultCatalog": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            }
+          },
+          "catalog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            }
+          }
+        },
+        "required": [
+          "models",
+          "catalog"
+        ],
+        "additionalProperties": false
+      },
+      "CapabilityCatalog": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            }
+          },
+          "catalog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Operation"
+            },
+            "minItems": 8,
+            "maxItems": 8,
+            "description": "八项各一次，以 operation 匹配，顺序无约定。",
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "chat"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "vision"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "image_generate"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "image_edit"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "speech"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "speech_stream"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "transcription"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "realtime"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "models",
+          "catalog",
+          "operations"
+        ],
+        "additionalProperties": false
+      },
+      "Operation": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "enum": [
+              "chat",
+              "vision",
+              "image_generate",
+              "image_edit",
+              "speech",
+              "speech_stream",
+              "transcription",
+              "realtime"
+            ]
+          },
+          "providerSupport": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "仅反映有依据的型号声明。未知或无可见默认项为 null。"
+          },
+          "adapted": {
+            "type": "boolean",
+            "description": "网关是否开放这种公共输入。旧 vision 标记不能开启公共图片消息。"
+          },
+          "status": {
+            "enum": [
+              "unconfigured",
+              "disabled",
+              "unsupported",
+              "callable"
+            ],
+            "description": "依次区分无默认、模型或连接停用、未适配或无合法组合、至少一个组合可发起。"
+          },
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "limits": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation",
+          "providerSupport",
+          "adapted",
+          "status"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "disabled",
+                    "unconfigured"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "alias": false,
+                "providerSupport": {
+                  "const": null
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "vision"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "adapted": {
+                  "const": false
+                },
+                "status": {
+                  "enum": [
+                    "unconfigured",
+                    "disabled",
+                    "unsupported"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "adapted": {
+                  "const": true
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "callable"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "alias"
+              ],
+              "oneOf": [
+                {
+                  "properties": {
+                    "operation": {
+                      "const": "image_generate"
+                    },
+                    "limits": false
+                  }
+                },
+                {
+                  "properties": {
+                    "operation": {
+                      "enum": [
+                        "chat"
+                      ]
+                    },
+                    "limits": {
+                      "$ref": "#/components/schemas/ChatLimits"
+                    }
+                  },
+                  "required": [
+                    "limits"
+                  ]
+                },
+                {
+                  "properties": {
+                    "operation": {
+                      "enum": [
+                        "image_edit"
+                      ]
+                    },
+                    "limits": {
+                      "$ref": "#/components/schemas/EditLimits"
+                    }
+                  },
+                  "required": [
+                    "limits"
+                  ]
+                },
+                {
+                  "properties": {
+                    "operation": {
+                      "enum": [
+                        "speech",
+                        "speech_stream"
+                      ]
+                    },
+                    "limits": {
+                      "$ref": "#/components/schemas/SpeechLimits"
+                    }
+                  },
+                  "required": [
+                    "limits"
+                  ]
+                },
+                {
+                  "properties": {
+                    "operation": {
+                      "enum": [
+                        "transcription"
+                      ]
+                    },
+                    "limits": {
+                      "$ref": "#/components/schemas/TranscriptionLimits"
+                    }
+                  },
+                  "required": [
+                    "limits"
+                  ]
+                },
+                {
+                  "properties": {
+                    "operation": {
+                      "enum": [
+                        "realtime"
+                      ]
+                    },
+                    "limits": {
+                      "$ref": "#/components/schemas/RealtimeLimits"
+                    }
+                  },
+                  "required": [
+                    "limits"
+                  ]
+                }
+              ]
+            },
+            "else": {
+              "properties": {
+                "limits": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "speech_stream"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "limits": {
+                  "properties": {
+                    "formats": {
+                      "type": "array",
+                      "items": {
+                        "properties": {
+                          "format": {
+                            "enum": [
+                              null,
+                              "mp3"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ChatLimits": {
+        "type": "object",
+        "properties": {
+          "maxMessages": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxMessageLength": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "单条 UTF-16 码元数"
+          },
+          "maxTotalLength": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "全部消息 UTF-16 码元数"
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "contextTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "厂商上下文 Token 上限，未知为 null。"
+          }
+        },
+        "required": [
+          "maxMessages",
+          "maxMessageLength",
+          "maxTotalLength",
+          "maxOutputTokens",
+          "contextTokens"
+        ],
+        "additionalProperties": false
+      },
+      "EditLimits": {
+        "type": "object",
+        "properties": {
+          "formats": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ]
+            }
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxPixels": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxTotalBytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "formats",
+          "maxBytes",
+          "maxPixels",
+          "maxTotalBytes"
+        ],
+        "additionalProperties": false
+      },
+      "TranscriptionLimits": {
+        "type": "object",
+        "properties": {
+          "formats": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "mp3",
+                "wav"
+              ]
+            }
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "formats",
+          "maxBytes"
+        ],
+        "additionalProperties": false
+      },
+      "RealtimeLimits": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "pcm_s16le"
+          },
+          "channels": {
+            "const": 1
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "manual",
+                "auto"
+              ]
+            }
+          },
+          "interrupt": {
+            "type": "boolean"
+          },
+          "transcript": {
+            "const": "output"
+          }
+        },
+        "required": [
+          "format",
+          "channels",
+          "modes",
+          "interrupt",
+          "transcript"
+        ],
+        "additionalProperties": false
+      },
+      "SpeechLimits": {
+        "type": "object",
+        "properties": {
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "format": {
+                  "enum": [
+                    null,
+                    "wav",
+                    "mp3"
+                  ],
+                  "description": "null 表示请求省略 format。不可提交 null。"
+                },
+                "sampleRates": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "description": "只适用于本行。空数组表示必须省略 sampleRate。"
+                }
+              },
+              "required": [
+                "format",
+                "sampleRates"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "volume": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "integer"
+              },
+              "max": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "min",
+              "max"
+            ],
+            "additionalProperties": false
+          },
+          "pitch": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "min",
+              "max"
+            ],
+            "additionalProperties": false
+          },
+          "maxInstructionsLength": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "formats"
         ],
         "additionalProperties": false
       }

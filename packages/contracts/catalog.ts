@@ -85,10 +85,11 @@ export function speechCapabilities(m: VoiceModel) {
   const audio = knownQwen && id.startsWith('qwen-audio-');
   const open = m.protocol === 'OpenAI Speech';
   const mini = m.protocol === 'MiniMax T2A';
+  const formats: ('mp3' | 'wav')[] = open || audio ? ['mp3', 'wav'] : mini ? ['mp3'] : ['wav'];
   return {
     maxInputLength: knownQwen && !audio ? 600 : 4000,
     streaming: open || audio,
-    formats: open || audio ? ['mp3', 'wav'] : mini ? ['mp3'] : ['wav'],
+    formats,
     sampleRates: audio ? [8000, 12000, 16000, 22050, 24000, 44100, 48000] : [],
     speed: specs[m.protocol].speed || audio ? { min: 0.5, max: 2 } : null,
     volume: audio,

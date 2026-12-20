@@ -1,0 +1,311 @@
+{
+  "type": "object",
+  "properties": {
+    "models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/Model"
+      }
+    },
+    "catalog": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/Entry"
+      }
+    }
+  },
+  "required": [
+    "models",
+    "catalog"
+  ],
+  "additionalProperties": false,
+  "components": {
+    "schemas": {
+      "Model": {
+        "type": "object",
+        "properties": {
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "name": {
+            "type": "string"
+          },
+          "primary": {
+            "type": "boolean",
+            "description": "图像表示文生图默认，其他类别表示该类别默认"
+          },
+          "aspectRatio": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "resolution": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min": {
+            "type": "integer"
+          },
+          "max": {
+            "type": "integer"
+          },
+          "defaultCount": {
+            "type": "integer"
+          },
+          "maxReferences": {
+            "type": "integer"
+          },
+          "defaults": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer"
+              },
+              "aspectRatio": {
+                "type": "string"
+              },
+              "resolution": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "additionalProperties": false
+          },
+          "editPrimary": {
+            "type": "boolean",
+            "description": "仅图像，是否为图生图默认"
+          }
+        },
+        "required": [
+          "alias",
+          "name",
+          "primary",
+          "aspectRatio",
+          "resolution",
+          "min",
+          "max",
+          "defaultCount",
+          "maxReferences",
+          "defaults",
+          "editPrimary"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "primary": {
+                "const": true
+              }
+            }
+          },
+          {
+            "required": [
+              "editPrimary"
+            ],
+            "properties": {
+              "editPrimary": {
+                "const": true
+              }
+            }
+          }
+        ],
+        "if": {
+          "properties": {
+            "editPrimary": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "maxReferences": {
+              "minimum": 1
+            }
+          }
+        }
+      },
+      "Alias": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "pattern": "^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$",
+        "description": "本机目录中的稳定别名，非上游 ID"
+      },
+      "Entry": {
+        "type": "object",
+        "properties": {
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "name": {
+            "type": "string"
+          },
+          "primary": {
+            "type": "boolean",
+            "description": "图像表示文生图默认，其他类别表示该类别默认"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "text",
+              "speech",
+              "realtime",
+              "transcription"
+            ]
+          },
+          "vision": {
+            "type": "boolean"
+          },
+          "voices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "speed": {
+            "type": "boolean"
+          },
+          "inputRate": {
+            "type": "integer"
+          },
+          "outputRate": {
+            "type": "integer"
+          },
+          "editPrimary": {
+            "type": "boolean",
+            "description": "仅图像，是否为图生图默认"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/SpeechCapabilities"
+          }
+        },
+        "required": [
+          "alias",
+          "name",
+          "kind",
+          "primary",
+          "voices",
+          "speed",
+          "vision"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "primary": {
+                "const": true
+              }
+            }
+          },
+          {
+            "required": [
+              "editPrimary"
+            ],
+            "properties": {
+              "editPrimary": {
+                "const": true
+              }
+            }
+          }
+        ],
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "image"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "editPrimary"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "editPrimary"
+            ]
+          }
+        }
+      },
+      "SpeechCapabilities": {
+        "type": "object",
+        "properties": {
+          "maxInputLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4000
+          },
+          "streaming": {
+            "type": "boolean"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "mp3",
+                "wav"
+              ]
+            }
+          },
+          "sampleRates": {
+            "type": "array",
+            "description": "可指定的采样率。与 formats 分别列举，不保证任意配对可用。",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "volume": {
+            "type": "boolean"
+          },
+          "pitch": {
+            "type": "boolean"
+          },
+          "instructions": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "maxInputLength",
+          "streaming",
+          "formats",
+          "sampleRates",
+          "speed",
+          "volume",
+          "pitch",
+          "instructions"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

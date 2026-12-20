@@ -6,7 +6,14 @@ import WebSocket from 'ws';
 import { chromium } from 'playwright-core';
 import { preset } from '../../packages/contracts/index.ts';
 import { capabilitiesList, type Protocol } from '../../packages/contracts/catalog.ts';
-import { api, checkResponse, guideExample, matches } from '../unit/public-contract.ts';
+import type { CapabilityCatalog, Operation } from '../../packages/contracts/operations.ts';
+import {
+  api,
+  checkResponse,
+  guideExample,
+  matches,
+  matchesLegacyModels,
+} from '../unit/public-contract.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 
@@ -61,8 +68,8 @@ async function model(
     ...(protocol === 'OpenAI' ? { editPrimary: primary } : {}),
     enabled,
     template,
-    system: '',
-    vision: false,
+    system: alias === 'writer' ? 'private-helper-instructions' : '',
+    vision: alias === 'writer',
   };
   await studio('models', { model: config, connection: { ...connection, enabled } });
   return async (primary: boolean, editPrimary?: boolean) => {
@@ -132,6 +139,29 @@ const images = '/v1/images/generations',
 const example = (path: string) => guideExample('post', path).request;
 const usage = () => request('/v1/usage');
 const models = () => request('/v1/models');
+const extended = '/v1/models?view=capabilities';
+const discover = async (): Promise<CapabilityCatalog> => {
+  const result = await request(extended);
+  assert(matches(api.components.schemas.CapabilityCatalog, result));
+  const { operations, ...legacy } = result;
+  assert(matchesLegacyModels(legacy));
+  assert.deepEqual(legacy, await models());
+  for (const op of operations) {
+    if (op.alias) assert(result.catalog.some((entry: SavedModel) => entry.alias === op.alias));
+  }
+  return result;
+};
+function operation(view: CapabilityCatalog, name: Operation) {
+  const op = view.operations.find((entry) => entry.operation === name);
+  assert(op);
+  return op;
+}
+const records = () => sql('select (select count(*) from jobs), (select count(*) from calls)');
+async function unchanged(run: () => Promise<void>) {
+  const before = [await stats(), await usage(), records()];
+  await run();
+  assert.deepEqual([await stats(), await usage(), records()], before);
+}
 const job = (id: string) => request('/v1/jobs/' + id);
 
 async function finished(id: string) {
@@ -142,20 +172,56 @@ async function finished(id: string) {
   }
   assert.fail('job did not finish');
 }
+const startRecords = records();
 const start = await usage();
 const before = await stats();
 assert.deepEqual(await request('/health'), { ok: true });
-const issued = await request(sessions, example(sessions), 201);
+const initialView = await discover();
+const real = operation(initialView, 'realtime');
+assert(real.status === 'callable' && real.operation === 'realtime');
+assert.deepEqual(real.limits, {
+  format: 'pcm_s16le',
+  channels: 1,
+  modes: ['manual', 'auto'],
+  interrupt: true,
+  transcript: 'output',
+});
+const radio = initialView.catalog.find((m) => m.alias === real.alias)!;
+// 超过票据池容量，刷新后仍要能领票。查询不占名额或留下验证状态。
+for (let i = 0; i < 129; i++) assert.deepEqual(await request(extended), initialView);
+const issued = await request(
+  sessions,
+  {
+    ...example(sessions),
+    voice: radio.voices[0],
+    mode: real.limits.modes[0],
+  },
+  201,
+);
+for (const field of ['inputRate', 'outputRate'] as const) assert.equal(issued[field], radio[field]);
+assert.equal(issued.format, real.limits.format);
+assert.equal(issued.channels, real.limits.channels);
 const issuedAt = Date.now();
 assert.equal(issued.expiresIn, 30);
 for (const disabled of ['offline', 'inactive']) {
   if (disabled === 'inactive') await setInactive(true);
+  const disabledView = await discover();
+  for (const name of ['chat', 'vision'] as const) {
+    assert.deepEqual(operation(disabledView, name), {
+      operation: name,
+      providerSupport: null,
+      adapted: name === 'chat',
+      status: 'disabled',
+    });
+  }
+  assert(!JSON.stringify(disabledView).includes(disabled));
   assert(!(await models()).catalog.some((m: { kind: string }) => m.kind === 'text'));
   assert.equal((await request(chat, example(chat), 422)).code, 'UNAVAILABLE');
 }
 await setWriter(true);
 await setImage(false, false);
 assert.equal((await models()).models.length, 0);
+assert.equal(operation(await discover(), 'image_generate').status, 'unconfigured');
 assert.equal((await request(images, example(images), 422)).code, 'UNAVAILABLE');
 await setImage(true, true);
 const catalog = await models();
@@ -167,12 +233,105 @@ assert.deepEqual(
   ['illustrator'],
 );
 assert(catalog.models[0].editPrimary);
+const shared = await discover();
+for (const suffix of [
+  '',
+  '?view=other',
+  '?view=Capabilities',
+  '?view=capabilities%20',
+  '?view=capabilities&view=capabilities',
+  '?view=&view=capabilities',
+  '?view=capabilities&view=',
+]) {
+  const legacy = await request('/v1/models' + suffix);
+  assert(matchesLegacyModels(legacy));
+  assert.deepEqual(legacy, catalog);
+}
+assert.equal(matchesLegacyModels(shared), false);
+for (const [path, expected] of [
+  ['/v1/models?admin=1', catalog],
+  [extended + '&admin=1&studio=1&model=reader', shared],
+] as const) {
+  const spoof = await fetch(baseURL + path, {
+    headers: { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' },
+  });
+  assert.deepEqual(await spoof.json(), expected);
+}
+for (const hidden of [
+  key,
+  'http://mock',
+  'private-helper-instructions',
+  'alternative',
+  'reader',
+  'inactive',
+  'offline',
+  'interrupt-fixture',
+  '••••',
+  'credentialVersion',
+  'Authorization',
+  'template',
+  'helpers',
+])
+  assert(!JSON.stringify(shared).includes(hidden));
+assert(shared.catalog.find((m) => m.alias === 'writer')?.vision);
+assert.deepEqual(operation(shared, 'vision'), {
+  operation: 'vision',
+  providerSupport: null,
+  adapted: false,
+  status: 'unsupported',
+  alias: 'writer',
+});
+const text = operation(shared, 'chat');
+assert(text.status === 'callable' && text.operation === 'chat');
+assert.deepEqual(text.limits, {
+  maxMessages: 64,
+  maxMessageLength: 48000,
+  maxTotalLength: 96000,
+  maxOutputTokens: 16384,
+  contextTokens: null,
+});
+for (const content of [[{ type: 'image_url' }], 'x'.repeat(text.limits.maxMessageLength + 1)]) {
+  const error = await request(chat, { messages: [{ role: 'user', content }] }, 400);
+  assert.match(error.message, /messages/);
+}
+await request(chat, { ...example(chat), max_tokens: text.limits.maxOutputTokens + 1 }, 400);
+await request(
+  chat,
+  { messages: Array(text.limits.maxMessages + 1).fill({ role: 'user', content: 'x' }) },
+  400,
+);
+await request(chat, { messages: Array(3).fill({ role: 'user', content: 'x'.repeat(32001) }) }, 400);
+assert.equal(operation(shared, 'image_generate').alias, 'illustrator');
+assert.equal(operation(shared, 'image_edit').alias, 'illustrator');
+assert.deepEqual(operation(shared, 'image_edit').limits, {
+  formats: ['png', 'jpeg', 'webp'],
+  maxBytes: 12582912,
+  maxPixels: 32000000,
+  maxTotalBytes: 25165824,
+});
+assert.deepEqual(operation(shared, 'transcription').limits, {
+  formats: ['mp3', 'wav'],
+  maxBytes: 12582912,
+});
+assert.equal(operation(shared, 'speech').providerSupport, null);
+assert.deepEqual(operation(shared, 'speech_stream').limits, {
+  formats: [
+    { format: null, sampleRates: [] },
+    { format: 'mp3', sampleRates: [] },
+  ],
+});
+assert.equal((await request(speech, { input: 'test', sampleRate: 16000 }, 422)).code, 'OPTIONS');
+assert.equal((await request(speech, { input: 'test', voice: 'unknown' }, 422)).code, 'VOICE');
+assert.equal((await request(sessions, { voice: 'unknown' }, 422)).code, 'VOICE');
+await request(sessions, { mode: 'unsupported' }, 400);
+await request(speech, { input: 'test', format: null }, 400);
 await setImage(true, false);
 assert.equal((await request(edits, example(edits), 422)).code, 'UNAVAILABLE');
 await setSecond(false, true);
 sql(
   "update connections set cfg=jsonb_set(cfg,'{enabled}','false') where id=(select cid from models where alias='alternative')",
 );
+assert.equal(operation(await discover(), 'image_edit').status, 'disabled');
 assert.deepEqual(
   (await models()).models.map((m: SavedModel) => m.alias),
   ['illustrator'],
@@ -182,6 +341,15 @@ sql(
   "update connections set cfg=jsonb_set(cfg,'{enabled}','true') where id=(select cid from models where alias='alternative')",
 );
 const split = await models();
+const splitView = await discover();
+assert.equal(operation(splitView, 'image_generate').alias, 'illustrator');
+assert.equal(operation(splitView, 'image_edit').alias, 'alternative');
+const editModel = splitView.models.find(
+  (m) => m.alias === operation(splitView, 'image_edit').alias,
+)!;
+assert.equal(editModel.maxReferences, 1);
+await request(images, { prompt: 'test', aspectRatio: 'unknown' }, 400);
+await request(edits, { ...example(edits), resolution: 'not-supported' }, 400);
 for (const rows of [
   split.models,
   split.catalog.filter((m: { kind: string }) => m.kind === 'image'),
@@ -207,6 +375,9 @@ assert.deepEqual(
   new Set(capabilitiesList),
 );
 const workbench = await studio('models', undefined, 'GET');
+assert.deepEqual(await studio('models?view=capabilities', undefined, 'GET'), workbench);
+assert(!('operations' in workbench));
+assert(workbench.helpers.some((m: SavedModel) => m.alias === 'writer' && m.vision));
 assert(workbench.models.some((m: SavedModel) => m.alias === 'alternative'));
 for (const alias of ['inactive', 'offline'])
   assert(!workbench.catalog.some((m: SavedModel) => m.alias === alias));
@@ -224,6 +395,7 @@ for (const [route, model] of [
 }
 assert.deepEqual(await stats(), before);
 assert.deepEqual(await usage(), start);
+assert.equal(records(), startRecords);
 console.log(
   'PASS read-only checks, ticket and invalid requests do not call vendors or change usage',
 );
@@ -254,8 +426,14 @@ async function upload() {
   return ref.assetId;
 }
 const refs = [await upload(), await upload()];
-await request(edits, { ...example(edits), referenceAssetIds: refs }, 400);
-const editExample = { ...example(edits), referenceAssetIds: [refs[0]] };
+await unchanged(async () => {
+  await request(edits, { ...example(edits), referenceAssetIds: refs }, 400);
+});
+const editExample = {
+  ...example(edits),
+  ...editModel.defaults,
+  referenceAssetIds: refs.slice(0, editModel.maxReferences),
+};
 const editKey = randomUUID();
 const editId = (await request(edits, editExample, 202, editKey)).jobId;
 const sampleEdit = await finished(editId);
@@ -317,7 +495,7 @@ assert.equal(
 console.log('PASS same-key recovery after a default change, conflict and one usage record');
 
 const prior = await usage();
-const reply = await request(chat, example(chat));
+const reply = await request(chat, { ...example(chat), max_tokens: text.limits.maxOutputTokens });
 assert.equal(reply.model, 'writer');
 assert(reply.choices[0].message.content);
 assert.equal(reply.usage.total_tokens, 120);
@@ -325,7 +503,12 @@ const voice = await request(speech, example(speech));
 assert.equal(voice.mime, 'audio/mpeg');
 assert.equal(voice.bytes.readUInt16BE(), 0xfffb);
 await setReader(true);
-const wav = await request(speech, { input: 'test', voice: 'Kore' });
+const reader = await discover();
+assert.equal(operation(reader, 'speech_stream').status, 'unsupported');
+const wav = await request(speech, {
+  input: 'test',
+  voice: reader.catalog.find((m) => m.alias === 'reader')!.voices[0],
+});
 assert.equal(wav.mime, 'audio/wav');
 assert.equal(wav.bytes.subarray(0, 4).toString(), 'RIFF');
 assert.equal((await request(speech, { input: 'test', speed: 1.2 }, 422)).code, 'SPEED');
@@ -401,17 +584,25 @@ function recording(extra = false) {
   return form;
 }
 await setTranscriber(false);
-await request(recognize, recording(), 422);
+await unchanged(async () => {
+  const missing = await discover();
+  assert.equal(operation(missing, 'transcription').status, 'unconfigured');
+  assert.equal(operation(missing, 'realtime').status, 'unconfigured');
+  await request(sessions, {}, 422);
+  await request(recognize, recording(), 422);
+});
 await setTranscriber(true);
 await request(recognize, recording(true), 400);
 const invalidFile = new FormData();
 invalidFile.append('file', new Blob(['bad data']), 'sample.mp3');
 const beforeInvalid = await stats();
+const usageBeforeInvalid = await usage();
 await request(recognize, invalidFile, 400);
 const shortFile = recording();
 shortFile.set('file', new Blob([wav.bytes.subarray(0, -2)]), 'short.wav');
 await request(recognize, shortFile, 400);
 assert.deepEqual(await stats(), beforeInvalid);
+assert.deepEqual(await usage(), usageBeforeInvalid);
 const startASR = await usage();
 assert.deepEqual(await request(recognize, recording()), { text: '早上好' });
 const transcribed = await usage();
@@ -428,6 +619,9 @@ await request(stream, example(stream), 422);
 await setReader(false);
 const beforeMissing = await stats();
 const missingUsage = await usage();
+for (const name of ['speech', 'speech_stream'] as const)
+  assert.equal(operation(await discover(), name).status, 'unconfigured');
+await request(stream, example(stream), 422);
 assert.equal((await request(speech, { input: 'test' }, 422)).code, 'UNAVAILABLE');
 assert.deepEqual(await stats(), beforeMissing);
 assert.deepEqual(await usage(), missingUsage);
@@ -520,6 +714,21 @@ await model('qwen3-tts-flash', 'Qwen TTS');
 const currentSpeech = async () =>
   (await models()).catalog.find((m: SavedModel) => m.alias.startsWith('qwen'));
 assert.equal((await currentSpeech()).capabilities.maxInputLength, 600);
+const classic = await discover();
+assert.equal(operation(classic, 'speech').providerSupport, true);
+assert.deepEqual(operation(classic, 'speech_stream'), {
+  operation: 'speech_stream',
+  providerSupport: null,
+  adapted: true,
+  alias: 'qwen3-tts-flash',
+  status: 'unsupported',
+});
+assert.deepEqual(operation(classic, 'speech').limits, {
+  formats: [
+    { format: null, sampleRates: [] },
+    { format: 'wav', sampleRates: [] },
+  ],
+});
 const rejected = await usage();
 const beforeRejected = await stats();
 assert.equal((await request(speech, { input: '中'.repeat(601) }, 422)).code, 'INPUT_LENGTH');
@@ -539,6 +748,23 @@ await request(speech, { input: '中'.repeat(600) });
 await model('qwen-audio-3.1-tts-flash', 'Qwen TTS');
 assert((await currentSpeech()).capabilities.streaming);
 const qwenOptions = { speed: 1.2, pitch: 1.1, volume: 0, sampleRate: 24000, instructions: 'demo' };
+const streamingChoice = operation(await discover(), 'speech_stream');
+assert(streamingChoice.status === 'callable' && streamingChoice.operation === 'speech_stream');
+assert.equal(streamingChoice.providerSupport, true);
+assert.deepEqual(
+  streamingChoice.limits.formats.map((f) => f.format),
+  [null, 'mp3'],
+);
+for (const row of streamingChoice.limits.formats)
+  assert(row.sampleRates.includes(qwenOptions.sampleRate));
+await unchanged(async () => {
+  const res = await streaming({ input: 'test', format: 'wav' });
+  assert.equal(res.status, 422);
+  const error = await res.json();
+  assert.equal(error.code, 'FORMAT');
+  checkResponse(api.paths[stream].post, 422, 'application/json', error);
+  await request(stream, { input: 'test', sampleRate: 9000 }, 422);
+});
 const beforeQwen = await usage();
 const mp3 = await request(stream, { input: 'test', ...qwenOptions });
 assert.equal(mp3.mime, 'audio/mpeg');
@@ -551,6 +777,13 @@ console.log(
 
 await model('qwen-audio-3.1-tts-plus', 'Qwen TTS');
 const synthesisPath = '/api/v1/services/audio/tts/SpeechSynthesizer';
+const plus = await discover();
+const full = operation(plus, 'speech');
+assert(full.status === 'callable' && full.operation === 'speech');
+assert.equal(full.providerSupport, true);
+assert.deepEqual(full.limits.volume, { min: 0, max: 100 });
+assert.deepEqual(full.limits.pitch, { min: 0.5, max: 2 });
+assert.equal(full.limits.maxInstructionsLength, 4096);
 const beginAudio = await settled();
 const initialCounts = await stats();
 assert.equal((await request(speech, { input: 'test', sampleRate: 9000 }, 422)).code, 'OPTIONS');
@@ -584,6 +817,10 @@ try {
   await decode(hex.bytes, 40 * 1152, 32000);
   await decode(mp3.bytes, 40 * 576, 24000);
   for (const [options, format, rate] of cases) {
+    const row = full.limits.formats.find(
+      (f) => f.format === ('format' in options ? options.format : null),
+    );
+    assert(row && (!('sampleRate' in options) || row.sampleRates.includes(options.sampleRate)));
     const result = await request(speech, { ...example(speech), ...options });
     assert.equal(result.mime, format === 'wav' ? 'audio/wav' : 'audio/mpeg');
     if (format === 'wav') {

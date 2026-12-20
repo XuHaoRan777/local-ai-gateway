@@ -31,13 +31,17 @@ async function check(
   return result;
 }
 
-const wrongHost = await new Promise<number | undefined>((resolve, reject) => {
-  get(base + '/v1/models', { headers: { Host: 'example.invalid' } }, (res) => {
-    res.resume();
-    resolve(res.statusCode);
-  }).on('error', reject);
-});
-assert.equal(wrongHost, 403);
+const extended = '/v1/models?view=capabilities';
+for (const path of ['/v1/models', extended]) {
+  const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+    get(base + path, { headers: { Host: 'example.invalid' } }, resolve).on('error', reject);
+  });
+  let raw = '';
+  for await (const chunk of res.setEncoding('utf8')) raw += chunk;
+  assert.equal(res.statusCode, 403);
+  assert.equal(JSON.parse(raw).code, 'FORBIDDEN');
+  checkResponse(api.paths['/v1/models'].get, 403, 'application/json', JSON.parse(raw));
+}
 const health = await check('/health', 200);
 assert.deepEqual(health, { ok: true });
 checkResponse(api.paths['/health'].get, 200, 'application/json', health);
@@ -48,6 +52,7 @@ for (const headers of [
   { Origin: 'null' },
   { Authorization: 'Bearer obsolete' },
 ] as Record<string, string>[]) {
+  await check(extended, 403, 'FORBIDDEN', headers);
   for (const path of Object.keys(api.paths).filter((p) => p.startsWith('/v1/'))) {
     const route = path.replace(/\{[^}]+\}/, randomUUID());
     const method = api.paths[path].get ? 'GET' : 'POST';
@@ -97,6 +102,15 @@ for (const [path, method] of [
   await check('/studio/' + path, 403, 'FORBIDDEN', { ...studio, ...headers }, method, {});
 }
 await check('/v1/models', 200);
+const empty = await check(extended, 200);
+assert.deepEqual([empty.models, empty.catalog], [[], []]);
+assert.equal(empty.operations.length, 8);
+for (const op of empty.operations) {
+  assert.deepEqual(op, {
+    operation: op.operation, adapted: op.operation !== 'vision',
+    providerSupport: null, status: 'unconfigured',
+  });
+}
 await check('/v1/models', 200, undefined, {
   Origin: base,
   'Sec-Fetch-Site': 'same-origin',

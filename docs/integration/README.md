@@ -6,7 +6,7 @@
 - 新请求只使用对应用途的默认配置。该配置缺失或停用时返回 `422`。图像分文生图和图生图，升级后请在「设置 → 图像」单独指定图生图默认模型。已受理的图像任务继续按原配置执行。
 - 本机调用方共享任务、素材和用量，与工作台作品隔离。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
 
-[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
+[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
 
 ## 文生图
 
@@ -164,7 +164,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 - `input` 必填，非空文本。按 `catalog` 中 `speech.capabilities.maxInputLength` 限制，经典千问合成型号最多 600 个字符，其他型号网关上限 4000。超过网关上限返回 400，在网关范围内超过型号限制返回 `422 INPUT_LENGTH`，不会自动拆分。
 - `voice` 可选，取[默认配置](#默认配置)中 `speech` 的 `voices` 里的音色 ID，省略用首项。
 - `speed` 可选，仅当该配置的 `speed` 为 `true` 时可传，范围 0.5 至 2。
-- 其余字段按 `capabilities` 选择。`format` 从 `formats` 取 `mp3` 或 `wav`，`sampleRate` 从 `sampleRates` 取 Hz 整数。空数组表示不接受显式采样率。两个列表分别枚举选项，不保证任意配对可用。仅在对应能力为真时传 `volume`（整数 0 至 100）、`pitch`（0.5 至 2）或 `instructions`（非空朗读指令，最多 4096 字符）。
+- 按[能力查询](#能力查询)中 `speech.limits.formats` 的同一行选择格式和采样率。旧列表分别枚举选项，不保证任意配对可用。仅在对应能力为真时传 `volume`（整数 0 至 100）、`pitch`（0.5 至 2）或 `instructions`（非空朗读指令，最多 4096 字符）。
 - 只有完整的响应可以保存。取消、断线或超时后厂商可能已经受理，保留响应头 `X-Request-Id` 在工作台用量中核对，请勿自动重发。
 
 省略选项时按当前默认配置处理。OpenAI Speech 默认请求 MP3，MiniMax T2A 请求 32000 Hz MP3，Gemini TTS 和经典千问输出 WAV。已匹配的 Qwen-Audio 3.0、3.1 由上游决定未传的选项。以下示例仅用于支持对应组合的合成配置。
@@ -260,6 +260,59 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 }
 ```
 
+## 能力查询
+
+`GET http://127.0.0.1:8787/v1/models?view=capabilities`
+
+返回 `200`。只有一个 `view` 且值精确为 `capabilities` 时才附加 `operations`。省略、未知或重复时返回[旧视图](#默认配置)。两种查询和健康检查均不联系厂商、不领票、不创建任务、不计量。以下示例沿用上面的图像配置，另有停用的文本默认项。
+
+```json
+{
+  "catalog":[{"kind":"image","alias":"illustrator","name":"插画","primary":true,"editPrimary":true,"voices":[],"speed":false,"vision":false}],
+  "models":[{
+    "alias":"illustrator","name":"插画","primary":true,"editPrimary":true,
+    "aspectRatio":["1:1"],"resolution":[],"defaultCount":1,
+    "min":1,"max":4,"maxReferences":4,"defaults":{"count":1,"aspectRatio":"1:1"}
+  }],
+  "operations":[
+    {"operation":"chat","providerSupport":null,"adapted":true,"status":"disabled"},
+    {"operation":"vision","providerSupport":null,"adapted":false,"status":"disabled"},
+    {"operation":"image_generate","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator"},
+    {"operation":"image_edit","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator","limits":{"formats":["png","jpeg","webp"],"maxBytes":12582912,"maxPixels":32000000,"maxTotalBytes":25165824}},
+    {"operation":"speech","providerSupport":null,"adapted":true,"status":"unconfigured"},
+    {"operation":"speech_stream","providerSupport":null,"adapted":true,"status":"unconfigured"},
+    {"operation":"transcription","providerSupport":null,"adapted":true,"status":"unconfigured"},
+    {"operation":"realtime","providerSupport":null,"adapted":true,"status":"unconfigured"}
+  ]
+}
+```
+
+1. 按 `operation` 查找，不依赖顺序。厂商型号声明 `providerSupport` 取支持、明确不支持或未知（`true/false/null`）。`adapted` 说明网关是否开放该种公共输入。**没有验证结果，一律按未验证处理**，刷新不改变这一点。
+2. 先看 `status`。无默认为 `unconfigured`，模型或连接停用为 `disabled`。默认启用后，入口未适配或没有合法组合为 `unsupported`。仅 `callable` 允许尝试至少一种组合。未列出的能力、组合不可选。缺少扩展视图时不据旧字段推断。
+3. 按 `alias` 在同一响应的 `catalog` 找到参数，图像再查 `models`。别名仅作关联，不随请求提交。新请求按当时的默认配置复核。配置改变后重新读取，生图重试仍按[原键和原请求体](#两路共用参数)恢复。
+
+| 操作 | 如何选择与排错 |
+| --- | --- |
+| `chat` | [文本对话](#文本对话)按 `maxMessages`、`maxMessageLength`、`maxTotalLength` 检查条数、单条与合计长度（UTF-16 码元），`max_tokens` 不超过 `maxOutputTokens`。超限返回 400。`contextTokens: null` 表示厂商上下文未知。 |
+| `vision` | 即使文本项 `vision: true`，公共对话仍不收图片。传 `{"messages":[{"role":"user","content":[{"type":"image_url"}]}]}` 返回 400。 |
+| `image_generate`、`image_edit` | 分别按别名取比例、分辨率、数量和默认值。文生图带参考图、图生图超过 `maxReferences` 均返回 400。参考图按 `formats`、单张 `maxBytes`、`maxPixels` 和合计 `maxTotalBytes` 检查。 |
+| `speech`、`speech_stream` | 分开查 `limits.formats`，按下例选一行。音色 ID、最大字数与语速范围见 `catalog` 的 `voices` 和 `capabilities`。仅有对应范围时传音量、音调和指令，流式传 WAV 返回 422。 |
+| `transcription` | 按 `formats` 和 `maxBytes` 上传[录音](#语音识别)。改扩展名不能转换格式，损坏或非 MP3/WAV 返回 400，超限返回 413。 |
+| `realtime` | 按 `voices`、`modes` [领票](#实时语音)，错误音色返回 422。按 `inputRate/outputRate`、`format` 和 `channels` 收发音频。`interrupt` 表示可打断，`transcript: "output"` 仅转录模型回复。 |
+
+例如某个可调用的整段合成项有以下 `limits`。省略格式时选 `format: null` 行，可以提交 `{"input":"早上好","sampleRate":16000}`。请求中显式传 `null` 返回 400。指定 WAV 或 MP3 时只查对应行，`sampleRates` 为空必须省略采样率。不能从首项猜默认。
+
+```json
+{
+  "formats":[
+    {"format":null,"sampleRates":[8000,12000,16000,22050,24000,44100,48000]},
+    {"format":"mp3","sampleRates":[8000,12000,16000,22050,24000,44100,48000]},
+    {"format":"wav","sampleRates":[8000,12000,16000,22050,24000,44100,48000]}
+  ],
+  "volume":{"min":0,"max":100},"pitch":{"min":0.5,"max":2},"maxInstructionsLength":4096
+}
+```
+
 ## 用量
 
 `GET http://127.0.0.1:8787/v1/usage`
@@ -297,6 +350,6 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 | 403 | 是否带了 `Authorization`、是否跨源、实时票据是否失效 |
 | 404、410 | 任务号、素材 ID、文件是否存在 |
 | 409 | 生图是否同键异体，语音等同步调用是否在受理前切换了配置 |
-| 422 | 默认模型和连接是否启用，音色、语速等是否受支持 |
+| 422 | 重新查[能力](#能力查询)。`UNAVAILABLE` 检查默认项和连接，`VOICE` 核对音色 ID，`STREAM`、`FORMAT`、`OPTIONS` 检查合成方式、格式和同一行的采样率，`SPEED`、`INPUT_LENGTH` 核对语速与长度 |
 | 429 | 连接并发或待连接票据已满，检查 `retryable` 并稍后再试 |
 | 5xx | 查看错误消息和网关状态。结果不明时先核实调用记录，只有生图支持幂等重试 |
