@@ -36,6 +36,10 @@ function voiceFile(format, rate, scenario) {
     file.writeUInt32LE(file.length + junk.length - 8, 4);
     return Buffer.concat([file.subarray(0, 36), junk, file.subarray(36)]);
   }
+  // Reproduce both size placeholders measured on completed Qwen Plus downloads.
+  file.writeUInt32LE(0x7fffffbf, 4);
+  file.writeUInt32LE(0x7fffff9b, 40);
+  if (scenario === 'unaligned') return file.subarray(0, -1);
   return file;
 }
 import http from 'node:http';
@@ -163,6 +167,11 @@ const server = http
         return res.end();
       }
       if (scenario === 'range') res.writeHead(206);
+      if (scenario === 'short-transfer') {
+        const file = voiceFile(format, Number(rate), scenario);
+        res.writeHead(200, { 'Content-Length': file.length });
+        return res.end(file.subarray(0, -2));
+      }
       return res.end(voiceFile(format, Number(rate), scenario));
     }
     if (url === '/v1/images/generations' && req.method === 'HEAD') {
@@ -333,23 +342,6 @@ const server = http
             '\n\n',
         );
       }
-      if (b.model === 'qwen-audio-3.1-tts-flash' && b.input?.voice) {
-        const { format = 'wav', sample_rate = 24000, text } = b.input;
-        if (!['mp3', 'wav'].includes(format) || ![16000, 24000].includes(sample_rate))
-          return json({ code: 'options' });
-        if (text === 'bad-envelope') return json({ output: { finish_reason: 'stop', audio: {} } });
-        const rate = text === 'wrong-rate' ? 16000 : sample_rate;
-        const kind = text === 'wrong-format' ? 'mp3' : format;
-        const scenario = ['metadata', 'unavailable', 'truncated', 'range'].includes(text)
-          ? text
-          : 'normal';
-        return json({
-          output: {
-            finish_reason: text === 'partial' ? 'null' : 'stop',
-            audio: { url: 'http://mock:9090/voice/' + [kind, rate, scenario].join('/') },
-          },
-        });
-      }
       if (
         b.model !== 'qwen-audio-3.1-tts-plus' ||
         ![
@@ -364,7 +356,20 @@ const server = http
         res.writeHead(400);
         return res.end();
       }
-      return json({ output: { finish_reason: 'stop', audio: { url: 'http://mock:9090/voice.wav' } } });
+      const { format = 'wav', sample_rate = 24000, text } = b.input;
+      if (!['mp3', 'wav'].includes(format) || ![16000, 24000].includes(sample_rate))
+        return json({ code: 'options' });
+      if (text === 'bad-envelope') return json({ output: { finish_reason: 'stop', audio: {} } });
+      const rate = text === 'wrong-rate' ? 16000 : sample_rate;
+      const kind = text === 'wrong-format' ? 'mp3' : format;
+      const cases = ['metadata', 'unavailable', 'truncated', 'range', 'unaligned', 'short-transfer'];
+      const scenario = cases.includes(text) ? text : 'normal';
+      return json({
+        output: {
+          finish_reason: text === 'partial' ? 'null' : 'stop',
+          audio: { url: 'http://mock:9090/voice/' + [kind, rate, scenario].join('/') },
+        },
+      });
     }
     if (
       url.endsWith('/multimodal-generation/generation') &&

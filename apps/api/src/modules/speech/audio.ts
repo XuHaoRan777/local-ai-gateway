@@ -1,4 +1,5 @@
 import { Fault, requireThat } from '@gateway/ai-core';
+import { speechCapabilities } from '@gateway/contracts/catalog.ts';
 
 export const audioLimit = 32 * 1024 * 1024;
 function valid(ok: unknown): asserts ok {
@@ -15,6 +16,39 @@ export function decodeAudio(data: string) {
   const bytes = Buffer.from(data, 'base64');
   valid(bytes.toString('base64').replace(/=+$/, '') === data.replace(/=+$/, ''));
   return bytes;
+}
+
+// Limit the measured pair of placeholder sizes to Qwen Plus downloads.
+// Require a completed, independently framed response and the exact PCM layout.
+export function qwenDownload(upstream: string, bytes: Buffer, framed: boolean) {
+  if (
+    upstream !== 'qwen-audio-3.1-tts-plus' ||
+    !framed ||
+    bytes.length < 44 ||
+    bytes.toString('latin1', 0, 4) !== 'RIFF' ||
+    bytes.readUInt32LE(4) !== 0x7fffffbf ||
+    bytes.toString('latin1', 8, 16) !== 'WAVEfmt ' ||
+    bytes.readUInt32LE(16) !== 16 ||
+    bytes.readUInt16LE(20) !== 1 ||
+    bytes.readUInt16LE(22) !== 1 ||
+    bytes.readUInt16LE(32) !== 2 ||
+    bytes.readUInt16LE(34) !== 16 ||
+    bytes.toString('latin1', 36, 40) !== 'data' ||
+    bytes.readUInt32LE(40) !== 0x7fffff9b
+  )
+    return bytes;
+  valid(bytes.length > 44 && bytes.length % 2 === 0);
+  const pcm = bytes.subarray(44);
+  valid(!isEncodedMp3(pcm) && pcm.toString('latin1', 0, 4) !== 'RIFF');
+  valid(
+    speechCapabilities({ protocol: 'Qwen TTS', upstream }).sampleRates.includes(
+      bytes.readUInt32LE(24),
+    ),
+  );
+  const result = Buffer.from(bytes);
+  result.writeUInt32LE(bytes.length - 8, 4);
+  result.writeUInt32LE(bytes.length - 44, 40);
+  return result;
 }
 
 // RIFF chunks have a size excluding the optional padding byte. Skip metadata, never

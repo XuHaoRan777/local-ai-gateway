@@ -1,6 +1,6 @@
 import { apiInputs, speechInput } from '@gateway/contracts';
 import { speechCapabilities } from '@gateway/contracts/catalog.ts';
-import { audioMime, decodeAudio, isEncodedMp3, recordingMime } from './audio.ts';
+import { audioMime, decodeAudio, isEncodedMp3, qwenDownload, recordingMime } from './audio.ts';
 import { pipeAudio, type AudioSink } from './stream.ts';
 import {
   Fault,
@@ -77,8 +77,10 @@ export async function speech(
             const response = await send(req, c.timeout, false, { signal });
             Object.assign(units, reportedTokens(readTokenUsage(response)));
             const source = audioSource(m, response);
-            if (source.kind === 'url') bytes = await downloadAudio(source.data, signal);
-            else if (source.kind === 'hex') bytes = Buffer.from(source.data, 'hex');
+            if (source.kind === 'url') {
+              const file = await downloadAudio(source.data, signal);
+              bytes = qwenDownload(m.upstream, file.bytes, file.framed);
+            } else if (source.kind === 'hex') bytes = Buffer.from(source.data, 'hex');
             else {
               const data = decodeAudio(source.data);
               const riff = data.toString('latin1', 0, 4) === 'RIFF';

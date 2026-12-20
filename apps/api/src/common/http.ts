@@ -100,6 +100,7 @@ type AudioTransfer = {
   signal?: AbortSignal;
   recording?: { bytes: Buffer; mime: string; ext: string };
   stream?: (response: IncomingMessage) => Promise<void>;
+  framed?: boolean;
 };
 async function transfer(
   raw: string,
@@ -177,6 +178,18 @@ async function transfer(
             .then(() => Buffer.alloc(0))
             .finally(() => res.destroy()),
         );
+      } else if (audio && !req) {
+        // A close-delimited response cannot establish the size of an unknown-length WAV.
+        resolve(
+          readBody(res, maxBytes).then((body) => {
+            audio.framed =
+              code === 200 &&
+              res.complete &&
+              (Number(res.headers['content-length']) === body.length ||
+                res.headers['transfer-encoding']?.toLowerCase() === 'chunked');
+            return body;
+          }),
+        );
       } else resolve(readBody(res, req ? 64 * 1024 * 1024 : maxBytes));
     });
     client.on('error', fail);
@@ -220,5 +233,11 @@ export const synthesizeBinary = (req: RequestPlan, seconds: number, audio?: Audi
 export function downloadAudio(raw: string, signal?: AbortSignal) {
   // Some DashScope examples use HTTP for OSS. Only attempt a TLS connection with the same host and path.
   const url = testOnly ? raw : raw.replace(/^http:\/\//i, 'https://');
-  return downloadLimit(() => retryRead(() => transfer(url, 30000, undefined, false, { signal })));
+  return downloadLimit(() =>
+    retryRead(async () => {
+      const audio: AudioTransfer = { signal };
+      const bytes = await transfer(url, 30000, undefined, false, audio);
+      return { bytes, framed: audio.framed === true };
+    }),
+  );
 }

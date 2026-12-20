@@ -549,6 +549,7 @@ console.log(
   'PASS ASR upload limits, native MP3 first frame, cancellation, truncated streams and cumulative SSE usage',
 );
 
+await model('qwen-audio-3.1-tts-plus', 'Qwen TTS');
 const synthesisPath = '/api/v1/services/audio/tts/SpeechSynthesizer';
 const beginAudio = await settled();
 const initialCounts = await stats();
@@ -606,6 +607,8 @@ const failures = [
   ['wrong-rate', 'mp3', 'FORMAT', 1],
   ['wrong-format', 'wav', 'FORMAT', 1],
   ['truncated', 'wav', 'FORMAT', 1],
+  ['unaligned', 'wav', 'FORMAT', 1],
+  ['short-transfer', 'wav', 'TRANSPORT', 2],
   ['bad-envelope', 'wav', 'FORMAT', 0],
   ['partial', 'wav', 'INCOMPLETE', 0],
   ['range', 'mp3', 'INCOMPLETE', 1],

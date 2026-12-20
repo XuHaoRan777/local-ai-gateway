@@ -179,6 +179,8 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 
 成功返回 `200`。根据响应头决定文件扩展名，`audio/mpeg` 保存为 MP3，`audio/wav` 保存为 WAV。网关不重采样。已知不支持的选项在调用前返回 `422`，没有可用默认项返回 `422 UNAVAILABLE`，不会换模型。音频损坏、格式或指定采样率不符返回 `502 FORMAT`，缺少正常结束信号返回 `502 INCOMPLETE`。失败时读取 JSON，不要把错误响应保存成音频。
 
+对于 `qwen-audio-3.1-tts-plus` 的整段 WAV，网关在收到合成完成信号、确认下载完整且命中已知的单声道 PCM16 长度占位值时，按实际字节数填写 RIFF 和 data 长度。已有完整 WAV 保留原始字节。这项处理不适用于上传的录音。
+
 ```http
 HTTP/1.1 200 OK
 Content-Type: audio/mpeg

@@ -116,3 +116,8 @@
 
 - 千问流请求 24000 Hz，旧模拟端和预期值都复用了 44100 Hz 的 MPEG-1 帧，字节完全相同也会通过。Chrome 的 `decodeAudioData` 会按音频上下文重采样，直接读解码后缓冲区的采样率也会误判。
 - 用 `python scripts/gate.py unit qa` 核对[逐帧校验](../tests/unit/audio.test.ts)和[独立解码](../tests/integration/public-api.ts)。模拟数据固定样本数，用解码时长反推原采样率。更换夹具编码、帧数或引入编码器延迟时复核样本数。首次记录于 `AIG-004`。
+
+### 千问 Plus 的成品 WAV 仍带长度占位值
+
+- 2026-12-20 实测 `qwen-audio-3.1-tts-plus` 默认与 WAV 24000 Hz 各一次，收到 stop 且完成下载，RIFF 与 data 仍分别声明为 `0x7fffffbf` 和 `0x7fffff9b`。直接按 RIFF 声明长度校验会返回 502 FORMAT。
+- 仅在[下载完成](../apps/api/src/common/http.ts)且命中[已知头部结构](../apps/api/src/modules/speech/audio.ts)时按实际长度修正这两个值。禁止对任意截断文件或上传录音套用。用 `python scripts/gate.py unit qa` 检查[实测布局与反例](../tests/unit/audio.test.ts)及[传输截断](../tests/integration/public-api.ts)。厂商更改封装或结束信号时复核。首次记录于 `AIG-004`。

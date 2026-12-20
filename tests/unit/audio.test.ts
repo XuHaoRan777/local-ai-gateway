@@ -15,6 +15,7 @@ import {
   decodeAudio,
   isEncodedMp3,
   Mp3Frames,
+  qwenDownload,
   recordingMime,
 } from '../../apps/api/src/modules/speech/audio.ts';
 import { LiveTurns } from '../../apps/api/src/modules/realtime/turns.ts';
@@ -103,6 +104,47 @@ test('WAV validation checks RIFF boundaries, sample alignment and metadata paddi
     assert.throws(() => audioMime(bad), { code: 'FORMAT' });
   }
   assert.throws(() => decodeAudio('AAAA?'), { code: 'FORMAT' });
+});
+test('Qwen Plus completed downloads: measured default and WAV 24 kHz header', () => {
+  // Both 2026-12-20 probes returned this 44-byte layout and 53760 bytes of PCM.
+  const file = Buffer.alloc(53804, 0x55);
+  Buffer.from(
+    '52494646bfffff7f57415645666d74201000000001000100c05d000080bb000002001000646174619bffff7f',
+    'hex',
+  ).copy(file);
+  const plus = 'qwen-audio-3.1-tts-plus';
+  assert.throws(() => recordingMime(file), { code: 'FORMAT', status: 400 });
+  assert.throws(() => audioMime(file), { code: 'FORMAT', status: 502 });
+  const fixed = qwenDownload(plus, file, true);
+  for (const rate of [undefined, 24000]) {
+    assert.equal(audioMime(fixed, rate), 'audio/wav');
+  }
+  assert.equal(fixed.readUInt32LE(4), 53796);
+  assert.equal(fixed.readUInt32LE(40), 53760);
+  assert.deepEqual(fixed.subarray(8, 40), file.subarray(8, 40));
+  assert.deepEqual(fixed.subarray(44), file.subarray(44));
+  assert.strictEqual(qwenDownload(plus, fixed, true), fixed);
+  const frame = Buffer.alloc(417);
+  frame.set([0xff, 0xfb, 0x90, 0x64]);
+  const mp3 = Buffer.concat([frame, frame, frame, frame]);
+  for (const encoded of [mp3, mp3.subarray(0, -2), fixed]) {
+    const nested = Buffer.concat([file.subarray(0, 44), encoded]);
+    assert.throws(() => qwenDownload(plus, nested, true), { code: 'FORMAT' });
+  }
+  assert.throws(() => audioMime(fixed, 16000), { code: 'FORMAT' });
+  assert.throws(() => audioMime(qwenDownload(plus, file, false)), { code: 'FORMAT' });
+  assert.throws(() => audioMime(qwenDownload('qwen-audio-3.1-tts-flash', file, true)), {
+    code: 'FORMAT',
+  });
+  for (const n of [44, 45, file.length - 1])
+    assert.throws(() => audioMime(qwenDownload(plus, file.subarray(0, n), true)), {
+      code: 'FORMAT',
+    });
+  for (const offset of [4, 12, 16, 20, 22, 28, 32, 34, 36, 40]) {
+    const bad = Buffer.from(file);
+    bad[offset]++;
+    assert.throws(() => audioMime(qwenDownload(plus, bad, true)), { code: 'FORMAT' });
+  }
 });
 test('synthesis checks the requested rate on every MP3 frame, including split headers', () => {
   const frame = Buffer.alloc(192);
