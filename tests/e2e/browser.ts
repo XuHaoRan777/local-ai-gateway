@@ -13,7 +13,8 @@ const page = await browser.newPage({
 page.setDefaultTimeout(6500);
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
-page.on('dialog', (d) => d.accept());
+let cancelDelete = false;
+page.on('dialog', (d) => (cancelDelete ? d.dismiss() : d.accept()));
 const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
 const click = async (name: string) => button(name).click();
 const title = async (name: string) => page.getByTitle(name, { exact: true }).first().click();
@@ -58,12 +59,15 @@ try {
   await click('采用建议');
   await title('撤销');
   assert.equal(await field('提示词').inputValue(), '山雾 ' + suffix);
-  await field('数量').selectOption('2');
+  await page
+    .getByRole('radiogroup', { name: '数量' })
+    .getByRole('radio', { name: '2', exact: true })
+    .check();
   await field('提示词').press('Control+Enter');
   const result = page.locator('.artButton img');
   await page
     .getByText('山野 ' + suffix, { exact: true })
-    .and(page.locator('.previewFooter span'))
+    .and(page.locator('.previewMeta span'))
     .waitFor();
   await click('查看第 2 张生成结果');
   await page.getByText('2/2', { exact: true }).waitFor();
@@ -74,6 +78,7 @@ try {
   await title('适应窗口');
   await title('关闭');
   const first = await result.getAttribute('src');
+  assert.equal(await page.locator('.workspace .record, .workspace [title=任务记录]').count(), 0);
   async function generate() {
     // Wait for this task's own result, even if other images are already on the canvas.
     const prompt = await field('提示词').inputValue();
@@ -98,17 +103,37 @@ try {
   await page.locator('dialog img').waitFor();
   await title('关闭');
   await field('提示词').fill('第二次 ' + suffix);
-  await field('数量').selectOption('1');
+  await page
+    .getByRole('radiogroup', { name: '数量' })
+    .getByRole('radio', { name: '1', exact: true })
+    .check();
   await field('生图模型').selectOption({ index: 0 });
   await field('生图模型').selectOption(alias);
   assert.equal(await page.locator('.refTiles img').count(), 1);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('.generate:enabled').waitFor();
   await generate();
+  await navigate(page, '图像', '历史');
   await title('任务记录');
+  const task = (text: string) => page.locator('dialog .record').filter({ hasText: text }).first();
+  const before = await page.evaluate(() => sessionStorage.getItem('job'));
+  await task('山雾 ' + suffix)
+    .getByTitle('查看任务详情')
+    .click();
   await page
-    .locator('dialog .record')
-    .filter({ hasText: '山雾 ' + suffix })
+    .locator('dialog .imageDetails')
+    .getByText('山雾 ' + suffix, { exact: true })
+    .waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.imageDetails').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('job')), before);
+  assert(
+    await task('山雾 ' + suffix)
+      .getByTitle('查看任务详情')
+      .evaluate((el) => document.activeElement === el),
+  );
+  await task('山雾 ' + suffix)
+    .getByText('在工作台打开')
     .click();
   await button('查看第 2 张生成结果').waitFor();
   assert.equal(await result.getAttribute('src'), first);
@@ -118,17 +143,19 @@ try {
   const snapshot: Job[] = await (await jobResponse).json();
   await button('查看第 2 张生成结果').waitFor();
   assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
+  await navigate(page, '图像', '历史');
   await title('任务记录');
   await page.locator('dialog select').selectOption('needs_review');
   await page.locator('dialog .record').first().waitFor();
   await title('关闭');
-  await navigate(page, '图像', '历史');
   await page.getByRole('heading', { name: '图像历史' }).waitFor();
   await shot('gallery');
   await navigate(page, '图像', '工作台');
+  await navigate(page, '图像', '历史');
   await title('任务记录');
   assert.equal(await page.locator('dialog select').inputValue(), 'needs_review');
   await title('关闭');
+  await navigate(page, '图像', '工作台');
   assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
   await page
     .locator('input[type=file]')
@@ -151,7 +178,9 @@ try {
       if (url) seen.add(url);
     });
     observer.observe(document.querySelector('.workspace')!, {
-      subtree: true, childList: true, attributeFilter: ['src'],
+      subtree: true,
+      childList: true,
+      attributeFilter: ['src'],
     });
     return { seen, observer };
   });
@@ -204,8 +233,17 @@ try {
   await detail.getByText('参考图生成', { exact: true }).waitFor();
   await detail.getByText(alias, { exact: true }).waitFor();
   await detail.getByText('768 × 480 px').waitFor();
-  assert.equal(await detail.getByText('删除作品').count(), 0);
-  assert.equal(await detail.getByText('复用参数').count(), 0);
+  assert(await detail.getByText('删除作品').isVisible());
+  assert(await detail.getByText('复用参数').isVisible());
+  const deletes: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'DELETE') deletes.push(r.url());
+  });
+  cancelDelete = true;
+  await detail.getByText('删除作品').click();
+  cancelDelete = false;
+  assert(await detail.isVisible());
+  assert.deepEqual(deletes, []);
   assert(
     await detail.evaluate(
       (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
@@ -214,6 +252,8 @@ try {
   await shot('image-history-detail');
   const selected = await preview.getAttribute('src');
   await title('查看参考图 1');
+  assert.equal(await detail.getByText('删除作品').count(), 0);
+  assert.equal(await detail.getByText('复用参数').count(), 0);
   assert.equal(await preview.getAttribute('src'), first);
   await preview.click();
   await original.waitFor();
@@ -271,6 +311,7 @@ try {
   await viewer.getByText('4 / 4').waitFor();
   await page.keyboard.press('Escape');
   await viewer.waitFor({ state: 'hidden' });
+  assert(await detail.locator('.detailArt button').evaluate((el) => document.activeElement === el));
   await detail.getByText('山雾 ' + suffix, { exact: true }).waitFor();
   assert.equal(await preview.getAttribute('src'), secondThumb?.replace('/thumb', '/content'));
   await page.keyboard.press('ArrowRight');
@@ -281,12 +322,11 @@ try {
   await navigate(page, '图像', '工作台');
   assert.equal(await result.getAttribute('src'), current);
   assert.equal(await field('提示词').inputValue(), '双参考图 ' + suffix);
+  await navigate(page, '图像', '历史');
   await title('任务记录');
   await page.locator('dialog select').selectOption('');
-  await page
-    .locator('dialog .record')
-    .filter({ hasText: '第二次 ' + suffix })
-    .first()
+  await task('第二次 ' + suffix)
+    .getByText('在工作台打开')
     .click();
   await title('作品详情');
   await shot('workspace-image-detail');
@@ -294,19 +334,30 @@ try {
   await title('作品详情');
   await click('删除作品');
   await page.locator('dialog').waitFor({ state: 'hidden' });
+  await page.getByText('画布待命').waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('job')), null);
+  assert.equal(deletes.length, 1);
+  await navigate(page, '图像', '历史');
   await title('任务记录');
   await page.locator('dialog select').selectOption('needs_review');
-  await page.locator('dialog .record').first().click();
-  await page.locator('.previewFrame').getByText(/请先核对供应商记录和账单/).waitFor();
+  await page.locator('dialog .record').first().getByText('在工作台打开').click();
+  await page
+    .locator('.previewFrame')
+    .getByText(/请先核对供应商记录和账单/)
+    .waitFor();
   assert.equal(await button('重试').count(), 0);
+  await navigate(page, '图像', '历史');
   await title('任务记录');
   await page.locator('dialog select').selectOption('failed');
-  await page.locator('dialog .record').filter({ hasText: 'reject' }).first().click();
+  await task('reject').getByText('在工作台打开').click();
   const retried = page.waitForResponse('**/studio/images/generations');
   await click('重试');
   const retry = await retried;
   assert.equal(retry.status(), 202);
-  assert.equal(retry.request().postDataJSON().prompt, 'reject');
+  assert.deepEqual(
+    retry.request().postDataJSON(),
+    snapshot.find((j) => j.params.prompt === 'reject' && j.status === 'failed')!.params,
+  );
   assert.equal(await field('提示词').inputValue(), '第二次 ' + suffix);
   await navigate(page, '文本', '设置');
   await click('新增文本模型');
@@ -343,7 +394,11 @@ try {
 
   // A single filtered match on page one, a failed page, a full page without results, then an older hit.
   const empty = Array.from({ length: 200 }, () => ({ ...job, jobId: randomUUID(), results: [] }));
-  const older = { ...job, results: [job.results[1]], params: { ...job.params, prompt: '跨页 较早' } };
+  const older = {
+    ...job,
+    results: [job.results[1]],
+    params: { ...job.params, prompt: '跨页 较早' },
+  };
   const recent = {
     ...job,
     jobId: randomUUID(),
@@ -357,8 +412,8 @@ try {
       failOnce = false;
       return route.fulfill({ status: 503, json: { message: '暂时无法读取' } });
     }
-    const jobs = offset === 0 ? [recent, ...empty.slice(1, 100)] :
-      offset === 100 ? empty.slice(100) : [older];
+    const jobs =
+      offset === 0 ? [recent, ...empty.slice(1, 100)] : offset === 100 ? empty.slice(100) : [older];
     return route.fulfill({ json: jobs });
   });
   await page.reload();

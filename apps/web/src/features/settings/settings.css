@@ -1,14 +1,11 @@
-.page.modelSettings {
-  padding-inline: max(24px, (100% - 1152px) / 2);
-}
 .modelSettings .modelNotice {
   margin: -8px 0 18px;
-  color: #93401f;
+  color: var(--warn);
 }
 .modelTable {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   background: var(--paper);
 }
 .modelTable table {
@@ -19,14 +16,14 @@
   text-align: left;
 }
 .modelTable :is(td, th) {
-  padding: 15px 10px;
+  padding: 13px 10px;
   font-weight: 400;
 }
 .modelTable thead th {
   padding-block: 12px;
-  background: #fafaf8;
-  color: #555650;
-  font-size: 13px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--small);
   font-weight: 600;
 }
 .modelTable tr > :first-child {
@@ -45,14 +42,14 @@
   padding-left: 19px;
 }
 .modelTable .modelActions {
-  width: 202px;
+  width: 216px;
   padding-left: 19px;
 }
 .modelTable tbody :is(td, th) {
   border-top: 1px solid var(--line);
 }
 .modelTable tbody tr:hover {
-  background: #fcfcfa;
+  background: var(--surface);
 }
 .modelTable .isDefault th {
   box-shadow: inset 3px 0 var(--ink);
@@ -68,7 +65,9 @@
 }
 .modelTable small {
   margin-top: 4px;
-  font: 12px/1.5 Consolas, monospace;
+  font:
+    12px/1.5 Consolas,
+    monospace;
   color: var(--muted);
 }
 .modelTable .modelEmpty {
@@ -84,16 +83,16 @@
   white-space: nowrap;
   gap: 6px;
   padding: 6px;
-  font-size: 13px;
+  font-size: var(--small);
   color: var(--muted);
 }
 .enableModel[aria-checked='true'] {
-  color: #386848;
+  color: var(--ink);
 }
 .enableModel b {
   width: 30px;
   height: 18px;
-  background: #bcbbb5;
+  background: var(--edge);
   border-radius: 20px;
   padding: 3px;
 }
@@ -103,13 +102,14 @@
   height: 12px;
   width: 12px;
   border-radius: 50%;
-  background: white;
+  background: var(--text);
 }
 .enableModel[aria-checked='true'] b {
-  background: #587f62;
+  background: var(--ink);
 }
 .enableModel[aria-checked='true'] b::before {
   transform: translateX(12px);
+  background: var(--on-ink);
 }
 .defaultMark svg {
   fill: currentColor;
@@ -123,7 +123,7 @@
 }
 .isDefault .imageDefaults .defaultMark {
   opacity: 1;
-  color: #386848;
+  color: var(--ink);
 }
 .isDefault .defaultMark {
   color: var(--ink);
@@ -135,13 +135,13 @@
 .modelButtons button {
   padding: 7px;
   min-width: 34px;
-  color: #51524e;
+  color: var(--sub);
 }
 .modelButtons .tryModel {
-  font-size: 13px;
+  font-size: var(--small);
   color: var(--ink);
 }
 .modelButtons button[title='删除']:hover {
-  background: #fdf0ec;
-  color: #b5331b;
+  background: var(--wash);
+  color: var(--danger);
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 export function Modal({
@@ -13,13 +13,22 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current!;
     d.showModal();
     return () => d.close();
   }, []);
   return (
-    <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={close}>
+    <dialog
+      ref={ref}
+      aria-label={title}
+      className={wide ? 'wide' : ''}
+      onCancel={(event) => {
+        // React 会把内层 dialog 的取消事件继续交给外层。
+        event.stopPropagation();
+        close();
+      }}
+    >
       <header>
         <h2>{title}</h2>
         <i />

@@ -5,17 +5,16 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
-  background: #f2f1ee;
-  padding: 28px 32px;
+  padding: var(--gutter);
 }
 .studioBody {
-  max-width: 920px;
+  max-width: 960px;
   height: 100%;
   min-height: 470px;
   display: flex;
   flex-direction: column;
   margin: auto;
-  gap: 16px;
+  gap: 18px;
 }
 .studioTitle,
 .turnTools,
@@ -29,22 +28,25 @@
   flex-wrap: wrap;
 }
 .studioTitle h1 {
-  font-size: 23px;
+  font-size: 24px;
   font-weight: 600;
 }
 .studioTitle select {
   font: inherit;
   max-width: min(230px, 35vw);
-  background: white;
+  background: var(--wash);
+  color: var(--sub);
   border: 1px solid var(--line);
-  padding: 9px 12px;
-  border-radius: 9px;
+  padding: 8px 12px;
+  height: var(--control);
+  border-radius: var(--radius);
+  text-overflow: ellipsis;
 }
 .notice {
   padding: 5px 14px;
   border-radius: 10px;
-  background: #eceae5;
-  font-size: 13px;
+  background: var(--paper);
+  font-size: var(--small);
   color: var(--muted);
 }
 .notice button {
@@ -73,7 +75,7 @@
   margin-bottom: 12px;
 }
 .turn {
-  margin: 12px auto 22px;
+  margin: 12px auto 22px 0;
   overflow-wrap: anywhere;
   padding: 3px 16px;
 }
@@ -81,7 +83,7 @@
   font-weight: 600;
   color: var(--ink);
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--small);
 }
 .answer {
   white-space: pre-wrap;
@@ -89,9 +91,12 @@
   line-height: 1.85;
 }
 .turn.user {
-  background: #fff;
-  padding: 13px 20px;
-  border-radius: 12px;
+  background: var(--wash);
+  padding: 14px 20px;
+  border-radius: var(--panel-radius) var(--panel-radius) 4px var(--panel-radius);
+  margin-inline: auto 4px;
+  max-width: 80%;
+  width: fit-content;
 }
 .user .byline {
   color: var(--muted);
@@ -113,10 +118,10 @@
 .livePanel,
 .clip,
 .system {
-  background: white;
+  background: var(--paper);
   border: 1px solid var(--line);
   padding: 20px;
-  border-radius: 17px;
+  border-radius: var(--panel-radius);
 }
 .script {
   flex: 1;
@@ -124,7 +129,7 @@
   min-height: 200px;
   max-height: 55vh;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 .script label {
   font-weight: 500;
@@ -135,7 +140,7 @@
 .synth p,
 .liveStatus {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--small);
 }
 .script textarea,
 .composer textarea,
@@ -143,6 +148,8 @@
   border: 0;
   resize: none;
   outline: 0;
+  background: none;
+  color: var(--text);
   line-height: 1.8;
   font-size: 16px;
   padding: 0;
@@ -161,11 +168,11 @@
 .script:focus-within,
 .composer:focus-within,
 .system:focus-within {
-  border-color: #aaa69d;
+  border-color: var(--ink);
 }
 .composer {
   padding: 15px 18px;
-  box-shadow: 0 5px 25px #2b160409;
+  background: var(--wash);
 }
 .composer textarea {
   height: 84px;
@@ -173,7 +180,7 @@
 .system {
   padding-block: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--small);
 }
 .system textarea {
   display: block;
@@ -203,14 +210,14 @@
   max-height: 730px;
   padding: 22px 28px;
 }
-.liveStatus {
-  font:
-    13px 'Segoe UI',
-    'Microsoft YaHei',
-    sans-serif;
+.liveStatus em {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
 }
 .liveStatus .muted {
-  background: #b5b4ae;
+  background: var(--muted);
 }
 .liveCenter {
   min-height: 0;
@@ -226,7 +233,7 @@
 .micMark {
   display: grid;
   place-items: center;
-  background: #f9eee9;
+  background: var(--tint);
   color: var(--ink);
   border-radius: 50%;
   width: 96px;
@@ -240,7 +247,7 @@
 }
 .micMark.live-record,
 .micMark.live-playing {
-  color: #fff;
+  color: var(--on-ink);
   background: var(--ink);
 }
 .signal {
@@ -267,7 +274,13 @@
   min-width: 106px;
   border-radius: 11px;
 }
+@media (prefers-reduced-motion: reduce) {
+  .signal span {
+    transition: none;
+  }
+}
 .transcript {
+  overflow-wrap: anywhere;
   overflow: auto;
   flex-shrink: 0;
   max-height: 124px;
@@ -290,7 +303,7 @@
   }
   .studioTitle select {
     max-width: 34vw;
-    font-size: 13px;
+    font-size: var(--small);
     padding-inline: 6px;
   }
   .studioTitle {
@@ -326,7 +339,7 @@
     padding: 14px;
   }
   .intent p {
-    font-size: 13px;
+    font-size: var(--small);
   }
 }
 @media (max-width: 560px) {

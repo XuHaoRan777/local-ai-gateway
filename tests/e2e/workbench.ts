@@ -1,4 +1,6 @@
-import { chromium, type Request } from 'playwright-core';
+import { checkCancellations, checkDraftSafety } from './settings-checks.ts';
+import { checkView, widths } from './visual.ts';
+import { chromium, type Request, type Dialog } from 'playwright-core';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { asyncImageDocument, previousImageConfig } from '../fixtures/image-config.ts';
@@ -26,7 +28,8 @@ page.on('console', (e) => {
   if (e.type() === 'error')
     errors.push((e.location().url || '').split('?')[0].slice(0, 76) + ' ' + e.text().slice(0, 300));
 });
-page.on('dialog', (d) => d.accept());
+const accept = (d: Dialog) => d.accept();
+page.on('dialog', accept);
 const btn = (name: string) => page.getByRole('button', { name, exact: true }).first();
 const click = (name: string) => btn(name).click();
 const label = (s: string) => page.getByLabel(s, { exact: true }).first();
@@ -54,6 +57,11 @@ try {
   assert.equal(await label('模型快照').inputValue(), 'gpt-image-2.5-flare');
   await label('配置名称').fill(imageName);
   await shot('image-setup');
+  for (const width of widths(620, 850)) {
+    await page.setViewportSize({ width, height: 720 });
+    await checkView(page, '基础配置', 'dialog[open]', 'footer .primary');
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('dialog summary').click();
   await label('稳定别名').fill('legacy-' + uid);
   await click('HTTP 模板');
@@ -93,6 +101,7 @@ try {
   await editor.getByRole('button', { name: '图生图默认', exact: true }).waitFor();
   await page.setViewportSize({ width: 1061, height: 720 });
   assert(await table.evaluate((el) => el.clientWidth <= el.parentElement!.clientWidth));
+  await checkView(page, '图像设置', '.modelSettings', '.pageHead .primary');
   await shot('image-models-1061');
   await navigate(page, '图像', '工作台');
   const automatic = label('生图模型').locator('option:checked');
@@ -416,11 +425,15 @@ try {
   assert.equal(await page.locator('dialog').getByLabel('图片路径').inputValue(), 'data[].b64_json');
   assert.equal(await label('轮询路径').inputValue(), '/v1/tasks/{{taskId}}');
   await page.getByTitle('关闭', { exact: true }).click();
-  await imported.getByRole('switch', {checked:false}).click();
-  await imported.getByTitle('试用图生图（打开工作台）').click();
-  await automatic.filter({hasText:'docs-image '+uid}).waitFor({state:'attached'});
+  await imported.getByRole('switch', { checked: false }).click();
+  await imported.getByRole('switch', { checked: true }).waitFor();
+  await checkDraftSafety(page);
+  page.off('dialog', accept);
+  await checkCancellations(page, imported);
+  page.on('dialog', accept);
+  await automatic.filter({ hasText: 'docs-image ' + uid }).waitFor({ state: 'attached' });
   await label('生图模型').selectOption('');
-  await navigate(page,'图像','设置');
+  await navigate(page, '图像', '设置');
   await imported.getByTitle('删除', { exact: true }).click();
   await imported.waitFor({ state: 'detached' });
   const models = [
@@ -637,13 +650,28 @@ try {
   );
   await page.locator('.modelSettings').evaluate((el) => el.scrollTo(0, 0));
   await shot('settings-text');
-  await navigate(page, '文本', '工作台');
-  await label('文本模型').selectOption('text-' + uid);
+  await textCard.getByText('试用', { exact: true }).click();
+  assert.equal(await label('文本模型').inputValue(), 'text-' + uid);
   await label('文本消息').fill('描写清晨的山峦');
   await click('发送');
   await page.locator('.turnTools').getByRole('button', { name: '复制' }).waitFor();
   assert.deepEqual(await page.locator('.turnTools button').allTextContents(), ['复制']);
+  await checkView(page, '文本对话', 'main.modality:not([hidden])', '.primary');
   await shot('text');
+  await click('复制');
+  await page.getByText('已复制', { exact: true }).waitFor();
+  await label('文本消息').fill('再写一句');
+  await navigate(page, '语音合成', '工作台');
+  await navigate(page, '文本', '工作台');
+  const nextTurn = page.waitForRequest('**/studio/chat/completions');
+  await label('文本消息').press('Control+Enter');
+  const messages = (await nextTurn).postDataJSON().messages;
+  assert.deepEqual(
+    messages.map((m: { role: string }) => m.role),
+    ['user', 'assistant', 'user'],
+  );
+  assert.equal(messages[2].content, '再写一句');
+  await page.locator('.turnTools').nth(1).waitFor();
   await navigate(page, '语音合成', '工作台');
   await label('语音合成模型').selectOption('tts-' + uid);
   assert.equal(await label('朗读文本').inputValue(), '');
@@ -658,7 +686,13 @@ try {
   await page.locator('audio').waitFor();
   await page.waitForFunction(() => document.querySelector('audio')?.duration === 1);
   await page.getByText('千问语音 · 龙安欢').waitFor();
+  await checkView(page, '合成音频', 'main.modality:not([hidden])', '.primary, a');
   await shot('speech');
+  await page.locator('audio').evaluate(async (audio: HTMLAudioElement) => {
+    await audio.play();
+    if (audio.paused) throw new Error('试听失败');
+    audio.pause();
+  });
   const download = page.waitForEvent('download');
   await page.getByText('下载音频').click();
   assert(!(await (await download).failure()));
@@ -679,13 +713,22 @@ try {
   await navigate(page, '文本', '历史');
   const report = await (await textLog).json();
   const history = page.locator('main.callHistory');
-  await history.getByText('text-' + uid, { exact: true }).waitFor();
-  assert.equal(await history.locator('tbody tr').count(), 1);
-  assert.equal(await history.locator('time').count(), 1);
+  await history
+    .getByText('text-' + uid, { exact: true })
+    .first()
+    .waitFor();
+  assert.equal(await history.locator('tbody tr').count(), 2);
+  assert.equal(await history.locator('time').count(), 2);
   assert((await history.innerText()).includes('成功'));
   assert((await history.innerText()).includes('输入 100 · 输出 20'));
   assert(!(await history.innerText()).includes('清晨'));
   await shot('text-history');
+  const viewport = page.viewportSize()!;
+  for (const width of widths(740, 850, 1060)) {
+    await page.setViewportSize({ width, height: 720 });
+    await checkView(page, '文本历史', '.callHistory');
+  }
+  await page.setViewportSize(viewport);
   const detail = history.locator('dialog[open]');
   await history.locator('tbody tr').first().click();
   await detail.getByRole('heading', { name: '文本调用详情' }).waitFor();
@@ -696,7 +739,10 @@ try {
   assert(!(await detail.innerText()).includes('清晨'));
   assert.equal(
     await detail.locator('.succeeded').evaluate((el) => getComputedStyle(el).color),
-    await history.locator('td .succeeded').evaluate((el) => getComputedStyle(el).color),
+    await history
+      .locator('td .succeeded')
+      .first()
+      .evaluate((el) => getComputedStyle(el).color),
   );
   await shot('text-history-detail');
   await page.keyboard.press('Escape');
@@ -746,6 +792,17 @@ try {
   assert.equal(await liveVoice.locator('option:checked').innerText(), '龙安灵心');
   await liveVoice.selectOption({ label: '予安' });
   await shot('omni-voice');
+  // 只在启用模拟麦克风的 Chrome 中记录轨道状态，不读取音频内容。
+  const mic = await page.evaluateHandle(() => {
+    const tracks: MediaStreamTrack[] = [];
+    const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const stream = await get(constraints);
+      tracks.push(...stream.getAudioTracks());
+      return stream;
+    };
+    return tracks;
+  });
   const ticket = page.waitForRequest('**/studio/realtime/sessions');
   const connected = page.waitForEvent('websocket');
   await click('连接会话');
@@ -755,6 +812,7 @@ try {
   await click('开始说话');
   await btn('结束发言').waitFor();
   await page.waitForTimeout(650);
+  await checkView(page, '实时发言', 'main.modality:not([hidden])', '.callActions button');
   await shot('recording');
   assert(
     await page
@@ -765,14 +823,24 @@ try {
   );
   await click('结束发言');
   await page.getByText('Qwen live OK').waitFor();
+  assert.deepEqual(await mic.evaluate((tracks) => tracks.map((t) => t.readyState)), ['ended']);
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('mobile-live');
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await page.getByRole('dialog', { name: '导航' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: '导航' }).waitFor({ state: 'hidden' });
+  assert(!liveSocket.isClosed());
   await click('开始说话');
   await btn('结束发言').waitFor();
   await page.waitForTimeout(300);
   const disconnected = liveSocket.waitForEvent('close');
   await navigate(page, '实时语音', '历史');
   await disconnected;
+  assert.deepEqual(await mic.evaluate((tracks) => tracks.map((t) => t.readyState)), [
+    'ended',
+    'ended',
+  ]);
   await history.getByText('live-' + uid, { exact: true }).waitFor();
   await history.getByText('成功', { exact: true }).waitFor();
   await history.getByText('输入 4 · 输出 7', { exact: true }).waitFor();
@@ -800,6 +868,23 @@ try {
   assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['11', '4', '7']);
   assert(!(await detail.innerText()).includes('Qwen live OK'));
   await page.getByTitle('关闭', { exact: true }).click();
+  await navigate(page, '实时语音', '工作台');
+  const connecting = page.waitForEvent('websocket');
+  await click('连接会话');
+  const openSocket = await connecting;
+  await click('开始说话');
+  await btn('结束发言').waitFor();
+  assert.equal(await mic.evaluate((tracks) => tracks.at(-1)?.readyState), 'live');
+  const hidden = openSocket.waitForEvent('close');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'hidden');
+  });
+  await hidden;
+  await page.getByText('页面已隐藏，实时会话已断开').waitFor();
+  assert.equal(await mic.evaluate((tracks) => tracks.at(-1)?.readyState), 'ended');
+  await mic.dispose();
   await navigate(page, '图像', '工作台');
   await shot('workbench-image');
   // Reproduce a call settling while its details are open, without any additional model traffic.

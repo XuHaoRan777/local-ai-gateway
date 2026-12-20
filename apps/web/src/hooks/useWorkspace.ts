@@ -23,37 +23,69 @@ export function useWorkspace() {
       catalog: [],
     }),
     [jobs, setJobs] = useState<Job[]>([]),
-    [current, setCurrent] = useState(sessionStorage.getItem('job') || ''),
+    [current, setCurrent] = useState(() => sessionStorage.getItem('job') || ''),
+    [older, setOlder] = useState<Job>(),
+    [catalogOffline, setCatalogOffline] = useState(false),
     [index, choose] = useState(0),
     [offline, setOffline] = useState(false),
     [hasMore, setHasMore] = useState(false),
     [nextPage, setNextPage] = useState<'idle' | 'loading' | 'failed'>('idle');
   const pages = useRef(1);
   const revision = useRef(0);
-  const job = jobs.find((x) => x.jobId === current) || jobs[0];
-  useEffect(() => {
-    if (!current && job) select(job.jobId);
-  }, [current, job]);
+  const selected = useRef(current);
+  const job =
+    jobs.find((x) => x.jobId === current) ?? (older?.jobId === current ? older : undefined);
   function select(id: string, i = 0) {
+    selected.current = id;
     setCurrent(id);
+    setOlder(undefined);
     choose(i);
-    sessionStorage.setItem('job', id);
+    if (id) sessionStorage.setItem('job', id);
+    else sessionStorage.removeItem('job');
   }
   function refresh() {
     api('models')
-      .then(setConfigs)
-      .catch(() => setOffline(true));
+      .then((catalog) => {
+        setConfigs(catalog);
+        setCatalogOffline(false);
+      })
+      .catch(() => setCatalogOffline(true));
     void reload();
   }
   async function reload() {
     const version = ++revision.current;
+    const id = selected.current;
     try {
       const chunks = await Promise.all(
         Array.from({ length: pages.current }, (_, i) => fetchPage(i)),
       );
       if (version !== revision.current) return;
-      setJobs(uniqueJobs(chunks.flat()));
-      setHasMore(chunks[chunks.length - 1].length === pageSize);
+      const list = uniqueJobs(chunks.flat());
+      const more = chunks[chunks.length - 1].length === pageSize;
+      setJobs(list);
+      setHasMore(more);
+      // 刷新时当前任务可能在百条以外。按 ID 读取，不能插入分页或选中其他作品。
+      if (id && id === selected.current && !list.some((item) => item.jobId === id)) {
+        let restored: Job | undefined;
+        if (more) {
+          try {
+            restored = await api('jobs/' + encodeURIComponent(id));
+          } catch (error: any) {
+            if (error.status !== 404 && error.status !== 400) throw error;
+          }
+        }
+        if (version !== revision.current || id !== selected.current) return;
+        if (
+          restored?.jobId === id &&
+          (restored.status !== 'succeeded' || restored.results.length)
+        ) {
+          setOlder(restored);
+        } else {
+          select('');
+        }
+      } else {
+        setOlder(undefined);
+      }
       setOffline(false);
     } catch {
       if (version === revision.current) setOffline(true);
@@ -82,22 +114,25 @@ export function useWorkspace() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, []);
-  const active = jobs.some((j) => pending(j.status));
+  const active = jobs.some((j) => pending(j.status)) || !!(job && pending(job.status));
+  const disconnected = offline || catalogOffline;
   useEffect(() => {
     if (nextPage === 'loading') return;
     const t = setInterval(
       () => {
-        if (offline) refresh();
+        if (disconnected) refresh();
         else void reload();
       },
-      active || offline ? 1400 : 10000,
+      active || disconnected ? 1400 : 10000,
     );
     return () => clearInterval(t);
-  }, [active, offline, nextPage]);
+  }, [active, disconnected, nextPage]);
   return {
     configs,
     jobs,
-    offline,
+    offline: disconnected,
+    restoring: !!current && !job,
+    active,
     job,
     index,
     choose,

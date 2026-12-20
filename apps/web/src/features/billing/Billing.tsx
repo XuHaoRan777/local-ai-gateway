@@ -68,7 +68,12 @@ export function Billing() {
       </div>
       <div className="tabs">
         {tabs.map((s, i) => (
-          <button key={i} className={tab === i ? 'active' : ''} onClick={() => go(i)}>
+          <button
+            key={i}
+            aria-pressed={tab === i}
+            className={tab === i ? 'active' : ''}
+            onClick={() => go(i)}
+          >
             {s}
           </button>
         ))}
@@ -145,6 +150,7 @@ export function Billing() {
                 <div>
                   {(Object.keys(groupNames) as Array<keyof typeof groupNames>).map((k) => (
                     <button
+                      aria-pressed={k === q.group}
                       className={k === q.group ? 'active' : ''}
                       key={k}
                       onClick={() => patch({ group: k })}
@@ -181,7 +187,9 @@ export function Billing() {
                             {g.tokens != null && Number(t.tokens) > 0 && (
                               <div className="tokenBar">
                                 <div
-                                  style={{ width: (100 * Number(g.tokens)) / Number(t.tokens) + '%' }}
+                                  style={{
+                                    width: (100 * Number(g.tokens)) / Number(t.tokens) + '%',
+                                  }}
                                 />
                               </div>
                             )}

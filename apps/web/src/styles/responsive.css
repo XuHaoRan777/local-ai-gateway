@@ -12,18 +12,11 @@
     width: 100%;
   }
   .search {
-    max-width: 55%;
+    flex: 1;
+    max-width: none;
   }
   .tabs button {
     padding-inline: 8px;
-  }
-  article {
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 14px;
-  }
-  article > div {
-    width: 100%;
   }
   .fields {
     grid-template-columns: 1fr;

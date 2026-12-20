@@ -111,7 +111,7 @@ export function Settings({
         'POST',
         crypto.randomUUID(),
       );
-      notify('已提交测试，请在图像任务中查看实际结果');
+      notify('已提交测试，请在「历史 → 图像 → 任务记录」查看结果');
       refresh();
     } catch (e: any) {
       notify(e.message);

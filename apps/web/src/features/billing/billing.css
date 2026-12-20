@@ -1,5 +1,4 @@
 .billing.page {
-  padding-inline: max(24px, (100vw - 1120px)/2);
   font-variant-numeric: tabular-nums;
 }
 .billing .pageHead {
@@ -8,7 +7,7 @@
 .billing small,
 .billing .feeNote p,
 .logHead p {
-  font-size: 13px;
+  font-size: var(--small);
   color: var(--muted);
 }
 .billing .tabs {
@@ -36,11 +35,11 @@
 .feeFilters select,
 .logHead input {
   min-width: 0;
-  border: 1px solid #dcdcd5;
-  background: white;
+  border: 1px solid var(--line);
+  background: var(--wash);
   padding: 9px 11px;
   border-radius: 8px;
-  height: 40px;
+  height: var(--control);
 }
 .feeFilters select {
   flex: 1;
@@ -56,7 +55,7 @@
 .metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  background: white;
+  background: var(--paper);
   border-radius: 14px;
   padding: 26px 0;
 }
@@ -72,22 +71,28 @@
 .metrics strong {
   display: block;
   margin: 7px 0;
-  font-weight: 550;
+  color: var(--text);
+  font-weight: 600;
   font-size: clamp(21px, 2.2vw, 30px);
   letter-spacing: -0.025em;
 }
-.feeTable button,
+.feeTable button {
+  color: var(--ink);
+}
+.metrics > div:first-child strong {
+  color: var(--ink);
+}
 .billing [role='alert'],
 .feeTable .failed,
 .feeTable .blocked,
 .feeTable .interrupted {
-  color: var(--ink);
+  color: var(--danger);
 }
 .splitHead {
   margin: 28px 0 14px;
 }
 .splitHead > div {
-  background: #e8e7e2;
+  background: var(--paper);
   gap: 1px;
   border-radius: 9px;
   padding: 3px;
@@ -95,16 +100,15 @@
 .splitHead button {
   min-height: 32px;
   padding: 6px 14px;
-  font-size: 13px;
+  font-size: var(--small);
 }
 .splitHead button.active {
-  background: white;
-  color: #31312e;
-  box-shadow: 0 1px 3px #25221d12;
+  background: var(--tint);
+  color: var(--ink);
 }
 .feeTable {
-  border-radius: 13px;
-  background: white;
+  border-radius: var(--panel-radius);
+  background: var(--paper);
   overflow: auto;
 }
 .feeTable table {
@@ -114,9 +118,9 @@
   font-size: 14px;
 }
 .feeTable th {
-  font-size: 13px;
-  font-weight: 500;
-  background: #fcfcfa;
+  font-size: var(--small);
+  font-weight: 600;
+  background: var(--surface);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -127,7 +131,7 @@
   overflow-wrap: anywhere;
 }
 .feeTable td {
-  border-top: 1px solid #eeeee9;
+  border-top: 1px solid var(--line);
   line-height: 1.65;
 }
 .feeTable td:first-child {
@@ -149,10 +153,10 @@
   min-width: 95px;
 }
 .feeTable .succeeded {
-  color: #367157;
+  color: var(--ink);
 }
 .feeTable tbody tr:hover {
-  background: #fcfbf8;
+  background: var(--surface);
 }
 .barCell {
   min-width: 140px;
@@ -162,10 +166,10 @@
   margin-top: 7px;
   border-radius: 4px;
   overflow: hidden;
-  background: #ecece7;
+  background: var(--edge);
 }
 .tokenBar > div {
-  background: #cf6748;
+  background: var(--ink);
   height: 100%;
 }
 .feeNote {
@@ -179,7 +183,7 @@
   background: var(--wash);
   border-radius: 10px;
   padding: 14px;
-  font-size: 13px;
+  font-size: var(--small);
 }
 .callDetail dt {
   color: var(--muted);
@@ -196,7 +200,7 @@
     gap: 2px;
   }
   .billing .tabs button {
-    font-size: 13px;
+    font-size: var(--small);
     flex: 1;
     padding-inline: 3px;
   }
@@ -241,13 +245,11 @@
   .feeTable td:last-child {
     position: sticky;
     right: 0;
-    background: inherit;
-    background-color: #fff;
-    box-shadow: -5px 0 8px #00000006;
+    background: var(--paper);
     padding: 6px;
   }
   .feeTable button {
-    font-size: 13px;
+    font-size: var(--small);
     padding: 6px;
   }
   .feeNote small {
@@ -274,7 +276,7 @@
   .feeTable tbody tr,
   .feeTable tbody tr:hover {
     display: grid;
-    background: white;
+    background: var(--paper);
     gap: 12px;
     grid-template-columns: 1fr 1fr;
     padding: 14px;

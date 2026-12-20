@@ -1,9 +1,8 @@
 dialog.wide:has(> section > .fullArt) {
   width: min(96vw, 1800px);
   max-height: 96dvh;
-  background: #181b20;
-  color: #f1f3f5;
-  --line: #ffffff20;
+  background: var(--paper);
+  color: var(--text);
 }
 dialog:has(> section > .fullArt)::backdrop {
   background: #000b;
@@ -12,11 +11,11 @@ dialog:has(> section > .fullArt) > header,
 .fullArt + footer {
   margin: 0;
   padding: 10px 18px;
-  background: #181b20;
+  background: var(--paper);
   font-variant-numeric: tabular-nums;
 }
 dialog:has(> section > .fullArt) button:hover {
-  background-color: #ffffff16;
+  background-color: var(--hover);
 }
 dialog > section:has(> .fullArt) {
   padding: 0;
@@ -25,7 +24,7 @@ dialog > section:has(> .fullArt) {
   display: flex;
   justify-content: center;
   align-items: center;
-  background: #070809;
+  background: var(--canvas);
   height: calc(96dvh - 120px);
   overflow: hidden;
   cursor: grab;

@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { preset } from '../../packages/contracts/index.ts';
+import { checkView, widths } from './visual.ts';
 import { navigate } from './navigation.ts';
 const base = 'http://127.0.0.1:18787/';
 const uid = randomUUID().slice(0, 7);
@@ -58,6 +59,7 @@ try {
   await page.goto(base);
   await click('用量');
   await page.locator('.metrics').waitFor();
+  await checkView(page, '全局用量', '.billing', '.feeFilters button');
   await shot('overview');
   assert.equal(await page.getByRole('button', { name: '按项目' }).count(), 0);
   assert.equal(await label('筛选项目').count(), 0);
@@ -65,7 +67,7 @@ try {
   await page.getByRole('columnheader', { name: '模型' }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('phone');
-  for (const width of [320, 390, 560, 768, 851, 940, 1051, 1280, 1440]) {
+  for (const width of [320, 390, 560, 768, ...widths(740, 850, 1060), 940, 1051, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     assert(
       await page.evaluate(
@@ -78,6 +80,13 @@ try {
       'overflow ' + width,
     );
   }
+  const month = await label('用量月份').inputValue();
+  await label('用量月份').fill('2000-01');
+  await page.getByText('没有匹配的调用记录').waitFor();
+  await label('用量月份').fill(month);
+  await page.locator('.feeTable').waitFor();
+  await label('筛选厂商').selectOption('阿里百炼');
+  await label('筛选状态').selectOption('succeeded');
   await label('筛选模型').selectOption(alias);
   await page.getByText('2 次调用，1 次有总量。', { exact: false }).waitFor();
   assert.deepEqual(await page.locator('.metrics strong').allTextContents(), ['120', '100', '20']);
@@ -95,11 +104,31 @@ try {
   await modal.getByText('总 Token').waitFor();
   assert.equal(await modal.locator('input').count(), 0);
   assert(!/价格|费用|预算|核账|人民币|¥/.test(await modal.innerText()));
+  const id = await modal
+    .locator('dt')
+    .filter({ hasText: '调用 ID' })
+    .locator('xpath=following-sibling::dd[1]')
+    .innerText();
   await shot('detail');
   await page.getByTitle('关闭', { exact: true }).click();
+  await label('日志 ID').fill(id);
+  await page.getByTitle('查找 ID').click();
+  await page.getByText('1 次调用 · 120 Token').waitFor();
+  assert.equal(await logs.count(), 1);
+  await shot('logs');
+  await page.getByRole('button', { name: /^ID/ }).click();
+  await page.getByText('2 次调用 · 120 Token').waitFor();
   await click('用量概览');
   assert.equal(await label('筛选模型').inputValue(), alias);
+  assert.equal(await label('筛选厂商').inputValue(), '阿里百炼');
+  assert.equal(await label('筛选状态').inputValue(), 'succeeded');
   await click('重置');
+  await click('调用日志');
+  const next = page.getByTitle('下一页');
+  await page.locator('.feeTable tr').nth(25).waitFor();
+  await next.click();
+  await page.getByTitle('上一页').click();
+  await page.locator('.feeTable tr').nth(25).waitFor();
   await navigate(page, '文本', '设置');
   await page.getByRole('row').filter({ hasText: alias }).first().waitFor();
   assert.equal(await page.getByRole('button', { name: '价格', exact: true }).count(), 0);

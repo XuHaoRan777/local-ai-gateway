@@ -1,136 +1,148 @@
 .sidebar {
-  width: clamp(196px, 15.5vw, 228px);
+  grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: clamp(6px, 1.5vh, 16px);
-  padding: 20px 14px 14px;
-  background: var(--paper);
+  align-items: stretch;
+  gap: 12px;
+  padding-block: 22px;
+  background: var(--rail);
   border-right: 1px solid var(--line);
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .brand,
 .navBar,
+.navBar nav,
 .serviceState {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 .brand {
-  padding: 0 9px;
-  font-size: 21px;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 18px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
 .brand > svg {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   color: var(--ink);
   stroke-width: 2;
 }
-.sidebar button {
-  width: 100%;
-  min-height: 40px;
-  justify-content: flex-start;
-  gap: 11px;
-  color: #52534e;
-}
-.sidebar .navHeading {
-  color: inherit;
-  font-weight: 600;
-}
-.navHeading > svg:last-child {
-  width: 15px;
-  color: var(--muted);
-}
-.navHeading[aria-expanded='false'] > svg:last-child {
-  transform: rotate(-90deg);
-}
-.navHeading small {
-  color: var(--ink);
-}
-.navGroup [role='group'] {
-  margin: 3px 0 0 19px;
-  padding-left: 11px;
-  border-left: 1px solid var(--line);
-}
-.navGroup [role='group'] button {
+.navHeading {
   position: relative;
-  margin-block: 2px;
-}
-.navGroup [aria-current]::before {
-  content: '';
-  position: absolute;
-  left: -13px;
-  width: 3px;
-  height: 22px;
-  background: var(--ink);
-  border-radius: 2px;
-}
-.serviceState {
+  flex: none;
+  flex-direction: column;
+  min-height: 66px;
+  gap: 8px;
+  border-radius: 0;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--small);
+  outline-offset: -4px;
 }
-.sidebar .serviceState {
-  padding: 14px 16px 5px;
-  gap: 16px;
-}
-.navBar {
-  padding: 4px 15px 4px 6px;
-  background: var(--paper);
-  border-bottom: 1px solid var(--line);
-  font-weight: 600;
-  gap: 5px;
-}
-.navBar > span,
-.navBar > svg {
-  font-weight: 400;
-  color: var(--muted);
-}
-.navBar > svg {
-  width: 14px;
-}
-.navBar button,
-.brand button {
-  width: 42px;
-  height: 42px;
-  margin-left: auto;
-}
-.navBar button svg,
-.brand button svg {
+.navHeading > svg {
   width: 20px;
   height: 20px;
 }
+.navHeading:last-child {
+  margin-top: auto;
+}
+.navHeading[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.navHeading[aria-current]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 3px;
+  height: 30px;
+  background: var(--ink);
+  border-radius: 0 3px 3px 0;
+}
+.navBar {
+  padding: 0 var(--pad);
+  background: var(--rail);
+  border-bottom: 1px solid var(--line);
+}
+.navBar button {
+  padding-inline: 17px;
+  color: var(--sub);
+  border-radius: 24px;
+  font-size: 15px;
+}
+.navBar b {
+  font-size: 16px;
+}
+.serviceState {
+  margin-left: auto;
+  color: var(--warn);
+  font-size: var(--small);
+}
+.serviceState em {
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
 dialog.navDrawer {
-  width: min(284px, 86vw);
+  width: min(248px, 86vw);
   height: 100dvh;
   max-height: none;
   margin: 0;
   border-radius: 0;
 }
 .navDrawer .sidebar {
-  width: 100%;
   height: 100%;
-  padding-top: 10px;
-  gap: 14px;
+  padding-top: 12px;
 }
 .navDrawer .brand {
-  padding-right: 0;
+  flex-direction: row;
+  padding-inline: 20px 8px;
 }
-.navDrawer .sidebar button {
-  min-height: 44px;
+.navDrawer .brand button {
+  margin-left: auto;
 }
-@media (max-height: 824px) {
-  .sidebar {
-    padding-block: 12px;
-    gap: 6px;
+.navDrawer .navHeading {
+  flex-direction: row;
+  justify-content: flex-start;
+  padding-left: 26px;
+  min-height: 46px;
+  font-size: 15px;
+  gap: 14px;
+}
+@media (max-width: 1060px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    --bar: 56px;
   }
-  .sidebar button {
-    padding-block: 5px;
-    min-height: clamp(32px, 4.95vh, 38px);
+  .navBar {
+    padding-inline: 8px;
   }
-  .navGroup [role='group'] button {
-    margin-block: 1px;
+  .navBar > button {
+    font-weight: 600;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 720px) {
+  .navBar,
+  .navBar nav {
+    gap: 2px;
+  }
+  .navBar button {
+    padding-inline: 6px;
+    font-size: var(--small);
+  }
+  .navBar nav svg {
+    display: none;
+  }
+  .serviceState {
+    position: fixed;
+    top: var(--bar);
+    right: 8px;
+    background: var(--rail);
+    z-index: 2;
   }
 }

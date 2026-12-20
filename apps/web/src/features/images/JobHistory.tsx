@@ -1,44 +1,52 @@
 import React, { useState } from 'react';
-import { History, CircleAlert, LoaderCircle } from 'lucide-react';
+import { History, CircleAlert, LoaderCircle, ArrowUpRight } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { src } from '../../api/studio';
 import type { Workspace } from '../../hooks/useWorkspace';
 import type { Job } from '@gateway/contracts';
-import type { ImageEditorState } from './useImageEditor';
 import { statuses, pending } from './status';
+import { ImageDetails } from './ImageDetails';
+import { recordTime } from '../../components/RecordDetails';
 
 function JobThumbnail({ job }: { job: Job }) {
   return job.results.length ? (
-    <img src={src(job.results[0], true)} />
+    <img alt="" src={src(job.results[0], true)} />
   ) : pending(job.status) ? (
     <LoaderCircle className="spin" />
   ) : (
     <CircleAlert />
   );
 }
-export function JobHistory({
-  workspace,
-  controls,
-}: {
+
+type Props = {
   workspace: Workspace;
-  controls: ImageEditorState['history'];
-}) {
+  status: string;
+  setStatus: (status: string) => void;
+  open: (jobId: string, index?: number) => void;
+};
+
+export function JobHistory({ workspace, status, setStatus, open }: Props) {
   const [history, showHistory] = useState(false);
-  const { jobs, select, hasMore, loadMore } = workspace;
-  const { status, setStatus } = controls;
-  const more = hasMore ? (
-    <button disabled={workspace.nextPage === 'loading'} onClick={loadMore}>
-      {workspace.nextPage === 'failed' ? '加载失败，点击重试' : '加载更早记录'}
-    </button>
-  ) : null;
+  const [selected, inspect] = useState('');
+  const [index, choose] = useState(0);
+  const { jobs, hasMore, loadMore, nextPage } = workspace;
+  const filtered = jobs.filter((job) => !status || job.status === status);
+  const viewed = jobs.find((job) => job.jobId === selected);
+  const position = viewed?.results[index] ? index : 0;
   return (
     <>
-      <button title="任务记录" aria-label="任务记录" onClick={() => showHistory(true)}>
+      <button
+        className="historyTrigger"
+        title="任务记录"
+        aria-haspopup="dialog"
+        onClick={() => showHistory(true)}
+      >
         <History />
+        任务记录
       </button>
       {history && (
         <Modal title="任务记录" close={() => showHistory(false)} wide>
-          <label>
+          <label className="recordFilter">
             筛选状态
             <select onChange={(e) => setStatus(e.target.value)} value={status}>
               <option value="">全部</option>
@@ -49,30 +57,63 @@ export function JobHistory({
               ))}
             </select>
           </label>
-          {jobs
-            .filter((j) => !status || j.status === status)
-            .map((j) => (
-              <button
-                className="record"
-                key={j.jobId}
-                onClick={() => {
-                  select(j.jobId);
-                  showHistory(false);
-                }}
-              >
-                <JobThumbnail job={j} />
-                <div>
-                  <b>
-                    {statuses[j.status]} · {j.name}
-                  </b>
-                  　{new Date(j.created).toLocaleString()} · {j.elapsed}s<p>{j.params.prompt}</p>
-                  {j.error && <strong>{j.error}</strong>}
-                  {j.status === 'needs_review' && <p>请先核对供应商记录和账单，避免重复扣费。</p>}
-                </div>
-              </button>
+          <div className="taskList">
+            {filtered.map((j) => (
+              <div className="record" key={j.jobId}>
+                <button
+                  className="recordSummary"
+                  onClick={() => {
+                    choose(0);
+                    inspect(j.jobId);
+                  }}
+                  aria-haspopup="dialog"
+                  title="查看任务详情"
+                >
+                  <JobThumbnail job={j} />
+                  <span>
+                    <b data-status={j.status}>{statuses[j.status]}</b> · {j.name}
+                    <small>
+                      {recordTime(j.created)} · {j.elapsed} 秒
+                    </small>
+                    <span className="recordPrompt">{j.params.prompt}</span>
+                    {j.error && <strong>{j.error}</strong>}
+                    {j.status === 'needs_review' && (
+                      <small>请先核对供应商记录和账单，避免重复扣费。</small>
+                    )}
+                  </span>
+                </button>
+                <button className="ink" onClick={() => open(j.jobId)}>
+                  在工作台打开
+                  <ArrowUpRight />
+                </button>
+              </div>
             ))}
-          {!jobs.some((j) => !status || j.status === status) && <p>暂无匹配的任务</p>}
-          {more}
+            {!filtered.length && <p className="emptyRow">暂无匹配的任务</p>}
+            {hasMore && (
+              <button disabled={nextPage === 'loading'} onClick={loadMore}>
+                {nextPage === 'failed' ? '加载失败，点击重试' : '加载更早记录'}
+              </button>
+            )}
+          </div>
+          {viewed && (
+            <ImageDetails
+              job={viewed}
+              id={viewed.results[position]}
+              navigation={{
+                index: position,
+                count: viewed.results.length,
+                step: (step) =>
+                  choose((position + step + viewed.results.length) % viewed.results.length),
+              }}
+              close={() => inspect('')}
+              actions={
+                <button className="ink" onClick={() => open(viewed.jobId, position)}>
+                  在工作台打开
+                  <ArrowUpRight />
+                </button>
+              }
+            />
+          )}
         </Modal>
       )}
     </>

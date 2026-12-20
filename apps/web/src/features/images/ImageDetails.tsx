@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, Expand } from 'lucide-react';
+import { Check, Copy, Download, Expand, RotateCcw, Trash2 } from 'lucide-react';
 import type { Job } from '@gateway/contracts';
 import { src } from '../../api/studio';
 import { Modal } from '../../components/Modal';
 import { RecordFields, recordTime, TokenUsage } from '../../components/RecordDetails';
-import { statuses } from './status';
+import { statuses, pending } from './status';
+import type { ImageEditorState } from './useImageEditor';
 import { ImageSteps, ImageViewer, useImageKeys, type ImageNavigation } from './ImageViewer';
 import './imageDetails.css';
 
@@ -16,26 +17,63 @@ type Props = {
   actions?: React.ReactNode;
 };
 
+export function ArtworkActions({
+  job,
+  id,
+  editor,
+  close,
+}: Pick<Props, 'job' | 'id' | 'close'> & { editor: ImageEditorState }) {
+  return (
+    <>
+      <button
+        disabled={editor.prompt.optimizing}
+        onClick={() => {
+          editor.reuse(job);
+          close();
+        }}
+      >
+        <RotateCcw />
+        复用参数
+      </button>
+      <i />
+      {id && !pending(job.status) && (
+        <button
+          className="danger"
+          onClick={async () => {
+            if (await editor.remove(id)) close();
+          }}
+        >
+          <Trash2 />
+          删除作品
+        </button>
+      )}
+    </>
+  );
+}
+
 function option(value?: string) {
   return !value || value.toLowerCase() === 'auto' ? '自动' : value;
 }
 
 function Artwork({ id, label, enlarge }: { id: string; label: string; enlarge: () => void }) {
-  const [size, setSize] = useState('');
-  const [failed, fail] = useState(false);
+  // 翻图只替换图片，保留打开放大窗口的按钮，让原生 dialog 能恢复焦点。
+  const [loaded, setLoaded] = useState<{ id: string; size: string }>();
+  const [failed, fail] = useState('');
+  const size = loaded?.id === id ? loaded.size : '';
   return (
     <div className="detailArt">
-      {failed ? (
+      {failed === id ? (
         <p>图片加载失败</p>
       ) : (
         <button title={'放大查看' + label} onClick={enlarge} aria-haspopup="dialog">
           <img
+            key={id}
             alt={label}
             src={src(id)}
             onLoad={({ currentTarget: image }) =>
-              setSize(image.naturalWidth + ' × ' + image.naturalHeight)
+              setLoaded({ id, size: image.naturalWidth + ' × ' + image.naturalHeight })
             }
-            onError={() => fail(true)}
+            onError={() => fail(id)}
           />
           <Expand />
         </button>
@@ -74,7 +112,6 @@ export function ImageDetails({ job, id, navigation, close, actions }: Props) {
           <div className="detailPreview">
             {asset ? (
               <Artwork
-                key={asset}
                 id={asset}
                 label={refs[reference] ? '参考图' : '生成结果'}
                 enlarge={() => enlarge(true)}
@@ -176,6 +213,7 @@ export function ImageDetails({ job, id, navigation, close, actions }: Props) {
               />
             </div>
             {job.error && <strong>{job.error}</strong>}
+            {job.status === 'needs_review' && <p>请先核对供应商记录和账单，避免重复扣费。</p>}
             {actions && !refs[reference] && <div className="row detailActions">{actions}</div>}
           </div>
         </div>

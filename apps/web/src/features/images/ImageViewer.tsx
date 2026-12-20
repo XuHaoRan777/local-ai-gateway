@@ -16,7 +16,7 @@ export type ImageNavigation = {
 // 切图会替换获得焦点的元素，只在最上层看图窗口监听方向键。
 export function useImageKeys(nav?: ImageNavigation) {
   useEffect(() => {
-    if (!nav || nav.loading) return;
+    if (!nav || nav.loading || (nav.count < 2 && !nav.more)) return;
     function turn(e: KeyboardEvent) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

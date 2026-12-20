@@ -4,26 +4,43 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T05
 - 阻塞：无
-- 下一步：从 T01 开始，按已选组合稿实现共用导航与图像创作样板
+- 下一步：复核最终全量门、视觉与硬线差异，完成本机重部署后交接
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 先做共用导航和图像创作样板，跑通选模、调参、提交、预览和异常恢复 | `pending` | AC-01～07、12、13、18。已有历史时新开空画布、同标签页刷新与切页恢复、混合参数、参考图切换、多结果与失败态的浏览器断言及同视口对照 |
-| T02 | 将任务记录移至「历史 → 图像」，重做图库、详情与大图 | `pending` | AC-06～08、12、14、17、18。核对空图库找任务、原地浏览、主动回工作台预览、草稿保留、跨页、删除后空态、失败重试和待核实限制 |
-| T03 | 重做文本、语音合成、实时语音与三类历史 | `pending` | AC-01、02、06、09、12、13。会话、切页、音频、断开、月份分页与详情的隔离 QA 及截图 |
-| T04 | 重做用量、调用日志和四类模型设置，统一表格、表单及弹窗 | `pending` | AC-01、02、10～13、15、16。筛选与详情、默认项、试用、草稿、失败与取消路径的隔离 QA 及截图 |
-| T05 | 最终代码审查 | `pending` | 核对全量机器门及硬线差异，按[审查范围](../../howto/final-review.md#范围)记录结论 |
+| T01 | 先做共用导航和图像创作样板，跑通选模、调参、提交、预览和异常恢复 | `done` | AC-01～07、12、13、18。已有历史时新开空画布、同标签页刷新与切页恢复、混合参数、参考图切换、多结果与失败态的浏览器断言及同视口对照 |
+| T02 | 将任务记录移至「历史 → 图像」，重做图库、详情与大图 | `done` | AC-06～08、12、14、17、18。核对空图库找任务、原地浏览、主动回工作台预览、草稿保留、跨页、删除后空态、失败重试和待核实限制 |
+| T03 | 重做文本、语音合成、实时语音与三类历史 | `done` | AC-01、02、06、09、12、13。会话、切页、音频、断开、月份分页与详情的隔离 QA 及截图 |
+| T04 | 重做用量、调用日志和四类模型设置，统一表格、表单及弹窗 | `done` | AC-01、02、10～13、15、16。筛选与详情、默认项、试用、草稿、失败与取消路径的隔离 QA 及截图 |
+| T05 | 最终代码审查 | `in_progress` | 核对全量机器门及硬线差异，按[审查范围](../../howto/final-review.md#范围)记录结论 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+| T01 | passed | `python scripts/gate.py types build` 后以隔离样本拦截全部请求，Chrome 对照组合稿 | `.local/reports/sample-1440.png`、`sample-1061.png` | 首轮样板。根路径图像工作台有 3:2、1K 作品，另一份草稿、0/4 参考图。1440×900 画布 944×629，1061×720 两栏完整，后续行为与最终截图随 QA 复核 |
+| T01、T02 | failed | `python scripts/gate.py qa` | `7ff2d6baf593fb33` | 空实例与接口通过。数量文字上覆盖实际单选输入，定位改为按可访问名称选择 radio。QA 容器和卷已清理，随下轮重跑 |
+| T01 | failed | `python scripts/gate.py qa` | `16c04bb2219529e3` | 长目录、组字、等待、提交、运行、部分结果通过。粘贴模拟未携带文件，隔离对照确认通用 Event 缺 clipboardData，改为 ClipboardEvent。测试栈已清理 |
+| T01、T02 | failed | `python scripts/gate.py types lint build qa` | `519159f3313cf2a7` | 前三门和隔离目录、粘贴、替换、无作品、旧任务恢复通过，嵌套详情 Esc 同时关闭任务记录，修复取消事件冒泡。测试栈已清理 |
+| T01～T04 | passed | `python scripts/gate.py qa` | `30c06250efcb28f8` | 隔离 Chrome、模拟厂商、接口与客户端通过。覆盖长目录、参考图、无作品任务、模板、取消、令牌与来源隔离。已移除该栈的容器、卷、网络和镜像。后续复核补上翻图退出焦点、下拉键盘与音轨释放断言 |
+| T01～T04 | passed | Chrome 渲染及 `shoot.mjs --stitch` | `.local/reports/` 下的 `comparison/stitch.png`、`images/stitch.png`、`studio/stitch.png`、`usage/stitch.png`、`settings/stitch.png`、`dialogs/stitch.png` | 根路径 `/`，1440×900 和 1280×720。对照组合稿、图像历史与大图入口、多轮文本、合成回放、实时发言、用量与日志、表格和弹窗。四区沿用同一导航及选中样式，弹窗前后景区分清楚 |
+| T01 | failed | `python scripts/gate.py` | `03ca11c07522e032` | 工作流、类型、静态检查、单测与构建通过。长目录切模后检查下拉早于尺寸回调，改为选项变化在布局阶段重测，QA 等待选择框。隔离栈已清理 |
+| T01 | failed | `python scripts/gate.py types lint unit build qa` | `3207c423cdf8de0f` | 前四门通过。Chrome 以 Ctrl + End 到最后一行后仍余 3～4 px 行距，已实测两种高度并排除末行留白的误提示。测试栈已清理 |
+| T01～T04 | passed | 独立 Subagent 看图，Chrome 实测补正 | `.local/reports/sample-1061.png` | 保留右侧完整单图、图下工具和左栏纯文字参数。1061×720 的长提示词起初看不出下方仍有文字，已增加随滚动和尺寸变化的提示。核对 Ctrl + Home 提示，Ctrl + End 消失，创建按钮仍完整 |
+| T01～T04 | passed | `python scripts/gate.py types lint unit build qa` | `4ec6c188492f54d0` | 40 项键盘选至末项，标签换行无裁切，目录断线可恢复。跨作品翻图后焦点回到放大入口，麦克风在结束发言、离页和隐藏后均为 ended。隔离栈已清理。追加复现生成过程中按方向键导致页码异常，随终版复验 |
+| T01、T02 | passed | Chrome 本地构建拦截任务、素材请求 | `.local/reports/recovery/stitch.png` | 根路径 `/` 的空实例、单图缺失、部分结果和无作品待核实。百条以外的 ID 在 503 时保留且提示断线，200 后只显示所选作品，404 后清空。素材首次 404 时重新加载，解码宽度 1536，当前任务未换 |
+| T01～T04 | passed | Chrome 本地构建按 `visual-check.md` 第三、四节采集和断言 | `.local/reports/` 下 `studio-ready.json`、`gallery-ready.json`、`task-browser.json`、`image-info.json`、`modality-*.json`、`small-*.json`、`history-call.json`、`usage-*.json` 和 `settings-*.json` | 根路径 `/`，15 种状态跨 24 种视口，共 170 次。主桌面、980 和 1060、850、740、720、620、560、355 断点及相邻宽度按影响检查。无页面横滚和意外隐藏。复核保留图库与记录摘要单行省略、对话框覆盖背景列表的提示。浏览器使用隔离数据拦截，拼图仅离线对照 |
+| T01、T02 | passed | Chrome 重放生成中任务，方向键及任务刷新 | `tests/e2e/image-studio.ts` 中的 `pendingDetails` | 原先空结果按方向键会使两图到达后显示 NaN。现在从 1 / 2 翻至 2 / 2，移除所选图后打开剩余图片，期间无新生图。详见[踩坑记录](../../pitfalls.md) |
+| T01～T05 | passed | `python scripts/gate.py types lint unit build qa workflow` 和 `python scripts/gate.py --status` | `5e0bdca9f7abbb06`，`.git/workflow/*.log` | 六门齐全。workflow 187 项、types、lint、unit 61 项、build 与 qa。隔离 Chrome、模拟麦克风、WebSocket、接口集成及全部 12 个 HTTP 契约通过。测试专用库随卷清理，容器、网络、镜像已移除。未调用真实厂商 |
+| T01、T02 | passed | 同次 qa，AC-01～08、12～14、17、18 | `tests/e2e/empty.ts`、`image-studio.ts`、`browser.ts`、`.local/reports/desktop-widths/stitch.png`、`image-long-picker.png` | 无默认与直达设置、不同模板、业务原值、手选保留、上传与优化撤销、等待与失败、重试与不重试、多图和跨页翻图、取消删除、空画布与同标签恢复。三档桌面左右分栏，窄窗抽屉与逐层 Esc 可用 |
+| T03、T04 | passed | 同次 qa，AC-01、02、06、09～13、15、16 | `tests/e2e/workbench.ts`、`settings-checks.ts`、`billing-ui.ts`、`tests/integration/` | 对话与复制、合成与下载、离页释放、历史分页和状态更新。按月、厂商、模型、状态、ID 检索，零值与缺报、来源隔离、跨源拒绝。表格默认置顶、启停与编辑、跨站密钥提示、复制及预览失效、导入与重生成。读取失败或关闭未追发助手，取消测试及删除、试用未发出写请求 |
+| T01～T04 | passed | `python C:/Users/29019/.agents/skills/oil-ui-pro/scripts/check_design_md.py docs/DESIGN.md` | [设计规范](../../DESIGN.md) | 路径、变量、来源标记与篇幅通过 |
 
 ## 交接
 
@@ -51,6 +68,19 @@
 - 主视口 1440×900，参考比例为导航宽 82、顶栏高 66、创作栏宽 350，右侧为大图。画布 `#090A0B`、导航 `#101112`、创作区 `#151718`、输入底 `#222527`、主文字 `#F1F4F4`、强调 `#65ECCB`。原分散色值不作为约束。保留光圈、取景、线性图标，提示词优先、主操作靠下，参数组变化不挪动模型入口。右侧状态与工具针对当前任务，左侧展示下一次创作草稿。
 - 依照 `F:/project/workflow/tool/visual.md` 的「开单与取证」、步骤二和三。使用 `oil-ui-pro` 的工作区、`rollout.md`、`design-spec.md` 与 `task-review.md`。先做 T01 并在真实界面检查，再按样板分批覆盖。现无独立设计规范，样板完成后在 `docs/DESIGN.md` 记录用户确认与实现推断、变量来源和样板路径。用 `python C:/Users/29019/.agents/skills/oil-ui-pro/scripts/check_design_md.py docs/DESIGN.md` 核对。
 - 写入限 `apps/web/src/` 中相关页面、导航、组件、样式与界面状态，配套 `tests/e2e/`、必要的 `tests/unit/` 及本单、设计规范和相关文档。按实际改动更新[浏览器验证说明](../../howto/verification.md#隔离-qa)。不改 API、共享契约或统计与密钥处理逻辑。`apps/web/src/features/billing/*`、`apps/web/src/features/settings/SettingsDialog.tsx` 和 `useSettingsForm.ts` 是硬线，涉及时仅限界面，差异标明硬线并独立审查。保留 [testlog](../../testlog.md) 中四类表格与默认置顶，未同步修正不在本单收尾。
+
+### 样板实施对照
+
+沿用下表的页面地图和任务表进度。桌面创作以 1440×900 为主，锁定取景光圈、已有业务与数据边界。左边准备下次任务，右边只操作当前任务，创建按钮常驻底部，次操作用线性图标与文字。首屏直接显示，忙碌用状态文字与旋转图标，减少动态时停转。
+
+| 组合稿 | 项目基础 | 实施 |
+| --- | --- | --- |
+| 曜黑青、字阶、间距、圆角 | base.css、Segoe UI 和微软雅黑、Lucide | 用现成的，更新角色变量，正文常规，标题与选中项加粗 |
+| 窄栏与横排类别 | Navigation、原生 dialog | 现成的加一个变体，分区和类别分开，窄窗抽屉只收分区 |
+| 提示词、上传、模型、主按钮 | ImageEditor、原生表单 | 现成的加一个变体，保留快捷键与文件操作 |
+| 纯文字参数 | 目录与草稿 | 新建组件，用原生单选、下拉与固定值逐行适配 |
+| 状态、等比预览、下方工具 | Canvas、ImageViewer、ImageDetails | 现成的加一个变体，用任务快照显示参数，操作移到图下 |
+| 历史、筛选、表格、对话框、通知 | Gallery、JobHistory、RecordDetails、Modal、各页现有控件 | 用现成的，沿用筛选和排序，记录入口移到图像历史 |
 
 ### 页面与复验重点
 

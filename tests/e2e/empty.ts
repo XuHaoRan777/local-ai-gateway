@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { imageStudio } from './image-studio.ts';
 import { navigate } from './navigation.ts';
 const base = process.argv.includes('--qa') ? 'http://127.0.0.1:18787/' : 'http://127.0.0.1:8787/';
 const browser = await chromium.launch({ channel: 'chrome', args: ['--no-proxy-server'] });
@@ -16,20 +17,29 @@ try {
     '用量',
     '设置',
   ]);
-  for (const name of ['工作台', '历史', '设置']) {
-    const menu = sidebar.getByRole('group', { name });
+  for (const name of ['历史', '设置', '工作台']) {
+    const heading = sidebar.getByRole('button', { name, exact: true });
+    await heading.press('Enter');
+    assert.equal(await heading.getAttribute('aria-current'), 'page');
+    const menu = page.getByRole('navigation', { name: name + '类别' });
     assert.deepEqual(await menu.getByRole('button').allTextContents(), [
       '图像',
       '文本',
       '语音合成',
       '实时语音',
     ]);
+    assert.equal(await menu.locator('[aria-current=page]').innerText(), '图像');
   }
-  const history = sidebar.getByRole('button', { name: '历史' });
-  await history.click();
-  assert(await sidebar.getByRole('group', { name: '历史' }).isHidden());
-  await history.press('Enter');
-  assert(await sidebar.getByRole('group', { name: '历史' }).isVisible());
+  const text = page.getByRole('navigation', { name: '工作台类别' }).getByText('文本');
+  await text.press('Space');
+  await sidebar.getByText('历史').press('Enter');
+  assert.equal(await page.locator('.navBar [aria-current]').innerText(), '文本');
+  await sidebar.getByText('用量').press('Enter');
+  assert.equal(await page.locator('.navBar nav').count(), 0);
+  await sidebar.getByText('设置').press('Enter');
+  assert.equal(await page.locator('.navBar [aria-current]').innerText(), '文本');
+  await navigate(page, '图像', '工作台');
+  assert.equal(await page.getByRole('button', { name: '任务记录' }).count(), 0);
   await page.locator('.previewFrame').click();
   for (const [width, height] of [
     [1440, 900],
@@ -40,7 +50,9 @@ try {
     const side = (await sidebar.boundingBox())!;
     assert(await sidebar.evaluate((el) => el.scrollHeight <= el.clientHeight));
     const main = (await page.locator('.workspace').boundingBox())!;
-    assert(side.x + side.width <= main.x && side.height === height && main.y === 0);
+    assert(
+      side.x + side.width <= main.x && side.height === height && main.y === 66 && side.width === 82,
+    );
     const left = (await page.locator('.imageForm').boundingBox())!;
     const right = (await page.locator('.previewFrame').boundingBox())!;
     assert(left.x + left.width < right.x && right.height > 400);
@@ -55,7 +67,7 @@ try {
   const open = page.getByRole('button', { name: '打开导航' });
   await open.click();
   await sidebar.waitFor();
-  assert.equal(await sidebar.locator('[aria-current=page]').innerText(), '图像');
+  assert.equal(await sidebar.locator('[aria-current=page]').innerText(), '工作台');
   await page.screenshot({ path: '.local/reports/navigation-window.png' });
   await page.keyboard.press('Escape');
   await sidebar.waitFor({ state: 'hidden' });
@@ -88,7 +100,7 @@ try {
   await page.getByText('前往设置').click();
   await page.getByRole('button', { name: '新增图像模型', exact: true }).click();
   assert(await page.getByRole('button', { name: '粘贴配置', exact: true }).isVisible());
-  await page.getByRole('button', {name:'AI 配置'}).click();
+  await page.getByRole('button', { name: 'AI 配置' }).click();
   await page.getByText(/需要先添加并启用一个文本模型/).waitFor();
   assert(await page.getByRole('button', { name: '从粘贴内容生成' }).isDisabled());
   assert.equal(await page.getByRole('button', { name: '从网址生成' }).count(), 0);
@@ -120,6 +132,7 @@ try {
     assert((await page.request.get(base + path)).ok());
   for (const path of ['gateway.ts', 'client.ts', 'client.ps1'])
     assert.equal((await page.request.get(base + path)).status(), 404, path);
+  if (process.argv.includes('--qa')) await imageStudio(browser);
   console.log('PASS empty install, onboarding, public contract and removed downloads');
 } finally {
   await browser.close();

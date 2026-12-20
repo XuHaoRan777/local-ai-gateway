@@ -1,13 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { src } from '../../api/studio';
-import { ImageDetails } from './ImageDetails';
+import { JobHistory } from './JobHistory';
+import type { ImageEditorState } from './useImageEditor';
+import { ArtworkActions, ImageDetails } from './ImageDetails';
 import type { Workspace } from '../../hooks/useWorkspace';
 import type { Job } from '@gateway/contracts';
 
 type Card = { id: string; j: Job };
 
-function HistoryDetails({ workspace, cards, index, view }: {
+function HistoryDetails({
+  workspace,
+  cards,
+  index,
+  view,
+  editor,
+}: {
+  editor: ImageEditorState;
   workspace: Workspace;
   cards: Card[];
   index: number;
@@ -48,19 +57,23 @@ function HistoryDetails({ workspace, cards, index, view }: {
         step,
       }}
       close={() => view('')}
+      actions={<ArtworkActions job={j} id={id} editor={editor} close={() => view('')} />}
     />
   );
 }
 
 export function Gallery({
   active,
+  editor,
   workspace,
   openImage,
 }: {
   active: boolean;
+  editor: ImageEditorState;
   workspace: Workspace;
   openImage: () => void;
 }) {
+  const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
   const [viewing, view] = useState('');
@@ -93,6 +106,15 @@ export function Gallery({
             <option key={x}>{x}</option>
           ))}
         </select>
+        <JobHistory
+          workspace={workspace}
+          status={status}
+          setStatus={setStatus}
+          open={(jobId, resultIndex) => {
+            workspace.select(jobId, resultIndex);
+            openImage();
+          }}
+        />
       </div>
       {!cards.length && (
         <div className="emptyRow">
@@ -117,7 +139,13 @@ export function Gallery({
         </button>
       )}
       {index >= 0 && (
-        <HistoryDetails workspace={workspace} cards={cards} index={index} view={view} />
+        <HistoryDetails
+          editor={editor}
+          workspace={workspace}
+          cards={cards}
+          index={index}
+          view={view}
+        />
       )}
     </main>
   );

@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '../../api/studio';
-import { pending } from './status';
 import type { Cap, Job } from '@gateway/contracts';
 import type { Workspace } from '../../hooks/useWorkspace';
 
@@ -30,7 +29,6 @@ export function useImageEditor(
 ) {
   const { configs, select, reload } = workspace;
   const [draft, setDraft] = useState<typeof blank>(read),
-    [status, setStatus] = useState(''),
     [optimizing, setOptimizing] = useState(false),
     [preview, setPreview] = useState(-1),
     [helper, setHelper] = useState(''),
@@ -62,7 +60,7 @@ export function useImageEditor(
   };
   function changeModel(alias: string, selected?: Cap) {
     // 列表刚启用模型时，工作台目录可能还在刷新。
-    const next = alias ? selected ?? models.find((m) => m.alias === alias) : automatic;
+    const next = alias ? (selected ?? models.find((m) => m.alias === alias)) : automatic;
     if (!next) {
       if (!alias) patch({ model: '', aspectRatio: '', resolution: '', count: 0 });
       return;
@@ -78,11 +76,11 @@ export function useImageEditor(
     model &&
     ((values.aspectRatio && !model.aspectRatio.includes(values.aspectRatio)) ||
       (values.resolution && !model.resolution.includes(values.resolution)) ||
+      !Number.isInteger(values.count) ||
       values.count > model.max ||
       values.count < model.min);
   const tooMany = model && refs.length > model.maxReferences;
-  const busy =
-    pendingSend || optimizing || uploading || workspace.jobs.some((j) => pending(j.status));
+  const busy = pendingSend || optimizing || uploading || workspace.active || workspace.restoring;
   async function submit(retry?: Job) {
     if (lock.current || composition.current || busy) return;
     if (retry && retry.status !== 'failed') return;
@@ -110,9 +108,8 @@ export function useImageEditor(
     try {
       const { jobId } = await api('images/generations', payload, 'POST', last.current.key);
       last.current.payload = '';
-      // 等新任务进入列表后再选中，避免预览回退到无关的首条记录。
-      await reload();
       select(jobId);
+      await reload();
     } catch (e: any) {
       notify(e.message);
     } finally {
@@ -179,9 +176,9 @@ export function useImageEditor(
     try {
       const r = await api('assets/' + id, undefined, 'DELETE');
       if (!r.retained) patch({ referenceAssetIds: refs.filter((x) => x !== id) });
-      select('');
       await reload();
       notify(r.retained ? '作品已移除，文件仍被引用' : '已删除');
+      return true;
     } catch (e: any) {
       notify(e.message);
     }
@@ -234,7 +231,6 @@ export function useImageEditor(
     changeModel,
     remove,
     reuse,
-    history: { status, setStatus },
     prompt: {
       optimize,
       optimizing,

@@ -1,7 +1,7 @@
-dialog.wide:has(.imageDetails) {
+dialog.wide:has(> section > .imageDetails) {
   width: min(1140px, 94vw);
 }
-dialog:has(.imageDetails) > section {
+dialog:has(> section > .imageDetails) > section {
   padding: 0;
 }
 .imageDetails {
@@ -27,7 +27,7 @@ dialog:has(.imageDetails) > section {
   display: grid;
   place-items: center;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  background: var(--wash);
+  background: var(--canvas);
   border-radius: 11px;
   overflow: hidden;
   color: var(--muted);
@@ -47,8 +47,8 @@ dialog:has(.imageDetails) > section {
   width: 30px;
   height: 30px;
   border-radius: 7px;
-  background: #151615a6;
-  color: white;
+  background: var(--scrim);
+  color: var(--text);
 }
 .detailArt img {
   width: 100%;
@@ -62,8 +62,8 @@ dialog:has(.imageDetails) > section {
   bottom: 12px;
   padding: 3px 8px;
   border-radius: 6px;
-  color: white;
-  background: #151615a6;
+  color: var(--text);
+  background: var(--scrim);
   font-size: 12px;
 }
 .detailInfo {
@@ -135,8 +135,9 @@ dialog:has(.imageDetails) > section {
 }
 .detailActions {
   position: sticky;
+  z-index: 1;
   bottom: -20px;
-  background: #181b20;
+  background: var(--paper);
   margin: 18px -23px -20px;
   padding: 10px 16px;
   border-top: 1px solid var(--line);

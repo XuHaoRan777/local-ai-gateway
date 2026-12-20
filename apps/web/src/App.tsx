@@ -15,7 +15,7 @@ const modes = ['text', 'speech', 'realtime'] as const;
 
 export function App() {
   const [page, go] = useState<Page>('image');
-  const [trial, setTrial] = useState<Record<string, string>>({});
+  const [trial, setTrial] = useState<Record<string, { alias: string }>>({});
   const [toast, setToast] = useState('');
   const timer = useRef(0);
   useEffect(() => setToast(''), [page]);
@@ -59,13 +59,18 @@ export function App() {
               go('image');
               return;
             }
-            setTrial((t) => ({ ...t, [kind]: m.alias }));
+            setTrial((t) => ({ ...t, [kind]: { alias: m.alias } }));
             go(kind);
           }}
         />
       )}
       {history && <CallHistory key={history} mode={history} openStudio={() => go(history)} />}
-      <Gallery workspace={workspace} active={page === 'history-image'} openImage={openImage} />
+      <Gallery
+        editor={editor}
+        workspace={workspace}
+        active={page === 'history-image'}
+        openImage={openImage}
+      />
       <ImageWorkspace
         workspace={workspace}
         active={page === 'image'}

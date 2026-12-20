@@ -8,7 +8,8 @@
   margin-top: 10px;
 }
 .documentSource button {
-  background: var(--wash);
+  background: var(--tint);
+  color: var(--ink);
   padding-inline: 14px;
   border-radius: 8px;
 }
@@ -25,16 +26,15 @@
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
-  background: var(--wash);
+  background: var(--canvas);
   margin-bottom: 18px;
 }
 .setupTabs button {
   color: var(--muted);
 }
 .setupTabs button[aria-pressed='true'] {
-  background: var(--paper);
+  background: var(--tint);
   color: var(--ink);
-  box-shadow: 0 1px 3px #29221416;
   font-weight: 600;
 }
 .imageSetup .fields {
@@ -67,7 +67,7 @@
 .imageSetup footer strong {
   overflow-wrap: anywhere;
   font-weight: 500;
-  color: var(--ink);
+  color: var(--warn);
 }
 .pairRow {
   display: grid;
@@ -81,14 +81,14 @@
 .partPresets,
 .pairGroup button {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--small);
 }
 .partPresets {
   margin: 0 0 9px;
 }
 .partPresets button {
   color: var(--ink);
-  background: #fbf0eb;
+  background: var(--tint);
   min-height: 30px;
   margin-left: 6px;
   padding: 4px 10px;
@@ -106,7 +106,7 @@
 }
 @media (max-width: 620px) {
   .setupTabs button {
-    font-size: 13px;
+    font-size: var(--small);
     padding: 6px;
   }
   .setupTabs svg {
@@ -131,7 +131,7 @@
 
 .assistantChoice {
   display: grid;
-  grid-template-columns: minmax(170px, 1fr) 1.6fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
   align-items: center;
   gap: 20px;
   margin-bottom: 18px;
@@ -158,7 +158,7 @@
 }
 .draftFacts b {
   display: block;
-  color: #272824;
+  color: var(--text);
   font-weight: 600;
   font-size: 14px;
   overflow: hidden;
@@ -174,13 +174,13 @@
   padding-top: 8px;
   margin-top: 10px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--small);
 }
 .draftGaps button {
   min-height: 28px;
   padding: 4px 8px;
   color: var(--ink);
-  background: white;
+  background: var(--tint);
 }
 .draftGaps svg {
   width: 14px;

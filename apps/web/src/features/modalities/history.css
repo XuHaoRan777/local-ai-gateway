@@ -6,20 +6,21 @@
 }
 .callHistory input[type='month'] {
   padding: 8px 10px;
-  background: var(--paper);
+  background: var(--wash);
+  height: var(--control);
   border: 1px solid var(--line);
   border-radius: 8px;
   max-width: 44%;
 }
 .callHistory > p {
   margin: 0 0 20px;
-  font-size: 13px;
+  font-size: var(--small);
 }
 .callHistory table {
   width: 100%;
   background: var(--paper);
   border-collapse: collapse;
-  border-radius: 13px;
+  border-radius: var(--panel-radius);
   overflow: hidden;
   text-align: left;
 }
@@ -29,10 +30,10 @@
   overflow-wrap: anywhere;
 }
 .callHistory th {
-  background: #fcfcfa;
-  font-size: 13px;
+  background: var(--surface);
+  font-size: var(--small);
   color: var(--muted);
-  font-weight: 500;
+  font-weight: 600;
 }
 .callHistory td {
   border-top: 1px solid var(--line);
@@ -42,7 +43,7 @@
 }
 .callHistory tbody tr:hover,
 .callHistory tbody tr:focus-within {
-  background: #fcf8f5;
+  background: var(--wash);
 }
 .callHistory :is(td, th):last-child {
   width: 1%;
@@ -66,7 +67,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: var(--ink);
+  color: var(--danger);
   white-space: nowrap;
 }
 .callHistory td span::before,
@@ -79,7 +80,7 @@
 }
 .callHistory td .succeeded,
 .historyCallDetails .succeeded {
-  color: #367157;
+  color: var(--ink);
 }
 .callHistory td .active,
 .historyCallDetails .active {
@@ -137,7 +138,7 @@
   }
   .callHistory td:first-child {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--small);
   }
   .callHistory td:nth-child(3) {
     grid-area: 1 / 2;

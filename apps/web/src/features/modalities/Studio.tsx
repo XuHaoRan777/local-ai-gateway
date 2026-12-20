@@ -19,18 +19,11 @@ type Props = {
   catalog: Entry[];
   mode: Mode;
   active: boolean;
-  preferred: string;
+  preferred?: { alias: string };
   setup: () => void;
   notify: (s: string) => void;
 };
-export function Studio({
-  catalog,
-  mode,
-  active,
-  preferred,
-  setup,
-  notify,
-}: Props) {
+export function Studio({ catalog, mode, active, preferred, setup, notify }: Props) {
   const entries = catalog.filter((m) => m.kind === mode);
   const [model, setModel] = useState(''),
     [voice, setVoice] = useState(''),
@@ -57,12 +50,12 @@ export function Studio({
   const pending = useRef(false);
   useEffect(() => {
     if (preferred) {
-      if (preferred !== model) {
+      if (preferred.alias !== model) {
         setMessages([]);
         setUsage('');
         setError('');
       }
-      setModel(preferred);
+      setModel(preferred.alias);
       setVoice('');
     }
   }, [preferred]);
@@ -135,7 +128,10 @@ export function Studio({
     }
   }
   function copy(text: string) {
-    void navigator.clipboard.writeText(text).then(() => notify('已复制'));
+    void navigator.clipboard.writeText(text).then(
+      () => notify('已复制'),
+      () => notify('请手动复制回复'),
+    );
   }
   const Icon = mode === 'speech' ? Volume2 : mode === 'text' ? Feather : AudioLines;
   const text = mode === 'text';
@@ -237,7 +233,9 @@ export function Studio({
                 )}
                 {messages.map((msg, i) => (
                   <div key={i} className={msg.role === 'user' ? 'turn user' : 'turn'}>
-                    <div className="byline">{msg.role === 'user' ? '你' : entry?.name || '模型'}</div>
+                    <div className="byline">
+                      {msg.role === 'user' ? '你' : entry?.name || '模型'}
+                    </div>
                     <div className="answer">{msg.content}</div>
                     {msg.role === 'assistant' && (
                       <div className="turnTools">
@@ -290,7 +288,11 @@ export function Studio({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                    if (
+                      e.key === 'Enter' &&
+                      (e.ctrlKey || e.metaKey) &&
+                      !e.nativeEvent.isComposing
+                    ) {
                       e.preventDefault();
                       void submit();
                     }
