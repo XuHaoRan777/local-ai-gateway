@@ -80,6 +80,7 @@ export async function prepareDraftDocument(text: string) {
   for (const key of keys) if (key) text = text.replaceAll(key, mask);
 
   return text
+    .replace(/^[ \t]*[\w.+-]+@[\w.-]+\.[a-z]{2,}[ \t]*$/gim, '[已省略邮箱]')
     .replace(
       /-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)/g,
       mask,

@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { previousImageConfig } from '../fixtures/image-config.ts';
+import { asyncImageDocument, previousImageConfig } from '../fixtures/image-config.ts';
 import { navigate } from './navigation.ts';
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -201,6 +201,28 @@ try {
   await generated.locator('[aria-checked="false"]').waitFor();
   await generated.getByTitle('删除', { exact: true }).click();
   await generated.waitFor({ state: 'detached' });
+  await click('新增图像模型');
+  await click('AI 配置');
+  await label('接口文档').fill(asyncImageDocument);
+  await click('生成停用草稿');
+  await page.getByText(/image_urls 需要公网链接/).waitFor();
+  assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
+  assert.equal(await label('轮询路径').inputValue(), '/v1/tasks/{{taskId}}');
+  assert.equal(
+    await page.locator('dialog').getByLabel('图片路径').inputValue(),
+    'result_data[].url',
+  );
+  assert.equal(await page.locator('dialog').getByLabel('参考图传输方式').inputValue(), 'none');
+  await shot('image-document-async');
+  await click('校验并预览');
+  const asyncPlans = JSON.parse(await page.locator('#preview').innerText());
+  assert.deepEqual(
+    asyncPlans.map((plan: { method: string }) => plan.method),
+    ['POST', 'GET'],
+  );
+  assert.equal(asyncPlans[0].body.model, 'gpt-image-2');
+  assert.equal(asyncPlans[1].url, 'http://mock:9090/v1/tasks/TASK_ID');
+  await page.getByTitle('关闭', { exact: true }).click();
   await click('新增图像模型');
   await label('模型快照').fill('old-image');
   await click('AI 配置');

@@ -112,6 +112,31 @@ const server = http
     counts[url] = (counts[url] || 0) + 1;
     const multi = req.headers['content-type']?.includes('multipart');
     const b = multi || !raw ? {} : JSON.parse(raw);
+    if (
+      url === '/v1/images/generations' &&
+      b.model === 'gpt-image-2' &&
+      b.prompt === 'async-draft'
+    ) {
+      if (
+        req.method !== 'POST' ||
+        !req.headers.authorization?.startsWith('Bearer ') ||
+        Object.keys(b).sort().join(',') !== 'model,n,prompt,quality,resolution,size' ||
+        b.n !== 2 ||
+        b.size !== '16:9' ||
+        b.resolution !== '4K' ||
+        b.quality !== 'medium'
+      ) {
+        res.writeHead(422);
+        return res.end();
+      }
+      return json({ id: 'draft-job' });
+    }
+    if (url === '/v1/tasks/draft-job' && req.method === 'GET' && req.headers.authorization) {
+      return json({
+        status: 'completed',
+        result_data: Array(2).fill({ url: 'http://mock:9090/image' }),
+      });
+    }
     if (url === '/v1/images/generations' && b.model === 'gpt-image-2.5-flare') {
       if (
         req.method !== 'POST' ||
@@ -247,6 +272,17 @@ const server = http
         template.refs = { mode: 'multipart', max: 1, path: 'image' };
       }
       if (raw.includes('FORBIDDEN_HEADER')) template.headers = { 'Content-Type': 'text/plain' };
+      if (raw.includes('JSON_HEADER_EXAMPLE'))
+        template.headers = { 'Content-Type': 'application/json' };
+      if (raw.includes('ASYNC_IMAGE_DOCUMENT')) {
+        if (raw.includes('account@example.invalid') || !raw.includes('result_data'))
+          return json({ error: { message: 'Incorrect document text' } });
+        // 模拟文本模型照搬厂商的上限和 URL 上传方式，遗漏异步查询。
+        template.fields.count = 'n';
+        template.max = 10;
+        template.fixed.image_urls = ['https://your-image-url.png'];
+        template.refs = { mode: 'url', path: 'image_urls[]', max: 10 };
+      }
       if (raw.includes('配置草稿') && /sk-your-api-key|Bearer <token>|data:image\//i.test(raw))
         return json({ error: { message: 'Unsanitized example' } });
       if (raw.includes('COPIED_DOC_SAMPLE')) {

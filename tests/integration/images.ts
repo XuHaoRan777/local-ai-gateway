@@ -5,11 +5,12 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { input, preset } from '../../packages/contracts/index.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
-import { previousImageConfig } from '../fixtures/image-config.ts';
+import { asyncImageDocument, previousImageConfig } from '../fixtures/image-config.ts';
 import {
   buildImageConfig,
   editImage,
   importImageConfig,
+  makeDraft,
 } from '../../apps/web/src/features/settings/imageConfig.ts';
 // The recovery test must only ever restart the QA project for this run.
 const project = process.env.COMPOSE_PROJECT_NAME || 'codexu-ai-gateway-qa';
@@ -444,6 +445,8 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
     'Authorization: Bearer  <token>\nAuthorization: Bearer\tsk-xxx\n' +
     'API_KEY = "sk-your-api-key"\ndata:image/png;base64,iVBORw0KGgo...';
   assert((await call('assist', { ...draft, text: example })).template);
+  const jsonDraft = await call('assist', { ...draft, text: 'JSON_HEADER_EXAMPLE' });
+  assert.deepEqual(jsonDraft.template.headers, {});
   const copiedPage = [
     'COPIED_DOC_SAMPLE',
     'POST http://mock:9090/v1/images/edits multipart/form-data',
@@ -460,6 +463,35 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
     '响应路径 data[].b64_json',
   ].join('\n');
   assert((await call('assist', { ...draft, text: copiedPage })).template);
+  const result = await call('assist', { ...draft, text: asyncImageDocument });
+  assert.equal(result.base, cfg.base);
+  assert.equal(result.upstream, 'gpt-image-2');
+  const t = result.template;
+  assert.equal(t.max, 8);
+  assert.equal(t.refs.max, 0);
+  assert.equal(t.poll.route, '/v1/tasks/{{taskId}}');
+  assert.deepEqual(t.images, ['result_data[].url']);
+  if (protocol === 'Chat Completions') {
+    const d = makeDraft('configurable-http', result.base + t.route, result.upstream, t);
+    d.alias = 'async-draft-' + suffix;
+    const payload = buildImageConfig(d);
+    const preview = await call('image-models/preview', payload);
+    assert.equal(preview.length, 2);
+    assert.equal(preview[0].body.resolution, '1K');
+    assert(!('image_urls' in preview[0].body));
+    assert.equal(preview[1].url, cfg.base + '/v1/tasks/TASK_ID');
+    await call('image-models', { ...payload, connection: { ...payload.connection, key } });
+    const task = await gen('async-draft', {
+      model: d.alias,
+      count: 2,
+      aspectRatio: '16:9',
+      resolution: '4K',
+    });
+    const job = await poll(task.jobId);
+    assert.equal(job.results.length, 2);
+    await call('models/' + d.alias, undefined, undefined, undefined, 200, 'DELETE');
+    console.log('PASS copied async document, POST, authenticated GET and two result_data URLs');
+  }
   const beforeDraft = await stats();
   await call('assist', { alias, text: key, mode: '优化提示词' }, 'studio', undefined, 400);
   await call('assist', { alias, text: copiedPage, mode: '测试' }, 'studio', undefined, 400);

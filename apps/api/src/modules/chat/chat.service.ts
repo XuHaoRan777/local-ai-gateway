@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { apiInputs, chatInput, preset, template, type Model } from '@gateway/contracts';
+import { apiInputs, chatInput, preset, type Model } from '@gateway/contracts';
 import { kindOf } from '@gateway/contracts/catalog.ts';
-import { Fault, requireThat, readText, textPlan, assistant, type Photo } from '@gateway/ai-core';
+import { requireThat, readText, textPlan, assistant, type Photo } from '@gateway/ai-core';
 import { one, decrypt } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
-import { send, target, testOnly } from '@api/common/http.ts';
+import { send, testOnly } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { inspect } from '../images/storage.ts';
 import { metered, reportedTokens } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
 import { modelSetup } from '../models/model-setup.ts';
 import { prepareDraftDocument } from '../models/document.ts';
+import { readImageDraft } from '../models/image-draft.ts';
 
 export async function chat(owner: string, request: string, raw: unknown) {
   const input =
@@ -40,32 +41,8 @@ export async function chat(owner: string, request: string, raw: unknown) {
   }
 }
 
-const draftResult = z.strictObject({
-  base: z.string().max(500).optional(),
-  upstream: z
-    .string()
-    .min(1)
-    .max(100)
-    .regex(/^[\w.:/-]+$/)
-    .refine((s) => !s.includes('..'))
-    .optional(),
-  template,
-});
-
 async function parseDraft(text: string, document: string) {
-  let parsed;
-  try {
-    const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    // 兼容只返回模板的文本模型。模型输出不能决定未出现在文档中的接收站点。
-    parsed = draftResult.parse(json?.template ? json : { template: json });
-    if (parsed.base) {
-      const url = target(parsed.base);
-      const origins = document.match(/https?:\/\/[\w.:-]+(?=\/|[\s"'`)]|$)/gi);
-      if (url.origin !== parsed.base || !origins?.includes(url.origin)) throw new Error();
-    }
-  } catch {
-    throw new Fault('草稿结构或站点未通过校验，请补充完整请求与响应样例');
-  }
+  const parsed = readImageDraft(text, document);
   // 与手工预览走同一条本地校验路径。占位站点仅用于组装，不发请求也不回填。
   const common = { name: '图像草稿', enabled: false, primary: false };
   await modelSetup(
@@ -127,7 +104,11 @@ export async function assist(request: string, raw: unknown) {
       'base 只能是文档明确给出的接口协议和域名，不带路径或末尾斜杠，未知则省略。upstream 不明确也省略。' +
       '按示例结构填写 method、format、headers、fields、fixed、参考图 refs、返回路径 images、usage 和 error。认证只用 {{apiKey}} 占位，不含真实凭据和 Content-Type。' +
       '文档只介绍图生图时，route 填文档中的编辑路径。multipart 文件字段按实际上传示例填写 refs.path，重复同名字段时保留原名，不擅自加 []。参考图最多 8 张。' +
-      'route、editRoute 和轮询都是站点内相对路径。无参考图时 refs.mode=none、max=0。数组用 []，路径用点分隔。模板示例 ' +
+      'route、editRoute 和轮询都是站点内相对路径。忽略导航和账号信息。只使用文档中的参数、模型和返回字段。' +
+      '单次出图 min、defaultCount、max 都是 1 到 8 的整数，超过 8 取 8。数量映射 fields.count，比例用 fields.aspectRatio，质量等常量写 fixed。' +
+      '可选参考图只给了公网 URL 时，生成文生图配置，省略图片字段和 editRoute。无本地参考图用 refs={"mode":"none","max":0,"path":"image"}。' +
+      '从 Python 等代码中提取任务 ID、查询路径、完成和失败值。轮询路径的任务号用 {{taskId}}，interval 为毫秒，timeout 为秒。' +
+      'images 填最终响应的图片路径数组，遍历 result["items"] 读取 item["url"] 写成 ["items[].url"]。未知用量填 usage={}。模板示例 ' +
       JSON.stringify([preset('OpenAI'), preset('Gemini')]) +
       ' 可选 poll 字段 ' +
       JSON.stringify({

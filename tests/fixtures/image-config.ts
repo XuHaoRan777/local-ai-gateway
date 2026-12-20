@@ -1,3 +1,40 @@
+// 登录页全选复制。文生图、可选公网原图、任务查询和最终结果分别出现在不同示例中。
+export const asyncImageDocument = String.raw`去对话
+account@example.invalid
+模型列表
+接口文档 ASYNC_IMAGE_DOCUMENT
+size	string	否	推荐使用 auto、1:1、16:9、9:16
+resolution	enum<string>	否	支持 1K、2K、4K，默认 1K
+n	integer	否	生成数量，范围 1-10，默认 1
+image_urls	array	否	原图 URL 列表，传入公网链接
+cURL 文生图
+curl -X POST http://mock:9090/v1/images/generations \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-xxx" \
+  -d '{
+    "model": "gpt-image-2", "prompt": "示例提示词",
+    "size": "1:1", "resolution": "2K", "n": 1, "quality": "medium"
+  }'
+curl http://mock:9090/v1/tasks/example -H "Authorization: Bearer sk-xxx"
+cURL 图生图
+curl -X POST http://mock:9090/v1/images/generations \
+  -d '{"model":"gpt-image-2","prompt":"改成蓝色","image_urls":["https://your-image-url.png"]}'
+Python
+BASE_URL = "http://mock:9090"
+resp = requests.post(f"{BASE_URL}/v1/images/generations", headers=headers, json=body)
+task_id = resp.json()["id"]
+while True:
+    result = requests.get(f"{BASE_URL}/v1/tasks/{task_id}", headers=headers).json()
+    if result["status"] == "completed":
+        for index, item in enumerate(result["result_data"], start=1):
+            print(f"Image {index}: {item['url']}")
+        break
+    elif result["status"] == "failed":
+        break
+    time.sleep(5)
+错误响应格式
+{ "error": "错误信息" }`;
+
 // 脱敏的旧工作台参数模板。文生图只能发 1 张，auto 尺寸必须省略。
 export const previousImageConfig = {
   request: {

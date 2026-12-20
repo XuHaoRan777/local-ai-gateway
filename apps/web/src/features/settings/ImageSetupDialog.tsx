@@ -131,9 +131,10 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
       update({ enabled: false, primary: false, editPrimary: false });
       setGenerated(true);
       setTab(1);
+      const linkOnly = !template.refs.max && /\bimage_urls\b/i.test(docs);
       setMessage(
-        (base ? '请核对接口站点、路径和模型快照。' : '请在请求路径前补全厂商站点，核对模型快照。') +
-          '预览后保存为停用草稿。',
+        (linkOnly ? 'image_urls 需要公网链接，当前草稿仅支持文生图。' : '') +
+          (base ? '请核对站点和模型快照，预览后保存。' : '请在请求路径前补全厂商站点，再预览并保存。'),
       );
     } catch (e: any) {
       setMessage(e.message);
