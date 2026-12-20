@@ -424,6 +424,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                 </button>
               </div>
               <p>仅读取公开的 HTTPS 静态文档。需要登录或动态加载的页面请直接粘贴正文。</p>
+              <p>自动替换常见凭据和图片数据后发给 {helper.name}，可能产生费用。请留意个人信息。</p>
               <label>
                 接口文档
                 <textarea
@@ -437,10 +438,6 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
               {docs.length > 32000 && (
                 <strong role="alert">正文超过 32000 字，请只保留相关段落。</strong>
               )}
-              <p>
-                生成时会自动替换常见密钥、Cookie 和图片数据，再将正文发送给 {helper.name}
-                ，可能产生费用。 请检查其他个人信息。
-              </p>
             </>
           ) : (
             <p>需要先添加并启用一个文本模型，才能生成配置草稿。</p>
