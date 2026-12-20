@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | 本机工作台与统一 API | 有 | [本机访问范围](specs/gateway.md#运行边界)、[工作台导航](specs/gateway.md#工作台导航)和[本机调用说明](integration/README.md) |
 | 本机 HTTP 直连、默认模型调用与只读自检 | 有 | [本机接入](specs/gateway.md#外部项目接入) |
-| 按模型配置地址、模板与凭据，复用独立调用核心 | 有 | [模型配置](specs/gateway.md#连接与模型) |
-| 图像生成、参考图编辑、任务恢复与图像历史 | 有 | [创作与图库](specs/images.md#创作与图库)和[任务恢复](specs/images.md#任务与幂等) |
+| 按模型配置地址、模板与凭据，复用独立调用核心 | 有 | [模型配置](specs/gateway.md#连接与模型)和[文档生成草稿](specs/gateway.md#生图配置与验证) |
+| 文生图与图生图独立默认和调用入口、任务恢复与图像历史 | 有 | [创作与图库](specs/images.md#创作与图库)和[任务恢复](specs/images.md#任务与幂等) |
 | 文本、提示词助手、语音合成、实时语音与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
 | 按厂商和模型查看 Token 用量与调用日志 | 有 | [Token 用量](specs/billing.md#token-用量) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
@@ -24,7 +24,6 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-002 | [分别配置和调用文生图与图生图](work/AIG-002-image-defaults/spec.md) | `blocked` | 无 | 用户确认通过后同步现行规格、归档并推送 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -39,10 +38,10 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-002 | 从文档添加时分别试网址与粘贴，核对缺项定位、模型与密钥修改、参考图和轮询、预览后确认保存及启用后的两种默认模型。真实调用可能计费，Data URL 是否可用取决于厂商。 | [交接](work/AIG-002-image-defaults/plan.md#交接) |
 
 ## 已归档
 
 | ID | 工作单元 | 归档日期 | 提交 |
 | --- | --- | --- | --- |
 | AIG-001 | [外部项目接入指南与统一 TypeScript SDK](work/AIG-001-project-integration/spec.md) | 2026-12-19 | `1427b1d`、`35e7525` |
+| AIG-002 | [分别配置和调用文生图与图生图](work/AIG-002-image-defaults/spec.md) | 2026-12-20 | `95ee01d`、`9252439`，回修至 `1802f84`（[回修记录](work/AIG-002-image-defaults/plan.md#回修)） |
