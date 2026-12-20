@@ -24,7 +24,6 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-003 | [取景桌面前端整体重做](work/AIG-003-desktop-redesign/spec.md) | `in_progress` | 无 | 等待用户对 AIG-003 进行整体验收 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -39,7 +38,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-003 | 图像首屏与纯文字参数手感、工作台和历史的分工，以及其余页面的视觉一致性。 | [交接](work/AIG-003-desktop-redesign/plan.md#交接) |
 
 ## 已归档
 
@@ -47,3 +45,4 @@
 | --- | --- | --- | --- |
 | AIG-001 | [外部项目接入指南与统一 TypeScript SDK](work/AIG-001-project-integration/spec.md) | 2026-12-19 | `1427b1d`、`35e7525` |
 | AIG-002 | [分别配置和调用文生图与图生图](work/AIG-002-image-defaults/spec.md) | 2026-12-20 | `95ee01d`、`9252439`，回修至 `1802f84`（[回修记录](work/AIG-002-image-defaults/plan.md#回修)） |
+| AIG-003 | [取景桌面前端整体重做](work/AIG-003-desktop-redesign/spec.md) | 2026-12-20 | `8c58f55`、`210db44`（[验收与审查](work/AIG-003-desktop-redesign/plan.md#证据)） |
