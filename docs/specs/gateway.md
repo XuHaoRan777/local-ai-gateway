@@ -56,6 +56,8 @@
 
 - 同机程序按[接入指南](../integration/README.md)直连 HTTP，实时音频使用 [WebSocket](conversations.md#实时语音)。服务不再提供 SDK 或客户端下载。只读自检可查询健康状态、默认配置和[当月 Token 汇总](billing.md#数据契约归档时再生成)，无需领票或调用模型。
 - 新调用由服务端选用对应默认模型。请求体指定 `model` 返回 400。缺少可用默认项返回 422，即使只有一个可用模型也不自动替代。外部目录只列已启用的默认项，兼任两个图像用途时仅列一次，按标记选择参数范围。
+- [公共能力查询](../integration/README.md#能力查询)按操作区分型号声明、公共输入是否开放和当前默认项可调用性。只按已有精确型号表提供声明，未匹配或没有依据时为未知。兼容协议、助手的 `vision` 开关和一次调用结果均不能代替型号声明。公共对话仍仅接收文本。
+- 目录是读取时刻的静态判断。查询和健康检查不调用上游，不创建票据、任务、测试记录或计量。可发起只说明至少一种合法组合能通过本机预检，未提供厂商或账号验证结果。新请求重新核对默认配置和参数，已受理的图像任务、幂等恢复和实时票据仍按各自规则处理。
 - [语音合成](../integration/README.md#语音合成)支持完整音频和按型号提供的 MP3 流。两者都一次提交文本。[录音转写](../integration/README.md#语音识别)使用文件上传。[实时语音](../integration/realtime.md)先领票，再对同一主机建立 WebSocket 连接。
 - [文生图](../integration/README.md#文生图)和[图生图](../integration/README.md#图生图)分别提交，共用素材、任务查询与下载。提交结果不明时按[幂等规则](images.md#任务与幂等)恢复，不要更换幂等键重复提交。
 
@@ -70,6 +72,7 @@
 | `GET /health` | 服务和数据库健康检查，无需凭据 |
 | `GET /openapi.json` | 本机 HTTP 契约 |
 | `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，图像项分别用 `primary`、`editPrimary` 标记文生图和图生图默认。工作台返回全部启用项及 `helpers` |
+| `GET /v1/models?view=capabilities` | 保留同一份公共目录，在顶层增加 `operations`。仅唯一且精确的 `view=capabilities` 生效，省略、未知或重复均沿用旧响应。工作台不提供此扩展 |
 | `GET /studio/settings` | 返回 `models`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
 | `POST /studio/connect` | 按生图模型 `alias` 检查生成地址，附带 `id` 时校验归属 |
@@ -77,6 +80,13 @@
 | `POST /studio/models`、`PUT /studio/models` | 按模型新建、编辑完整配置，成功返回 `id` 与 `alias` |
 | `POST /studio/image-models`、`PUT /studio/image-models` | 生图表单专用，沿用同一保存契约 |
 | `DELETE /studio/models/:alias` | 删除模型 |
+
+[扩展响应](../../packages/contracts/operations.ts)按 `operation` 各列一项。先看 `status`，无默认为 `unconfigured`，模型或连接停用为 `disabled`，两者均省略身份。可见默认项由 `alias` 关联。入口未开放或无合法组合为 `unsupported`，存在可发起的组合为 `callable`。`providerSupport` 取布尔值或未知 `null`，`adapted` 表示公共入口是否开放。仅可调用项按需提供 `limits`。
+
+- `chat` 与 `vision` 共用文本默认项。网关限制消息条数、单条和总长度（UTF-16 码元）及输出 Token，厂商上下文未知时 `contextTokens` 为 `null`。
+- `image_generate` 和 `image_edit` 分别关联图像参数及默认值。图生图另列静态格式、单张字节与像素上限、合计字节上限。
+- `speech` 和 `speech_stream` 共用合成默认项，按各自 `limits.formats` 的同一行选择格式和可指定采样率。`format: null` 代表请求省略格式，空采样率列表代表必须省略采样率。音量、音调和指令限制按支持情况提供。
+- `transcription` 列文件格式及大小，`realtime` 列编码、声道、断句、打断和回复转录方向。音色与实时采样率按别名查 `catalog`。
 
 目录的 `kind` 为 `image`、`text`、`speech`、`realtime` 或 `transcription`。合成模型的 `capabilities` 包含 `maxInputLength`、`streaming`、`formats`、`sampleRates`、`speed` 范围及 `volume`、`pitch`、`instructions` 支持标记。目录项原有的布尔字段 `speed` 仍可用于判断能否调速。
 
@@ -98,3 +108,4 @@
 - 2026-12-20 · AIG-002 将图像默认配置分为文生图和图生图，支持从公开网址或粘贴的文档生成可补全的草稿，预览后手动确认保存。
 - 2026-12-20 · AIG-003 统一桌面配色和分区导航，类别改在顶栏选择，跨分区保留类别。文本试用与手动切模共用会话保护。
 - 2026-12-20 · 外部调用只用默认项，移除 SDK 与下载脚本，改用 HTTP 指南。配置使用分类表格，新增识别模型和合成能力目录，密钥更换会使旧实时票据和会话失效。
+- 2026-12-21 · AIG-005 通过显式查询提供八项公共操作、默认配置状态与参数组合限制，原目录保持兼容。

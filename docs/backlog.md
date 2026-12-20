@@ -15,7 +15,7 @@
 | 文本、提示词助手、语音合成、实时语音、录音转写与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
 | 按厂商和模型查看 Token 用量与调用日志 | 有 | [Token 用量](specs/billing.md#token-用量) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
-| 公共能力发现、按项验证与可选客户端 | 部分 | [默认目录与 HTTP 直连](specs/gateway.md#外部项目接入)已可用，缺[参数组合、验证状态与 SDK 评审](context/multimodal.md#第一阶段--已接入能力与公共契约) |
+| 公共能力发现、按项验证与可选客户端 | 部分 | [能力目录与参数组合](specs/gateway.md#外部项目接入)已可用，缺[验证状态与 SDK 评审](context/multimodal.md#第一阶段--已接入能力与公共契约) |
 | 公共图文对话、严格结构、文本流和工具调用 | 无 | [工作台助手能看图](specs/conversations.md#对话与助手)，[公共对话扩展](context/multimodal.md#第二阶段--文本与多模态理解)待做 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 复用[素材和图生图任务](specs/images.md#任务与幂等)，缺[几何处理和像素保护](context/multimodal.md#第三阶段--图像与几何) |
 | 音频控制、对齐和连续识别 | 部分 | [合成](specs/conversations.md#语音合成)、[转写](specs/conversations.md#语音识别)与[实时对话](specs/conversations.md#实时语音)已有，见[音频扩展](context/multimodal.md#第四阶段--音频与实时交互) |
@@ -29,11 +29,10 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-005 | [只读查询公共能力并按相同规则校验调用](work/AIG-005-capability-catalog/spec.md) | `in_progress` | AIG-004 | 按最终差异和全门结果完成独立审查，本机重部署并归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 对应已归档的 AIG-004，02 对应已批准的 AIG-005。其余仅排队，正式编号开单时分配。前置列写直接依赖，数字指规划顺序。各阶段可按依赖和上游就绪情况调整。A、B 为建议验收方式，开单批准时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01、02 对应已归档的 AIG-004、AIG-005。其余仅排队，正式编号开单时分配。前置列写直接依赖，数字指规划顺序。各阶段可按依赖和上游就绪情况调整。A、B 为建议验收方式，开单批准时确定。
 
 | 顺序 | 目标 | 前置 | 类型 |
 | --- | --- | --- | --- |
@@ -82,3 +81,4 @@
 | AIG-002 | [分别配置和调用文生图与图生图](work/AIG-002-image-defaults/spec.md) | 2026-12-20 | `95ee01d`、`9252439`，回修至 `1802f84`（[回修记录](work/AIG-002-image-defaults/plan.md#回修)） |
 | AIG-003 | [取景桌面前端整体重做](work/AIG-003-desktop-redesign/spec.md) | 2026-12-20 | `8c58f55`、`210db44`（[验收与审查](work/AIG-003-desktop-redesign/plan.md#证据)） |
 | AIG-004 | [修复默认语音合成与 WAV 输出](work/AIG-004-speech-output/spec.md) | 2026-12-20 | `bf77fd2`、`2bc3476`（[真实复验](work/AIG-004-speech-output/plan.md#真实复验)） |
+| AIG-005 | [只读查询公共能力并按相同规则校验调用](work/AIG-005-capability-catalog/spec.md) | 2026-12-21 | `4aea86f`、`7efa077`（[验收与审查](work/AIG-005-capability-catalog/plan.md#证据)） |
