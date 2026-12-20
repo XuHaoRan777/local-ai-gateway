@@ -54,11 +54,19 @@
 | AI 映射回修 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/validate_docs.py` | `1789d8a7cb72e200` | 最终代码 `ddab886` 通过 52 项单测、隔离 QA 和 12 个 HTTP 接口回归。浏览器核对文生图与内联参考图两种提示和预览，见 `.local/reports/image-document-async.png`、`.local/reports/image-document-inline.png`。仅用模拟厂商，已清理隔离资源。workflow 复用输入未变的通过记录。 |
 | AI 映射回修 | passed | `.\package.ps1 gateway`、`docker image save`、`docker compose`、`curl.exe` | `127.0.0.1:8787` | 打包前旧容器曾反复重启并自行恢复，原因未确认。导出遇文件占用，等待后原子替换并核对清单。仅重建 gateway，镜像包、隔离 QA 和运行镜像均为 `8b0357bba4e9`，健康检查通过，重启 0 次。旧镜像 `b58b9c29c9ae` 已删除，只保留 latest。 |
 | AI 映射回修 | passed | `1d629e6`、`1ecb1a3`、`ddab886` | AC-06、AC-08 补审 | 独立 Subagent 复核站点、路径与示例参数，确认嵌套原图、编辑及轮询前缀问题已修复，完整地址两种写法和冲突拒绝均有测试，未发现新增问题。 |
+| 文档链接回修 | failed | `node --import tsx --experimental-test-module-mocks` | `2825803` | 用户提供的 Quanzil 链接在发送前因含问号被拒。该页 HTML 正文为空，省略 `leaf` 时通用接口资料对应同路径的其他模型。 |
+| 文档链接回修 | passed | `python scripts/gate.py types lint unit build qa` | `b6a264a2b9cbf1bd` | 54 项单测和隔离 QA 通过。浏览器原样粘贴带选页参数、空格和锚点的地址，读取成功、生成和预览通过。 |
+| 文档链接回修 | failed | `4d66114` | AC-07 补审 | 独立 Subagent 指出部分令牌和签名参数遗漏，以及页面存在加载提示时会跳过条目选择。修正并增加拒绝路径和页面选取测试。 |
+| 文档链接回修 | passed | `node --import tsx --experimental-test-module-mocks` | `5323555` | 使用空的模拟凭据库，仅读取用户提供的公开文档及同站数据。`readDocument` 和 `prepareDraftDocument` 都保留 13038 个字符。核对 `POST https://quanzil.com/v1/images/generations`、`gpt-image-2.6-flare`、请求示例及 `url` 和 `b64_json` 响应字段，无默认 Grok 模板混入。未调用厂商模型。 |
+| 文档链接回修 | failed | `python scripts/gate.py types lint unit build qa` | `8b3171300c589808` | 类型、lint、55 项单测和构建通过。隔离环境在 `tests/integration/images.ts` 轮询模拟图生图任务时连接重置（`ECONNRESET`），尚未开始文档接口用例。该次隔离容器、卷和镜像已清理。 |
+| 文档链接回修 | passed | `python scripts/gate.py qa`、`python scripts/gate.py --status`、`python scripts/validate_docs.py` | `8b3171300c589808` | 同一版本重跑隔离 QA 通过，覆盖编码参数、锚点、令牌和签名拒绝且无请求、空页面及来源限制。核对浏览器截图 `.local/reports/image-document.png` 和 12 个 HTTP 接口回归。隔离资源已清理，workflow 复用输入未变的记录。 |
+| 文档链接回修 | passed | `.\package.ps1 gateway`、`docker compose`、`curl.exe` | `127.0.0.1:8787` | 仅重建 gateway，镜像与隔离 QA 均为 `6edbf555de65`。健康检查正常，重启 0 次。旧镜像 `8b0357bba4e9` 已删除，仅保留 latest。 |
+| 文档链接回修 | passed | `4d66114`、`5323555` | AC-07 补审 | 独立 Subagent 复核选页、占位文本与凭据参数检查。已覆盖编码形式的凭据和签名，确认条目优先与普通静态页面处理，未发现新增问题。 |
 
 ## 交接
 
 - 和讨论时不一样的：无
-- 需要你测的：粘贴厂商文档，检查无图请求、参考图传输提示、轮询和取图路径，再确认两种默认模型。真实调用可能计费，Data URL 是否可用取决于厂商。
+- 需要你测的：直接读取带 leaf 的 Quanzil 链接，确认显示 GPT Image 2.6。检查粘贴文档生成的参考图提示、轮询和取图路径及两种默认模型。真实调用可能计费，Data URL 是否可用取决于厂商。
 
 ## 回修
 
@@ -70,6 +78,7 @@
 | 2026-12-20 | 我试了，返回“草稿结构或站点未通过校验，请补充完整请求与响应样例”。我直接把网页ctrl+a、ctrl+c 复制的，按理说可以识别啊 | 做了 | 核对文档中的 cURL 与 Python 示例，补全提交、轮询和返回配置。可选公网原图示例不写入文生图请求。 | `b5d081e` |
 | 2026-12-20 | 我插一句，保持本地参考图上限8张就行 | 做了 | 本地参考图上限仍为 8，单独按厂商支持的张数取较低值。 | `b5d081e` |
 | 2026-12-20 | 我需要减少干预，但也不要出现旧项目的问题 | 做了 | 保留 AI 已给出的可执行映射，只按匹配示例补缺。可预览内联或文件上传，公网链接模式在草稿阶段提示或拒绝。恢复路径前缀，清除嵌套示例原图。 | `1d629e6`、`1ecb1a3`、`ddab886` |
+| 2026-12-20 | 网页地址又出问题了：“文档地址请勿附带查询参数、片段或空格”，这又是什么限制？我插一句，这是文档地址：[Quanzil 接口文档](https://docs.quanzil.com/en/reference/v1/images/generations?leaf=c%3A1793871933171)。把限制去掉，能访问文档就行 | 做了 | 保留查询参数，自动编码空格、忽略锚点。该站点按选中的 `leaf` 读取同站公开的请求和返回说明。 | `4d66114`、`5323555` |
 
 ## 决策与偏差
 
@@ -79,3 +88,4 @@
 - 整页粘贴回修改为处理文本模型收到的正文副本，避免请求头、签名链接和图片示例阻断生成。网址读取、助手返回结果和配置保存沿用原校验。自动替换无法覆盖所有个人信息，发送前仍需检查正文。
 - 异步文档回修按 AC-06、AC-08 处理一次模型返回，不自动重试付费请求。示例中的 `n` 是出图数，和本地参考图数量分别受限。
 - AI 映射回修在 AC-06、AC-08 范围内收窄网关干预。保留可执行的模板，能核对同一接口的 cURL 和 Python 查询时补缺，缺少 JSON 时才使用完整示例。仅建议公网链接时允许生成待验证的 Data URL 草稿。网关不托管原图，明确只接受公网链接时不提供本地上传模式。草稿提示不写入配置。验收后同步到 `docs/specs/gateway.md`「生图配置与验证」。
+- 文档链接回修按 AC-07 保留选页参数。Quanzil 的同一个提交路径对应多份文档，先按目录核对路径与条目，再合并该条目的请求和对应的接口响应。只取同站公开数据，不执行页面脚本，不改变模型请求地址的规则。验收后同步到 `docs/specs/gateway.md`「生图配置与验证」。
