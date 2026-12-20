@@ -1,4 +1,4 @@
-import { checkCancellations, checkDraftSafety } from './settings-checks.ts';
+import { checkCancellations, checkDraftSafety, checkTextTrial } from './settings-checks.ts';
 import { checkView, widths } from './visual.ts';
 import { chromium, type Request, type Dialog } from 'playwright-core';
 import { strict as assert } from 'node:assert';
@@ -650,6 +650,7 @@ try {
   );
   await page.locator('.modelSettings').evaluate((el) => el.scrollTo(0, 0));
   await shot('settings-text');
+  await checkTextTrial(browser, 'text-' + uid);
   await textCard.getByText('试用', { exact: true }).click();
   assert.equal(await label('文本模型').inputValue(), 'text-' + uid);
   await label('文本消息').fill('描写清晨的山峦');

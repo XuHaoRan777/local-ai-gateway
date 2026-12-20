@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   ArrowUp,
   AudioLines,
@@ -48,16 +48,15 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
   }, [defaultSpeaker]);
   const list = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
-  useEffect(() => {
-    if (preferred) {
-      if (preferred.alias !== model) {
-        setMessages([]);
-        setUsage('');
-        setError('');
-      }
-      setModel(preferred.alias);
-      setVoice('');
+  useLayoutEffect(() => {
+    if (!preferred) return;
+    if (mode === 'text') {
+      change(preferred.alias);
+      return;
     }
+    if (preferred.alias !== model) setError('');
+    setModel(preferred.alias);
+    setVoice('');
   }, [preferred]);
   useEffect(
     () => () => {
@@ -69,6 +68,15 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [messages, busy, active]);
   function change(next: string) {
+    if (entry?.alias === next) {
+      setModel(next);
+      return;
+    }
+    // 从设置试用同样要遵守工作台的切换保护，避免迟到的回复串入另一个会话。
+    if (pending.current) {
+      setError('试用时仍在等待回复，本次未切换模型。可在回复完成后重试。');
+      return;
+    }
     if (messages.length && !confirm('切换模型将清空会话，确认继续？')) return;
     setMessages([]);
     setModel(next);
@@ -89,6 +97,8 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
         const request = [...(system.trim() ? [{ role: 'system', content: system }] : []), ...turns];
         if (request.length > 64 || request.reduce((n, x) => n + x.content.length, 0) > 96000)
           throw new Error('上下文过长，请新建会话后重试');
+        // 以默认模型开始对话后，目录刷新不能让已有上下文转给新的默认模型。
+        setModel(entry.alias);
         const r = await api('chat/completions', { model: entry.alias, messages: request });
         setMessages([...turns, r.choices[0].message]);
         setInput((v) => (v === submitted ? '' : v));
