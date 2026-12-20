@@ -15,6 +15,32 @@ function exampleDraft() {
   return { base, upstream, template };
 }
 
+test('文档缺少错误响应时，草稿的空错误路径等同于省略，成功取图路径不变', () => {
+  const t = preset('configurable-http');
+  delete t.error;
+  for (const error of [undefined, null, '', '  ', {}, []]) {
+    const raw = JSON.stringify({ template: { ...t, error } });
+    assert.deepEqual(readImageDraft(raw, 'data[].b64_json').template, t);
+  }
+});
+
+test('草稿只解开单个错误路径，路径与其他字段仍须通过模板校验', () => {
+  const t = preset('configurable-http');
+  const read = (error: unknown, images = t.images) =>
+    readImageDraft(JSON.stringify({ ...t, error, images }), 'example');
+  for (const error of [
+    'problem.detail',
+    ' $.problem.detail ',
+    ['problem.detail'],
+    { path: 'problem.detail' },
+    { message: 'problem.detail' },
+  ])
+    assert.equal(read(error).template.error, 'problem.detail');
+  for (const error of [['a', 'b'], { message: 'a', code: 'b' }, { path: '$.constructor.x' }, false])
+    assert.throws(() => read(error), /template.error/);
+  assert.throws(() => read(null, []), /template.images/);
+});
+
 test('草稿分别限制出图和本地参考图张数，保留厂商更小的限制和上传字段', () => {
   for (const [max, refs] of [
     [10, 3],

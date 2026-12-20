@@ -121,6 +121,22 @@ function removeFixedImage(obj: unknown, field: string, parent = '') {
   }
 }
 
+// 模型可能沿用 usage 的对象或 images 的数组写法。只解开单一路径，仍由模板校验路径。
+function errorPath(value: unknown) {
+  if (value == null) return undefined;
+  if (typeof value === 'object') {
+    const keys = Object.keys(value);
+    if (!keys.length) return undefined;
+    if (keys.length !== 1) return value;
+    if (Array.isArray(value)) value = value[0];
+    else if ('path' in value) value = value.path;
+    else if ('message' in value) value = value.message;
+  }
+  if (typeof value !== 'string') return value;
+  const path = value.trim();
+  return path ? path.replace(/^\$\./, '') : undefined;
+}
+
 // 先读模型结果。文档示例只在缺少 JSON 或同一接口缺字段时使用。
 export function readImageDraft(
   text: string,
@@ -216,9 +232,16 @@ export function readImageDraft(
     if (t.refs.template === '{{dataUrl}}') t.refs.template = 'data:{{mimeType}};base64,{{base64}}';
   }
 
+  const error = errorPath(t.error);
+  if (error === undefined) delete t.error;
+  else t.error = error;
   const result = draftResult.safeParse(candidate);
   if (!result.success) {
     const field = result.error.issues[0]?.path.slice(0, 2).join('.');
+    if (field === 'template.error')
+      throw new Fault(
+        'AI 生成的错误消息路径（template.error）无效。请补充错误响应示例，或注明文档没有提供错误消息路径。',
+      );
     throw new Fault(
       field
         ? '生成的配置字段不符合要求，请核对 ' + field

@@ -1,4 +1,4 @@
-import { chromium } from 'playwright-core';
+import { chromium, type Request } from 'playwright-core';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { asyncImageDocument, previousImageConfig } from '../fixtures/image-config.ts';
@@ -176,17 +176,37 @@ try {
   const enteredKey = randomUUID();
   await label('API Key').fill(enteredKey);
   await click('AI 配置');
+  const draftCalls: string[] = [];
+  const trackDraft = (request: Request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && /^\/studio\/(assist|image-models(?:\/document)?)$/.test(path))
+      draftCalls.push(path);
+  };
+  page.on('request', trackDraft);
+  await label('文档网址').fill('http://mock:9090/docs/image?' + enteredKey);
+  await click('从网址生成');
+  await page.getByText('请先移除网址中的 API Key').waitFor();
+  assert.deepEqual(draftCalls, []);
+  await label('文档网址').fill('http://mock:9090/docs/image');
   await label('接口文档').fill(
     'POST /v1/images/generations\nAuthorization: Bearer ' +
       enteredKey +
       '\n示例图片 https://example.invalid/img?signature=private-example',
   );
   const sent = page.waitForRequest((r) => r.url().endsWith('/studio/assist'));
-  await click('生成停用草稿');
+  await click('从粘贴内容生成');
   const submittedText = (await sent).postDataJSON().text;
   assert(!submittedText.includes(enteredKey));
   assert(submittedText.includes('Bearer {{apiKey}}'));
   await label('请求地址').waitFor();
+  assert.deepEqual(draftCalls, ['/studio/assist']);
+  await click('AI 配置');
+  await label('文档网址').fill('http://mock:9090/docs/image?leaf=' + enteredKey.replaceAll('-', '%2D'));
+  await click('从网址生成');
+  await page.getByText('请先移除网址中的 API Key').waitFor();
+  assert.deepEqual(draftCalls, ['/studio/assist']);
+  page.off('request', trackDraft);
+  await click('HTTP 模板');
   assert.equal(await label('请求地址').inputValue(), '/v1/images/generations');
   await label('请求地址').fill('http://mock:9090/v1/images/generations');
   await click('基础配置');
@@ -204,7 +224,7 @@ try {
   await click('新增图像模型');
   await click('AI 配置');
   await label('接口文档').fill(asyncImageDocument);
-  await click('生成停用草稿');
+  await click('从粘贴内容生成');
   await page.getByText(/接口可接收公网图片链接/).waitFor();
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
   assert.equal(await label('轮询路径').inputValue(), '/v1/tasks/{{taskId}}');
@@ -225,7 +245,7 @@ try {
   assert.equal(asyncPlans[1].url, 'http://mock:9090/v1/tasks/TASK_ID');
   await click('AI 配置');
   await label('接口文档').fill(asyncImageDocument + '\nLOCAL_INLINE_SAMPLE');
-  await click('生成停用草稿');
+  await click('从粘贴内容生成');
   await page.getByText(/本地参考图将以 Data URL/).waitFor();
   assert.equal(await page.locator('dialog').getByLabel('参考图传输方式').inputValue(), 'inline');
   assert.equal(await label('参考图上限').inputValue(), '8');
@@ -242,19 +262,51 @@ try {
   await page.getByTitle('关闭', { exact: true }).click();
   await click('新增图像模型');
   await label('模型快照').fill('old-image');
+  const previousKey = 'sample-for-test-only';
+  await label('API Key').fill(previousKey);
   await click('AI 配置');
+  draftCalls.length = 0;
+  page.on('request', trackDraft);
+  const pasted = '另一份接口文档，留在输入框中\nX-Custom: ' + previousKey;
+  await label('接口文档').fill(pasted);
+  await label('文档网址').fill('http://mock:9090/docs/empty');
+  const emptyDoc = page.waitForResponse('**/studio/image-models/document');
+  await click('从网址生成');
+  assert.equal((await emptyDoc).status(), 400);
+  await page.getByText(/未读到正文/).waitFor();
+  assert.deepEqual(draftCalls, ['/studio/image-models/document']);
+  assert.equal(await label('接口文档').inputValue(), pasted);
+  // Chrome 会为上面预期的 400 记录一条资源加载错误。
+  const expected = errors.findIndex((s) => s.includes('/studio/image-models/document') && s.includes('400'));
+  if (expected >= 0) errors.splice(expected, 1);
+  draftCalls.length = 0;
   await label('文档网址').fill(
     'http://mock:9090/docs/image?leaf=c%3A1793871933171&title=Image API#response',
   );
-  await click('读取文档');
-  await page.getByText(/已读取，请检查/).waitFor();
-  assert.match(await label('接口文档').inputValue(), /DOCS_IMAGE_EXAMPLE/);
   await shot('image-document');
-  await click('生成停用草稿');
+  const onlineDraft = page.waitForRequest('**/studio/assist');
+  await click('从网址生成');
+  const onlineText = (await onlineDraft).postDataJSON().text;
+  assert.match(onlineText, /DOCS_IMAGE_EXAMPLE/);
+  assert(!onlineText.includes('另一份接口文档'));
+  assert(!onlineText.includes(previousKey));
   await label('请求地址').waitFor();
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
   assert.equal(await page.locator('dialog').getByLabel('请求方法').inputValue(), 'POST');
+  await click('AI 配置');
+  assert.equal(await label('接口文档').inputValue(), pasted);
+  const pastedAgain = page.waitForRequest('**/studio/assist');
+  await click('从粘贴内容生成');
+  const resubmitted = (await pastedAgain).postDataJSON().text;
+  assert.equal(resubmitted, pasted.replace(previousKey, '{{apiKey}}'));
+  await label('请求地址').waitFor();
+  assert.deepEqual(draftCalls, ['/studio/image-models/document', '/studio/assist', '/studio/assist']);
+  await click('AI 配置');
+  draftCalls.length = 0;
+  await click('从网址生成');
+  await label('请求地址').waitFor();
   await click('基础配置');
+  await label('配置名称').fill('docs-image ' + uid);
   assert.equal(await label('模型快照').inputValue(), 'docs-image');
   for (const field of ['启用配置', '文生图默认', '图生图默认']) {
     const checkbox = page.locator('dialog').getByLabel(field, { exact: true });
@@ -271,11 +323,15 @@ try {
   assert.equal(await page.locator('#preview').count(), 0);
   await click('校验并预览');
   await page.locator('#preview').waitFor();
+  assert.deepEqual(draftCalls, ['/studio/image-models/document', '/studio/assist']);
   await click('确认保存草稿');
   await page.locator('dialog').waitFor({ state: 'hidden' });
+  page.off('request', trackDraft);
+  assert.deepEqual(draftCalls, ['/studio/image-models/document', '/studio/assist', '/studio/image-models']);
   const imported = table.getByRole('row').filter({ hasText: 'docs-image' });
   await imported.getByRole('switch', { checked: false }).waitFor();
   await imported.getByTitle('编辑', { exact: true }).click();
+  assert.equal(await label('配置名称').inputValue(), 'docs-image ' + uid);
   await click('HTTP 模板');
   assert.equal(await page.locator('dialog').getByLabel('请求方法').inputValue(), 'POST');
   assert.equal(await label('请求头值 1').inputValue(), 'Bearer {{apiKey}}');

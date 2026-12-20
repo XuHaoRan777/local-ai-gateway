@@ -447,6 +447,9 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   assert((await call('assist', { ...draft, text: example })).template);
   const jsonDraft = await call('assist', { ...draft, text: 'JSON_HEADER_EXAMPLE' });
   assert.deepEqual(jsonDraft.template.headers, {});
+  const noError = await call('assist', { ...draft, text: 'NO_ERROR_SAMPLE data[].b64_json' });
+  assert(!('error' in noError.template));
+  assert.deepEqual(noError.template.images, ['data[].b64_json']);
   const copiedPage = [
     'COPIED_DOC_SAMPLE',
     'POST http://mock:9090/v1/images/edits multipart/form-data',

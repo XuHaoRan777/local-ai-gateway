@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, ClipboardPaste, Eye, FileJson, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { connection, type Connection, type Model } from '@gateway/contracts';
 import { protocolAuth } from '@gateway/contracts/presets';
@@ -47,9 +47,12 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
   });
   const [tab, setTab] = useState(0);
   const [key, setKey] = useState('');
+  // 切换模板会清空密钥栏。弹窗内保留的原文再次提交时，仍要遮住其中的旧密钥。
+  const clearedKeys = useRef(new Set<string>());
   const [clear, setClear] = useState(false);
   const [docs, setDocs] = useState('');
   const [documentUrl, setDocumentUrl] = useState('');
+  const urlInput = useRef<HTMLInputElement>(null);
   const [generated, setGenerated] = useState(false);
   const [draftNotice, setDraftNotice] = useState('');
   const [source, setSource] = useState('');
@@ -69,6 +72,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     setMessage('');
   };
   function replaceTemplate(next: ImageDraft) {
+    if (key.trim()) clearedKeys.current.add(key.trim());
     setKey('');
     setClear(false);
     setGenerated(false);
@@ -97,31 +101,32 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
       );
     }
   }
-  async function loadDocument() {
-    if (!helper || editing || !documentUrl.trim()) return;
-    if (key.trim() && documentUrl.includes(key.trim())) {
-      setMessage('请先移除网址中的 API Key');
-      return;
-    }
-    if (docs.trim() && !confirm('读取成功后会替换下方的文档内容，继续？')) return;
+  async function generate(from: 'url' | 'paste') {
+    const online = from === 'url';
+    if (!helper || editing || busy || !(online ? documentUrl : docs).trim()) return;
+    const keys = [...clearedKeys.current, key.trim()]
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
     setBusy(true);
-    setMessage('');
     try {
-      const { text } = await api('image-models/document', { url: documentUrl.trim() });
-      setDocs(text);
-      setMessage('已读取，请检查正文。确认无私密信息后再生成。');
-    } catch (e: any) {
-      setMessage(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function generate() {
-    if (!helper || editing || !docs.trim()) return;
-    const text = key.trim() ? docs.replaceAll(key.trim(), '{{apiKey}}') : docs;
-    setBusy(true);
-    setMessage('');
-    try {
+      let text = docs;
+      if (online) {
+        const url = documentUrl.trim();
+        let decoded: string;
+        try {
+          decoded = decodeURIComponent(url);
+        } catch {
+          throw new Error('文档地址编码无效');
+        }
+        if (keys.some((secret) => url.includes(secret) || decoded.includes(secret)))
+          throw new Error('请先移除网址中的 API Key');
+        setMessage('正在读取网页…');
+        text = (await api('image-models/document', { url })).text;
+        // 读取期间关闭弹窗时，不再发起可能计费的模型调用。
+        if (!urlInput.current) return;
+      }
+      for (const secret of keys) text = text.replaceAll(secret, '{{apiKey}}');
+      setMessage('正在生成配置…');
       const {
         template,
         notice,
@@ -141,7 +146,9 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
             : ''),
       );
       setMessage(
-        base ? '请核对站点和模型快照，预览后保存。' : '请在请求路径前补全厂商站点，再预览并保存。',
+        base
+          ? '配置尚未保存。请核对请求地址，在基础配置中调整名称和密钥，预览后保存。'
+          : '请在请求路径前补全厂商站点，再预览并保存。',
       );
     } catch (e: any) {
       setMessage(e.message);
@@ -421,33 +428,37 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
             </>
           ) : helper ? (
             <>
+              <p>选择一种方式生成配置。脱敏后的正文将发给 {helper.name}，可能产生费用。</p>
               <label htmlFor="image-document-url">文档网址</label>
               <div className="documentSource">
                 <input
+                  ref={urlInput}
                   id="image-document-url"
                   type="url"
                   autoComplete="off"
                   value={documentUrl}
-                  placeholder="https://…  也可直接粘贴下方正文"
+                  placeholder="公开的 HTTPS 文档链接"
                   onChange={(e) => {
                     setDocumentUrl(e.target.value);
                     setMessage('');
                   }}
                 />
-                <button type="button" disabled={!documentUrl.trim()} onClick={loadDocument}>
-                  读取文档
+                <button type="button" disabled={!documentUrl.trim()} onClick={() => generate('url')}>
+                  从网址生成
                 </button>
               </div>
-              <p>可直接粘贴公开 HTTPS 链接。动态页面会用本机临时浏览器读取，需登录时请粘贴正文。</p>
-              <p>自动替换常见凭据和图片数据后发给 {helper.name}，可能产生费用。请留意个人信息。</p>
+              <p>需要登录时，可直接把网页内容粘贴到下方。请先移除个人信息。</p>
               <label>
                 接口文档
                 <textarea
                   aria-label="接口文档"
                   className="code"
                   value={docs}
-                  onChange={(e) => setDocs(e.target.value)}
-                  placeholder="可直接粘贴登录后复制的文档，包含请求和响应示例"
+                  onChange={(e) => {
+                    setDocs(e.target.value);
+                    setMessage('');
+                  }}
+                  placeholder="粘贴接口文档，包含请求和响应示例"
                 />
               </label>
               {docs.length > 32000 && (
@@ -475,9 +486,9 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
               <button
                 className="primary"
                 disabled={busy || !helper || !docs.trim() || docs.length > 32000}
-                onClick={generate}
+                onClick={() => generate('paste')}
               >
-                生成停用草稿
+                从粘贴内容生成
               </button>
             </>
           ) : tab === 2 ? (
