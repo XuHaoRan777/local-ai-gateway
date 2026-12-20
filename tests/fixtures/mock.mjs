@@ -57,7 +57,7 @@ const server = http
       if (url.startsWith('/docs/dynamic?')) {
         res.setHeader('content-type', 'text/html');
         return res.end(
-          '<div id="app">Loading…</div><script type="module" src="/docs/app.js"></script>',
+          '<div id="app">POST /other model default</div><script type="module" src="/docs/app.js"></script>',
         );
       }
       if (url === '/docs/app.js') {
@@ -91,7 +91,8 @@ const server = http
           : '';
         return res.end(
           '<head><title>hidden</title></head><body><style>hidden</style>' +
-            '<script src="/docs/followed">hidden</script><!-- hidden -->' +
+            (url === '/docs/image' ? '<script src="/docs/analytics">hidden</script>' : '') +
+            '<!-- hidden -->' +
             example +
             '</body>',
         );

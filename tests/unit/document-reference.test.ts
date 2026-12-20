@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { documentText } from '../../apps/api/src/modules/models/document.ts';
 
-const link = 'https://docs.example.invalid/reference?item=one%3Atwo';
+const link = 'https://docs.example.invalid/reference';
 
 test('静态文档和已有请求示例的 HTML 只读取原地址，不启动浏览器', async () => {
   for (const [type, source] of [

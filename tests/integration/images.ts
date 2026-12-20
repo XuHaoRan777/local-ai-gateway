@@ -626,6 +626,8 @@ async function checkDocumentImport() {
     url + '?Signature=example',
     url + '?refresh_token=example',
     url + '?id%5Ftoken=example',
+    url + '#id_token=example',
+    url + '#/generations?refresh%5Ftoken=example',
     url + '?X-Goog-Signature=example',
     url + '?leaf=' + key.replaceAll('-', '%2D'),
     url + '/' + key.replaceAll('-', '%2D'),
@@ -642,13 +644,15 @@ async function checkDocumentImport() {
   const requests = await stats();
   assert.equal(requests['/docs/image?leaf=c%3A1793871933171&title=Image%20API'], 1);
   assert.equal(requests['/docs/image'], (before['/docs/image'] ?? 0) + 2);
-  for (let i = 0; i < 2; i++) {
-    const rendered = await read(cfg.base + '/docs/dynamic?item=example#/generations');
-    assert.match(rendered.text, /POST \/images\/new model example #\/generations/);
+  for (const fragment of ['', '#/generations']) {
+    const rendered = await read(cfg.base + '/docs/dynamic?item=example' + fragment);
+    assert(rendered.text.includes(('POST /images/new model example ' + fragment).trim()));
     assert.match(rendered.text, /Authorization: Bearer \{\{apiKey\}\}/);
     assert.doesNotMatch(rendered.text, /Loading|<API Key>/);
   }
   const loaded = await stats();
+  assert.equal(loaded['/docs/analytics'], undefined);
+  assert.equal(loaded['/docs/followed'], undefined);
   assert.equal(loaded['/docs/unsafe'], undefined);
   assert.equal(loaded['/docs/dynamic?item=example'], 2);
   assert.equal(loaded['/docs/spec?item=example'], 2);

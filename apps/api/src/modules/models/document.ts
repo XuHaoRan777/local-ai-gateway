@@ -124,7 +124,8 @@ export async function documentText(
   const text = htmlText(source).trim();
   if (
     !/<script\b/i.test(source) ||
-    (!page.hash.startsWith('#/') &&
+    (!page.search &&
+      !page.hash.startsWith('#/') &&
       /\b(?:GET|POST|PUT|PATCH|DELETE)\s+(?:https?:\/\/|\/)|\bcurl\s|requestBody/i.test(text))
   )
     return text;
@@ -140,18 +141,22 @@ export async function readDocument(raw: unknown) {
   const page = target(link.split('#', 1)[0]);
   page.hash = new URL(link).hash;
   const url = page.href;
-  for (const name of page.searchParams.keys()) {
-    requireThat(
-      !credentials.test(name),
-      '文档链接中含有密钥、令牌或签名参数，请使用公开链接或粘贴正文',
-    );
-  }
   let decoded: string;
   try {
     decoded = decodeURIComponent(url);
   } catch {
     throw new Fault('文档地址编码无效');
   }
+  // 浏览器可以读取哈希路由里的参数，和主查询一样检查凭据。
+  const hash = decodeURIComponent(page.hash.slice(1));
+  const hashNames = hash
+    .split(/[?&]/)
+    .filter((s) => s.includes('='))
+    .map((s) => s.split('=', 1)[0]);
+  requireThat(
+    ![...page.searchParams.keys(), ...hashNames].some((name) => credentials.test(name)),
+    '文档链接中含有密钥、令牌或签名参数，请使用公开链接或粘贴正文',
+  );
   await safe(url);
   if (decoded !== url) await safe(decoded);
   const text = normalizeDocumentExamples((await documentText(page)).trim());
