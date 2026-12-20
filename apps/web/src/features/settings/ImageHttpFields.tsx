@@ -235,7 +235,7 @@ export function ImageHttpFields({ draft: d, update }: Props) {
                 });
               }}
             >
-              <option value="none">不支持参考图</option>
+              <option value="none">未配置本地参考图</option>
               <option value="inline">内联 Base64</option>
               <option value="multipart">multipart 文件</option>
             </select>

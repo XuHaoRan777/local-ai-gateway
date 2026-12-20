@@ -205,7 +205,7 @@ try {
   await click('AI 配置');
   await label('接口文档').fill(asyncImageDocument);
   await click('生成停用草稿');
-  await page.getByText(/image_urls 需要公网链接/).waitFor();
+  await page.getByText(/接口可接收公网图片链接/).waitFor();
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
   assert.equal(await label('轮询路径').inputValue(), '/v1/tasks/{{taskId}}');
   assert.equal(
@@ -221,7 +221,24 @@ try {
     ['POST', 'GET'],
   );
   assert.equal(asyncPlans[0].body.model, 'gpt-image-2');
+  assert(!('image_urls' in asyncPlans[0].body));
   assert.equal(asyncPlans[1].url, 'http://mock:9090/v1/tasks/TASK_ID');
+  await click('AI 配置');
+  await label('接口文档').fill(asyncImageDocument + '\nLOCAL_INLINE_SAMPLE');
+  await click('生成停用草稿');
+  await page.getByText(/本地参考图将以 Data URL/).waitFor();
+  assert.equal(await page.locator('dialog').getByLabel('参考图传输方式').inputValue(), 'inline');
+  assert.equal(await label('参考图上限').inputValue(), '8');
+  await shot('image-document-inline');
+  await click('校验并预览');
+  const inlinePlans = JSON.parse(await page.locator('#preview').innerText());
+  assert.deepEqual(
+    inlinePlans.map((p: { method: string }) => p.method),
+    ['POST', 'POST', 'GET'],
+  );
+  assert(!('image_urls' in inlinePlans[0].body));
+  assert.deepEqual(inlinePlans[1].body.image_urls, ['data:image/png;base64,[图片]']);
+  assert.equal(inlinePlans[2].url, asyncPlans[1].url);
   await page.getByTitle('关闭', { exact: true }).click();
   await click('新增图像模型');
   await label('模型快照').fill('old-image');

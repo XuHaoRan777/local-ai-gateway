@@ -7,6 +7,11 @@ import { asyncImageDocument } from '../fixtures/image-config.ts';
 const base = 'https://api.example.invalid';
 const page = asyncImageDocument.replaceAll('http://mock:9090', base);
 
+function exampleDraft() {
+  const { base, upstream, template } = readImageDraft('无 JSON', page);
+  return { base, upstream, template };
+}
+
 test('草稿分别限制出图和本地参考图张数，保留厂商更小的限制和上传字段', () => {
   for (const [max, refs] of [
     [10, 3],
@@ -62,40 +67,37 @@ test('普通异步接口保留模型识别出的路径，兼容 Python 任务号
   assert.deepEqual(draft.template.images, template.images);
 });
 
-test('整页文档的提交与轮询可以互相核对时，从示例补全异步草稿', () => {
-  for (const raw of [
-    '未给出响应 JSON',
-    JSON.stringify({ base: base + '/v1', template: preset('OpenAI') }),
-  ]) {
-    const result = readImageDraft(raw, page);
-    const t = result.template;
-    assert.equal(result.base, base);
-    assert.equal(result.upstream, 'gpt-image-2');
-    assert.equal(t.route, '/v1/images/generations');
-    assert.deepEqual(t.poll, {
-      method: 'GET',
-      route: '/v1/tasks/{{taskId}}',
-      id: 'id',
-      status: 'status',
-      done: 'completed',
-      failed: 'failed',
-      interval: 5000,
-      timeout: 300,
-    });
-    assert.deepEqual(t.images, ['result_data[].url']);
-    assert.deepEqual(t.fixed, { quality: 'medium' });
-    assert.equal(t.resolution[0].value, '1K');
-    assert.equal(t.aspectRatio[0].value, '1:1');
-    assert.equal(t.refs.max, 0);
-    assert.equal(t.defaultCount, 1);
-    assert.equal(t.max, 8);
-    assert(!JSON.stringify(result).includes('示例提示词'));
-  }
+test('缺少模型 JSON 时可从互相印证的文档示例恢复异步文生图', () => {
+  const raw = '未给出响应 JSON';
+  const result = readImageDraft(raw, page);
+  assert.match(result.notice ?? '', /示例/);
+  const t = result.template;
+  assert.equal(result.base, base);
+  assert.equal(result.upstream, 'gpt-image-2');
+  assert.equal(t.route, '/v1/images/generations');
+  assert.deepEqual(t.poll, {
+    method: 'GET',
+    route: '/v1/tasks/{{taskId}}',
+    id: 'id',
+    status: 'status',
+    done: 'completed',
+    failed: 'failed',
+    interval: 5000,
+    timeout: 300,
+  });
+  assert.deepEqual(t.images, ['result_data[].url']);
+  assert.deepEqual(t.fixed, { quality: 'medium' });
+  assert.equal(t.resolution[0].value, '1K');
+  assert.equal(t.aspectRatio[0].value, '1:1');
+  assert.equal(t.refs.max, 0);
+  assert.equal(t.defaultCount, 1);
+  assert.equal(t.max, 8);
+  assert(!JSON.stringify(result).includes('示例提示词'));
 });
 
 test('同一文档也有文件上传示例时保留编辑路径和实际参考图上限', () => {
   const mixed = page + '\nPOST /v1/images/edits multipart/form-data -F "image=@example.png"';
-  const draft = readImageDraft('无 JSON', page);
+  const draft = exampleDraft();
   draft.template.refs = { mode: 'multipart', path: 'image', max: 3 };
   draft.template.editRoute = '/v1/images/edits';
   for (const [site, poll] of [
@@ -112,15 +114,104 @@ test('同一文档也有文件上传示例时保留编辑路径和实际参考�
   }
 });
 
-test('只有可选公网链接的页面不保留模型写入的固定参考图和错误的内联模式', () => {
-  const draft = readImageDraft('无 JSON', page);
-  draft.template.refs = { mode: 'inline', path: 'image_urls[]', max: 8, template: '{{base64}}' };
+test('文档中的 URL 示例不会覆盖有效的内联数组，固定示例图片不会进入请求', () => {
+  const draft = exampleDraft();
+  draft.template.refs = {
+    mode: 'inline',
+    path: 'image_urls[]',
+    max: 8,
+    template: 'data:{{mimeType}};base64,{{base64}}',
+  };
   for (const path of ['image_urls', 'image_urls[0]', 'image_urls[]']) {
     draft.template.fixed[path] = 'https://your-image-url.png';
   }
   const { template } = readImageDraft(JSON.stringify(draft), page);
-  assert.equal(template.refs.max, 0);
+  assert.deepEqual(template.refs, draft.template.refs);
   assert.deepEqual(template.fixed, { quality: 'medium' });
+});
+
+test('完整的模型草稿优先于同页示例，保留自定义参数、参考图、返回和轮询', () => {
+  const draft = exampleDraft();
+  const t = draft.template;
+  t.fixed = { quality: 'high', watermark: false };
+  t.headers['X-Version'] = 'v2';
+  t.max = 3;
+  t.resolution = [{ label: '高清', value: '2K' }];
+  t.images = ['outputs[].uri'];
+  t.usage = { total: 'metrics.tokens' };
+  t.poll = { ...t.poll!, interval: 3500, route: '/queue/{{taskId}}', status: 'state' };
+  t.refs = { mode: 'multipart', max: 2, path: 'source' };
+  t.editRoute = '/v1/images/edits';
+  assert.deepEqual(readImageDraft(JSON.stringify(draft), page), draft);
+});
+
+test('同一异步端点遗漏轮询时仅补缺项，保留模型选择的参数和编辑方式', () => {
+  const draft = exampleDraft();
+  delete draft.template.poll;
+  draft.template.fixed.quality = 'low';
+  draft.template.images = ['artifacts[].url'];
+  draft.template.refs = { mode: 'inline', max: 3, path: 'image_urls[]', template: '{{base64}}' };
+  const result = readImageDraft(JSON.stringify(draft), page);
+  assert.equal(result.template.fixed.quality, 'low');
+  assert.deepEqual(result.template.refs, draft.template.refs);
+  assert.deepEqual(result.template.images, draft.template.images);
+  assert.equal(result.template.poll?.route, '/v1/tasks/{{taskId}}');
+});
+
+test('链接为可选时保留可执行文生图，必填或未知时提前说明限制，绝不把链接当作上传能力', () => {
+  const draft = exampleDraft();
+  for (const mode of ['url', 'urlArray']) {
+    const refs = { mode, path: 'image_urls[]', max: 8 };
+    const raw = {
+      ...draft,
+      template: {
+        ...draft.template,
+        refs,
+        editRoute: '/external',
+        fixed: { image_urls: ['https://example.invalid/input.png'], quality: 'low' },
+      },
+    };
+    const result = readImageDraft(JSON.stringify(raw), page);
+    assert.equal(result.template.refs.max, 0);
+    assert.equal(result.template.editRoute, undefined);
+    assert.deepEqual(result.template.fixed, { quality: 'low' });
+    assert.match(result.notice ?? '', /公网/);
+    assert.throws(() => readImageDraft(JSON.stringify(raw), base + '/create'), /公网/);
+    const required = { ...raw, template: { ...raw.template, refs: { ...refs, required: true } } };
+    assert.throws(() => readImageDraft(JSON.stringify(required), page), /公网/);
+  }
+});
+
+test('AI 给出旧版 Data URL 占位符时，用网关能发送的内联模板表示', () => {
+  const draft = exampleDraft();
+  const refs = { mode: 'inline', max: 8, path: 'image_urls', template: '{{dataUrl}}' };
+  const result = readImageDraft(
+    JSON.stringify({ ...draft, template: { ...draft.template, refs } }),
+    page,
+  );
+  assert.deepEqual(result.template.refs, {
+    mode: 'inline',
+    max: 8,
+    path: 'image_urls[]',
+    template: 'data:{{mimeType}};base64,{{base64}}',
+  });
+});
+
+test('能识别异步示例也不能掩盖非法路径或不完整的参考图模板', () => {
+  const draft = exampleDraft();
+  assert.throws(
+    () =>
+      readImageDraft(
+        JSON.stringify({ ...draft, template: { ...draft.template, route: '//elsewhere.invalid' } }),
+        page,
+      ),
+    /route/,
+  );
+  const refs = { mode: 'inline', max: 2, path: 'image_urls[]', template: '{{unknown}}' };
+  assert.throws(
+    () => readImageDraft(JSON.stringify({ ...draft, template: { ...draft.template, refs } }), page),
+    /配置|参考图/,
+  );
 });
 
 test('未获得匹配的提交与轮询实例时不猜测，拒绝文档外的站点', () => {

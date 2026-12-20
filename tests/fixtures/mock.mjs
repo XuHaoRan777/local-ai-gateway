@@ -115,12 +115,18 @@ const server = http
     if (
       url === '/v1/images/generations' &&
       b.model === 'gpt-image-2' &&
-      b.prompt === 'async-draft'
+      (b.prompt === 'async-draft' || b.prompt === 'async-inline')
     ) {
+      const edit = b.prompt === 'async-inline';
+      const fields = 'model,n,prompt,quality,resolution,size';
       if (
         req.method !== 'POST' ||
         !req.headers.authorization?.startsWith('Bearer ') ||
-        Object.keys(b).sort().join(',') !== 'model,n,prompt,quality,resolution,size' ||
+        Object.keys(b).sort().join(',') !== (edit ? 'image_urls,' + fields : fields) ||
+        (edit &&
+          (!Array.isArray(b.image_urls) ||
+            b.image_urls.length !== 2 ||
+            !b.image_urls.every((v) => v === 'data:image/png;base64,' + data))) ||
         b.n !== 2 ||
         b.size !== '16:9' ||
         b.resolution !== '4K' ||
@@ -277,11 +283,32 @@ const server = http
       if (raw.includes('ASYNC_IMAGE_DOCUMENT')) {
         if (raw.includes('account@example.invalid') || !raw.includes('result_data'))
           return json({ error: { message: 'Incorrect document text' } });
-        // 模拟文本模型照搬厂商的上限和 URL 上传方式，遗漏异步查询。
-        template.fields.count = 'n';
+        // 模拟文本模型保留了厂商上限和示例图片，但遗漏站点、模型和异步响应。
+        template.headers = { Authorization: 'Bearer {{apiKey}}' };
+        Object.assign(template.fields, {
+          count: 'n',
+          aspectRatio: 'size',
+          resolution: 'resolution',
+        });
+        template.aspectRatio = ['1:1', '16:9'].map((value) => ({ label: value, value }));
+        template.resolution = ['1K', '4K'].map((value) => ({ label: value, value }));
+        template.fixed.quality = 'medium';
         template.max = 10;
         template.fixed.image_urls = ['https://your-image-url.png'];
-        template.refs = { mode: 'url', path: 'image_urls[]', max: 10 };
+        template.refs = raw.includes('LOCAL_INLINE_SAMPLE')
+          ? {
+              mode: 'inline',
+              path: 'image_urls[]',
+              template: 'data:{{mimeType}};base64,{{base64}}',
+              max: 10,
+            }
+          : {
+              mode: 'url',
+              path: 'image_urls[]',
+              max: 10,
+              required: raw.includes('REQUIRED_LINK_SAMPLE'),
+            };
+        delete template.images;
       }
       if (raw.includes('配置草稿') && /sk-your-api-key|Bearer <token>|data:image\//i.test(raw))
         return json({ error: { message: 'Unsanitized example' } });

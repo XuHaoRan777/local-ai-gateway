@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { preset, template } from '@gateway/contracts';
 import { Fault, requireThat } from '@gateway/ai-core';
@@ -106,51 +105,60 @@ function checkSite(base: string, doc: string) {
   return url.origin;
 }
 
-// 只有同一文档同时给出完整的提交与轮询示例，才用它们校正模型推断。
-function taskMapping({ base, upstream, template: t }: z.infer<typeof draftResult>) {
-  const { route, method, format, fields, headers, fixed, images, poll, max, defaultCount } = t;
-  return {
-    base,
-    upstream,
-    route,
-    method,
-    format,
-    fields,
-    headers,
-    fixed,
-    images,
-    max,
-    defaultCount,
-    poll: poll && { ...poll, interval: undefined, timeout: undefined },
-  };
-}
-
-function modelDraft(text: string, doc: string, example: ReturnType<typeof taskExample>) {
+// 先读模型结果。文档示例只在缺少 JSON 或同一接口缺字段时使用。
+export function readImageDraft(
+  text: string,
+  doc: string,
+): z.infer<typeof draftResult> & { notice?: string } {
+  const example = taskExample(doc);
   let json;
+  let notice: string | undefined;
   try {
     const content = text.match(/```json\s*([\s\S]*?)```/i)?.[1] ?? text;
     json = JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1));
   } catch {
-    if (!example) throw new Fault('文本模型未返回完整的 JSON 配置，请重试或换用其他文本模型');
+    json = example;
+    if (!json) throw new Fault('文本模型未返回完整的 JSON 配置，请重试或换用其他文本模型');
+    notice = 'AI 未返回完整配置，已按文档中的提交和轮询示例生成草稿。';
   }
   const candidate = json?.template ? json : { template: json };
+  const t = candidate.template;
+  if (!t || typeof t !== 'object' || Array.isArray(t)) throw new Fault('缺少图像请求模板');
+
+  const urlMode = t.refs?.mode === 'url' || t.refs?.mode === 'urlArray';
   if (typeof candidate.base === 'string' && candidate.base) {
     const prefix = candidate.base.replace(/\/$/, '');
-    // 允许模型把已核实的 /v1 等路径前缀放进 base，最终始终使用文档给出的完整路径。
-    const endpoint = example && example.base + example.template.route;
-    candidate.base = checkSite(
-      endpoint && (endpoint === prefix || endpoint.startsWith(prefix + '/'))
-        ? example.base
-        : candidate.base,
-      doc,
-    );
+    // 模型有时把 /v1 放进 base。只在拼接后与文档完整地址一致时才拆分。
+    if (
+      example &&
+      prefix.startsWith(example.base + '/') &&
+      (prefix + t.route === example.base + example.template.route ||
+        (t.route === example.template.route &&
+          t.route.startsWith(prefix.slice(example.base.length) + '/')))
+    ) {
+      candidate.base = example.base;
+      t.route = example.template.route;
+    }
+    candidate.base = checkSite(candidate.base, doc);
   }
-  const t = candidate.template;
-  if (Number.isInteger(t?.max) && t.max > 8) t.max = 8;
-  if (Number.isInteger(t?.refs?.max) && t.refs.max > 8) t.refs.max = 8;
-  // 如实抄录 cURL 的模型可能带回 Content-Type。与传输层相同的声明可以省略。
-  const contentType = t?.format === 'multipart' ? 'multipart/form-data' : 'application/json';
-  for (const [name, value] of Object.entries(t?.headers ?? {})) {
+  const sameRequest =
+    example &&
+    t.route === example.template.route &&
+    t.method === 'POST' &&
+    t.format === 'json' &&
+    (!candidate.base || candidate.base === example.base) &&
+    (!candidate.upstream || candidate.upstream === example.upstream);
+  if (example && sameRequest) {
+    candidate.base ||= checkSite(example.base, doc);
+    candidate.upstream ??= example.upstream;
+    t.poll ??= example.template.poll;
+    t.images ??= example.template.images;
+  }
+  if (Number.isInteger(t.max) && t.max > 8) t.max = 8;
+  if (Number.isInteger(t.refs?.max) && t.refs.max > 8) t.refs.max = 8;
+  // 传输层自动声明 Content-Type。保留不匹配的声明交给预览校验。
+  const contentType = t.format === 'multipart' ? 'multipart/form-data' : 'application/json';
+  for (const [name, value] of Object.entries(t.headers ?? {})) {
     if (
       name.toLowerCase() === 'content-type' &&
       typeof value === 'string' &&
@@ -158,43 +166,38 @@ function modelDraft(text: string, doc: string, example: ReturnType<typeof taskEx
     )
       delete t.headers[name];
   }
-  // 示例原图不能变成每次生成都发送的固定参数。兼有文件上传时保留真正的编辑配置。
-  const linksOnly =
-    /\bimage_urls\b[^\n]*(?:否|可选|optional)/i.test(doc) &&
-    !/multipart|base64|data:image\/|--form\s|-F\s/i.test(doc);
-  if (t && typeof t === 'object' && /\bimage_urls\b/.test(doc)) {
-    for (const path of Object.keys(t.fixed ?? {})) {
-      if (/^image_urls(?:$|\[|\.)/.test(path)) delete t.fixed[path];
-    }
-    if (linksOnly) {
-      t.refs = { mode: 'none' };
-      delete t.editRoute;
-    }
-  }
-  if (t?.refs?.mode === 'none') t.refs = { mode: 'none', max: 0, path: 'image' };
-  if (typeof t?.poll?.route === 'string') {
+  if (typeof t.poll?.route === 'string') {
     t.poll.route = t.poll.route.replace(/\{\{?task_?id\}?\}/gi, '{{taskId}}');
   }
-  return draftResult.safeParse(candidate);
-}
 
-export function readImageDraft(text: string, doc: string) {
-  const example = taskExample(doc);
-  let result = modelDraft(text, doc, example);
-  const proposed = result.data;
-  if (example && (!proposed || !isDeepStrictEqual(taskMapping(proposed), taskMapping(example)))) {
-    checkSite(example.base, doc);
-    // 文生图示例没有描述文件上传，保留同一接口单独列出的本地参考图配置。
-    if (
-      proposed?.template.refs.max &&
-      (!proposed.base || proposed.base === example.base) &&
-      proposed.template.route === example.template.route
-    ) {
-      example.template.refs = proposed.template.refs;
-      example.template.editRoute = proposed.template.editRoute;
-    }
-    result = draftResult.safeParse(example);
+  // 公网链接是文档信息，不是可交给执行器的本地上传方式。
+  const linkField =
+    urlMode && typeof t.refs.path === 'string' ? t.refs.path.replace(/\[\]$/, '') : undefined;
+  if (urlMode) {
+    requireThat(
+      t.refs.required === false || (t.refs.required === undefined && sameRequest),
+      '接口需要公网参考图链接。网关不托管本地图片，请选用支持文件上传或内联图片的接口。',
+    );
+    t.refs = { mode: 'none' };
+    delete t.editRoute;
+    notice = '接口可接收公网图片链接。网关不提供图床，当前草稿仅配置文生图。';
   }
+  // 示例地址不能成为每次请求的固定原图，保留动态注入的参考图字段。
+  for (const path of Object.keys(t.fixed ?? {})) {
+    if (
+      /^image_urls(?:$|\[|\.)/.test(path) ||
+      (linkField && (path === linkField || path.startsWith(linkField + '[')))
+    )
+      delete t.fixed[path];
+  }
+  if (t.refs?.mode === 'none') t.refs = { mode: 'none', max: 0, path: t.refs.path || 'image' };
+  if (t.refs?.mode === 'inline') {
+    if (t.refs.path === 'image_urls' && (t.refs.max > 1 || /\bimage_urls\s+array\b/i.test(doc)))
+      t.refs.path = 'image_urls[]';
+    if (t.refs.template === '{{dataUrl}}') t.refs.template = 'data:{{mimeType}};base64,{{base64}}';
+  }
+
+  const result = draftResult.safeParse(candidate);
   if (!result.success) {
     const field = result.error.issues[0]?.path.slice(0, 2).join('.');
     throw new Fault(
@@ -203,5 +206,5 @@ export function readImageDraft(text: string, doc: string) {
         : '生成的配置格式不正确，请重试或换用其他文本模型',
     );
   }
-  return result.data;
+  return notice ? { ...result.data, notice } : result.data;
 }

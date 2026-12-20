@@ -469,17 +469,40 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   const t = result.template;
   assert.equal(t.max, 8);
   assert.equal(t.refs.max, 0);
+  assert.match(result.notice, /公网/);
   assert.equal(t.poll.route, '/v1/tasks/{{taskId}}');
   assert.deepEqual(t.images, ['result_data[].url']);
+  const required = await call(
+    'assist',
+    { ...draft, text: asyncImageDocument + '\nREQUIRED_LINK_SAMPLE' },
+    'studio',
+    undefined,
+    400,
+  );
+  assert.match(required.message, /公网参考图链接/);
+  const inline = await call('assist', {
+    ...draft,
+    text: asyncImageDocument + '\nLOCAL_INLINE_SAMPLE',
+  });
+  assert.equal(inline.template.refs.max, 8);
+  assert.equal(inline.template.refs.path, 'image_urls[]');
+  assert.equal(inline.template.refs.mode, 'inline');
   if (protocol === 'Chat Completions') {
-    const d = makeDraft('configurable-http', result.base + t.route, result.upstream, t);
+    const d = makeDraft(
+      'configurable-http',
+      inline.base + inline.template.route,
+      inline.upstream,
+      inline.template,
+    );
     d.alias = 'async-draft-' + suffix;
     const payload = buildImageConfig(d);
     const preview = await call('image-models/preview', payload);
-    assert.equal(preview.length, 2);
+    assert.equal(preview.length, 3);
     assert.equal(preview[0].body.resolution, '1K');
     assert(!('image_urls' in preview[0].body));
-    assert.equal(preview[1].url, cfg.base + '/v1/tasks/TASK_ID');
+    assert.equal(preview[1].url, preview[0].url);
+    assert.deepEqual(preview[1].body.image_urls, ['data:image/png;base64,[图片]']);
+    assert.equal(preview[2].url, cfg.base + '/v1/tasks/TASK_ID');
     await call('image-models', { ...payload, connection: { ...payload.connection, key } });
     const task = await gen('async-draft', {
       model: d.alias,
@@ -489,8 +512,18 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
     });
     const job = await poll(task.jobId);
     assert.equal(job.results.length, 2);
+    const editTask = await gen('async-inline', {
+      model: d.alias,
+      count: 2,
+      aspectRatio: '16:9',
+      resolution: '4K',
+      referenceAssetIds: job.results,
+    });
+    assert.equal((await poll(editTask.jobId)).results.length, 2);
     await call('models/' + d.alias, undefined, undefined, undefined, 200, 'DELETE');
-    console.log('PASS copied async document, POST, authenticated GET and two result_data URLs');
+    console.log(
+      'PASS copied async document, text POST, two local Data URLs, authenticated GET and two result_data URLs',
+    );
   }
   const beforeDraft = await stats();
   await call('assist', { alias, text: key, mode: '优化提示词' }, 'studio', undefined, 400);

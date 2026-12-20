@@ -106,7 +106,9 @@ export async function assist(request: string, raw: unknown) {
       '文档只介绍图生图时，route 填文档中的编辑路径。multipart 文件字段按实际上传示例填写 refs.path，重复同名字段时保留原名，不擅自加 []。参考图最多 8 张。' +
       'route、editRoute 和轮询都是站点内相对路径。忽略导航和账号信息。只使用文档中的参数、模型和返回字段。' +
       '单次出图 min、defaultCount、max 都是 1 到 8 的整数，超过 8 取 8。数量映射 fields.count，比例用 fields.aspectRatio，质量等常量写 fixed。' +
-      '可选参考图只给了公网 URL 时，生成文生图配置，省略图片字段和 editRoute。无本地参考图用 refs={"mode":"none","max":0,"path":"image"}。' +
+      '综合参数表和文生图、图生图示例。参考图可选或共用提交地址时也要配置 refs，同一路径省略 editRoute。不要把示例原图放入 fixed。' +
+      '优先按文档的文件上传或内联方式配置。image_urls 是数组，支持 Data URL 或仅建议公网链接、未要求必须使用公网链接时，可给出待验证的内联草稿 refs={"mode":"inline","path":"image_urls[]","template":"data:{{mimeType}};base64,{{base64}}","max":8}。文档有更低上限时从其规定。' +
+      '若只接受公网链接，用 refs={"mode":"url","path":"实际字段","required":false} 表明链接可选，必填时改为 true。没有参考图时用 refs={"mode":"none","max":0,"path":"image"}。' +
       '从 Python 等代码中提取任务 ID、查询路径、完成和失败值。轮询路径的任务号用 {{taskId}}，interval 为毫秒，timeout 为秒。' +
       'images 填最终响应的图片路径数组，遍历 result["items"] 读取 item["url"] 写成 ["items[].url"]。未知用量填 usage={}。模板示例 ' +
       JSON.stringify([preset('OpenAI'), preset('Gemini')]) +

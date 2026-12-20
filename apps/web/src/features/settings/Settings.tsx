@@ -225,7 +225,7 @@ export function Settings({
                               aria-label={m[role] ? title + '默认' : '设为' + title + '默认'}
                               title={
                                 !supported
-                                  ? '此配置不支持参考图'
+                                  ? '此配置未设置本地参考图'
                                   : m[role]
                                     ? title + (on ? '默认' : '默认已停用')
                                     : '设为' + title + '默认'

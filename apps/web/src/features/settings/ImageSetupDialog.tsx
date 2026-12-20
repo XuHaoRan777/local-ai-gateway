@@ -51,6 +51,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
   const [docs, setDocs] = useState('');
   const [documentUrl, setDocumentUrl] = useState('');
   const [generated, setGenerated] = useState(false);
+  const [draftNotice, setDraftNotice] = useState('');
   const [source, setSource] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,6 +72,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     setKey('');
     setClear(false);
     setGenerated(false);
+    setDraftNotice('');
     update({
       ...next,
       alias: draft.alias,
@@ -122,6 +124,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     try {
       const {
         template,
+        notice,
         base = '',
         upstream,
       } = await api('assist', { alias: helper.alias, mode: '配置草稿', text });
@@ -131,10 +134,14 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
       update({ enabled: false, primary: false, editPrimary: false });
       setGenerated(true);
       setTab(1);
-      const linkOnly = !template.refs.max && /\bimage_urls\b/i.test(docs);
+      setDraftNotice(
+        notice ??
+          (!template.refs.max && /\bimage_urls\b/i.test(text)
+            ? '文档提到了 image_urls，当前草稿未配置本地参考图。'
+            : ''),
+      );
       setMessage(
-        (linkOnly ? 'image_urls 需要公网链接，当前草稿仅支持文生图。' : '') +
-          (base ? '请核对站点和模型快照，预览后保存。' : '请在请求路径前补全厂商站点，再预览并保存。'),
+        base ? '请核对站点和模型快照，预览后保存。' : '请在请求路径前补全厂商站点，再预览并保存。',
       );
     } catch (e: any) {
       setMessage(e.message);
@@ -382,6 +389,13 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                 <p className="presetNotice">切换模板会替换请求和返回参数。</p>
                 {input('url', '请求地址', '完整 HTTPS 接口地址')}
               </div>
+              {draftNotice && !draft.t.refs.max && <p role="status">{draftNotice}</p>}
+              {draft.t.refs.mode === 'inline' && draft.t.refs.path === 'image_urls[]' && (
+                <p role="status">
+                  本地参考图将以 {draft.refTemplate.includes('data:') ? 'Data URL' : 'Base64'} 写入{' '}
+                  <code>image_urls[]</code>。本地预览只检查请求格式，尚未验证厂商是否接受。
+                </p>
+              )}
               <ImageHttpFields draft={draft} update={update} />
             </>
           ) : tab === 2 ? (
