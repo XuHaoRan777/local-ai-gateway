@@ -105,6 +105,22 @@ function checkSite(base: string, doc: string) {
   return url.origin;
 }
 
+// fixed 既可以把路径写成键，也可以直接嵌套 JSON。只移除原图，保留同级参数。
+function removeFixedImage(obj: unknown, field: string, parent = '') {
+  if (!obj || typeof obj !== 'object' || !field || field.length > 200) return;
+  for (const [key, value] of Object.entries(obj)) {
+    const path = Array.isArray(obj)
+      ? parent + '[' + (field.startsWith(parent + '[]') ? '' : key) + ']'
+      : parent
+        ? parent + '.' + key
+        : key;
+    if (path === field || path.startsWith(field + '[') || path.startsWith(field + '.'))
+      Reflect.deleteProperty(obj, key);
+    else if (field.startsWith(path + '.') || field.startsWith(path + '['))
+      removeFixedImage(value, field, path);
+  }
+}
+
 // 先读模型结果。文档示例只在缺少 JSON 或同一接口缺字段时使用。
 export function readImageDraft(
   text: string,
@@ -129,15 +145,21 @@ export function readImageDraft(
   if (typeof candidate.base === 'string' && candidate.base) {
     const prefix = candidate.base.replace(/\/$/, '');
     // 模型有时把 /v1 放进 base。只在拼接后与文档完整地址一致时才拆分。
-    if (
-      example &&
-      prefix.startsWith(example.base + '/') &&
-      (prefix + t.route === example.base + example.template.route ||
-        (t.route === example.template.route &&
-          t.route.startsWith(prefix.slice(example.base.length) + '/')))
-    ) {
-      candidate.base = example.base;
-      t.route = example.template.route;
+    if (example && prefix.startsWith(example.base + '/')) {
+      const path = prefix.slice(example.base.length);
+      const fullRoute = (route: unknown) =>
+        typeof route === 'string' &&
+        /^\/(?!\/)/.test(route) &&
+        route !== path &&
+        !route.startsWith(path + '/')
+          ? path + route
+          : route;
+      if (fullRoute(t.route) === example.template.route && t.route !== path) {
+        candidate.base = example.base;
+        t.route = example.template.route;
+        if (t.editRoute) t.editRoute = fullRoute(t.editRoute);
+        if (t.poll?.route) t.poll.route = fullRoute(t.poll.route);
+      }
     }
     candidate.base = checkSite(candidate.base, doc);
   }
@@ -171,25 +193,19 @@ export function readImageDraft(
   }
 
   // 公网链接是文档信息，不是可交给执行器的本地上传方式。
-  const linkField =
-    urlMode && typeof t.refs.path === 'string' ? t.refs.path.replace(/\[\]$/, '') : undefined;
   if (urlMode) {
     requireThat(
       t.refs.required === false || (t.refs.required === undefined && sameRequest),
       '接口需要公网参考图链接。网关不托管本地图片，请选用支持文件上传或内联图片的接口。',
     );
+    if (typeof t.refs.path === 'string')
+      removeFixedImage(t.fixed, t.refs.path.replace(/\[\]$/, ''));
     t.refs = { mode: 'none' };
     delete t.editRoute;
     notice = '接口可接收公网图片链接。网关不提供图床，当前草稿仅配置文生图。';
   }
   // 示例地址不能成为每次请求的固定原图，保留动态注入的参考图字段。
-  for (const path of Object.keys(t.fixed ?? {})) {
-    if (
-      /^image_urls(?:$|\[|\.)/.test(path) ||
-      (linkField && (path === linkField || path.startsWith(linkField + '[')))
-    )
-      delete t.fixed[path];
-  }
+  removeFixedImage(t.fixed, 'image_urls');
   if (t.refs?.mode === 'none') t.refs = { mode: 'none', max: 0, path: t.refs.path || 'image' };
   if (t.refs?.mode === 'inline') {
     if (t.refs.path === 'image_urls' && (t.refs.max > 1 || /\bimage_urls\s+array\b/i.test(doc)))

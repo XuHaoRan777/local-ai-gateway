@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { plan } from '../../packages/ai-core/src/index.ts';
 import { preset } from '../../packages/contracts/index.ts';
 import { readImageDraft } from '../../apps/api/src/modules/models/image-draft.ts';
+import { makeDraft, buildImageConfig } from '../../apps/web/src/features/settings/imageConfig.ts';
 import { asyncImageDocument } from '../fixtures/image-config.ts';
 
 const base = 'https://api.example.invalid';
@@ -179,6 +182,51 @@ test('链接为可选时保留可执行文生图，必填或未知时提前说�
     assert.throws(() => readImageDraft(JSON.stringify(raw), base + '/create'), /公网/);
     const required = { ...raw, template: { ...raw.template, refs: { ...refs, required: true } } };
     assert.throws(() => readImageDraft(JSON.stringify(required), page), /公网/);
+  }
+});
+
+function previewDraft(raw: unknown) {
+  const { base, upstream, template } = readImageDraft(JSON.stringify(raw), page);
+  const draft = makeDraft('configurable-http', base! + template.route, upstream!, template);
+  draft.alias = 'test-draft';
+  const { connection: c, model } = buildImageConfig(draft);
+  const m = { ...model, connection: randomUUID() };
+  const v = { model: m.alias, prompt: 'test', referenceAssetIds: [] };
+  return [
+    plan(c, m, '', v),
+    ...(template.refs.max ? [plan(c, m, '', v, [{ mime: 'image/png', data: '[图片]' }])] : []),
+    plan(c, m, '', undefined, [], 'TASK_ID'),
+  ];
+}
+
+test('从站点拆出的前缀在生成、编辑和查询三个请求中都只出现一次', () => {
+  const draft = exampleDraft();
+  draft.base = base + '/v1/';
+  draft.template.route = '/images/generations';
+  draft.template.refs = { mode: 'multipart', path: 'image', max: 2 };
+  for (const prefix of ['', '/v1']) {
+    draft.template.editRoute = prefix + '/images/edits';
+    draft.template.poll!.route = prefix + '/tasks/{task_id}';
+    assert.deepEqual(
+      previewDraft(draft).map((r) => r.url),
+      ['/v1/images/generations', '/v1/images/edits', '/v1/tasks/TASK_ID'].map(
+        (route) => base + route,
+      ),
+    );
+  }
+});
+
+test('可选公网链接清除嵌套或平铺的示例图片，预览保留同级参数', () => {
+  const draft = exampleDraft();
+  const refs = { mode: 'urlArray', path: 'input.image_urls[]', required: false };
+  const image_urls = ['https://example.invalid/sample.png'];
+  for (const fixed of [
+    { input: { quality: 'low', image_urls } },
+    { 'input.quality': 'low', 'input.image_urls[0]': image_urls[0] },
+  ]) {
+    const plans = previewDraft({ ...draft, template: { ...draft.template, refs, fixed } });
+    assert.equal(plans.length, 2);
+    assert.deepEqual(plans[0].body.input, { quality: 'low' });
   }
 });
 
