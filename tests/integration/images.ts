@@ -450,6 +450,16 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   const noError = await call('assist', { ...draft, text: 'NO_ERROR_SAMPLE data[].b64_json' });
   assert(!('error' in noError.template));
   assert.deepEqual(noError.template.images, ['data[].b64_json']);
+  const partial = await call('assist', {...draft, text: 'PARTIAL_DRAFT'});
+  assert.equal(partial.template.fields.prompt,'prompt');
+  assert.equal(partial.template.poll.id,'task.id');
+  assert.equal(partial.template.poll.route,'');
+  assert.deepEqual(partial.template.images,[]);
+  assert.match(partial.notice,/错误路径/);
+  const incomplete = { ...def, alias: 'incomplete-' + suffix, template:partial.template };
+  for (const endpoint of ['image-models/preview', 'image-models'])
+    await call(endpoint,setup(incomplete),'studio',undefined,400);
+  assert(!(await call('settings')).models.some((m: SavedModel) => m.alias === incomplete.alias));
   const copiedPage = [
     'COPIED_DOC_SAMPLE',
     'POST http://mock:9090/v1/images/edits multipart/form-data',
@@ -545,6 +555,8 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   for (const text of [
     'INVALID_IMAGE_CONFIG',
     'SECRET_IMAGE_CONFIG',
+    'PARTIAL_DRAFT SECRET_IMAGE_CONFIG',
+    'PARTIAL_DRAFT FORBIDDEN_HEADER',
     'GET_WITH_FILE',
     'FORBIDDEN_HEADER',
     'DOCS_IMAGE_EXAMPLE', // Returned site is absent from this document.

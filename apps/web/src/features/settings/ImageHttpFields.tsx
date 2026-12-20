@@ -26,7 +26,9 @@ function Pairs({
               spellCheck={false}
               value={row[k]}
               onChange={(e) =>
-                change(rows.map((old, index) => (index === i ? { ...old, [k]: e.target.value } : old)))
+                change(
+                  rows.map((old, index) => (index === i ? { ...old, [k]: e.target.value } : old)),
+                )
               }
             />
           ))}
@@ -86,6 +88,7 @@ export function ImageHttpFields({ draft: d, update }: Props) {
       </div>
     );
   }
+  const pendingRefs = t.refs.mode === 'none' && t.refs.max > 0;
   const poll = t.poll;
   const setPoll = (patch: Partial<NonNullable<Template['poll']>>) => {
     if (poll) set({ poll: { ...poll, ...patch } });
@@ -118,8 +121,8 @@ export function ImageHttpFields({ draft: d, update }: Props) {
         <summary>请求头</summary>
         {presets('headers')}
         <p>
-          密钥用 <code>{'{{apiKey}}'}</code> 占位。填写密钥后，未指定认证头时按协议自动补齐。Content-Type
-          由网关生成。
+          密钥用 <code>{'{{apiKey}}'}</code>{' '}
+          占位。填写密钥后，未指定认证头时按协议自动补齐。Content-Type 由网关生成。
         </p>
         <Pairs
           title="请求头"
@@ -134,7 +137,11 @@ export function ImageHttpFields({ draft: d, update }: Props) {
         <div className="fields">
           <label>
             提示词路径
-            <input value={t.fields.prompt} onChange={(e) => field('prompt', e.target.value)} />
+            <input
+              data-input="提示词路径"
+              value={t.fields.prompt}
+              onChange={(e) => field('prompt', e.target.value)}
+            />
           </label>
           <label>
             模型 ID 路径
@@ -153,6 +160,7 @@ export function ImageHttpFields({ draft: d, update }: Props) {
               <label>
                 {label}路径
                 <input
+                  data-input={label + '路径'}
                   value={t.fields[k] || ''}
                   placeholder="不传时清空路径和选项"
                   onChange={(e) => field(k, e.target.value)}
@@ -218,9 +226,20 @@ export function ImageHttpFields({ draft: d, update }: Props) {
           <label>
             参考图传输方式
             <select
-              value={t.refs.mode}
+              data-input="参考图传输方式"
+              value={pendingRefs ? '' : t.refs.mode}
               onChange={(e) => {
                 const mode = e.target.value as Template['refs']['mode'];
+                if (pendingRefs && mode !== 'none') {
+                  set({
+                    refs: {
+                      ...t.refs,
+                      mode,
+                      template: mode === 'inline' ? t.refs.template : undefined,
+                    },
+                  });
+                  return;
+                }
                 update({
                   t: {
                     ...t,
@@ -235,6 +254,11 @@ export function ImageHttpFields({ draft: d, update }: Props) {
                 });
               }}
             >
+              {pendingRefs && (
+                <option value="" disabled>
+                  请选择传输方式
+                </option>
+              )}
               <option value="none">未配置本地参考图</option>
               <option value="inline">内联 Base64</option>
               <option value="multipart">multipart 文件</option>
@@ -255,6 +279,7 @@ export function ImageHttpFields({ draft: d, update }: Props) {
               <label>
                 参考图路径或文件字段
                 <input
+                  data-input="参考图路径或文件字段"
                   value={t.refs.path}
                   onChange={(e) => set({ refs: { ...t.refs, path: e.target.value } })}
                 />
@@ -271,6 +296,7 @@ export function ImageHttpFields({ draft: d, update }: Props) {
                 <label className="full">
                   参考图模板
                   <textarea
+                    data-input="参考图模板"
                     value={d.refTemplate}
                     rows={3}
                     onChange={(e) => update({ refTemplate: e.target.value })}
@@ -289,6 +315,8 @@ export function ImageHttpFields({ draft: d, update }: Props) {
           图片路径
           <textarea
             rows={2}
+            data-input="图片路径"
+            placeholder="例如 data[].url，每行一个"
             value={t.images.join('\n')}
             onChange={(e) => set({ images: e.target.value.split('\n') })}
           />
@@ -310,7 +338,10 @@ export function ImageHttpFields({ draft: d, update }: Props) {
           ))}
           <label className="full">
             错误路径
-            <input value={t.error || ''} onChange={(e) => set({ error: e.target.value || undefined })} />
+            <input
+              value={t.error || ''}
+              onChange={(e) => set({ error: e.target.value || undefined })}
+            />
           </label>
         </div>
       </details>
@@ -335,25 +366,34 @@ export function ImageHttpFields({ draft: d, update }: Props) {
               </select>
             </label>
             {(
-              ['route', 'id', 'status', 'done', 'failed', 'interval', 'timeout', 'bodyPath'] as const
+              [
+                'route',
+                'id',
+                'status',
+                'done',
+                'failed',
+                'interval',
+                'timeout',
+                'bodyPath',
+              ] as const
             ).map((k, i) => {
+              const label = [
+                '轮询路径',
+                '任务 ID 路径',
+                '状态路径',
+                '成功状态',
+                '失败状态',
+                '间隔（毫秒）',
+                '轮询超时（秒）',
+                '任务号写入路径',
+              ][i];
               const numeric = k === 'interval' || k === 'timeout';
               return k === 'bodyPath' && poll.method === 'GET' ? null : (
                 <label key={k}>
-                  {
-                    [
-                      '轮询路径',
-                      '任务 ID 路径',
-                      '状态路径',
-                      '成功状态',
-                      '失败状态',
-                      '间隔（毫秒）',
-                      '轮询超时（秒）',
-                      '任务号写入路径',
-                    ][i]
-                  }
+                  {label}
                   <input
                     type={numeric ? 'number' : 'text'}
+                    data-input={label}
                     value={poll[k] ?? ''}
                     onChange={(e) =>
                       setPoll({

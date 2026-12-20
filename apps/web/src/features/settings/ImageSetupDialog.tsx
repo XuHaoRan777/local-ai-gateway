@@ -15,21 +15,32 @@ import {
   startImage,
   type ImageDraft,
 } from './imageConfig';
+import { draftGaps, ImageDraftSummary } from './ImageDraftSummary';
 import { ImageHttpFields } from './ImageHttpFields';
 import './imageSetup.css';
 
 export type ImageSetup = { connection: Connection; model: Model; copy: boolean };
 type Props = {
   existing?: ImageSetup;
-  helper?: Model;
+  helpers: Model[];
+  startAI?: boolean;
   hasKey?: boolean;
   models: Model[];
   first: boolean;
   close: () => void;
-  saved: () => Promise<void>;
+  saved: (generated: boolean) => Promise<void>;
 };
 
-export function ImageSetupDialog({ existing, models, helper, hasKey, first, close, saved }: Props) {
+export function ImageSetupDialog({
+  existing,
+  models,
+  helpers,
+  startAI,
+  hasKey,
+  first,
+  close,
+  saved,
+}: Props) {
   const editing = !!existing && !existing.copy;
   const [draft, setDraft] = useState<ImageDraft>(() => {
     if (!existing) return { ...startImage(), primary: first };
@@ -45,10 +56,16 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
         }
       : value;
   });
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(startAI ? 3 : 0);
+  const [assistant, setAssistant] = useState('');
+  const helper = helpers.find((m) => m.alias === assistant) ?? helpers[0];
   const [key, setKey] = useState('');
-  // 切换模板会清空密钥栏。弹窗内保留的原文再次提交时，仍要遮住其中的旧密钥。
-  const clearedKeys = useRef(new Set<string>());
+  // 切换模板、换密钥或生成失败后重试，仍要遮住弹窗内保留原文中的旧密钥。
+  const enteredKeys = useRef(new Set<string>());
+  const pausedPoll = useRef<ImageDraft['t']['poll']>(undefined);
+  function rememberKey() {
+    if (key.trim()) enteredKeys.current.add(key.trim());
+  }
   const [clear, setClear] = useState(false);
   const [docs, setDocs] = useState('');
   const [documentUrl, setDocumentUrl] = useState('');
@@ -59,6 +76,10 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState('');
+  const gaps = generated ? draftGaps(draft) : [];
+  const reviewing = generated && tab === 0;
+  const destination =
+    reviewing && key.trim() && URL.canParse(draft.url) ? new URL(draft.url).origin : '';
   useEffect(() => {
     if (preview) document.getElementById('preview')?.scrollIntoView({ block: 'center' });
   }, [preview]);
@@ -71,9 +92,10 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
     setPreview('');
     setMessage('');
   };
-  function replaceTemplate(next: ImageDraft) {
-    if (key.trim()) clearedKeys.current.add(key.trim());
-    setKey('');
+  function replaceTemplate(next: ImageDraft, keepKey = false) {
+    rememberKey();
+    pausedPoll.current = undefined;
+    if (!keepKey) setKey('');
     setClear(false);
     setGenerated(false);
     setDraftNotice('');
@@ -104,9 +126,8 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
   async function generate(from: 'url' | 'paste') {
     const online = from === 'url';
     if (!helper || editing || busy || !(online ? documentUrl : docs).trim()) return;
-    const keys = [...clearedKeys.current, key.trim()]
-      .filter(Boolean)
-      .sort((a, b) => b.length - a.length);
+    rememberKey();
+    const keys = [...enteredKeys.current].filter(Boolean).sort((a, b) => b.length - a.length);
     setBusy(true);
     try {
       let text = docs;
@@ -135,21 +156,27 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
       } = await api('assist', { alias: helper.alias, mode: '配置草稿', text });
       const modelId = upstream || (generated || existing?.copy ? '' : draft.upstream);
       const next = makeDraft('configurable-http', base + template.route, modelId, template);
-      replaceTemplate(next);
+      // 换站时不自动沿用旧站凭据。
+      const keepKey =
+        (!generated && !existing && draft.url === startImage().url) ||
+        (!!base && (draft.url === base || draft.url.startsWith(base + '/')));
+      replaceTemplate(next, keepKey);
       update({ enabled: false, primary: false, editPrimary: false });
       setGenerated(true);
-      setTab(1);
+      setTab(0);
+      document.querySelector('dialog[open]')?.scrollTo(0, 0);
       setDraftNotice(
-        notice ??
-          (!template.refs.max && /\bimage_urls\b/i.test(text)
-            ? '文档提到了 image_urls，当前草稿未配置本地参考图。'
-            : ''),
+        [
+          notice ??
+            (!template.refs.max && /\bimage_urls\b/i.test(text)
+              ? '文档提到了 image_urls，当前草稿未配置本地参考图。'
+              : ''),
+          key.trim() && !keepKey ? '接口站点已变化或未确定，请重新填写密钥。' : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       );
-      setMessage(
-        base
-          ? '配置尚未保存。请核对请求地址，在基础配置中调整名称和密钥，预览后保存。'
-          : '请在请求路径前补全厂商站点，再预览并保存。',
-      );
+      setMessage('');
     } catch (e: any) {
       setMessage(e.message);
     } finally {
@@ -191,7 +218,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
         { model: m, connection: { ...c, key, clear }, previous },
         editing ? 'PUT' : 'POST',
       );
-      await saved();
+      await saved(generated);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : '无法保存配置');
     } finally {
@@ -205,6 +232,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
         <input
           autoComplete="off"
           spellCheck={false}
+          data-input={k}
           value={draft[k]}
           placeholder={placeholder}
           disabled={editing && k === 'alias'}
@@ -218,152 +246,167 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
       <div className="imageSetup">
         <div className="setupTabs">
           {[SlidersHorizontal, FileJson, ClipboardPaste, ...(!editing ? [Sparkles] : [])].map(
-            (Icon, i) => (
-              <button
-                key={i}
-                disabled={busy}
-                aria-pressed={i === tab}
-                onClick={() => {
-                  setTab(i);
-                  setMessage('');
-                  setPreview('');
-                  document.querySelector('dialog[open]')?.scrollTo(0, 0);
-                }}
-              >
-                <Icon />
-                {['基础配置', 'HTTP 模板', '粘贴配置', 'AI 配置'][i]}
-              </button>
-            ),
+            (Icon, i) =>
+              generated && (i === 1 || i === 2) ? null : (
+                <button
+                  key={i}
+                  disabled={busy}
+                  aria-pressed={i === tab}
+                  onClick={() => {
+                    setTab(i);
+                    setMessage('');
+                    document.querySelector('dialog[open]')?.scrollTo(0, 0);
+                  }}
+                >
+                  <Icon />
+                  {[generated ? '识别结果' : '基础配置', 'HTTP 模板', '粘贴配置', 'AI 配置'][i]}
+                </button>
+              ),
           )}
         </div>
         <fieldset disabled={busy}>
           {tab === 0 ? (
-            <div className="fields">
-              {input('name', '配置名称', '留空使用模型 ID')}
-              <label>
-                交付方式
-                <select
-                  value={draft.t.poll ? 'poll' : 'sync'}
-                  onChange={(e) =>
-                    update({
-                      t: {
-                        ...draft.t,
-                        poll:
-                          e.target.value === 'sync'
-                            ? undefined
-                            : {
-                                method: 'GET',
-                                route: '/tasks/{{taskId}}',
-                                id: 'id',
-                                status: 'status',
-                                done: 'succeeded',
-                                failed: 'failed',
-                                interval: 5000,
-                                timeout: 300,
-                              },
-                      },
-                    })
-                  }
-                >
-                  <option value="sync">同步返回</option>
-                  <option value="poll">异步轮询</option>
-                </select>
-              </label>
-              {input('upstream', '模型快照', '厂商提供的模型 ID')}
-              <label>
-                API Key
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={key}
-                  onChange={(e) => {
-                    setKey(e.target.value);
-                    setPreview('');
-                    setMessage('');
-                  }}
-                  disabled={clear}
-                  placeholder={
-                    editing && existing.connection.auth === 'none'
-                      ? '留空保持免认证，启用认证请填密钥'
-                      : hasKey
-                        ? '留空保留原密钥'
-                        : '只填密钥，不加 Bearer'
-                  }
-                />
-              </label>
-              <div className="row full">
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    disabled={generated}
-                    checked={draft.enabled}
-                    onChange={(e) => update({ enabled: e.target.checked })}
-                  />
-                  启用配置
+            <>
+              {reviewing && <ImageDraftSummary draft={draft} gaps={gaps} notice={draftNotice} />}
+              <div className="fields">
+                {input('name', '配置名称', draft.upstream || '留空使用模型 ID')}
+                {reviewing && input('upstream', '模型 ID', '厂商提供的模型 ID')}
+                {reviewing && input('url', '请求地址', '完整 HTTPS 接口地址')}
+                <label>
+                  交付方式
+                  <select
+                    value={draft.t.poll ? 'poll' : 'sync'}
+                    onChange={(e) => {
+                      if (e.target.value === 'sync') {
+                        pausedPoll.current = draft.t.poll;
+                        update({ t: { ...draft.t, poll: undefined } });
+                        return;
+                      }
+                      const poll = pausedPoll.current ?? {
+                        method: 'GET',
+                        route: reviewing ? '' : '/tasks/{{taskId}}',
+                        id: reviewing ? '' : 'id',
+                        status: reviewing ? '' : 'status',
+                        done: reviewing ? '' : 'succeeded',
+                        failed: reviewing ? '' : 'failed',
+                        interval: 5000,
+                        timeout: 300,
+                      };
+                      update({ t: { ...draft.t, poll } });
+                    }}
+                  >
+                    <option value="sync">同步返回</option>
+                    <option value="poll">异步轮询</option>
+                  </select>
                 </label>
-                <label className="check">
+                {!reviewing && input('upstream', '模型快照', '厂商提供的模型 ID')}
+                <label>
+                  API Key
                   <input
-                    type="checkbox"
-                    disabled={generated}
-                    checked={draft.primary}
-                    onChange={(e) => update({ primary: e.target.checked })}
+                    type="password"
+                    autoComplete="new-password"
+                    value={key}
+                    onBlur={rememberKey}
+                    onChange={(e) => {
+                      setKey(e.target.value);
+                      setPreview('');
+                      setMessage('');
+                    }}
+                    disabled={clear}
+                    placeholder={
+                      editing && existing.connection.auth === 'none'
+                        ? '留空保持免认证，启用认证请填密钥'
+                        : hasKey
+                          ? '留空保留原密钥'
+                          : '只填密钥，不加 Bearer'
+                    }
                   />
-                  文生图默认
                 </label>
-                <label
-                  className="check"
-                  title={draft.t.refs.max ? undefined : '请先在 HTTP 模板中配置参考图'}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={generated || !draft.t.refs.max}
-                    checked={draft.editPrimary}
-                    onChange={(e) => update({ editPrimary: e.target.checked })}
-                  />
-                  图生图默认
-                </label>
-              </div>
-              <details className="full">
-                <summary>高级设置</summary>
-                <div className="fields">
-                  {input('alias', '稳定别名', '留空按模型 ID 自动生成')}
-                  {hasKey && (
+                {!reviewing && (
+                  <div className="row full">
                     <label className="check">
                       <input
                         type="checkbox"
-                        checked={clear}
-                        onChange={(e) => {
-                          setClear(e.target.checked);
-                          setKey('');
-                          setPreview('');
-                        }}
+                        checked={draft.enabled}
+                        onChange={(e) => update({ enabled: e.target.checked })}
                       />
-                      清除已保存的密钥
+                      启用配置
                     </label>
-                  )}
-                  <label>
-                    超时（秒）
-                    <input
-                      type="number"
-                      min={1}
-                      max={600}
-                      value={draft.timeout}
-                      onChange={(e) => update({ timeout: Number(e.target.value) })}
-                    />
-                  </label>
-                  <label>
-                    并发上限
-                    <input
-                      type="number"
-                      min={1}
-                      max={6}
-                      value={draft.parallel}
-                      onChange={(e) => update({ parallel: Number(e.target.value) })}
-                    />
-                  </label>
-                </div>
-              </details>
-            </div>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={draft.primary}
+                        onChange={(e) => update({ primary: e.target.checked })}
+                      />
+                      文生图默认
+                    </label>
+                    <label
+                      className="check"
+                      title={draft.t.refs.max ? undefined : '请先在 HTTP 模板中配置参考图'}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!draft.t.refs.max}
+                        checked={draft.editPrimary}
+                        onChange={(e) => update({ editPrimary: e.target.checked })}
+                      />
+                      图生图默认
+                    </label>
+                  </div>
+                )}
+                {destination && (
+                  <p className="full keyTarget">
+                    启用后，调用时会将密钥发送到 <b>{destination}</b>
+                  </p>
+                )}
+                {reviewing && (
+                  <details className="full draftHttp">
+                    <summary>HTTP 详细配置</summary>
+                    <ImageHttpFields draft={draft} update={update} />
+                  </details>
+                )}
+                <details className="full">
+                  <summary>高级设置</summary>
+                  <div className="fields">
+                    {input('alias', '稳定别名', '留空按模型 ID 自动生成')}
+                    {hasKey && (
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={clear}
+                          onChange={(e) => {
+                            setClear(e.target.checked);
+                            setKey('');
+                            setPreview('');
+                          }}
+                        />
+                        清除已保存的密钥
+                      </label>
+                    )}
+                    <label>
+                      超时（秒）
+                      <input
+                        type="number"
+                        min={1}
+                        max={600}
+                        value={draft.timeout}
+                        onChange={(e) => update({ timeout: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label>
+                      并发上限
+                      <input
+                        type="number"
+                        min={1}
+                        max={6}
+                        value={draft.parallel}
+                        onChange={(e) => update({ parallel: Number(e.target.value) })}
+                      />
+                    </label>
+                  </div>
+                </details>
+              </div>
+            </>
           ) : tab === 1 ? (
             <>
               <div className="fields">
@@ -396,13 +439,6 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                 <p className="presetNotice">切换模板会替换请求和返回参数。</p>
                 {input('url', '请求地址', '完整 HTTPS 接口地址')}
               </div>
-              {draftNotice && !draft.t.refs.max && <p role="status">{draftNotice}</p>}
-              {draft.t.refs.mode === 'inline' && draft.t.refs.path === 'image_urls[]' && (
-                <p role="status">
-                  本地参考图将以 {draft.refTemplate.includes('data:') ? 'Data URL' : 'Base64'} 写入{' '}
-                  <code>image_urls[]</code>。本地预览只检查请求格式，尚未验证厂商是否接受。
-                </p>
-              )}
               <ImageHttpFields draft={draft} update={update} />
             </>
           ) : tab === 2 ? (
@@ -428,7 +464,20 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
             </>
           ) : helper ? (
             <>
-              <p>选择一种方式生成配置。脱敏后的正文将发给 {helper.name}，可能产生费用。</p>
+              <div className="assistantChoice">
+                <label>
+                  识别模型
+                  <select value={helper.alias} onChange={(e) => setAssistant(e.target.value)}>
+                    {helpers.map((m) => (
+                      <option key={m.alias} value={m.alias}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>仅发送所选来源的脱敏正文，调用文本模型可能产生费用。</p>
+              </div>
+              {generated && <p>重新生成会替换当前识别结果。可切回「识别结果」继续编辑。</p>}
               <label htmlFor="image-document-url">文档网址</label>
               <div className="documentSource">
                 <input
@@ -443,7 +492,11 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
                     setMessage('');
                   }}
                 />
-                <button type="button" disabled={!documentUrl.trim()} onClick={() => generate('url')}>
+                <button
+                  type="button"
+                  disabled={!documentUrl.trim()}
+                  onClick={() => generate('url')}
+                >
                   从网址生成
                 </button>
               </div>
@@ -469,7 +522,7 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
             <p>需要先添加并启用一个文本模型，才能生成配置草稿。</p>
           )}
         </fieldset>
-        {preview && (
+        {preview && tab < 2 && (
           <>
             <h3>本地校验通过 · 未发出请求</h3>
             <pre id="preview">{preview}</pre>
@@ -500,12 +553,21 @@ export function ImageSetupDialog({ existing, models, helper, hasKey, first, clos
             </>
           ) : (
             <>
-              <button disabled={busy} onClick={() => submit(true)}>
+              {reviewing && !message && <small>保存后默认停用，需在列表启用。</small>}
+              <i />
+              <button
+                className={reviewing && !preview ? 'primary' : ''}
+                disabled={busy || !!gaps.length}
+                onClick={() => submit(true)}
+              >
                 <Eye />
                 校验并预览
               </button>
-              <i />
-              <button className="primary" disabled={busy} onClick={() => submit(false)}>
+              <button
+                className={reviewing && !preview ? '' : 'primary'}
+                disabled={busy || (generated && (!preview || !!gaps.length))}
+                onClick={() => submit(false)}
+              >
                 <Check />
                 {busy ? '处理中…' : generated ? '确认保存草稿' : '保存'}
               </button>

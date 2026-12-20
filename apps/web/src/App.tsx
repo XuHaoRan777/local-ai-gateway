@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { capabilities } from '@gateway/contracts';
 import { capabilitiesList, kindOf } from '@gateway/contracts/catalog';
 import { Navigation, type Page } from './layouts/Navigation';
 import { useWorkspace } from './hooks/useWorkspace';
@@ -53,6 +54,11 @@ export function App() {
           notify={notify}
           tryModel={(m) => {
             const kind = kindOf(m);
+            if (kind === 'image') {
+              editor.changeModel(m.alias, capabilities(m));
+              go('image');
+              return;
+            }
             setTrial((t) => ({ ...t, [kind]: m.alias }));
             go(kind);
           }}

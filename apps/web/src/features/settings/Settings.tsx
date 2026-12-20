@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Plus, Trash2, FlaskConical, Pencil, Radio, Star } from 'lucide-react';
+import {
+  Copy,
+  Plus,
+  Trash2,
+  FlaskConical,
+  Pencil,
+  Radio,
+  Star,
+  Sparkles,
+  ImagePlus,
+} from 'lucide-react';
 import { api } from '../../api/studio';
 import { isImage, type Model } from '@gateway/contracts';
 import { kindOf, labels, type Capability } from '@gateway/contracts/catalog';
@@ -20,7 +30,7 @@ export function Settings({
   tryModel: (m: Model) => void;
 }) {
   const [models, setModels] = useState<SavedModel[]>();
-  const [dialog, show] = useState<{ row?: SavedModel; copy?: boolean }>();
+  const [dialog, show] = useState<{ row?: SavedModel; copy?: boolean; startAI?: boolean }>();
   const [busy, working] = useState(false);
   const [error, setError] = useState('');
   async function load() {
@@ -35,11 +45,11 @@ export function Settings({
     void load();
   }, []);
   const close = () => show(undefined);
-  async function saved() {
+  async function saved(generated = false) {
     close();
     await load();
     refresh();
-    notify('已保存');
+    notify(generated ? '已保存停用草稿。启用后可测试，外部调用还需设置默认。' : '已保存');
   }
   async function remove(id: string) {
     if (!confirm('删除这个模型和它独用的密钥？已生成的作品会保留。')) return;
@@ -132,14 +142,20 @@ export function Settings({
           .filter(Boolean)
           .join('、')
       : !rows.some((m) => m.primary && enabled(m)) && labels[kind];
-  const helper = models
+  const helpers = models
     .filter((m) => enabled(m) && kindOf(m) === 'text')
-    .sort((a, b) => Number(b.primary) - Number(a.primary))[0];
+    .sort((a, b) => Number(b.primary) - Number(a.primary));
   return (
     <main className="page modelSettings">
       <div className="pageHead">
         <h1>{labels[kind]}模型</h1>
         <i />
+        {kind === 'image' && (
+          <button onClick={() => show({ startAI: true })}>
+            <Sparkles />
+            从文档添加
+          </button>
+        )}
         <button className="primary" onClick={() => show({})}>
           <Plus />
           新增{labels[kind]}模型
@@ -258,6 +274,7 @@ export function Settings({
                   <td>
                     <div className="row modelButtons">
                       <button
+                        title={image ? '仅测试文生图，可能产生费用' : undefined}
                         className="tryModel"
                         disabled={!on || busy}
                         onClick={() => (image ? test(m) : tryModel(m))}
@@ -265,6 +282,16 @@ export function Settings({
                         <FlaskConical />
                         {image ? '测试生图' : '试用'}
                       </button>
+                      {image && m.template.refs.max > 0 && (
+                        <button
+                          title="试用图生图（打开工作台）"
+                          aria-label="试用图生图（打开工作台）"
+                          disabled={!on || busy}
+                          onClick={() => tryModel(m)}
+                        >
+                          <ImagePlus />
+                        </button>
+                      )}
                       {image && (
                         <button title="测连通" aria-label="测连通" onClick={() => check(m.alias)}>
                           <Radio />
@@ -307,7 +334,8 @@ export function Settings({
           models={models}
           first={!models.some(isImage)}
           hasKey={!!dialog.row?.endpoint.mask && !dialog.copy}
-          helper={helper}
+          helpers={helpers}
+          startAI={dialog.startAI}
           close={close}
           saved={saved}
         />

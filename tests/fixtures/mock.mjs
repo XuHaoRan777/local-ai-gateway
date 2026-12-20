@@ -305,6 +305,13 @@ const server = http
         template.refs = { mode: 'multipart', max: 1, path: 'image' };
       }
       if (raw.includes('FORBIDDEN_HEADER')) template.headers = { 'Content-Type': 'text/plain' };
+      if (raw.includes('PARTIAL_DRAFT')) {
+        delete template.images;
+        template.editRoute = '/v1/images/edits';
+        template.refs = { path: 'source', max: 2 };
+        template.error = { code:'code', message:'message' };
+        template.poll = { id: 'task.id', status: 'state', done: 'done', failed: 'failed' };
+      }
       if (raw.includes('NO_ERROR_SAMPLE')) template.error = null;
       if (raw.includes('JSON_HEADER_EXAMPLE'))
         template.headers = { 'Content-Type': 'application/json' };

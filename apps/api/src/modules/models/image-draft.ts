@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { preset, template } from '@gateway/contracts';
+import { preset, template, type Template } from '@gateway/contracts';
 import { Fault, requireThat } from '@gateway/ai-core';
 import { target } from '@api/common/http.ts';
 
@@ -153,7 +153,9 @@ export function readImageDraft(
     if (!json) throw new Fault('文本模型未返回完整的 JSON 配置，请重试或换用其他文本模型');
     notice = 'AI 未返回完整配置，已按文档中的提交和轮询示例生成草稿。';
   }
-  const candidate = json?.template ? json : { template: json };
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Fault('缺少图像请求模板');
+  const { base: origin, upstream: model, template: nested, ...flat } = json;
+  const candidate = { base: origin || undefined, upstream: model, template: nested ?? flat };
   const t = candidate.template;
   if (!t || typeof t !== 'object' || Array.isArray(t)) throw new Fault('缺少图像请求模板');
 
@@ -182,18 +184,40 @@ export function readImageDraft(
     }
     candidate.base = checkSite(candidate.base, doc);
   }
+  if (typeof t.route === 'string' && /^https?:\/\//i.test(t.route)) {
+    const site = target(t.route).origin;
+    requireThat(!candidate.base || candidate.base === site, '请求地址与接口站点不一致');
+    candidate.base = checkSite(site, doc);
+    t.route = t.route.slice(site.length);
+  }
   const sameRequest =
     example &&
     t.route === example.template.route &&
-    t.method === 'POST' &&
-    t.format === 'json' &&
+    (t.method ?? 'POST') === 'POST' &&
+    (t.format ?? 'json') === 'json' &&
     (!candidate.base || candidate.base === example.base) &&
     (!candidate.upstream || candidate.upstream === example.upstream);
   if (example && sameRequest) {
     candidate.base ||= checkSite(example.base, doc);
     candidate.upstream ??= example.upstream;
     t.poll ??= example.template.poll;
-    t.images ??= example.template.images;
+    if (
+      t.poll &&
+      typeof t.poll === 'object' &&
+      (!t.poll.route || t.poll.route === example.template.poll.route) &&
+      (!t.poll.method || t.poll.method === example.template.poll.method)
+    ) {
+      for (const [k, v] of Object.entries(example.template.poll))
+        if (t.poll[k] == null || t.poll[k] === '') t.poll[k] = v;
+    }
+    if (!t.images || (Array.isArray(t.images) && !t.images.length))
+      t.images = example.template.images;
+    t.fields ??= example.template.fields;
+    if (typeof t.fields === 'object') {
+      t.fields.prompt ||= example.template.fields.prompt;
+      if (!t.fixed?.model && !template.safeParse(t).success)
+        t.fields.model ??= example.template.fields.model;
+    }
   }
   if (Number.isInteger(t.max) && t.max > 8) t.max = 8;
   if (Number.isInteger(t.refs?.max) && t.refs.max > 8) t.refs.max = 8;
@@ -235,18 +259,113 @@ export function readImageDraft(
   const error = errorPath(t.error);
   if (error === undefined) delete t.error;
   else t.error = error;
+  if (typeof t.images === 'string') t.images = [t.images];
   const result = draftResult.safeParse(candidate);
-  if (!result.success) {
-    const field = result.error.issues[0]?.path.slice(0, 2).join('.');
-    if (field === 'template.error')
-      throw new Fault(
-        'AI 生成的错误消息路径（template.error）无效。请补充错误响应示例，或注明文档没有提供错误消息路径。',
-      );
-    throw new Fault(
-      field
-        ? '生成的配置字段不符合要求，请核对 ' + field
-        : '生成的配置格式不正确，请重试或换用其他文本模型',
-    );
+  if (result.success) return notice ? { ...result.data, notice } : result.data;
+
+  // 只接收已知表单字段。空值留给用户修正，不能把厂商预设当作识别结果。
+  const base = draftResult.shape.base.safeParse(candidate.base).data;
+  const upstream = draftResult.shape.upstream.safeParse(candidate.upstream).data;
+  const hints: string[] = notice ? [notice] : [];
+  if (candidate.upstream && !upstream) hints.push('模型 ID 格式有误，已留空。');
+  const form = recoverTemplate(t, hints);
+  requireThat(
+    base ||
+      upstream ||
+      form.route ||
+      form.fields.prompt ||
+      form.images.length ||
+      form.poll?.route ||
+      form.poll?.id ||
+      form.fields.model ||
+      form.refs.max ||
+      Object.keys(form.fixed).length ||
+      Object.keys(form.headers).length,
+    '没有识别到可用的配置，请补充请求或响应示例。',
+  );
+  return { base, upstream, template: form, notice: hints.join(' ') || undefined };
+}
+
+function recoverTemplate(raw: Record<string, unknown>, hints: string[]): Template {
+  const shape = template.shape;
+  const record = (v: unknown): Record<string, unknown> =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const route = (v: unknown) => {
+    if (v == null) return '';
+    const parsed = shape.route.safeParse(v);
+    requireThat(parsed.success, '请求路径无效，请核对文档中的接口地址');
+    return parsed.data;
+  };
+  const fields = record(raw.fields);
+  const paths = shape.fields.shape;
+  const path = (v: unknown) => paths.prompt.safeParse(v).data;
+  const mapped: Template['fields'] = { prompt: path(fields.prompt) ?? '' };
+  for (const k of ['model', 'count', 'aspectRatio', 'resolution'] as const) {
+    const value = path(fields[k]);
+    if (value) mapped[k] = value;
   }
-  return notice ? { ...result.data, notice } : result.data;
+  const images = (Array.isArray(raw.images) ? raw.images : [])
+    .flatMap((v) => path(v) ?? [])
+    .slice(0, 8);
+  const poll = record(raw.poll);
+  const query = shape.poll.unwrap().shape;
+  const refs = record(raw.refs);
+  const mode = shape.refs.shape.mode.safeParse(refs.mode).data;
+  const max = mapped.count ? (shape.max.safeParse(raw.max).data ?? 1) : 1;
+  const min = Math.min(shape.min.safeParse(raw.min).data ?? 1, max);
+  const headers = shape.headers.safeParse(raw.headers ?? {});
+  const fixed = shape.fixed.safeParse(raw.fixed ?? {});
+  requireThat(headers.success && fixed.success, '请求头或固定参数格式有误，请核对请求示例');
+  const method = shape.method.safeParse(raw.method).data;
+  const format = shape.format.safeParse(raw.format).data;
+  if (!method || !format) hints.push('请求方式或格式不完整，请核对请求摘要。');
+  if (raw.error != null && !path(raw.error)) hints.push('已忽略无效的可选错误路径。');
+  // 传输方式待选时暂用 none 和正上限保留候选字段，这个组合无法通过正式模板校验。
+  const pendingRefs =
+    !mode && (path(refs.path) || raw.editRoute || shape.max.safeParse(refs.max).success);
+  if (raw.refs && !mode && !pendingRefs)
+    hints.push('未识别到支持的参考图传输方式，暂未配置本地参考图。');
+  const form: Template = {
+    method: method ?? 'POST',
+    format: format ?? 'json',
+    route: route(raw.route),
+    headers: headers.data,
+    fixed: fixed.data,
+    fields: mapped,
+    aspectRatio: shape.aspectRatio.safeParse(raw.aspectRatio).data ?? [],
+    resolution: shape.resolution.safeParse(raw.resolution).data ?? [],
+    min,
+    max,
+    defaultCount: Math.max(
+      min,
+      Math.min(max, shape.defaultCount.safeParse(raw.defaultCount).data ?? min),
+    ),
+    images,
+    usage: shape.usage.safeParse(raw.usage).data ?? {},
+    refs:
+      pendingRefs || (mode && mode !== 'none')
+        ? {
+            mode: mode ?? 'none',
+            path: path(refs.path) ?? '',
+            max: shape.max.safeParse(refs.max).data ?? 1,
+            template: shape.refs.shape.template.safeParse(refs.template).data,
+          }
+        : { mode: 'none', max: 0, path: 'image' },
+  };
+  if (raw.editRoute && form.refs.max) form.editRoute = route(raw.editRoute);
+  if (path(raw.error)) form.error = path(raw.error);
+  if (raw.poll != null && raw.poll !== false) {
+    form.poll = {
+      method: query.method.safeParse(poll.method).data ?? 'GET',
+      route: route(poll.route),
+      id: path(poll.id) ?? '',
+      status: path(poll.status) ?? '',
+      done: query.done.safeParse(poll.done).data ?? '',
+      failed: query.failed.safeParse(poll.failed).data ?? '',
+      interval: query.interval.safeParse(poll.interval).data ?? 5000,
+      timeout: query.timeout.safeParse(poll.timeout).data ?? 300,
+      bodyPath: path(poll.bodyPath),
+    };
+  }
+  return form;
 }

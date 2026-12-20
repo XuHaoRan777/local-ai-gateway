@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '../../api/studio';
 import { pending } from './status';
-import type { Job } from '@gateway/contracts';
+import type { Cap, Job } from '@gateway/contracts';
 import type { Workspace } from '../../hooks/useWorkspace';
 
 const blank = {
@@ -60,8 +60,9 @@ export function useImageEditor(
     resolution: draft.resolution || model?.defaults.resolution,
     count: draft.count || model?.defaultCount || 1,
   };
-  function changeModel(alias: string) {
-    const next = alias ? models.find((m) => m.alias === alias) : automatic;
+  function changeModel(alias: string, selected?: Cap) {
+    // 列表刚启用模型时，工作台目录可能还在刷新。
+    const next = alias ? selected ?? models.find((m) => m.alias === alias) : automatic;
     if (!next) {
       if (!alias) patch({ model: '', aspectRatio: '', resolution: '', count: 0 });
       return;

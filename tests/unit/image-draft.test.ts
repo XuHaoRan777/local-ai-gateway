@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { plan } from '../../packages/ai-core/src/index.ts';
-import { preset } from '../../packages/contracts/index.ts';
+import { preset, template as strictTemplate } from '../../packages/contracts/index.ts';
 import { readImageDraft } from '../../apps/api/src/modules/models/image-draft.ts';
 import { makeDraft, buildImageConfig } from '../../apps/web/src/features/settings/imageConfig.ts';
 import { asyncImageDocument } from '../fixtures/image-config.ts';
@@ -24,7 +24,7 @@ test('文档缺少错误响应时，草稿的空错误路径等同于省略，�
   }
 });
 
-test('草稿只解开单个错误路径，路径与其他字段仍须通过模板校验', () => {
+test('单个错误路径可解开，错误路径异常不影响取图，缺少图片路径不能通过预览', () => {
   const t = preset('configurable-http');
   const read = (error: unknown, images = t.images) =>
     readImageDraft(JSON.stringify({ ...t, error, images }), 'example');
@@ -37,8 +37,8 @@ test('草稿只解开单个错误路径，路径与其他字段仍须通过模�
   ])
     assert.equal(read(error).template.error, 'problem.detail');
   for (const error of [['a', 'b'], { message: 'a', code: 'b' }, { path: '$.constructor.x' }, false])
-    assert.throws(() => read(error), /template.error/);
-  assert.throws(() => read(null, []), /template.images/);
+    assert.equal(read(error).template.error, undefined);
+  assert(!strictTemplate.safeParse(read(null, []).template).success);
 });
 
 test('草稿分别限制出图和本地参考图张数，保留厂商更小的限制和上传字段', () => {
@@ -286,7 +286,7 @@ test('AI 给出旧版 Data URL 占位符时，用网关能发送的内联模板�
   });
 });
 
-test('能识别异步示例也不能掩盖非法路径或不完整的参考图模板', () => {
+test('拒绝非法目标，参考图模板不完整时保留可编辑内容并阻止执行', () => {
   const draft = exampleDraft();
   assert.throws(
     () =>
@@ -294,13 +294,15 @@ test('能识别异步示例也不能掩盖非法路径或不完整的参考图�
         JSON.stringify({ ...draft, template: { ...draft.template, route: '//elsewhere.invalid' } }),
         page,
       ),
-    /route/,
+    /请求路径/,
   );
   const refs = { mode: 'inline', max: 2, path: 'image_urls[]', template: '{{unknown}}' };
-  assert.throws(
-    () => readImageDraft(JSON.stringify({ ...draft, template: { ...draft.template, refs } }), page),
-    /配置|参考图/,
+  const partial = readImageDraft(
+    JSON.stringify({ ...draft, template: { ...draft.template, refs } }),
+    page,
   );
+  assert.deepEqual(partial.template.refs, refs);
+  assert(!strictTemplate.safeParse(partial.template).success);
 });
 
 test('未获得匹配的提交与轮询实例时不猜测，拒绝文档外的站点', () => {
@@ -321,5 +323,119 @@ test('未获得匹配的提交与轮询实例时不猜测，拒绝文档外的�
       ),
     /站点/,
   );
-  assert.throws(() => readImageDraft('{"method":"unknown"}', 'example'), /template.method/);
+  assert.throws(() => readImageDraft('{"method":"unknown"}', 'example'), /没有识别到/);
+});
+
+test('仅回填可识别的字段，不从预设猜测缺失的请求或结果路径', () => {
+  const partial = readImageDraft(
+    JSON.stringify({
+      base,
+      upstream: 'art',
+      template: {
+        route: '/draw',
+        fields: { model: 'engine' },
+        fixed: { style: 'ink' },
+        poll: { id: 'job.id', done: 'ok', failed: 'failed' },
+        error: { message: 'problem', code: 'code' },
+      },
+    }),
+    base,
+  );
+  const t = partial.template;
+  assert.equal(t.fields.model, 'engine');
+  assert.equal(t.fields.prompt, '');
+  assert.deepEqual(t.images, []);
+  assert.equal(t.poll?.id, 'job.id');
+  assert.equal(t.poll?.route, '');
+  assert.equal(t.poll?.status, '');
+  assert.equal(t.error, undefined);
+  assert.match(partial.notice!, /错误路径/);
+  const d = makeDraft('configurable-http', base + t.route, partial.upstream!, t);
+  assert.throws(() => buildImageConfig(d), /模板/);
+  d.t.fields.prompt = 'input.text';
+  d.t.images = ['result.url'];
+  d.t.poll!.route = '/jobs/{{taskId}}';
+  d.t.poll!.status = 'state';
+  const { model } = buildImageConfig(d);
+  assert.deepEqual(model.template.fixed, { style: 'ink' });
+  assert.equal(model.template.poll?.done, 'ok');
+  assert.equal(model.template.poll?.interval, 5000);
+});
+
+test('完整 URL 可拆分，缺失的可选值自动补齐，不带入其他协议的参数', () => {
+  const result = readImageDraft(
+    JSON.stringify({
+      template: {
+        route: base + '/render',
+        fields: { prompt: 'text' },
+        images: 'outputs[].uri',
+        usage: null,
+        refs: null,
+        headers: null,
+      },
+    }),
+    base + '/render',
+  );
+  assert.equal(result.base, base);
+  assert.equal(result.template.route, '/render');
+  assert.deepEqual(result.template.fields, { prompt: 'text' });
+  assert.deepEqual(result.template.images, ['outputs[].uri']);
+  assert.deepEqual(result.template.usage, {});
+  assert(strictTemplate.safeParse(result.template).success);
+  assert.throws(
+    () =>
+      readImageDraft(JSON.stringify({ template: { route: 'https://other.invalid/draw' } }), base),
+    /站点/,
+  );
+});
+
+test('只有站点和模型时保留表单，扁平模板也核对站点', () => {
+  const result = readImageDraft(JSON.stringify({ base, upstream: 'art' }), base);
+  assert.equal(result.base, base);
+  assert.equal(result.upstream, 'art');
+  assert.equal(result.template.route, '');
+  assert.equal(result.template.fields.prompt, '');
+  assert.throws(
+    () =>
+      readImageDraft(JSON.stringify({ base: 'https://elsewhere.invalid', route: '/draw' }), base),
+    /站点/,
+  );
+});
+
+test('匹配文档示例时只补同一查询的遗漏项', () => {
+  const example = exampleDraft();
+  const result = readImageDraft(
+    JSON.stringify({
+      template: {
+        route: example.template.route,
+        poll: { id: 'vendor.task', status: '', interval: 3000 },
+      },
+    }),
+    page,
+  );
+  assert.equal(result.template.poll?.status, 'status');
+  assert.equal(result.template.poll?.id, 'vendor.task');
+  assert.equal(result.template.poll?.interval, 3000);
+  assert.equal(result.template.fields.prompt, 'prompt');
+  assert.deepEqual(result.template.images, example.template.images);
+});
+
+test('参考图缺传输方式时保留已知编辑字段，不能直接保存为本地参考图能力', () => {
+  const result = readImageDraft(
+    JSON.stringify({
+      template: {
+        route: '/draw',
+        editRoute: '/edit',
+        fields: { prompt: 'prompt' },
+        images: ['outputs[].url'],
+        refs: { path: 'source', max: 2 },
+      },
+    }),
+    'example',
+  );
+  assert.equal(result.template.editRoute, '/edit');
+  assert.equal(result.template.refs.path, 'source');
+  assert.equal(result.template.refs.max, 2);
+  assert.equal(result.template.refs.mode, 'none');
+  assert(!strictTemplate.safeParse(result.template).success);
 });

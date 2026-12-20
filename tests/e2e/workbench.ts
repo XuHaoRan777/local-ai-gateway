@@ -174,12 +174,18 @@ try {
   await label('配置名称').fill('自动草稿 ' + uid);
   await label('模型快照').fill('sample-' + uid);
   const enteredKey = randomUUID();
+  const changedKey = randomUUID();
+  await label('API Key').fill(changedKey);
+  await label('API Key').blur();
   await label('API Key').fill(enteredKey);
   await click('AI 配置');
   const draftCalls: string[] = [];
   const trackDraft = (request: Request) => {
     const path = new URL(request.url()).pathname;
-    if (request.method() === 'POST' && /^\/studio\/(assist|image-models(?:\/document)?)$/.test(path))
+    if (
+      request.method() === 'POST' &&
+      /^\/studio\/(assist|image-models(?:\/document)?)$/.test(path)
+    )
       draftCalls.push(path);
   };
   page.on('request', trackDraft);
@@ -191,36 +197,97 @@ try {
   await label('接口文档').fill(
     'POST /v1/images/generations\nAuthorization: Bearer ' +
       enteredKey +
+      '\nX-Custom: ' +
+      changedKey +
       '\n示例图片 https://example.invalid/img?signature=private-example',
   );
   const sent = page.waitForRequest((r) => r.url().endsWith('/studio/assist'));
   await click('从粘贴内容生成');
   const submittedText = (await sent).postDataJSON().text;
   assert(!submittedText.includes(enteredKey));
+  assert(!submittedText.includes(changedKey));
+  assert(submittedText.includes('X-Custom: {{apiKey}}'));
   assert(submittedText.includes('Bearer {{apiKey}}'));
   await label('请求地址').waitFor();
   assert.deepEqual(draftCalls, ['/studio/assist']);
   await click('AI 配置');
-  await label('文档网址').fill('http://mock:9090/docs/image?leaf=' + enteredKey.replaceAll('-', '%2D'));
+  await label('文档网址').fill(
+    'http://mock:9090/docs/image?leaf=' + enteredKey.replaceAll('-', '%2D'),
+  );
   await click('从网址生成');
   await page.getByText('请先移除网址中的 API Key').waitFor();
   assert.deepEqual(draftCalls, ['/studio/assist']);
   page.off('request', trackDraft);
-  await click('HTTP 模板');
+  await click('识别结果');
   assert.equal(await label('请求地址').inputValue(), '/v1/images/generations');
+  assert.equal(await label('API Key').inputValue(), enteredKey);
+  await page.locator('dialog').getByLabel('交付方式').selectOption('poll');
+  assert.equal(await label('成功状态').inputValue(), '');
+  assert.equal(await label('轮询路径').inputValue(), '');
+  await page.locator('dialog').getByLabel('交付方式').selectOption('sync');
+  assert(await btn('校验并预览').isDisabled());
   await label('请求地址').fill('http://mock:9090/v1/images/generations');
-  await click('基础配置');
-  assert(await label('启用配置').isDisabled());
-  await click('确认保存草稿');
-  await page.getByText(/请保持停用|草稿请保持停用/).waitFor();
+  assert(await btn('确认保存草稿').isDisabled());
   await click('校验并预览');
   await page.locator('#preview').waitFor();
+  await click('AI 配置');
+  await click('识别结果');
+  assert(await btn('确认保存草稿').isEnabled());
   await click('确认保存草稿');
   await page.locator('dialog').waitFor({ state: 'hidden' });
   const generated = page.getByRole('row').filter({ hasText: '自动草稿 ' + uid });
   await generated.locator('[aria-checked="false"]').waitFor();
   await generated.getByTitle('删除', { exact: true }).click();
   await generated.waitFor({ state: 'detached' });
+  await click('从文档添加');
+  assert(await page.getByLabel('识别模型').isVisible());
+  await label('接口文档').fill('PARTIAL_DRAFT');
+  await click('从粘贴内容生成');
+  await page.getByText(/已忽略无效的可选错误路径/).waitFor();
+  assert.equal(await label('请求地址').inputValue(), '/v1/images/generations');
+  assert.equal(await label('任务 ID 路径').inputValue(), 'task.id');
+  assert(await btn('确认保存草稿').isDisabled());
+  await shot('image-partial');
+  await page.locator('dialog').getByLabel('交付方式').selectOption('sync');
+  await page.locator('dialog').getByLabel('交付方式').selectOption('poll');
+  assert.equal(await label('任务 ID 路径').inputValue(), 'task.id');
+  assert.equal(await label('轮询路径').inputValue(), '');
+  await click('完整请求地址');
+  assert(await label('请求地址').evaluate((el) => el === document.activeElement));
+  await label('请求地址').fill('http://mock:9090/v1/images/generations');
+  await label('模型 ID').fill('manual-model');
+  await click('图片路径');
+  await label('图片路径').fill('output[].url');
+  assert(await btn('校验并预览').isDisabled());
+  await click('参考图传输方式');
+  await page.locator('dialog').getByLabel('参考图传输方式').selectOption('multipart');
+  assert.equal(await label('编辑路径').inputValue(), '/v1/images/edits');
+  assert.equal(await label('参考图路径或文件字段').inputValue(), 'source');
+  assert.equal(await label('参考图上限').inputValue(), '2');
+  await click('带任务号的轮询路径');
+  await label('轮询路径').fill('/tasks/{{taskId}}');
+  await click('校验并预览');
+  const repaired = JSON.parse(await page.locator('#preview').innerText());
+  assert.equal(repaired[0].body.model, 'manual-model');
+  assert.equal(repaired[1].url, 'http://mock:9090/v1/images/edits');
+  assert.equal(repaired[1].files[0].key, 'source');
+  assert.equal(repaired[2].url, 'http://mock:9090/tasks/TASK_ID');
+  assert(await btn('确认保存草稿').isEnabled());
+  await click('AI 配置');
+  await label('接口文档').fill('INVALID_IMAGE_CONFIG');
+  await click('从粘贴内容生成');
+  await page.getByText(/没有识别到可用的配置/).waitFor();
+  const expectedDraftError = errors.findIndex(
+    (s) => s.includes('/studio/assist') && s.includes('400'),
+  );
+  if (expectedDraftError >= 0) errors.splice(expectedDraftError, 1);
+  await click('识别结果');
+  assert.equal(await label('模型 ID').inputValue(), 'manual-model');
+  assert.equal(await page.locator('dialog').getByLabel('图片路径').inputValue(), 'output[].url');
+  assert(await btn('确认保存草稿').isEnabled());
+  await label('配置名称').fill('仅修改');
+  assert(await btn('确认保存草稿').isDisabled());
+  await page.getByTitle('关闭', { exact: true }).click();
   await click('新增图像模型');
   await click('AI 配置');
   await label('接口文档').fill(asyncImageDocument);
@@ -277,7 +344,9 @@ try {
   assert.deepEqual(draftCalls, ['/studio/image-models/document']);
   assert.equal(await label('接口文档').inputValue(), pasted);
   // Chrome 会为上面预期的 400 记录一条资源加载错误。
-  const expected = errors.findIndex((s) => s.includes('/studio/image-models/document') && s.includes('400'));
+  const expected = errors.findIndex(
+    (s) => s.includes('/studio/image-models/document') && s.includes('400'),
+  );
   if (expected >= 0) errors.splice(expected, 1);
   draftCalls.length = 0;
   await label('文档网址').fill(
@@ -300,19 +369,20 @@ try {
   const resubmitted = (await pastedAgain).postDataJSON().text;
   assert.equal(resubmitted, pasted.replace(previousKey, '{{apiKey}}'));
   await label('请求地址').waitFor();
-  assert.deepEqual(draftCalls, ['/studio/image-models/document', '/studio/assist', '/studio/assist']);
+  assert.deepEqual(draftCalls, [
+    '/studio/image-models/document',
+    '/studio/assist',
+    '/studio/assist',
+  ]);
   await click('AI 配置');
   draftCalls.length = 0;
   await click('从网址生成');
   await label('请求地址').waitFor();
-  await click('基础配置');
   await label('配置名称').fill('docs-image ' + uid);
-  assert.equal(await label('模型快照').inputValue(), 'docs-image');
-  for (const field of ['启用配置', '文生图默认', '图生图默认']) {
-    const checkbox = page.locator('dialog').getByLabel(field, { exact: true });
-    assert(await checkbox.isDisabled());
-    assert(!(await checkbox.isChecked()));
-  }
+  assert.equal(await label('模型 ID').inputValue(), 'docs-image');
+  assert.equal(await page.locator('dialog input[type=checkbox]:visible').count(), 0);
+  assert(await btn('确认保存草稿').isDisabled());
+  await shot('image-draft-result');
   await click('校验并预览');
   const plans = JSON.parse(await page.locator('#preview').innerText());
   assert.equal(plans[0].body.model, 'docs-image');
@@ -327,9 +397,15 @@ try {
   await click('确认保存草稿');
   await page.locator('dialog').waitFor({ state: 'hidden' });
   page.off('request', trackDraft);
-  assert.deepEqual(draftCalls, ['/studio/image-models/document', '/studio/assist', '/studio/image-models']);
+  assert.deepEqual(draftCalls, [
+    '/studio/image-models/document',
+    '/studio/assist',
+    '/studio/image-models',
+  ]);
   const imported = table.getByRole('row').filter({ hasText: 'docs-image' });
   await imported.getByRole('switch', { checked: false }).waitFor();
+  assert.equal(await imported.locator('.defaultMark').count(), 0);
+  assert(await imported.getByTitle('试用图生图（打开工作台）').isDisabled());
   await imported.getByTitle('编辑', { exact: true }).click();
   assert.equal(await label('配置名称').inputValue(), 'docs-image ' + uid);
   await click('HTTP 模板');
@@ -340,6 +416,11 @@ try {
   assert.equal(await page.locator('dialog').getByLabel('图片路径').inputValue(), 'data[].b64_json');
   assert.equal(await label('轮询路径').inputValue(), '/v1/tasks/{{taskId}}');
   await page.getByTitle('关闭', { exact: true }).click();
+  await imported.getByRole('switch', {checked:false}).click();
+  await imported.getByTitle('试用图生图（打开工作台）').click();
+  await automatic.filter({hasText:'docs-image '+uid}).waitFor({state:'attached'});
+  await label('生图模型').selectOption('');
+  await navigate(page,'图像','设置');
   await imported.getByTitle('删除', { exact: true }).click();
   await imported.waitFor({ state: 'detached' });
   const models = [
