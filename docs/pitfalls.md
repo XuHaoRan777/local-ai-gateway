@@ -201,3 +201,20 @@
 
 - 实测默认中转。同名函数查询 A 和 B，先回 B 的值，再按 ID 回 A 的拒绝。只写状态和值时，模型曾把 A 说成有值、B 说成拒绝。固定历史和 ID，只给两条结果各加样本名后，本次回答正确。工具验证通过只说明调用格式合规。
 - 调用方保存 ID 与业务对象的对应关系及真实执行状态；结果中可带允许外发的对象标识，不能用自然语言总结回写业务状态。按[工具调用示例](integration/sdk.md#工具调用)人工核对，改动时用 `python scripts/gate.py qa` 复验[出站原文和逆序对应](../tests/integration/chat-tools.ts)。首次记录于 AIG-013。
+
+## 文件转写
+
+### 已读完录音仍可能缺少最后一个表单字段
+
+- `@fastify/multipart` 9.4.0 将部分意外结束当成迭代完成。录音先到而后续选项被截断时，仅凭读到了文件就可能按基础请求发送。
+- [录音上传](../apps/api/src/modules/speech/recording.ts)检查文件、字段截断和实际结束边界。换解析器时用 `python scripts/gate.py qa` 复验[截断选项及末尾边界](../tests/integration/transcription-options.ts)，应返回 400 且无调用。首次记录于 AIG-018。
+
+### 取消排队的上传还可能占用内存
+
+- 等待方先收到取消后，`p-limit` 队列仍保留回调。若回调一直引用发送函数，反复取消可在慢连接后积压录音、热词和凭据。
+- [传输队列](../apps/api/src/common/http.ts)取消时释放原工作闭包，轮到时复查信号，不清空其他调用。改用可单独出队的调度器时复核。用 `python scripts/gate.py qa` 对照[五个传输和一个排队取消](../tests/integration/transcription-options.ts)的外呼与结算次数，内存引用还须审查代码。首次记录于 AIG-018。
+
+### 逐段检查会漏掉跨片段的凭据和错配的说话人
+
+- 各段不含完整凭据时，逐条校验仍可能在拼接后泄漏。若把说话人前缀与标点一起去掉，`ABC` 也可被误认成 `A: BC`。
+- [结果检查](../packages/ai-core/src/speech/transcript.ts)同时比对原始片段拼接值和含分隔符的标签。变更上游协议或字幕拼接时用 `python scripts/gate.py unit` 复验[跨段、标签冲突与时间边界](../tests/unit/transcription.test.ts)。首次记录于 AIG-018。

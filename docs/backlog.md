@@ -29,8 +29,8 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-018 | [按识别模型选择文件转写选项并核对字幕](work/AIG-018-transcription-options/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-007、AIG-009 | 完成隔离 QA 和独立硬线审查，核对 AIG-019 消费路径并交接。 |
-| AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | `approved` | AIG-018、AIG-006 | 等 AIG-018 交接后核对实交契约，执行 T01。作为批尾接手两单验收、回修与归档。 |
+| AIG-018 | [按识别模型选择文件转写选项并核对字幕](work/AIG-018-transcription-options/spec.md) | `blocked` | AIG-005、AIG-006、AIG-007、AIG-009 | 已交付 `4f4c70c`、`8c60ab4`，由下游 AIG-019 会话接手同场验收，分别确认后 Promote 和归档。 |
+| AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | `approved` | AIG-018、AIG-006 | AIG-018 已交接，复核实交契约并执行 T01。作为批尾接手两单验收、回修与归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -64,6 +64,7 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
+| AIG-018 | 与 AIG-019 同场核对未配置目录和提交拒绝。有对应型号时，用同一份非敏感录音对照文字、停顿、说话人和 SRT，单独确认 AIG-018。 | [增强文件转写](work/AIG-018-transcription-options/plan.md#交接) |
 
 ## 已归档
 
