@@ -144,6 +144,10 @@ const server = http
       res.end(JSON.stringify(obj));
     };
     if ('x-verify-capability' in req.headers || 'x-studio-target' in req.headers) counts.leaked = true;
+    if (url === '/tool-sentinel') {
+      counts.sentinel = (counts.sentinel || 0) + 1;
+      return json({});
+    }
     if (url === '/stats') return json(counts);
     if (url === '/vision-body') return json(visionBody);
     if (url === '/finish-text') {
@@ -531,6 +535,35 @@ const server = http
       if (raw.includes('vision-disconnect')) return res.destroy();
       if (raw.includes('vision-timeout')) return;
       if (raw.includes('vision-delay')) await new Promise((resolve) => setTimeout(resolve, 650));
+      if (b.tools) {
+        const name = b.tool_choice?.function?.name ?? b.tools[0].function.name;
+        const round = b.messages.filter((m) => m.tool_calls).length;
+        const secret = req.headers.authorization.slice(7);
+        const plain = b.tool_choice === 'none' || raw.includes('tool-plain');
+        const calls = ['A','B'].map((slot) => ({
+          id: 'round_' + round + '_' + slot,
+          type: 'function',
+          function: { name, arguments: JSON.stringify({ slot }) },
+        }));
+        if (raw.includes('tool-bad')) calls[1].function.arguments = '{"slot":"private-bad"}';
+        if (raw.includes('tool-secret')) calls[0].id = secret;
+        if (raw.includes('tool-unknown')) calls[1].function.name = 'not_declared';
+        if (raw.includes('tool-partial')) res.statusCode = 206;
+        if (raw.includes('tool-range')) res.setHeader('content-range', 'bytes 0-9/10');
+        if (raw.includes('tool-duplicate')) return res.end('{"error":{},"error":null,"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"private"}}]}');
+        return json({
+          choices: [{
+            index: 0,
+            finish_reason: raw.includes('tool-length') ? 'length' : plain ? 'stop' : 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: plain ? 'mock final' : round ? null : 'private-explanation',
+              ...(plain ? {} : { tool_calls: calls }),
+            },
+          }],
+          usage,
+        });
+      }
       const format = b.response_format ?? b.text?.format;
       if (format) {
         const schema = format.json_schema ?? format;

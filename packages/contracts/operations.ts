@@ -66,7 +66,15 @@ export type MultimodalOperation = EntryFor<MultimodalLimits>;
 export const streamLimits = {
   ...chatLimits, responseFormats: ['text'], images: false, tools: false,
 } as const;
-export type ConversationOperation = EntryFor<MultimodalLimits & { chat_stream: typeof streamLimits }>;
+export const toolLimits = {
+  ...chatLimits, maxTools: 16, maxToolCalls: 16, maxToolBytes: 65536, maxCallIdLength: 128,
+  choices: ['auto', 'none', 'required', 'function'], textWithCalls: true,
+  responseFormats: ['text'], images: false, stream: false,
+} as const;
+export type ConversationOperation = EntryFor<MultimodalLimits & {
+  chat_stream: typeof streamLimits;
+  chat_tools: typeof toolLimits;
+}>;
 type EntryFor<L> = {
   operation: Operation | keyof L;
   adapted: boolean;
@@ -140,7 +148,7 @@ export type MultimodalCatalog = Omit<CapabilityCatalog, 'operations'> & {
   operations: MultimodalOperation[];
   verification: (TextVerification | Exclude<VerificationEntry, { operation: 'chat' }>)[];
 };
-export type ConversationSample = { operation: 'chat_stream'; conditions: Record<string, never> };
+export type ConversationSample = { operation: 'chat_stream' | 'chat_tools'; conditions: Record<string, never> };
 export type ConversationCatalog = Omit<CapabilityCatalog, 'operations'> & {
   operations: ConversationOperation[];
   verification: (

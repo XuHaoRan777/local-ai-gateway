@@ -8,6 +8,8 @@ import type {
   ChatInput,
   ChatResult,
   ChatStreamInput,
+  ChatToolsInput,
+  ChatToolsResult,
   ConversationCatalog,
   DefaultCatalog,
   MultimodalCatalog,
@@ -58,6 +60,8 @@ export function createGateway(baseUrl: string) {
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
     chat: async (body: ChatInput, options?: CallOptions) =>
       json<ChatResult>(origin, '/v1/chat/completions', call(options), chatBody(body, false)),
+    chatTools: async (body: ChatToolsInput, options?: CallOptions) =>
+      json<ChatToolsResult>(origin, '/v1/chat/completions', call(options), chatBody(body, 'tools')),
     chatStream: (body: ChatStreamInput, options?: CallOptions) =>
       textStream(origin, body, call(options)),
     transcribe: (file: File, options?: CallOptions) =>

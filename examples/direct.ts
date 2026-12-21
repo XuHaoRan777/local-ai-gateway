@@ -12,6 +12,7 @@ async function json(path: string, body?: object) {
     headers: body && !form ? { 'Content-Type': 'application/json' } : {},
     body: form ? body : JSON.stringify(body),
   });
+  if (action === 'tools' && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
   const data = await response.json();
   if (!response.ok) {
     console.error(
@@ -141,6 +142,57 @@ try {
     else {
       if (!done || pending || decoder.decode()) throw new Error();
       console.log('\n' + done.finish_reason, done.usage);
+    }
+  } else if (action === 'tools') {
+    const catalog = await json('/v1/models?view=conversation');
+    if (
+      catalog.operations.find((op: { operation: string }) => op.operation === 'chat_tools')
+        ?.status !== 'callable'
+    )
+      throw new Error();
+    const tools = [
+      {
+        type: 'function',
+        function: {
+          name: 'read_sample',
+          description: '读取指定样本的测试值',
+          strict: true,
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['slot'],
+            properties: { slot: { type: 'string', enum: ['A', 'B'] } },
+          },
+        },
+      },
+    ];
+    const messages: object[] = [
+      {
+        role: 'user',
+        content:
+          '请先用一句话说明计划，并在同一回复中分别调用 read_sample 查询 A 和 B。只使用测试值。',
+      },
+    ];
+    const specified = { type: 'function', function: { name: 'read_sample' } } as const;
+    // 固定三次请求。第一项明确拒绝，其余只返回预设样本，不从模型参数执行操作。
+    for (const tool_choice of ['required', specified, 'none'] as const) {
+      const data = await json('/v1/chat/completions', { messages, tools, tool_choice });
+      const choice = data.choices[0];
+      console.log(choice.finish_reason, data.usage, JSON.stringify(choice.message.content));
+      if (choice.finish_reason === 'stop') break;
+      const calls = choice.message.tool_calls;
+      messages.push(choice.message);
+      for (const call of [...calls].reverse()) {
+        const declined = tool_choice === 'required' && call === calls[0];
+        const content = declined ? '{"status":"declined"}' : '{"value":42}';
+        console.log(call.id, call.function.name, call.function.arguments, content);
+        messages.push({ role: 'tool', tool_call_id: call.id, content });
+      }
+      if (tool_choice === 'required')
+        messages.push({
+          role: 'user',
+          content: '再查一次 B，然后汇总两轮结果，明确指出被拒绝的项。',
+        });
     }
   } else if (action === 'json') {
     const catalog = await json('/v1/models?view=multimodal');

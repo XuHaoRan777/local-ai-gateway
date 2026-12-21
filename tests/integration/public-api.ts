@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkChatTools } from './chat-tools.ts';
 import { checkChatStream } from './chat-stream.ts';
 import { randomUUID } from 'node:crypto';
 import { on, once } from 'node:events';
@@ -1005,3 +1006,4 @@ await checkVerification();
 await checkVision(asset);
 await checkStructured();
 await checkChatStream();
+await checkChatTools();

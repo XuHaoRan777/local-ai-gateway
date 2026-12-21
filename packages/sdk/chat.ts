@@ -3,19 +3,25 @@ import { openStream } from './http.ts';
 import type { ChatStreamInput, ChatStreamEvent, CallOptions, ResponseInfo } from './types.ts';
 
 // 检查实际会序列化的请求，避免变量、getter 或 toJSON 把整段方法切成流。
-export function chatBody(input: object, stream: boolean) {
+export function chatBody(input: object, mode: boolean | 'tools') {
   try {
     const body = JSON.parse(JSON.stringify(input));
     if (
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
-      'tools' in body ||
-      'tool_choice' in body ||
-      ('stream' in body && (stream || body.stream !== false))
+      ('stream' in body && (mode === true || body.stream !== false)) ||
+      (mode === 'tools'
+        ? !Array.isArray(body.tools) || !body.tools.length
+        : 'tools' in body ||
+          'tool_choice' in body ||
+          body.messages?.some(
+            (m: Record<string, unknown>) =>
+              m.role === 'tool' || 'tool_calls' in m || 'tool_call_id' in m || 'function_call' in m,
+          ))
     )
       throw new GatewayError('invalid');
-    if (stream) {
+    if (mode) {
       if (
         ('response_format' in body && body.response_format?.type !== 'text') ||
         !Array.isArray(body.messages) ||
@@ -25,7 +31,7 @@ export function chatBody(input: object, stream: boolean) {
         )
       )
         throw new GatewayError('invalid');
-      body.stream = true;
+      if (mode === true) body.stream = true;
     }
     return body;
   } catch {

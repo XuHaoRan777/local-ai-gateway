@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { apiInputs, Job } from '../contracts/index.ts';
+import type { ToolCall } from '../contracts/tools.ts';
 import type { Totals } from '../contracts/billing.ts';
 import type { CapabilityCatalog } from '../contracts/operations.ts';
 import type { VoiceEntry } from '../contracts/voices.ts';
@@ -25,16 +26,35 @@ export type ImageOptions = CallOptions & { idempotencyKey?: string };
 export type ResponseInfo = { status: number; contentType: string; xRequestId?: string };
 export type Result<T> = ResponseInfo & { data: T };
 
-export type ChatInput = z.input<typeof apiInputs.text> & {
+export type { ToolCall };
+export type ChatToolsInput = z.input<typeof apiInputs.tools>;
+export type ToolDefinition = ChatToolsInput['tools'][number];
+export type ToolChoice = NonNullable<ChatToolsInput['tool_choice']>;
+export type ChatToolsResult = Omit<ChatResult, 'choices'> & {
+  choices: ({
+    index: 0;
+  } & (
+    | { finish_reason: 'stop'; message: { role: 'assistant'; content: string } }
+    | {
+        finish_reason: 'tool_calls';
+        message: { role: 'assistant'; content: string | null; tool_calls: ToolCall[] };
+      }
+  ))[];
+};
+type Plain = z.input<typeof apiInputs.text>;
+type NoCalls = { tool_calls?: never; tool_call_id?: never; function_call?: never };
+export type ChatInput = Omit<Plain, 'messages'> & {
+  messages: (Plain['messages'][number] & NoCalls)[];
   stream?: false;
   tools?: never;
   tool_choice?: never;
 };
 export type ChatStreamInput = Omit<ChatInput, 'messages' | 'stream' | 'response_format'> & {
-  messages: (
+  messages: ((
     | { role: 'system' | 'assistant' | 'user'; content: string }
     | { role: 'user'; content: { type: 'text'; text: string }[] }
-  )[];
+  ) &
+    NoCalls)[];
   stream?: never;
   response_format?: { type: 'text' };
 };

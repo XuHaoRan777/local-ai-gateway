@@ -5,6 +5,7 @@ import { qwenAudio } from '@gateway/contracts/qwen-audio.ts';
 import {
   chatLimits,
   streamLimits,
+  toolLimits,
   type ConversationOperation,
   editLimits,
   realtimeLimits,
@@ -38,7 +39,12 @@ export function textCapabilities(m: Model) {
     (m.protocol === 'Chat Completions' || m.protocol === 'Responses');
   const responseFormats: ResponseFormat['type'][] = ['text'];
   if (known) responseFormats.push('json_object', 'json_schema');
-  return { known, vision: known && m.vision, responseFormats };
+  return {
+    known,
+    tools: known && m.protocol === 'Chat Completions',
+    vision: known && m.vision,
+    responseFormats,
+  };
 }
 
 function describeOperation(
@@ -50,7 +56,9 @@ function describeOperation(
   const field = defaultField(operation === 'image_edit');
   const defaults = rows.filter(
     ({ cfg }) =>
-      cfg[field] && kindOf(cfg) === (operation === 'chat_stream' ? 'text' : kinds[operation]),
+      cfg[field] &&
+      kindOf(cfg) ===
+        (operation === 'chat_stream' || operation === 'chat_tools' ? 'text' : kinds[operation]),
   );
   const hidden = { operation, adapted, providerSupport: null };
   if (!defaults.length) return { ...hidden, status: 'unconfigured' };
@@ -64,6 +72,10 @@ function describeOperation(
   const visible = { alias: cfg.alias, adapted, providerSupport: known ? true : null };
   const callable = { ...visible, status: 'callable' } as const;
   switch (operation) {
+    case 'chat_tools':
+      return textCapabilities(cfg).tools
+        ? { ...callable, operation, providerSupport: true, limits: toolLimits }
+        : { ...visible, operation, status: 'unsupported', providerSupport: null };
     case 'chat_stream':
       return textCapabilities(cfg).known
         ? { ...callable, operation, providerSupport: true, limits: streamLimits }
@@ -105,6 +117,10 @@ export function operations(rows: ModelRow[], multimodal: true): MultimodalOperat
 export function operations(rows: ModelRow[], multimodal: 'conversation'): ConversationOperation[];
 export function operations(rows: ModelRow[], multimodal: boolean | 'conversation' = false) {
   if (multimodal === 'conversation')
-    return [...operations(rows, true), describeOperation(rows, 'chat_stream', true)];
+    return [
+      ...operations(rows, true),
+      describeOperation(rows, 'chat_stream', true),
+      describeOperation(rows, 'chat_tools', true),
+    ];
   return (Object.keys(kinds) as Operation[]).map((op) => describeOperation(rows, op, multimodal));
 }

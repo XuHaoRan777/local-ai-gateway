@@ -106,7 +106,8 @@ function schemaProblem(root: unknown) {
     return 'Schema 紧凑序列化后最多 32 KiB';
 }
 
-const schema = z.custom<ObjectSchema>().superRefine((value, ctx) => {
+export const strictName = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const schema = z.custom<ObjectSchema>().superRefine((value, ctx) => {
   const message = schemaProblem(value);
   if (message) ctx.addIssue({ code: 'custom', message });
 });
@@ -116,7 +117,7 @@ export const responseFormat = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('json_schema'),
     json_schema: z.strictObject({
-      name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+      name: strictName,
       strict: z.literal(true),
       schema,
     }),

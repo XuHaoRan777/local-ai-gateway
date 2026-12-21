@@ -4,6 +4,7 @@ import {
   chatLimits, maxInstructionsLength, pitch, realtimeLimits, volume,
 } from './operations.ts';
 import { z } from 'zod';
+import { toolFields } from './tools.ts';
 import { responseFormat } from './structured.ts';
 const label = z.string().trim().min(1).max(100);
 export const alias = z.string().regex(/^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$/);
@@ -264,6 +265,7 @@ export const apiInputs = {
   image: publicImage.refine((v) => !v.referenceAssetIds.length && v.operation !== 'edit'),
   edit: publicImage.refine((v) => v.referenceAssetIds.length > 0 && v.operation !== 'generate'),
   text: chatBody,
+  tools: z.strictObject({ ...chatFields, ...toolFields }),
   speech: speechInput.omit({ model: true }),
   realtime: sessionInput.omit({ model: true }),
 };

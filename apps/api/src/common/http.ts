@@ -5,7 +5,7 @@ import { request as http, type IncomingMessage } from 'node:http';
 import { maxJsonBytes, providerFailure } from './provider-failure.ts';
 import ipaddr from 'ipaddr.js';
 import limit from 'p-limit';
-import { Fault, requireThat, type RequestPlan } from '@gateway/ai-core';
+import { Fault, parseUniqueObject, requireThat, type RequestPlan } from '@gateway/ai-core';
 export const testOnly = process.env.NODE_ENV === 'test';
 export function target(raw: string) {
   let u: URL;
@@ -116,6 +116,7 @@ type ChatTransfer = {
   signal?: AbortSignal;
   stream?: (response: IncomingMessage) => Promise<void>;
   partial?: boolean;
+  tools?: boolean;
 };
 async function transfer(
   raw: string,
@@ -269,9 +270,8 @@ export function send(
     const b = await (poll ? retryRead(read) : read());
     let body;
     try {
-      body = JSON.parse(
-        chat?.structured ? new TextDecoder('utf-8', { fatal: true }).decode(b) : b.toString(),
-      );
+      const text = chat?.structured ? new TextDecoder('utf-8', { fatal: true }).decode(b) : b.toString();
+      body = chat?.tools ? parseUniqueObject(text) : JSON.parse(text);
     } catch {
       if (!chat?.partial) throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
     }

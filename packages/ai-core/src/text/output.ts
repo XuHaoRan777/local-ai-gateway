@@ -112,6 +112,17 @@ export function parseUniqueObject(text: string, schema?: ObjectSchema) {
   return value;
 }
 
+export function argumentProblem(text: string, schema: ObjectSchema) {
+  let value;
+  try {
+    value = parseUniqueObject(text, schema);
+  } catch {
+    return '工具参数不是有效 JSON';
+  }
+  if (!value && text.trimStart().startsWith('{')) return '工具参数含重名属性';
+  if (!value || !matches(value, schema, new Map())) return '工具参数不符合声明的类型或边界';
+}
+
 export function matchesJson(text: string, schema?: ObjectSchema) {
   const value = parseUniqueObject(text, schema);
   return !!value && (!schema || matches(value, schema, new Map()));

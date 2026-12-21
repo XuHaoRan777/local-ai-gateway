@@ -62,6 +62,16 @@ test('text stream validates the actual mode before send, event sequence and both
   await assert.rejects(api.chat(tool), { kind: 'invalid' });
   // @ts-expect-error tool requests cannot stream
   await assert.rejects(api.chatStream(tool), { kind: 'invalid' });
+  // @ts-expect-error tools must be provided
+  await assert.rejects(api.chatTools(input), { kind: 'invalid' });
+  await assert.rejects(api.chatTools(tool), { kind: 'invalid' });
+  const cross = {
+    messages: [{ role: 'assistant' as const, content: 'text', tool_calls: [] }, ...input.messages],
+  };
+  // @ts-expect-error tool history cannot use chat even through a variable
+  await assert.rejects(api.chat(cross), { kind: 'invalid' });
+  // @ts-expect-error tool history cannot stream
+  await assert.rejects(api.chatStream(cross), { kind: 'invalid' });
   const image = {
     messages: [
       {
@@ -73,6 +83,33 @@ test('text stream validates the actual mode before send, event sequence and both
   // @ts-expect-error image input is incompatible with SSE
   await assert.rejects(api.chatStream(image), { kind: 'invalid' });
   const structured = { ...input, response_format: { type: 'json_object' as const } };
+  const tools = [
+    {
+      type: 'function' as const,
+      function: {
+        name: 'read',
+        strict: true as const,
+        parameters: {
+          type: 'object' as const,
+          properties: {},
+          required: [],
+          additionalProperties: false as const,
+        },
+      },
+    },
+  ];
+  // @ts-expect-error tool mode does not accept images
+  await assert.rejects(api.chatTools({ ...image, tools }), { kind: 'invalid' });
+  // @ts-expect-error tool mode cannot stream
+  await assert.rejects(api.chatTools({ ...wrong, tools }), { kind: 'invalid' });
+  // @ts-expect-error tool mode does not accept structured responses
+  await assert.rejects(api.chatTools({ ...structured, tools }), { kind: 'invalid' });
+  await assert.rejects(
+    api.chatTools({ ...input, tools, toJSON: () => input } as typeof input & {
+      tools: typeof tools;
+    }),
+    { kind: 'invalid' },
+  );
   // @ts-expect-error structured responses cannot stream
   await assert.rejects(api.chatStream(structured), { kind: 'invalid' });
   await assert.rejects(api.chat(Object.assign({}, input, { toJSON: () => wrong })), {

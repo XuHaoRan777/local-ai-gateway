@@ -57,7 +57,7 @@ async function unchanged(fn: () => Promise<void>) {
   assert.deepEqual(await snapshot(), before);
 }
 // 仅在隔离 QA 内，普通选模读到旧值，受理的 FOR SHARE 必须等待并复核新值。
-async function staleTarget(change: string) {
+export async function staleTarget(change: string, input: object = body('old-target')) {
   const lock = holdCalls();
   const closed = once(lock, 'close');
   try {
@@ -66,7 +66,7 @@ async function staleTarget(change: string) {
     const changed = ready();
     lock.stdin.write(change + "; select 'changed';\n");
     await changed;
-    const pending = marked(chat, body('old-target'), 409);
+    const pending = marked(chat, input, 409);
     await waitUntil(
       async () =>
         sql(

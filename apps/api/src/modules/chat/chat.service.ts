@@ -8,6 +8,8 @@ import {
   readText,
   readTokenUsage,
   textPlan,
+  prepareTools,
+  requestBase,
   assistant,
   type Photo,
 } from '@gateway/ai-core';
@@ -43,16 +45,20 @@ export async function chat(
   const input =
     owner === 'studio'
       ? { ...chatInput.parse(raw), response_format: undefined }
-      : { ...parsePublicChat(raw), model: undefined };
+      : raw && typeof raw === 'object' && 'tools' in raw
+        ? { tools: prepareTools(raw), model: undefined, stream: false, response_format: undefined }
+        : { ...parsePublicChat(raw), model: undefined };
   requireThat(!input.stream, '请使用流式响应');
   const format = input.response_format?.type ?? 'text';
   const structured = format !== 'text';
   const { m, c, key, accept, credentialVersion } = await resolveModel(input.model, 'text', verify);
-  const blocks = input.messages.flatMap(({ content }) =>
-    typeof content === 'string' ? [] : content,
-  );
+  const tools = input.tools;
+  const blocks = tools
+    ? []
+    : input.messages.flatMap(({ content }) => (typeof content === 'string' ? [] : content));
   const refs = blocks.flatMap((b) => (b.type === 'image_asset' ? [b.assetId.toLowerCase()] : []));
   const capabilities = textCapabilities(m);
+  requireThat(!tools || capabilities.tools, '默认模型不支持工具调用', 422, 'UNAVAILABLE');
   requireThat(
     capabilities.responseFormats.includes(format),
     '默认模型不支持该输出格式',
@@ -61,7 +67,10 @@ export async function chat(
   );
   requireThat(!refs.length || capabilities.vision, '默认模型未开放图片输入', 422, 'UNAVAILABLE');
   const images = refs.length ? await chatImages(refs) : undefined;
-  const plan = textPlan(c, m, key, input, images?.photos);
+  const plan = tools
+    ? { ...requestBase(c, m, key), body: { model: m.upstream, ...tools.body } }
+    : textPlan(c, m, key, input, images?.photos);
+  let hasCalls = false;
   const stop = acquire(c);
   try {
     return await metered(
@@ -71,7 +80,7 @@ export async function chat(
         m,
         c,
         source: 'chat',
-        ...(blocks.length || structured
+        ...(blocks.length || structured || tools
           ? {
               credentialVersion,
               async beforeAccept(db) {
@@ -83,28 +92,52 @@ export async function chat(
       },
       async (units) => {
         const report = (raw: unknown) => Object.assign(units, reportedTokens(readTokenUsage(raw)));
-        const raw = await send(plan, c.timeout, false, undefined, { report, structured });
+        const raw = await send(plan, c.timeout, false, undefined, {
+          report,
+          structured: structured || !!tools,
+          tools: !!tools,
+        });
         report(raw);
-        const { text, usage, reason } = readText(m, raw, input.response_format);
-        requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
-        return {
+        const reply = {
           id: 'chatcmpl-' + randomUUID(),
           object: 'chat.completion',
           created: Math.floor(Date.now() / 1000),
           model: m.alias,
+        };
+        if (tools) {
+          const choice = tools.read(raw, key);
+          hasCalls = choice.finish_reason === 'tool_calls';
+          const usage = {
+            prompt_tokens: units.input,
+            completion_tokens: units.output,
+            total_tokens: units.total,
+          };
+          return { ...reply, choices: [choice], usage };
+        }
+        const { text, usage, reason } = readText(m, raw, input.response_format);
+        requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
+        return {
+          ...reply,
           choices: [
             { index: 0, message: { role: 'assistant', content: text }, finish_reason: reason },
           ],
           usage,
         };
       },
-      () =>
-        accept?.(
+      () => {
+        if (tools) {
+          const record = accept?.({ operation: 'chat_tools', conditions: {} }, cancelled);
+          return (code) => {
+            if (code || hasCalls) record?.(code);
+          };
+        }
+        return accept?.(
           refs.length
             ? { operation: 'vision', conditions: { format, imageCount: refs.length } }
             : { operation: 'chat', conditions: { format } },
           cancelled,
-        ),
+        );
+      },
     );
   } finally {
     stop();
