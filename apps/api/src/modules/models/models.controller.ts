@@ -48,7 +48,7 @@ export class ModelsController {
       view === 'capabilities' ||
         view === 'verification' ||
         view === 'multimodal' ||
-        view === 'conversation'
+        view === 'conversation' || view === 'images'
         ? view
         : undefined,
     );

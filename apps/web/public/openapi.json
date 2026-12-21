@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.7.0",
+    "version": "4.8.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -58,7 +58,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/DefaultCatalog"
                     },
@@ -73,6 +73,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ConversationCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ImagesCatalog"
                     }
                   ]
                 },
@@ -354,14 +357,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation、images 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。"
       }
     },
     "/v1/assets": {
@@ -524,7 +527,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "使用 primary 图像配置，不可携带参考图，operation 可省略或为 generate。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。"
+        "description": "使用 primary 图像配置，不可携带参考图，operation 可省略或为 generate。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。 可带 output，空对象只生成报告，原生组合须匹配 images 目录。"
       }
     },
     "/v1/images/edits": {
@@ -609,9 +612,12 @@
           },
           "default": {
             "$ref": "#/components/responses/Other"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
           }
         },
-        "description": "使用 editPrimary 图像配置，operation 可省略或为 edit。按顺序传入 1 至 8 张参考图，重复引用合计不超过 24 MiB，不能超过模型的 maxReferences。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。"
+        "description": "使用 editPrimary 图像配置，operation 可省略或为 edit。按顺序传入 1 至 8 张参考图，重复引用合计不超过 24 MiB，不能超过模型的 maxReferences。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。 可带 output，空对象只生成报告，原生组合须匹配 images 目录。"
       }
     },
     "/v1/jobs/{jobId}": {
@@ -626,6 +632,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "example": "output",
+            "description": "仅唯一且精确的 output 返回条件和逐张报告，旧任务为 null 和空数组。"
           }
         ],
         "responses": {
@@ -634,7 +649,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Job"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Job"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutputJob"
+                    }
+                  ]
                 },
                 "example": {
                   "jobId": "11111111-1111-4111-8111-111111111111",
@@ -1426,6 +1448,13 @@
           "referenceAssetIds": {
             "type": "array",
             "maxItems": 0
+          },
+          "output": {
+            "$ref": "#/components/schemas/ImageOutput",
+            "properties": {
+              "preserveSize": false,
+              "preserveAlpha": false
+            }
           }
         }
       },
@@ -2085,6 +2114,9 @@
           "referenceAssetIds": {
             "type": "array",
             "minItems": 1
+          },
+          "output": {
+            "$ref": "#/components/schemas/ImageOutput"
           }
         },
         "required": [
@@ -5094,6 +5126,784 @@
         "required": [
           "messages",
           "tools"
+        ],
+        "additionalProperties": false
+      },
+      "ImageOutput": {
+        "type": "object",
+        "properties": {
+          "background": {
+            "enum": [
+              "auto",
+              "transparent",
+              "solid"
+            ]
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "outputFormat": {
+            "enum": [
+              "png",
+              "webp",
+              "jpeg"
+            ]
+          },
+          "preserveSize": {
+            "type": "boolean"
+          },
+          "preserveAlpha": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "background": {
+                  "const": "solid"
+                }
+              },
+              "required": [
+                "background"
+              ]
+            },
+            "then": {
+              "required": [
+                "color"
+              ],
+              "properties": {
+                "preserveAlpha": {
+                  "const": false
+                },
+                "outputFormat": {
+                  "const": "png"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "color": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "preserveAlpha": {
+                  "const": true
+                }
+              },
+              "required": [
+                "preserveAlpha"
+              ]
+            },
+            "then": {
+              "properties": {
+                "preserveSize": {
+                  "const": true
+                }
+              }
+            },
+            "else": {}
+          },
+          {
+            "if": {
+              "properties": {
+                "outputFormat": {
+                  "const": "jpeg"
+                }
+              },
+              "required": [
+                "outputFormat"
+              ]
+            },
+            "then": {
+              "properties": {
+                "background": {
+                  "const": "auto"
+                },
+                "preserveAlpha": {
+                  "const": false
+                }
+              }
+            },
+            "else": {}
+          }
+        ]
+      },
+      "NativeOutput": {
+        "type": "object",
+        "properties": {
+          "background": {
+            "enum": [
+              "auto",
+              "transparent"
+            ]
+          },
+          "outputFormat": {
+            "enum": [
+              "png",
+              "webp",
+              "jpeg"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "minProperties": 1,
+        "not": {
+          "properties": {
+            "background": {
+              "const": "transparent"
+            },
+            "outputFormat": {
+              "const": "jpeg"
+            }
+          },
+          "required": [
+            "background",
+            "outputFormat"
+          ]
+        }
+      },
+      "ImageOutputLimits": {
+        "type": "object",
+        "properties": {
+          "native": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NativeOutput"
+            },
+            "uniqueItems": true,
+            "maxItems": 10
+          },
+          "local": {
+            "type": "object",
+            "properties": {
+              "report": {
+                "const": true
+              },
+              "preserveSize": {
+                "type": "boolean"
+              },
+              "preserveAlpha": {
+                "type": "boolean"
+              },
+              "solid": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "$ref": "#/components/schemas/NativeOutput"
+                      },
+                      "outputFormat": {
+                        "const": "png"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "outputFormat"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "report",
+              "preserveSize",
+              "preserveAlpha",
+              "solid"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "native",
+          "local"
+        ],
+        "additionalProperties": false
+      },
+      "ImageOutputOperation": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "enum": [
+              "image_generate",
+              "image_edit"
+            ]
+          },
+          "providerSupport": {
+            "const": null
+          },
+          "adapted": {
+            "const": true
+          },
+          "status": {
+            "enum": [
+              "unconfigured",
+              "disabled",
+              "unsupported",
+              "callable"
+            ],
+            "description": "依次区分无默认、模型或连接停用、未适配或无合法组合、至少一个组合可发起。"
+          },
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "limits": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation",
+          "providerSupport",
+          "adapted",
+          "status"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "disabled",
+                    "unconfigured"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "alias": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "callable"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "required": [
+                "alias",
+                "limits"
+              ],
+              "if": {
+                "properties": {
+                  "operation": {
+                    "const": "image_edit"
+                  }
+                },
+                "required": [
+                  "operation"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "formats": {
+                        "type": "array",
+                        "items": {
+                          "enum": [
+                            "png",
+                            "jpeg",
+                            "webp"
+                          ]
+                        }
+                      },
+                      "maxBytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxPixels": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxTotalBytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "output": {
+                        "$ref": "#/components/schemas/ImageOutputLimits"
+                      }
+                    },
+                    "required": [
+                      "formats",
+                      "maxBytes",
+                      "maxPixels",
+                      "maxTotalBytes",
+                      "output"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "output": {
+                        "$ref": "#/components/schemas/ImageOutputLimits"
+                      }
+                    },
+                    "required": [
+                      "output"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "limits": false
+              }
+            }
+          }
+        ]
+      },
+      "OutputVerification": {
+        "type": "object",
+        "description": "显式 output 使用独立的验证组。无结论时 output 为 null。",
+        "required": [
+          "operation",
+          "conditions",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "enum": [
+              "image_generate",
+              "image_edit"
+            ]
+          },
+          "conditions": {
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "unverified",
+              "stale",
+              "verified",
+              "failed"
+            ]
+          },
+          "source": {
+            "enum": [
+              "mock",
+              "upstream"
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "status": {
+              "enum": [
+                "unverified",
+                "stale"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": false,
+            "checkedAt": false,
+            "code": false,
+            "conditions": {
+              "type": "object",
+              "properties": {
+                "output": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "output"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "source",
+            "checkedAt"
+          ],
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          },
+          "else": {
+            "properties": {
+              "code": false
+            }
+          },
+          "properties": {
+            "conditions": {
+              "type": "object",
+              "properties": {
+                "output": {
+                  "$ref": "#/components/schemas/ImageOutput"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                },
+                "referenceCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8
+                }
+              },
+              "required": [
+                "output",
+                "count",
+                "referenceCount"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "ImagesCatalog": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/models"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/catalog"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 10,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MultimodalOperation",
+                  "properties": {
+                    "operation": {
+                      "not": {
+                        "enum": [
+                          "image_generate",
+                          "image_edit"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "$ref": "#/components/schemas/ChatStreamOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/ChatToolsOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/ImageOutputOperation"
+                }
+              ]
+            },
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/0"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/1"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/2"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/3"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/4"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/5"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/6"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/7"
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "chat_stream"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "chat_tools"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "verification": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MultimodalVerification"
+                },
+                {
+                  "$ref": "#/components/schemas/ConversationVerification"
+                },
+                {
+                  "$ref": "#/components/schemas/OutputVerification"
+                }
+              ]
+            },
+            "description": "在 conversation 的普通验证以外，每个可调用图像用途分列 output 组。"
+          }
+        },
+        "required": [
+          "models",
+          "catalog",
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "ImageReport": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "format": {
+            "enum": [
+              "png",
+              "webp",
+              "jpeg"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hasAlpha": {
+            "type": "boolean"
+          },
+          "transparentRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "semiTransparentRatio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "source": {
+            "enum": [
+              "native",
+              "composite"
+            ]
+          },
+          "violations": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "missing",
+                "download",
+                "invalid",
+                "format",
+                "transparency",
+                "size",
+                "alpha",
+                "composition",
+                "storage"
+              ]
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "index",
+          "source",
+          "violations"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "violations": {
+              "maxItems": 0
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "index",
+            "assetId",
+            "format",
+            "width",
+            "height",
+            "hasAlpha",
+            "transparentRatio",
+            "semiTransparentRatio",
+            "source",
+            "violations"
+          ]
+        },
+        "else": {
+          "properties": {
+            "assetId": false
+          }
+        }
+      },
+      "OutputJob": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ImageFields",
+            "type": "object",
+            "properties": {
+              "model": {
+                "$ref": "#/components/schemas/Alias"
+              }
+            },
+            "required": [
+              "model",
+              "referenceAssetIds",
+              "operation",
+              "count"
+            ],
+            "unevaluatedProperties": false
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "submitting",
+              "running",
+              "succeeded",
+              "failed",
+              "needs_review"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "usage": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "elapsed": {
+            "type": "integer",
+            "description": "自提交以来的总秒数"
+          },
+          "output": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImageOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reports": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/ImageReport"
+            }
+          }
+        },
+        "required": [
+          "jobId",
+          "name",
+          "params",
+          "status",
+          "error",
+          "results",
+          "usage",
+          "created",
+          "elapsed",
+          "output",
+          "reports"
         ],
         "additionalProperties": false
       }

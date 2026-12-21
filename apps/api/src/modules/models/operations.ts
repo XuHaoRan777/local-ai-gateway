@@ -1,3 +1,5 @@
+import { outputLimits } from '@gateway/contracts/image-output.ts';
+import type { ImageOperation } from '@gateway/contracts/operations.ts';
 import type { Model } from '@gateway/contracts';
 import type { ResponseFormat } from '@gateway/contracts/structured.ts';
 import { kindOf, speechCapabilities, type Capability } from '@gateway/contracts/catalog.ts';
@@ -123,4 +125,15 @@ export function operations(rows: ModelRow[], multimodal: boolean | 'conversation
       describeOperation(rows, 'chat_tools', true),
     ];
   return (Object.keys(kinds) as Operation[]).map((op) => describeOperation(rows, op, multimodal));
+}
+
+export function imageOperations(rows: ModelRow[], ops: ConversationOperation[]): ImageOperation[] {
+  return ops.map(op => {
+    if (op.status !== 'callable' || (op.operation !== 'image_edit' && op.operation !== 'image_generate'))
+      return op;
+    const { template } = rows.find(r => r.cfg.alias === op.alias)!.cfg;
+    return op.operation === 'image_edit'
+      ? { ...op, limits: { ...op.limits, output: outputLimits(template, 'edit') } }
+      : { ...op, limits: { output: outputLimits(template, 'generate') } };
+  });
 }

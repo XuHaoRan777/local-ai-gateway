@@ -7,6 +7,30 @@
 3. 点「校验并预览」核对样例。保存后可「测连通」，即使收到 401、404 或 405 也只说明目标站点有响应。要确认生成结果，用「测试生图」，确认后会提交可能计费的真实请求。若状态为待核实，先[核对厂商记录](../specs/images.md#任务与幂等)。
 4. 编辑已有模型前检查[密钥去向和保存条件](../specs/gateway.md#密钥与保存)。若另一个窗口已修改配置，请刷新后重新编辑。
 
+### 输出映射
+
+只在厂商明确支持时填写「HTTP 模板 → 输出映射」。下面的示例让文生图支持透明 PNG、单独指定 JPEG 或显式自动背景，让图生图只支持指定 WebP。留空时仍可按[接入指南](../integration/README.md#输出条件和报告)请求实测报告或做本机保留检查。
+
+```json
+{
+  "generate": {
+    "background": "background",
+    "outputFormat": "output_format",
+    "combinations": [
+      {"background": "transparent", "outputFormat": "png"},
+      {"outputFormat": "jpeg"},
+      {"background": "auto"}
+    ]
+  },
+  "edit": {
+    "outputFormat": "options.format",
+    "combinations": [{"outputFormat": "webp"}]
+  }
+}
+```
+
+字段路径支持点分对象，取值原样发送。请核对额外参数中的固定值，例如已有 `output_format` 时不能再映射同一路径。删除固定值会影响未指定条件的旧调用，建议先复制为停用配置试验。预览先列原有请求，再逐组合展示提交样例，轮询只使用轮询配置。原生透明可供本机合成纯色，不向上游发送色值或保留标记。
+
 ### 导入旧模板
 
 在「粘贴配置」中只粘入不含密钥的 `request`、`response` 参数模板。载入后检查目标站点和模型 ID，再填写密钥。模板中的 `extra.model` 或 Google 路径中的模型名会填入模型快照，其他固定参数保留在「额外参数」。无需模型参数的自定义接口可以留空快照，网关以 `configurable-http` 标识，不额外发送 `model`。

@@ -82,6 +82,7 @@ export function makeDraft(protocol: Protocol, url: string, upstream: string, t: 
     t,
     headers: pairs(t.headers, true),
     extra: pairs(t.fixed),
+    outputMapping: t.output ? JSON.stringify(t.output, null, 2) : '',
     aspectRatio: options(t.aspectRatio),
     resolution: options(t.resolution),
     refTemplate: t.refs.template === undefined ? '' : jsonText(t.refs.template),
@@ -137,6 +138,11 @@ export function buildImageConfig(
   const name = d.name.trim() || upstream;
   const alias = stableAlias(d.alias, upstream, models);
   const t = { ...d.t, route, headers, fixed };
+  if (d.outputMapping.trim()) {
+    const mapping = template.shape.output.safeParse(valueOf(d.outputMapping));
+    if (!mapping.success) fail('请检查输出映射的字段路径和原生组合');
+    t.output = mapping.data;
+  } else delete t.output;
   const auth = extractAuth(headers, existing, enteredKey);
   for (const field of ['aspectRatio', 'resolution'] as const) {
     t[field] = d[field].map(({ label, value }) => ({ label: label.trim(), value: valueOf(value) }));

@@ -7,6 +7,8 @@ import type { VoiceEntry } from '../contracts/voices.ts';
 
 export type {
   CapabilityCatalog,
+  ImagesCatalog,
+  ImageOperation,
   ConversationCatalog,
   ConversationOperation,
   MultimodalCatalog,
@@ -89,8 +91,11 @@ export type ChatResult = {
   }[];
   usage: Partial<Record<'prompt_tokens' | 'completion_tokens' | 'total_tokens', number>>;
 };
+export type { ImageReport, ImageOutput } from '../contracts/image-output.ts';
+export type ImageOutputJob = ImageJob & import('../contracts/image-output.ts').OutputJob;
 type ImageFields = Omit<z.input<typeof apiInputs.image>, 'operation' | 'referenceAssetIds'>;
-export type GenerateInput = ImageFields & { operation?: 'generate'; referenceAssetIds?: [] };
+export type GenerateInput = Omit<ImageFields, 'output'> & {
+  output?: NonNullable<ImageFields['output']> & { preserveSize?: never; preserveAlpha?: never }; operation?: 'generate'; referenceAssetIds?: [] };
 export type EditInput = ImageFields & { operation?: 'edit'; referenceAssetIds: string[] };
 export type ImageJob = Job & {
   status: 'queued' | 'submitting' | 'running' | 'succeeded' | 'failed' | 'needs_review';

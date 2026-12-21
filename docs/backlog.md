@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-014 | [指定生图输出条件并逐张核对实际像素](work/AIG-014-image-output/spec.md) | `approved` | AIG-002、AIG-005、AIG-006、AIG-009、AIG-013 | 执行 T01，完成交接并复核下游后自动新开 AIG-015。 |
+| AIG-014 | [指定生图输出条件并逐张核对实际像素](work/AIG-014-image-output/spec.md) | `in_progress` | AIG-002、AIG-005、AIG-006、AIG-009、AIG-013 | 复验浏览器回读、旧行迁移和下载像素，对最终差异独立审查后交接。 |
 | AIG-015 | [在原图上还原目标框与命名关键点](work/AIG-015-image-detection/spec.md) | `approved` | AIG-005、AIG-006、AIG-009、AIG-010、AIG-011、AIG-013、AIG-014 | 待 AIG-014 提交交接后执行 T01，由本会话接管两单同场验收、回修和归档。 |
 
 ## 待开单元（未批准，按建议顺序）

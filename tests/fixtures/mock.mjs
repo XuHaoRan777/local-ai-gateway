@@ -226,6 +226,11 @@ const server = http
       if (url === '/docs/invalid') return res.end(Buffer.from([255]));
       return res.end('## POST');
     }
+    if (url === '/output-block') {
+      counts.blocked = (counts.blocked || 0) + 1;
+      if (counts.blocked === 1) return;
+      return res.end(pic);
+    }
     if (url === '/image') {
       if (req.headers.authorization) {
         res.writeHead(403);
@@ -798,12 +803,32 @@ const server = http
             },
       );
     }
+    if (url === '/output-submit') return json({ id: 'recovery', usage: { input_tokens: 9 } });
+    if (url === '/poll/recovery' && !raw)
+      return json({ status: 'done', data: [{}, {url: 'http://mock:9090/image'}, {url: 'http://mock:9090/output-block'}] });
     if (url.startsWith('/poll/'))
       return json({
         status: Date.now() - Number(url.slice(6)) > 7000 ? 'done' : 'waiting',
         data: [{ url: 'http://mock:9090/image' }],
       });
     if (url === '/async') return json({ id: Date.now() });
+    if (b.prompt === 'output-reject') {
+      res.statusCode = 422;
+      return json({ usage: { total_tokens: 71 }, error: 'private' });
+    }
+    if (b.prompt === 'output-empty') return json({ data: [] });
+    if (b.prompt === 'output-mixed')
+      return json({ data: [{}, {b64_json:data}, {b64_json:''}, {b64_json:'corrupt'}],usage:{total_tokens:44} });
+    if (b.prompt === 'output-solid' || (multi && raw.includes('output-alpha'))) {
+      if (multi ? !raw.includes('name="image[]"') || raw.includes('preserve') :
+        b.background !== 'transparent' || b.output_format !== 'png' || b.color || b.output) {
+        res.writeHead(400);
+        return res.end();
+      }
+      const image = await sharp(Buffer.from([10,20,30,0, 0,0,0,128, 1,2,3,255]),
+        {raw:{width:3,height:1,channels:4}}).png().toBuffer();
+      return json({data:[{b64_json:image.toString('base64')}]});
+    }
     if (b.prompt === 'disconnect') return req.socket.destroy();
     if (b.prompt === 'reject') {
       res.writeHead(400);

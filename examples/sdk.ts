@@ -182,6 +182,28 @@ async function run() {
       const next = await gateway.chat({ messages }, { signal });
       console.log(next.data.choices[0].message.content);
     }
+  } else if (action === 'output' && key) {
+    const assetId = process.argv[5];
+    const catalog = (await gateway.images({ signal })).data;
+    const op = catalog.operations.find(o => o.operation === (assetId ? 'image_edit' : 'image_generate'));
+    if (op?.status !== 'callable') console.log('请先检查默认配置，恢复时按原键原请求查找');
+    const options = { signal, verify: true, idempotencyKey: key };
+    const { data: { jobId } } = assetId
+      ? await gateway.edit({ prompt: '山间的晨雾', referenceAssetIds: [assetId], output: { preserveSize: true } }, options)
+      : await gateway.generate({ prompt: '山间的晨雾', output: {} }, options);
+    console.log(jobId);
+    for (;;) {
+      const { data } = await gateway.output(jobId, { signal });
+      if (['succeeded', 'failed', 'needs_review'].includes(data.status)) {
+        console.log(data.status, data.error, JSON.stringify(data.reports));
+        for (const id of data.results) {
+          const file = await gateway.content(id, { signal });
+          console.log(file.contentType, file.data.length);
+        }
+        break;
+      }
+      await wait(500, undefined, { signal });
+    }
   } else if (action === 'image' && key) {
     // Save the key and original input before submitting. Reuse both if acceptance is unknown.
     const {

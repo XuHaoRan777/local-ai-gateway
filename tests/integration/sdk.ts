@@ -74,8 +74,8 @@ async function settled() {
 
 async function examples() {
   const { cwd, dispose } = consumer();
-  function run(name: string, action: string) {
-    const res = spawnSync(process.execPath, ['examples/' + name + '.ts', baseURL, action], {
+  function run(name: string, action: string, ...args: string[]) {
+    const res = spawnSync(process.execPath, ['examples/' + name + '.ts', baseURL, action, ...args], {
       cwd,
       encoding: 'utf8',
       timeout: 35000,
@@ -92,6 +92,18 @@ async function examples() {
       run(name, 'invalid');
     }
     assert.deepEqual(await snapshot(), before);
+    const beforeImages = await settled();
+    const key = randomUUID();
+    const generated = run('direct', 'output', key);
+    assert.match(generated, /succeeded.*transparentRatio/);
+    assert.equal(run('sdk', 'output', key), generated);
+    await assert.rejects(sdk.output(generated.split(/\s/)[0], { signal: AbortSignal.abort() }), { kind: 'cancelled' });
+    const asset = (await sdk.output(generated.split(/\s/)[0])).data.results[0];
+    const editKey = randomUUID();
+    const edited = run('sdk', 'output', editKey, asset);
+    assert.match(edited, /succeeded.*semiTransparentRatio/);
+    assert.equal(run('direct', 'output', editKey, asset), edited);
+    assert.equal((await settled()).calls, beforeImages.calls + 2);
     for (const action of ['chat', 'live']) {
       const results = [];
       for (const name of ['direct', 'sdk']) {

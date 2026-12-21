@@ -1,3 +1,4 @@
+import { imageOutput, outputMapping, validOutputPaths } from './image-output.ts';
 import { kindOf, protocols, vendors } from './catalog.ts';
 import { qwenAudio, qwenOmni, qwenTts } from './qwen-audio.ts';
 import {
@@ -79,6 +80,7 @@ export const template = z
       path,
       template: z.json().optional(),
     }),
+    output: outputMapping(path).optional(),
     images: z.array(path).min(1).max(8),
     usage: z.record(alias, path),
     error: path.optional(),
@@ -98,6 +100,7 @@ export const template = z
   })
   .refine(
     (t) =>
+      validOutputPaths(t) &&
       t.min <= t.defaultCount &&
       t.defaultCount <= t.max &&
       (!!t.fields.count || t.max === 1) &&
@@ -259,10 +262,11 @@ export const sessionInput = z.strictObject({
 });
 
 // /v1 只接受业务参数。工作台和调用核心仍使用带别名的完整输入。
-const publicImage = input.omit({ model: true });
+const publicImage = input.omit({ model: true }).extend({ output: imageOutput.optional() });
 export const apiInputs = {
   // 沿用原解析顺序和默认空数组，升级前受理的任务仍能按原摘要恢复。
-  image: publicImage.refine((v) => !v.referenceAssetIds.length && v.operation !== 'edit'),
+  image: publicImage.refine((v) => !v.referenceAssetIds.length && v.operation !== 'edit' &&
+    v.output?.preserveSize === undefined && v.output?.preserveAlpha === undefined),
   edit: publicImage.refine((v) => v.referenceAssetIds.length > 0 && v.operation !== 'generate'),
   text: chatBody,
   tools: z.strictObject({ ...chatFields, ...toolFields }),

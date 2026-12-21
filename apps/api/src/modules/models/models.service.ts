@@ -21,6 +21,7 @@ import {
   defaultField,
   enabled,
   operations,
+  imageOperations,
   type ModelRow,
 } from './operations.ts';
 import {
@@ -33,10 +34,10 @@ import {
   withConfiguration,
 } from './verification.ts';
 
-type CatalogView = 'capabilities' | 'verification' | 'multimodal' | 'conversation';
+type CatalogView = 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images';
 
 export function listModels(admin: boolean, view?: CatalogView) {
-  return !admin && (view === 'verification' || view === 'multimodal' || view === 'conversation')
+  return !admin && (view === 'verification' || view === 'multimodal' || view === 'conversation' || view === 'images')
     ? withConfiguration(() => catalogView(false, view))
     : catalogView(admin, view);
 }
@@ -76,6 +77,10 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
   const defaults = { catalog, models: models.filter(isImage).map(capabilities) };
+  if (!admin && view === 'images') {
+    const ops = operations(rows, 'conversation');
+    return { ...defaults, operations: imageOperations(rows, ops), verification: verification(ops, true, true) };
+  }
   if (!admin && (view === 'multimodal' || view === 'conversation')) {
     const ops = view === 'conversation' ? operations(rows, view) : operations(rows, true);
     return { ...defaults, operations: ops, verification: verification(ops, true) };
@@ -209,6 +214,13 @@ export async function preview(raw: unknown, c: Connection) {
               ),
             ]
           : []),
+        ...(['generate', 'edit'] as const).flatMap(op => {
+          if (!m.template.output?.[op]) return [];
+          const refs = op === 'edit' ? [sample] : [];
+          const v = normalize(m, { model: m.alias, prompt, referenceAssetIds: refs.map(() => randomUUID()) });
+          return m.template.output?.[op]?.combinations.map(choice =>
+            plan(c, m, key, v, refs, undefined, choice)) ?? [];
+        }),
         ...(m.template.poll ? [plan(c, m, key, undefined, [], 'TASK_ID')] : []),
       ]
     : kindOf(m) === 'transcription'

@@ -221,6 +221,16 @@ export function ImageHttpFields({ draft: d, update }: Props) {
         />
       </details>
       <details>
+        <summary>输出映射（可选）</summary>
+        <p>按厂商文档分别填写 generate 和 edit 的字段路径与可用组合。留空只做本机检查。请先移除路径冲突的额外参数。</p>
+        <label>
+          原生输出组合 JSON
+          <textarea aria-label="原生输出组合 JSON" rows={8} spellCheck={false} value={d.outputMapping}
+            placeholder={'{"generate":{"background":"background","outputFormat":"output_format","combinations":[{"background":"transparent","outputFormat":"png"}]}}'}
+            onChange={e => update({ outputMapping: e.target.value })} />
+        </label>
+      </details>
+      <details>
         <summary>参考图</summary>
         <div className="fields">
           <label>

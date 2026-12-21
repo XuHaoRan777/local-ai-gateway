@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { input, preset } from '../../packages/contracts/index.ts';
+import { checkImageOutput } from './image-output.ts';
 import { beforeRestart } from './transcription-check.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
@@ -205,6 +206,7 @@ assert.equal(
 );
 await update(def.alias, { enabled: false });
 await call('images/edits', request, 'v1', undefined, 422);
+await call('images/generations', {prompt:'disabled',output:{}}, 'v1', undefined, 422, 'POST', true);
 assert.equal((await create(request, 'v1', 'one')).jobId, edit.jobId);
 await update(def.alias, { enabled: true });
 assert.equal((await stats())['/v1/images/edits'], before + 1);
@@ -572,6 +574,7 @@ for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   }
 }
 console.log('PASS multi, partial, reuse, failure, disconnect, Gemini, text, vision and config');
+const resumed = await checkImageOutput(edit.jobId, assetId, def.alias, asyncModel.template.poll);
 await update(def.alias, { timeout: 1 });
 await poll((await gen('slow')).jobId, undefined, 'needs_review');
 await update(def.alias, { timeout: cfg.timeout });
@@ -589,6 +592,7 @@ await poll(slow.jobId, undefined, 'submitting');
 await update(def.alias, { timeout: 23 }, 409);
 await call('models/' + def.alias, undefined, undefined, undefined, 409, 'DELETE');
 const queued = await marked('after');
+const queuedOutput = await call('images/generations', { prompt: 'queue-output', output: {} }, 'v1', 'q-output', 202, 'POST', true);
 assert.deepEqual(await generation(), verified);
 assert.equal((await call('jobs/'+queued.jobId,undefined,'v1')).status,'queued');
 execFileSync('docker', [
@@ -609,6 +613,7 @@ for (let i = 0; i < 40; i++) {
   await wait(500);
 }
 await verifyReset();
+await resumed(queuedOutput.jobId);
 await poll(slow.jobId, undefined, 'needs_review');
 await poll(queued.jobId,'v1');
 assert.equal((await marked('after')).jobId, queued.jobId);

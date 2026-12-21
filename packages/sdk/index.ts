@@ -16,6 +16,8 @@ import type {
   EditInput,
   GenerateInput,
   ImageJob,
+  ImageOutputJob,
+  ImagesCatalog,
   ImageOptions,
   LiveEvent,
   LiveInput,
@@ -55,6 +57,8 @@ export function createGateway(baseUrl: string) {
       json<MultimodalCatalog>(origin, '/v1/models?view=multimodal', read(options)),
     conversation: (options?: Options) =>
       json<ConversationCatalog>(origin, '/v1/models?view=conversation', read(options)),
+    images: (options?: Options) =>
+      json<ImagesCatalog>(origin, '/v1/models?view=images', read(options)),
     voices: (options?: Options) =>
       json<{ voices: VoiceEntry[] }>(origin, '/v1/voices', read(options)),
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
@@ -77,6 +81,9 @@ export function createGateway(baseUrl: string) {
       json<{ jobId: string }>(origin, '/v1/images/edits', options, body),
     async job(jobId: string, options?: Options) {
       return json<ImageJob>(origin, '/v1/jobs/' + id(jobId), read(options));
+    },
+    async output(jobId: string, options?: Options) {
+      return json<ImageOutputJob>(origin, '/v1/jobs/' + id(jobId) + '?view=output', read(options));
     },
     async content(assetId: string, options?: Options) {
       return binary(origin, '/v1/assets/' + id(assetId) + '/content', read(options));

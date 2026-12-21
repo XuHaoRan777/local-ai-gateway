@@ -1,15 +1,19 @@
 // Standalone Node.js 24. Only built-in Node.js APIs are used.
+import { setTimeout as wait } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 const [, , base, action = 'discover'] = process.argv;
 const signal = AbortSignal.timeout(30000);
 
-async function json(path: string, body?: object) {
+async function json(path: string, body?: object, idempotencyKey?: string) {
   const form = body instanceof FormData;
   const response = await fetch(base + path, {
     redirect: 'error',
     signal,
     method: body ? 'POST' : 'GET',
-    headers: body && !form ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey, 'X-Verify-Capability': '1' } : {}),
+    },
     body: form ? body : JSON.stringify(body),
   });
   if (action === 'tools' && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
@@ -277,6 +281,29 @@ try {
         messages: [...messages, reply, { role: 'user', content: '只说明第二张和第一张的区别。' }],
       });
       console.log(next.choices[0].message.content);
+    }
+  } else if (action === 'output' && process.argv[4]) {
+    const [, , , , key, assetId] = process.argv;
+    const catalog = await json('/v1/models?view=images');
+    const op = catalog.operations.find((o: { operation: string }) =>
+      o.operation === (assetId ? 'image_edit' : 'image_generate'));
+    if (!op?.limits?.output?.local.report) console.log('请先检查默认配置，恢复时按原键原请求查找');
+    const result = assetId
+      ? await json('/v1/images/edits', { prompt: '山间的晨雾', referenceAssetIds: [assetId], output: { preserveSize: true } }, key)
+      : await json('/v1/images/generations', { prompt: '山间的晨雾', output: {} }, key);
+    console.log(result.jobId);
+    for (;;) {
+      const job = await json('/v1/jobs/' + result.jobId + '?view=output');
+      if (['succeeded', 'failed', 'needs_review'].includes(job.status)) {
+        console.log(job.status, job.error, JSON.stringify(job.reports));
+        for (const id of job.results) {
+          const file = await fetch(base + '/v1/assets/' + id + '/content', { signal, redirect: 'error' });
+          if (!file.ok) throw new Error();
+          console.log(file.headers.get('content-type'), (await file.arrayBuffer()).byteLength);
+        }
+        break;
+      }
+      await wait(500, undefined, { signal });
     }
   } else if (action === 'live') await live();
   else throw new Error();

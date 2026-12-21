@@ -1,11 +1,22 @@
+import { baseline, deliver, type OutputState } from './output.ts';
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { z } from 'zod';
-import { recordCall, finishCall } from '../billing/billing.ts';
+import { recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reserve, release } from '@api/common/concurrency.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 import { apiInputs, input, type Model, type Connection } from '@gateway/contracts';
-import { Fault, get, plan, normalize, requireThat, results, submit } from '@gateway/ai-core';
+import {
+  Fault,
+  get,
+  imageUsage,
+  plan,
+  nativeOutput,
+  normalize,
+  requireThat,
+  results,
+  submit,
+} from '@gateway/ai-core';
 import { hash, q, one, decrypt, transaction } from '@api/database/db.ts';
 import { send, download } from '@api/common/http.ts';
 import { save, photo } from './storage.ts';
@@ -16,8 +27,11 @@ import { capture, withConfiguration } from '../models/verification.ts';
 const pending = new Map<string, (code?: string) => void>();
 const projection =
   'id as "jobId",params,model->>\'name\' as name,status,results,error,usage,created,round(extract(epoch from (coalesce(ended,now())-created)))::int as elapsed';
-export async function getJob(id: string, owner: string) {
-  const job = await one('select ' + projection + ' from jobs where id=$1 and owner=$2', [
+export async function getJob(id: string, owner: string, output = false) {
+  const extra = output
+    ? ",output->'request' as output,coalesce(output->'reports','[]') as reports"
+    : '';
+  const job = await one('select ' + projection + extra + ' from jobs where id=$1 and owner=$2', [
     z.uuid().parse(id),
     owner,
   ]);
@@ -49,9 +63,13 @@ export async function create(
   verify = false,
 ) {
   const schema = operation === 'edit' ? apiInputs.edit : apiInputs.image;
-  const v = owner === 'studio' ? input.parse(raw) : { ...schema.parse(raw), model: undefined };
+  const parsed =
+    owner === 'studio'
+      ? { ...input.parse(raw), output: undefined }
+      : { ...schema.parse(raw), model: undefined };
+  const { output, ...v } = parsed;
   // 先按原请求恢复任务。默认配置变化不能让重试变成另一笔生图。
-  const digest = hash(JSON.stringify(v));
+  const digest = hash(JSON.stringify(parsed));
   if (idem !== undefined) requireThat(/^[!-~]{1,128}$/.test(idem), '幂等键格式错误');
   const existing = async () => {
     const row = await one('select id,hash from jobs where owner=$1 and idem=$2', [owner, idem]);
@@ -63,14 +81,15 @@ export async function create(
   const enqueue = () =>
     transaction(async (db) => {
       const { m, c } = await readModel(v.model, 'image', db, operation);
+      if (output) nativeOutput(m.template, operation, output);
       const params = normalize(m, { ...v, model: m.alias });
       // PostgreSQL returns lower-case UUIDs. Keep the original spelling in the digest and job params.
       const refs = v.referenceAssetIds.map((id) => id.toLowerCase());
       const assets = (
-        await db.query('select id,bytes from assets where id=any($1) and owner=$2 for share', [
-          refs,
-          owner,
-        ])
+        await db.query(
+          "select id,bytes,path,mime from assets where id=any($1) and owner=$2 and (not hidden or $2='studio') for share",
+          [refs, owner],
+        )
       ).rows;
       requireThat(assets.length === new Set(refs).size, '找不到参考图', 404, 'NOT_FOUND');
       requireThat(
@@ -78,10 +97,17 @@ export async function create(
           editLimits.maxTotalBytes,
         '参考图合计超过 24 MB',
       );
+      if (output?.preserveAlpha || output?.preserveSize)
+        await baseline(
+          refs[0],
+          output,
+          assets.find((a) => a.id === refs[0]),
+        );
+      const state: OutputState | null = output ? { request: output, reports: [] } : null;
       const job = (
         await db.query(
-          'insert into jobs(owner,idem,hash,params,model,conn,refs) values($1,$2,$3,$4,$5,$6,$7) on conflict(owner,idem) do nothing returning id',
-          [owner, idem, digest, params, m, c, refs],
+          'insert into jobs(owner,idem,hash,params,model,conn,refs,output) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(owner,idem) do nothing returning id',
+          [owner, idem, digest, params, m, c, refs, state],
         )
       ).rows[0]?.id;
       if (job) {
@@ -94,15 +120,16 @@ export async function create(
     const { job, alias, count, referenceCount } = await enqueue();
     if (!job) return { jobId: await existing() };
     const edit = operation === 'edit';
+    const accept = capture(alias, edit);
+    const conditions = { count, referenceCount };
+    const op = edit ? 'image_edit' : 'image_generate';
     pending.set(
       job,
-      capture(
-        alias,
-        edit,
-      )({
-        operation: edit ? 'image_edit' : 'image_generate',
-        conditions: { count, referenceCount },
-      }),
+      output
+        ? accept({ operation: op, conditions: { ...conditions, output } })
+        : edit
+          ? accept({ operation: 'image_edit', conditions })
+          : accept({ operation: 'image_generate', conditions }),
     );
     return { jobId: job };
   });
@@ -120,13 +147,32 @@ async function execute(j: any) {
   let sent = !!j.upstream,
     saved = j.results.length,
     issue = '';
-  const units: Units = {};
+  const units: Units = tokenUnits(j.usage ?? {});
+  const usage = { ...j.usage };
+  const observe = (body: unknown) => {
+    Object.assign(usage, imageUsage(t, body));
+    Object.assign(units, tokenUnits(usage));
+  };
+  const checkpoint = async (submitted = false) => {
+    await transaction(async (db) => {
+      if (submitted)
+        await db.query("update jobs set usage=$2,status='running',upstream=$3 where id=$1", [
+          j.id,
+          usage,
+          j.upstream ?? null,
+        ]);
+      else await db.query('update jobs set usage=$2 where id=$1', [j.id, usage]);
+      await db.query("update calls set units=$2 where job=$1 and status='active'", [j.id, units]);
+    });
+  };
+  const diagnostics = j.output ? { structured: false, report: observe } : undefined;
   const done = async (status: string, msg: string | null, code?: string) => {
     await transaction(async (db) => {
-      await db.query('update jobs set ended=now(),status=$2,error=$3 where id=$1', [
+      await db.query('update jobs set ended=now(),status=$2,error=$3,usage=$4 where id=$1', [
         j.id,
         status,
         msg,
+        usage,
       ]);
       await finishCall(
         db,
@@ -142,6 +188,7 @@ async function execute(j: any) {
       await withConfiguration(() => {
         const finish = pending.get(j.id);
         pending.delete(j.id);
+        if (status === 'needs_review' && code === 'INCOMPLETE') finish?.(code);
         if (status === 'failed') finish?.(code ?? 'RESULT');
         if (status === 'succeeded') finish?.(msg ? 'INCOMPLETE' : undefined);
       });
@@ -151,14 +198,21 @@ async function execute(j: any) {
     const key = c.auth === 'none' ? '' : decrypt(row.secret, c.id!);
     let response: any;
     if (!j.upstream) {
-      response = await submit(c, m, j.params, {
-        credential: async () => key,
-        read: (id) => photo(id, j.owner),
-        send: (req) => {
-          sent = true;
-          return send(req, c.timeout);
+      response = await submit(
+        c,
+        m,
+        j.params,
+        {
+          credential: async () => key,
+          read: (id) => photo(id, j.owner),
+          send: (req) => {
+            sent = true;
+            return send(req, c.timeout, false, undefined, diagnostics);
+          },
         },
-      });
+        j.output?.request,
+      );
+      if (j.output) observe(response);
       if (p) {
         const id = get(response, p.id)[0];
         requireThat(
@@ -167,10 +221,12 @@ async function execute(j: any) {
         );
         j.upstream = String(id);
       }
-      await q("update jobs set status='running',upstream=$2 where id=$1", [
-        j.id,
-        j.upstream ?? null,
-      ]);
+      if (j.output) await checkpoint(true);
+      else
+        await q("update jobs set status='running',upstream=$2 where id=$1", [
+          j.id,
+          j.upstream ?? null,
+        ]);
     }
     if (p) {
       const deadline = +new Date(j.started) + p.timeout * 1000;
@@ -181,7 +237,13 @@ async function execute(j: any) {
           plan(c, m, key, undefined, [], j.upstream),
           Math.min(c.timeout, Math.ceil((deadline - Date.now()) / 1000)),
           true,
+          undefined,
+          diagnostics,
         );
+        if (j.output && Object.keys(imageUsage(t, response)).length) {
+          observe(response);
+          await checkpoint();
+        }
         const status = String(get(response, p.status)[0]);
         if (status === p.done) break;
         if (status === p.failed)
@@ -193,7 +255,16 @@ async function execute(j: any) {
           );
       }
     }
-    const { images, usage } = results(t, response);
+    if (j.output) {
+      const result = await deliver(j, t, response);
+      return await done(
+        result.status,
+        result.message,
+        result.status === 'needs_review' && result.incomplete ? 'INCOMPLETE' : undefined,
+      );
+    }
+    const { images, usage: reported } = results(t, response);
+    Object.assign(usage, reported);
     Object.assign(units, {
       input: usage.input,
       output: usage.output,

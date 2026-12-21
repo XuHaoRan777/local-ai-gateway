@@ -43,8 +43,8 @@ export class ImagesController {
   }
 
   @Get(['studio/jobs/:id', 'v1/jobs/:id'])
-  job(@Req() req: GatewayRequest, @Param('id') id: string) {
-    return getJob(id, req.owner);
+  job(@Req() req: GatewayRequest, @Param('id') id: string, @Query('view') view: unknown) {
+    return getJob(id, req.owner, !req.admin && view === 'output');
   }
 
   @Get('studio/jobs')

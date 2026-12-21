@@ -148,6 +148,8 @@ await setWriter(true);
 await setImage(false, false);
 assert.equal((await models()).models.length, 0);
 assert.equal(operation(await discover(), 'image_generate').status, 'unconfigured');
+await request(images, { ...example(images), output: {} }, 422, undefined, true);
+await request(edits, { ...example(edits), output: {} }, 422, undefined, true);
 assert.equal((await request(images, example(images), 422)).code, 'UNAVAILABLE');
 await setImage(true, true);
 const catalog = await models();
@@ -262,6 +264,7 @@ sql(
   "update connections set cfg=jsonb_set(cfg,'{enabled}','false') where id=(select cid from models where alias='alternative')",
 );
 assert.equal(operation(await discover(), 'image_edit').status, 'disabled');
+await request(edits, { ...example(edits), output: {} }, 422, undefined, true);
 assert.deepEqual(
   (await models()).models.map((m: SavedModel) => m.alias),
   ['illustrator'],

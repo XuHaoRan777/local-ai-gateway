@@ -1,3 +1,4 @@
+import type { ImageReport } from '@gateway/contracts/image-output.ts';
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { mkdir, readFile, rename, rm, writeFile, readdir, stat } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
@@ -6,8 +7,8 @@ import sharp from 'sharp';
 import limit from 'p-limit';
 import { Fault, requireThat } from '@gateway/ai-core';
 import { one, transaction } from '@api/database/db.ts';
-const root = '/images/',
-  decode = limit(2);
+const root = '/images/';
+export const decode = limit(2);
 sharp.cache(false);
 export async function prepare() {
   for (const dir of ['tmp', 'original', 'result', 'thumb']) await mkdir(root + dir, { recursive: true });
@@ -75,7 +76,7 @@ export async function inspect(data: Buffer, strict = false) {
     }
   });
 }
-export async function save(data: Buffer, owner: string, job?: string) {
+export async function save(data: Buffer, owner: string, job?: string, report?: ImageReport) {
   const id = randomUUID(),
     { mime, thumb } = await inspect(data),
     path = (job ? 'result/' : 'original/') + id;
@@ -95,13 +96,19 @@ export async function save(data: Buffer, owner: string, job?: string) {
       mime,
       data.length,
     ]);
-    if (job)
+    if (job && report)
+      await db.query(
+        `update jobs set results=array_append(results,$1::uuid),
+          output=jsonb_insert(output,'{reports,-1}',$3::jsonb,true) where id=$2`,
+        [id, job, { ...report, assetId: id }],
+      );
+    else if (job)
       await db.query('update jobs set results=array_append(results,$1::uuid) where id=$2', [id, job]);
   });
   return { assetId: id, mime };
 }
 export async function findFile(id: string, owner: string, thumb = false) {
-  const row = await one('select path,mime from assets where id=$1 and owner=$2', [id, owner]);
+  const row = await one('select path,mime from assets where id=$1 and owner=$2 and ($2=\'studio\' or not hidden)', [id, owner]);
   requireThat(row, '文件不存在', 404, 'NOT_FOUND');
   const path = root + (thumb ? 'thumb/' + id + '.webp' : row.path);
   requireThat(await stat(path).catch(() => null), '本地文件缺失，请检查图片卷', 410, 'MISSING');

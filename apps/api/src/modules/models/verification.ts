@@ -4,6 +4,8 @@ import limit from 'p-limit';
 import {
   transcriptionLimits,
   type TranscriptionCheck,
+  type ImagesCatalog,
+  type OutputSample,
   type ConversationCatalog,
   type ConversationSample,
   type ConversationOperation,
@@ -18,7 +20,7 @@ import { testOnly } from '@api/common/http.ts';
 
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
-type CatalogEntry = VerificationEntry | ConversationCatalog['verification'][number];
+type CatalogEntry = VerificationEntry | ImagesCatalog['verification'][number];
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
 const scopes = new Map<string, Groups>();
@@ -42,6 +44,10 @@ export function checkStudioTarget(alias: string | undefined, ref: unknown) {
   );
 }
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
+function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
+  if ('output' in conditions) return group(op, 'output');
+  return group(op, 'format' in conditions ? conditions.format : null);
+}
 let sequence = 0;
 
 export function forget(alias: string) {
@@ -80,14 +86,11 @@ function captureScope(alias: string, scope: Scope) {
   const groups = scopes.get(key) ?? new Map<string, Result | undefined>();
   scopes.set(key, groups);
   return (
-    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample | ConversationSample,
+    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample | ConversationSample | OutputSample,
     cancelled?: () => boolean,
   ) => {
     const order = ++sequence;
-    const id = group(
-      sample.operation,
-      'format' in sample.conditions ? sample.conditions.format : null,
-    );
+    const id = sampleGroup(sample.operation, sample.conditions);
     return (code?: string) => {
       if (cancelled?.() || scopes.get(key) !== groups || (groups.get(id)?.order ?? 0) >= order)
         return;
@@ -125,6 +128,9 @@ export function transcriptionChecks(alias: string): TranscriptionCheck[] {
   }));
 }
 
+export function verification(
+  operations: ConversationOperation[], multimodal: true, images: true,
+): ImagesCatalog['verification'];
 export function verification(operations: OperationEntry[]): VerificationEntry[];
 export function verification(
   operations: MultimodalOperation[],
@@ -137,6 +143,7 @@ export function verification(
 export function verification(
   operations: (OperationEntry | ConversationOperation)[],
   multimodal = false,
+  images = false,
 ) {
   const entries: CatalogEntry[] = [];
   for (const op of operations) {
@@ -146,7 +153,7 @@ export function verification(
       scopeKey(alias, operation === 'image_edit' ? 'editPrimary' : 'primary'),
     );
     const add = (empty: Extract<CatalogEntry, { status: 'unverified' | 'stale' }>) => {
-      const id = group(operation, 'format' in empty.conditions ? empty.conditions.format : null);
+      const id = sampleGroup(operation, empty.conditions);
       entries.push(
         groups?.get(id)?.entry ?? {
           ...empty,
@@ -177,7 +184,12 @@ export function verification(
         for (const format of op.limits.responseFormats)
           add({ operation, status: 'unverified', conditions: { format } });
       }
-    } else add({ operation, status: 'unverified', conditions: {} });
+    } else {
+      if (operation === 'image_generate' || operation === 'image_edit') {
+        add({ operation, status: 'unverified', conditions: {} });
+        if (images) add({ operation, status: 'unverified', conditions: { output: null } });
+      } else add({ operation, status: 'unverified', conditions: {} });
+    }
   }
   return entries;
 }

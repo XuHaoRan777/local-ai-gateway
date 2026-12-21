@@ -62,6 +62,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。流式只返回 MP3，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
+| `images()`、`output(jobId)` | 读两种用途的输出组合和验证组，按原序号查实测值与不合格原因。两种提交方法都接受 `output`，可在选项中传 `verify: true`。 |
 | `job(jobId)`、`content(assetId)`、`thumb(assetId)` | 按 UUID 查询一次或读取原图、缩略图。轮询和等待期限由业务决定。成功仍查 `error` 和作品数。失败检查原因，`needs_review` 先核实厂商记录与账单。停止等待不会撤销已受理任务。 |
 | `ticket(body)`、`connect(ticket.data, receive, options)` | 领票与连接分开。30 秒内传回同一客户端取得的原对象，不复制或拼 URL。同步回调 `receive(event, send)` 从 `ready` 开始，按[帧约定](realtime.md#websocket-帧约定)用 `send('start')`、`send(pcmBytes)`、`send('commit')`。按输出采样率播放 `audio.data`，遇打断清空队列。可发 `interrupt` 或 `close`。每轮 `done` 后仍可继续，连接正常结束才返回 1000。 |
 
@@ -73,7 +74,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 ## 尚未开放
 
-图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+图像未开放定位、分割和遮罩编辑。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
 
 ## 文本流
 
@@ -143,3 +144,15 @@ node examples/sdk.ts $base compare red.png blue.png
 ```
 
 SDK 的 `chat({ messages, response_format })` 沿用相同响应类型，另导出 `ResponseFormat`、`ObjectSchema`、`OutputSchema`。用 `JSON.parse(data.choices[0].message.content)` 解析成功正文。查 `multimodal()` 时用操作和格式一起筛选。子集、限制、失败分类和已受理用量见 [HTTP 契约](README.md#结构化输出)。
+
+## 图像输出报告
+
+下面两条命令共用同一幂等键和请求体。第一条实际提交文生图并验证，第二条恢复同一任务。它们均查询目录、报告并读取合格原图到内存。首次运行前确认对应默认项可用。脚本按固定条件提交，目录变化也不会改写原请求。停止等待不取消任务。
+
+```powershell
+$key = [guid]::NewGuid().ToString()
+node examples/direct.ts http://127.0.0.1:8787 output $key
+node examples/sdk.ts http://127.0.0.1:8787 output $key
+```
+
+另取**新键**，两条命令末尾均加同一参考素材 UUID，可改为图生图并核对尺寸。生产调用保留键、请求体和返回的任务号。已有任务号时直接用 `gateway.output(jobId, { signal })`。看[组合与报告含义](README.md#输出条件和报告)，勿因缺图自动重提。

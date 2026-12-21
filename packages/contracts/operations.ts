@@ -1,3 +1,4 @@
+import type { ImageOutput, outputLimits } from './image-output.ts';
 import type { Cap } from './index.ts';
 import type { ResponseFormat } from './structured.ts';
 import type { Entry, speechCapabilities } from './catalog.ts';
@@ -71,10 +72,11 @@ export const toolLimits = {
   choices: ['auto', 'none', 'required', 'function'], textWithCalls: true,
   responseFormats: ['text'], images: false, stream: false,
 } as const;
-export type ConversationOperation = EntryFor<MultimodalLimits & {
+type ConversationLimits = MultimodalLimits & {
   chat_stream: typeof streamLimits;
   chat_tools: typeof toolLimits;
-}>;
+};
+export type ConversationOperation = EntryFor<ConversationLimits>;
 type EntryFor<L> = {
   operation: Operation | keyof L;
   adapted: boolean;
@@ -160,5 +162,24 @@ export type ConversationCatalog = Omit<CapabilityCatalog, 'operations'> & {
               { status: 'verified' } | { status: 'failed'; code: string }
             ))
         ))
+  )[];
+};
+
+type OutputLimits = { output: ReturnType<typeof outputLimits> };
+export type ImageOperation = EntryFor<Omit<ConversationLimits, 'image_generate' | 'image_edit'> & {
+  image_generate: OutputLimits;
+  image_edit: typeof editLimits & OutputLimits;
+}>;
+export type OutputSample = {
+  operation: 'image_generate' | 'image_edit';
+  conditions: { output: ImageOutput; count: number; referenceCount: number };
+};
+export type ImagesCatalog = Omit<ConversationCatalog, 'operations' | 'verification'> & {
+  operations: ImageOperation[];
+  verification: (
+    | ConversationCatalog['verification'][number]
+    | { operation: OutputSample['operation']; conditions: { output: null }; status: 'unverified' | 'stale' }
+    | (OutputSample & { checkedAt: string; source: 'mock' | 'upstream' } &
+        ({ status: 'verified' } | { status: 'failed'; code: string }))
   )[];
 };

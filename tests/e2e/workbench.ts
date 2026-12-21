@@ -74,6 +74,11 @@ try {
   assert.equal(await label('分辨率路径').inputValue(), 'quality');
   assert.equal(await label('参数值 1').inputValue(), 'png');
   await shot('image-parameters');
+  const mapping = { generate: { background: 'bg', combinations: [{ background: 'auto' }] } };
+  await page.locator('dialog summary').filter({ hasText: '输出映射' }).click();
+  await label('原生输出组合 JSON').fill(JSON.stringify(mapping));
+  await label('原生输出组合 JSON').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await shot('image-output');
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('mobile-image-setup');
   assert(await page.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth));
@@ -84,6 +89,7 @@ try {
   await click('校验并预览');
   const plan = await page.locator('#preview').innerText();
   assert(!plan.includes(imageKey));
+  assert.equal(JSON.parse(plan)[1].body.bg, 'auto');
   assert.deepEqual(JSON.parse(plan)[0].body, {
     n: 1,
     quality: 'auto',
@@ -142,6 +148,8 @@ try {
   await label('并发上限').fill('3');
   await click('HTTP 模板');
   assert.equal(await label('请求地址').inputValue(), 'http://mock:9090/v1/images/generations');
+  await page.locator('dialog summary').filter({ hasText: '输出映射' }).click();
+  assert.deepEqual(JSON.parse(await label('原生输出组合 JSON').inputValue()), mapping);
   await label('请求地址').fill('https://new.invalid/other');
   await page.getByText(/原密钥发送到 https:\/\/new.invalid/).waitFor();
   await label('请求地址').fill('http://mock:9090/v1/images/generations');
