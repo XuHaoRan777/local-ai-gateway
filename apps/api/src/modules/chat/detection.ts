@@ -8,10 +8,9 @@ import {
 import {
   detectionPrompt,
   Fault,
-  readText,
+  readDetection,
   readTokenUsage,
   requireThat,
-  restoreObjects,
   textPlan,
 } from '@gateway/ai-core';
 import { acquire } from '@api/common/concurrency.ts';
@@ -111,8 +110,14 @@ export async function detect(
           strictEnvelope: true,
         });
         report(body);
-        const { text } = readText(m, body, prompt.response_format);
-        const objects = restoreObjects(text, frame, key);
+        const objects = readDetection(
+          m.protocol === 'Responses',
+          body,
+          prompt,
+          frame,
+          key,
+          photo.data,
+        );
         return {
           ...frame,
           coordinateSystem: 'pixel',

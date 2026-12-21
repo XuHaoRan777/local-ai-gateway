@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { detectionInput } from '../../packages/contracts/detection.ts';
-import { detectionPrompt, restoreObjects } from '../../packages/ai-core/src/text/detection.ts';
-import { structuredText } from '../../packages/ai-core/src/text/structured.ts';
+import { detectionPrompt, readDetection } from '../../packages/ai-core/src/text/detection.ts';
 import { prepareFrame } from '../../apps/api/src/modules/chat/detection.ts';
 import { api, matches } from './public-contract.ts';
 
@@ -51,7 +50,12 @@ test('eight EXIF orientations: asymmetric pixel labels, nonzero crop, different 
       .toBuffer({ resolveWithObject: true });
     assert.deepEqual([info.width, info.height], [a, b]);
     const names = [0, a - 1, a * (b - 1), a * b - 1].map(
-      (i) => letters[colors.indexOf('#' + data.subarray(i * info.channels, i * info.channels + 3).toString('hex'))],
+      (i) =>
+        letters[
+          colors.indexOf(
+            '#' + data.subarray(i * info.channels, i * info.channels + 3).toString('hex'),
+          )
+        ],
     );
     assert.equal(names.join(''), corners[orientation - 1]);
     const prompt = detectionPrompt(detectionInput.parse(input), frame);
@@ -61,17 +65,37 @@ test('eight EXIF orientations: asymmetric pixel labels, nonzero crop, different 
       keypoints: [{ name: '中心', x: 73.5, y: 65.375 }],
     };
     const check = (content: string) =>
-      restoreObjects(
-        structuredText(
-          false,
-          { choices: [{ finish_reason: 'stop', message: { content } }] },
-          prompt.response_format,
-        ),
+      readDetection(
+        false,
+        { choices: [{ finish_reason: 'stop', message: { content } }] },
+        prompt,
         frame,
-        '',
+        'test-credential',
+        photo.data,
       );
     const text = JSON.stringify({ objects: [item] });
     const [obj] = check(text);
+    if (orientation === 1) {
+      const [system, user] = prompt.messages;
+      assert(
+        typeof system.content === 'string' &&
+          Array.isArray(user.content) &&
+          user.content[1].type === 'text',
+      );
+      for (const label of [system.content, user.content[1].text, photo.data, 'test-credential']) {
+        assert.throws(() => check(JSON.stringify({ objects: [{ ...item, label }] })), {
+          code: 'FORMAT',
+        });
+      }
+    }
+    // 框可贴右下边界，点必须位于半开区间内。
+    for (const [x, y] of [
+      [a, 10],
+      [10, b],
+    ]) {
+      const outside = { ...item, keypoints: [{ name: '中心', x, y }] };
+      assert.throws(() => check(JSON.stringify({ objects: [outside] })), { code: 'FORMAT' });
+    }
     near(obj.bbox.x, 13);
     near(obj.bbox.y, 31 + (2.125 / b) * crop.height);
     near(obj.bbox.width, crop.width);
@@ -112,5 +136,64 @@ test('OpenAPI and detection input agree on target/point constraints', () => {
     const body = { ...input, ...extra };
     assert.equal(detectionInput.safeParse(body).success, ok);
     assert.equal(matches(api.components.schemas.DetectionInput, body), ok);
+  }
+});
+
+test('conflicting envelope signals never count as an empty detection', () => {
+  const frame = {
+    width: 200,
+    height: 150,
+    orientation: 1,
+    inputWidth: 200,
+    inputHeight: 150,
+    crop: { x: 0, y: 0, width: 200, height: 150 },
+  };
+  const prompt = detectionPrompt(detectionInput.parse(input), frame);
+  const content = '{"objects":[]}';
+  const choice = { message: { content }, finish_reason: 'stop' };
+  const message = {
+    type: 'message',
+    status: 'completed',
+    content: [{ type: 'output_text', text: content }],
+  };
+  for (const [flag, code] of [
+    [{ type: 'refusal' }, 'FORMAT'],
+    [{ status: 'incomplete' }, 'INCOMPLETE'],
+    [{ finish_reason: 'length' }, 'INCOMPLETE'],
+    [{ incomplete_details: { reason: 'max_output_tokens' } }, 'INCOMPLETE'],
+  ] as const) {
+    const part = { ...message.content[0], ...flag };
+    const output = [{ ...message, content: [part] }];
+    assert.throws(
+      () => readDetection(true, { status: 'completed', output }, prompt, frame, '', ''),
+      {
+        code,
+      },
+    );
+    assert.throws(
+      () =>
+        readDetection(
+          false,
+          { choices: [{ ...choice, message: { content, ...flag } }] },
+          prompt,
+          frame,
+          '',
+          '',
+        ),
+      { code },
+    );
+    assert.throws(
+      () => readDetection(false, { choices: [{ ...choice, ...flag }] }, prompt, frame, '', ''),
+      { code },
+    );
+  }
+});
+
+test('UTF-16 boundaries include both halves of supplementary characters', () => {
+  for (const n of [0, 1]) {
+    const target = '🌍'.repeat(128) + 'x'.repeat(n);
+    const keypoints = ['🌍'.repeat(32) + 'x'.repeat(n)];
+    assert.equal(detectionInput.safeParse({ ...input, mode: 'target', target }).success, !n);
+    assert.equal(detectionInput.safeParse({ ...input, keypoints }).success, !n);
   }
 });

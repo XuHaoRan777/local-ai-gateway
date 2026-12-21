@@ -104,6 +104,8 @@ async function preflight(id: string, bytes: Buffer) {
       { keypoints: [' '] },
       { keypoints: ['a', 'a'] },
       { keypoints: ['a'.repeat(65)] },
+      { keypoints: ['🌍'.repeat(33)] },
+      { target: '🌍'.repeat(129) },
       { keypoints: Array.from({ length: 33 }, (_, i) => String(i)) },
       { target: 'a'.repeat(257) },
       { target: ' ' },
@@ -224,6 +226,8 @@ async function protocol(id: string, responses: boolean) {
     ['struct-length', 'INCOMPLETE'],
     ['struct-partial', 'INCOMPLETE'],
     ['detect-pending', 'INCOMPLETE'],
+    ['detect-conflict', 'INCOMPLETE'],
+    ['detect-refusal', 'FORMAT'],
     ...[
       'two-items',
       'too-many',
@@ -234,6 +238,11 @@ async function protocol(id: string, responses: boolean) {
       'bad-name',
       'infinite',
       'bad-key',
+      'echo-instruction',
+      'echo-input',
+      'echo-photo',
+      'edge-x',
+      'edge-y',
     ].map((name) => [name, 'FORMAT']),
   ]) {
     const count = (await stats())[route] ?? 0;

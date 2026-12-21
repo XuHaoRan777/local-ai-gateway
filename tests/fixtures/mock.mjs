@@ -585,6 +585,12 @@ const server = http
           const pt = { name, x: 80, y: 60 };
           const bbox = { left: 40, top: 20, right: 120, bottom: 100 };
           const item = { label: 'red', bbox, keypoints: name ? [pt] : [] };
+          const parts = (b.input ?? b.messages).at(-1).content;
+          if (raw.includes('echo-instruction')) item.label = b.instructions ?? b.messages[0].content;
+          if (raw.includes('echo-input')) item.label = parts[1].text;
+          if (raw.includes('echo-photo')) item.label = (b.input ? parts[0].image_url : parts[0].image_url.url).split(',')[1];
+          if (raw.includes('edge-x')) pt.x = 320;
+          if (raw.includes('edge-y')) pt.y = 200;
           if (raw.includes('bad-box')) bbox.left = 120;
           if (raw.includes('out-box')) bbox.right = 9999;
           if (raw.includes('out-point')) pt.y = -0.1;
@@ -606,8 +612,10 @@ const server = http
         if (raw.includes('struct-range')) res.setHeader('content-range', 'bytes 0-100/200');
         const truncated = raw.includes('struct-length');
         const refusal = raw.includes('struct-refusal') ? 'private-refusal' : null;
+        const conflict = raw.includes('detect-conflict') ? { status: 'incomplete' }
+          : raw.includes('detect-refusal') ? { type: 'refusal' } : {};
         if (url === '/v1/responses') {
-          const content = [{ type: 'output_text', text }];
+          const content = [{ type: 'output_text', text, ...conflict }];
           if (refusal) content.push({ type: 'refusal', refusal });
           return json({
             status: truncated ? 'incomplete' : 'completed',
@@ -618,7 +626,7 @@ const server = http
         return json({
           choices: [{
             finish_reason: truncated ? 'length' : 'stop',
-            message: { role: 'assistant', content: text, refusal },
+            message: { role: 'assistant', content: text, refusal, ...conflict },
           }],
           usage,
         });

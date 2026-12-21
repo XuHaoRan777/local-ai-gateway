@@ -26,6 +26,8 @@
 | --- | --- | --- | --- | --- |
 | T02 | failed | `python scripts/gate.py workflow types lint unit build` | `90b3e6232aa980c9` | 工作流 187、类型、lint 和构建通过。四角标注图含 Alpha，测试按固定三通道索引，读错右上角。 |
 | T02 | passed | `python scripts/gate.py unit` | `3b0ba3077d816d6b` | 按实际通道定位后 104 项通过。八种方向四角和宽高、非零偏移、横纵长边与原比例、触边框和点逐坐标误差 ≤ 0.000001 像素，拒绝舍入前越界。 |
+| T04 | failed | `8ea9ea9..4147eeb` | 独立 Subagent | 点恰落右或下边界、嵌套拒答和截断与完成信号冲突、超长代理对和标签回显请求均需加严。 |
+| T01–T03 | passed | `python scripts/gate.py types lint unit` | `5b3528ab90b11529` | 106 项通过。复核 UTF-16 码元、点的半开区间、响应各层状态、标签回显指令、请求封装、数据和凭据。同步补两协议回归，最终结果见下。 |
 
 ## 交接
 

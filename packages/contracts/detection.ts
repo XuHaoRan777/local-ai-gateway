@@ -26,8 +26,8 @@ const crop = z.strictObject({
 const name = (size: number) =>
   z
     .string()
-    .max(size)
-    .refine((value) => !!value.trim());
+    // Zod 的 max 按码点计，公共契约限制 UTF-16 码元。
+    .refine((value) => value.length <= size && !!value.trim());
 const target = name(detectionLimits.maxTargetLength);
 const fields = {
   assetId: z.uuid(),
