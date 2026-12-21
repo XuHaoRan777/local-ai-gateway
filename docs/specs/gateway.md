@@ -51,6 +51,7 @@
 - 「从网址生成」只读取指定的公开 HTTPS 文档。保留选页参数和锚点，拒绝含凭据的地址、内网、重定向、非文本、超限或空正文。静态内容直接提取，动态页面由本机临时 Chromium 在独立会话渲染，只允许同站公开 GET，结束即关闭。读取失败不调用助手。网页正文不写入粘贴框，「从粘贴内容生成」只分析框内文字。
 - 「识别结果」集中显示请求、参考图和图片路径，名称、模型 ID、地址、交付方式和密钥可就地修改。点击待补项定位字段，也可展开「HTTP 详细配置」。同一草稿切换交付方式保留轮询参数，查看标签不清除预览。重新生成成功会替换模板。同站重新生成保留手填密钥，已生成草稿换站或无法确认站点时清空密钥栏。
 - 缺项只在弹窗内保留，补全后才能预览。改动配置或密钥会使预览失效。用户核对目标和预览后点击「确认保存草稿」才写入，保存时停用且不设默认。启用后可试用，外部调用另需设置对应默认项。
+- 生图 HTTP 模板可按 `template.output.generate` 和 `template.output.edit` 分别设置[输出映射](../howto/image-templates.md#输出映射)。本机预览和保存校验背景、编码路径与允许组合，路径不可与固定值、参考图或其他字段冲突。只在提交时发送显式映射的原生值，不进入轮询。未声明时仍可请求本机实测或适用的保留检查。
 - 「校验并预览」在本机组装样例，隐藏认证内容。「测连通」只向生图模型的生成地址发送不带密钥和正文的 HEAD，收到 HTTP 响应只说明对端可达。「测试生图」确认后按默认数量提交真实文生图请求，保留任务并可能计费。[试用图生图](images.md#创作与图库)只打开工作台并选中模型。其他能力的「试用」只打开对应工作台并选择该模型。
 - [调用核心](../../packages/ai-core/src/index.ts) 使用[共享契约](../../packages/contracts/)组装请求和转换结果。网络、凭据、数据库、限流和文件访问由宿主提供。[独立集成示例](../../examples/core.ts)展示同步图像请求。上游 HTTP 错误只返回状态和固定分类提示，不转发错误正文。图像任务的失败处理见[任务与幂等](images.md#任务与幂等)。
 
@@ -68,7 +69,8 @@
 - [文本流](conversations.md#对话与助手)只对 Chat Completions 或 Responses 的精确 `gpt-6.3-astra` 开放。SDK 的 [chatStream](../integration/sdk.md#文本流)自行设置流标记，支持取消和提前退出迭代。chat 保持整段。验证仅在收到有效正文并正常 stop 时通过，length 记 `INCOMPLETE`，受理后异常记失败。主动取消不覆盖样本。
 - [工具调用](conversations.md#对话与助手)仅开放给默认 Chat Completions 的精确 `gpt-6.3-astra`，不支持时返回 `422 UNAVAILABLE`。[SDK](../integration/sdk.md#工具调用) 用 chatTools，按结束原因区分纯正文和可能带空正文的调用。三种对话方法发送前检查模式，不能串用。显式工具验证只在有合规调用时通过，合法纯正文不覆盖，已受理失败记失败，主动取消不覆盖。
 - 普通文本返回有效正文即通过，允许因长度限制结束。结构化输出仅在正常完成且终验通过后记验证成功。整段合成须通过音频检查，流式须正常收尾。转写按实际文件格式，返回字符串（含空串）算协议通过。上游拒绝、响应异常、超时、断流记失败。通过只说明该样本通过现行协议检查，不推断质量、其他参数或账号持续可用。
-- [图像任务](images.md#任务与幂等)只在首次受理时绑定意图，不纳入幂等摘要。完整交付才通过，明确失败或缺图均记验证失败，即使部分成功的任务状态仍为成功。排队、轮询、待核实和幂等恢复不写结论。
+- [图像任务](images.md#任务与幂等)只在首次受理时绑定意图，不纳入幂等摘要。完整交付才通过，明确失败或缺图均记验证失败，即使部分成功的任务状态仍为成功。确认全部缺图时，即使任务待核实也记验证失败。排队、轮询、结果不明和幂等恢复不写结论。
+- 用 SDK 的 `images()` 查询各用途的[输出条件和报告](../integration/README.md#输出条件和报告)，再用 `generate()` 或 `edit()` 提交、`output(jobId)` 查询。带 `output`（包括空对象）的显式验证只更新该用途的输出样本，与普通生图和其他视图隔离。中止等待不撤销已受理任务。
 - [实时会话](conversations.md#实时语音)从一次性票据继承验证意图，握手不可更改。至少一轮有效音频回复正常完成且发送 `close` 控制帧正常结束才通过，打断轮的迟到事件不计。受理后上游拒绝、异常、握手或回复超时记失败。空会话、仅打断、客户端帧错误、直接断开或本机空闲超时不更新。
 - [验证样本](../../apps/api/src/modules/models/verification.ts)由本机 API 调用方共享。每组按受理顺序保留最近一条已有结论的样本。模型、连接或密钥的已提交变更使受影响的组过期，改回不恢复，旧请求不能回填。未修改、同值重填、保存失败或回滚不影响。拆分旧共享连接时，新分配的内部 ID 和同值重加密不影响其他用途。实时票据仍按密钥版本复核。停用或取消默认时隐藏，恢复时旧样本过期，两类图像默认单独切换。删除清除样本，同名新建及进程重启均未验证，恢复的旧任务不补记。
 - [语音合成](../integration/README.md#语音合成)支持完整音频和按型号提供的 MP3 流。两者都一次提交文本。[录音转写](../integration/README.md#语音识别)使用文件上传。[实时语音](../integration/realtime.md)先领票，再对同一主机建立 WebSocket 连接。
@@ -89,6 +91,7 @@
 | `GET /v1/models?view=verification` | 同一配置下返回能力视图的全部字段和 `verification`。仅列当前 `callable` 操作，由 `operation` 关联别名 |
 | `GET /v1/models?view=multimodal` | 单个精确视图名或 SDK `multimodal()` 返回 `catalog`、`models`、`operations` 和 `verification`，开放图文能力。重复或未知视图名仍返回基础目录 |
 | `GET /v1/models?view=conversation` | 精确单一视图或 SDK `conversation()` 在多模态目录上单列 `chat_stream` 和 `chat_tools`，按操作名查找，旧视图和 Operation 不变 |
+| `GET /v1/models?view=images` | 在 conversation 的 10 项操作上扩展两种生图用途，最多 20 组验证。旧视图不变 |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
@@ -111,6 +114,7 @@
 - `chat_stream` 的 limits 沿用文本上限，`responseFormats` 仅 text，`images`、`tools` 均为 false。验证按空条件独立分组。
 - `chat_tools` 沿用文本上限，`responseFormats` 仅 text，`images`、`stream` 均为 false，`textWithCalls` 为 true。另列 `maxTools`、`maxToolCalls`、`maxToolBytes`、`maxCallIdLength` 和 `choices`（auto、none、required、function）。验证条件为 `{}`，与其他对话操作分开。对话视图共 10 项操作、最多 18 组验证。
 - `image_generate` 和 `image_edit` 分别关联图像参数及默认值。图生图另列静态格式、单张字节与像素上限、合计字节上限。
+- 仅 images 视图的可调用生图项带 `limits.output`。原生参数按 `native` 同一项精确选择，不能拼接。按用途查 `local` 的 `report`、`preserveSize`、`preserveAlpha` 与 `solid`，后者非空时按 `from` 取透明组合。每个可调用用途另有一组 `conditions.output`，未验或过期为 null，有结论时记录公开输出条件及 `count`、`referenceCount`。
 - `speech` 和 `speech_stream` 共用合成默认项，按各自 `limits.formats` 的同一行选择格式和可指定采样率。`format: null` 代表请求省略格式，空采样率列表代表必须省略采样率。音量、音调和指令限制按支持情况提供。
 - `transcription` 列文件格式及大小，`realtime` 列编码、声道、断句、打断和回复转录方向。音色与实时采样率按别名查 `catalog`。
 
@@ -148,3 +152,4 @@
 - 2026-12-21 · AIG-011 多模态目录按文本和图文分别列出支持的输出格式，验证按操作和格式独立记录。
 - 2026-12-21 · AIG-012 新增对话视图和独立的文本流验证，SDK 支持取消及流内错误。
 - 2026-12-21 · AIG-013 对话视图新增工具操作与独立验证，SDK 提供 chatTools。
+- 2026-12-21 · 生图模板可分用途声明输出组合，外部可查询条件并单独验证。
