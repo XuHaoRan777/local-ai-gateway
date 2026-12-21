@@ -333,6 +333,7 @@ async function failures() {
     ['bad-json', 'UPSTREAM_RESPONSE'],
     ['no-item', 'UPSTREAM_RESPONSE'],
     ['conflicting-item', 'UPSTREAM_RESPONSE'],
+    ['no-event-id', 'UPSTREAM_RESPONSE'],
     ['secret', 'UPSTREAM_RESPONSE'],
     ['drop', 'UPSTREAM_CLOSED'],
     ['timeout', 'TIMEOUT'],
@@ -371,6 +372,7 @@ async function failures() {
     if (fixture === 'error') assert.equal(event.message, '百炼拒绝了识别请求');
     if (fixture === 'no-item') assert.equal(event.message, '百炼终稿与已提交的轮次不匹配');
     if (fixture === 'conflicting-item') assert.equal(event.message, '百炼创建的识别项与本轮不匹配');
+    if (fixture === 'no-event-id') assert.equal(event.message, '百炼无标识识别结果缺少事件标识');
     if (fixture === 'vad') assert.equal(event.message, '百炼未关闭上游自动断句');
     if (fixture === 'opus') assert.equal(event.message, '百炼未确认 PCM 音频格式');
     if (fixture === 'status') assert.equal(event.message, '百炼拒绝了识别参数');
@@ -508,6 +510,9 @@ export async function checkRealtimeAsr() {
   await rounds('manual');
   await rounds('auto');
   await edit(alias, { key: 'test-unlabelled' });
+  await rounds('manual', true);
+  await rounds('auto', true);
+  await edit(alias, { key: 'test-serial' });
   await rounds('manual', true);
   await rounds('auto', true);
   await localFailures();

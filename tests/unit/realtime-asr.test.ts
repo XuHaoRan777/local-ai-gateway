@@ -283,7 +283,65 @@ test('ASR never lets an unsent second turn claim a conflicting created item', ()
   }
 });
 
-test('ASR anonymous commit requires identified results and a successful terminal status', () => {
+test('ASR serial items use both boundaries and event IDs for unlabelled results', () => {
+  const { s, say, frames, sent } = session();
+  const open = () => {
+    s.receive({ type: 'input_audio_buffer.committed' });
+    s.receive({ type: 'conversation.item.created', item: { id: null } });
+  };
+  const text = { type: 'conversation.item.input_audio_transcription.text', event_id: 'p1', text: 'first' };
+  const result = {
+    type: 'conversation.item.input_audio_transcription.completed',
+    event_id: 'f1', transcript: 'ignore', usage: { total_tokens: 2 },
+  };
+  say();
+  say();
+  open();
+  s.receive(text);
+  s.control('interrupt');
+  assert.deepEqual(sent, [3200]);
+  s.receive(result);
+  assert.deepEqual(sent, [3200, 3200]);
+  open();
+  s.receive(text);
+  s.receive(result);
+  s.receive({ ...text, event_id: 'p2', text: undefined, stash: 'next' });
+  s.receive({ ...result, event_id: 'f2', transcript: 'second', usage: { total_tokens: 3 } });
+  s.control('close');
+  assert.deepEqual(s.units, { total: 5 });
+  assert.deepEqual(frames.filter((f) => f.type === 'caption').map((f) => [f.turnId, f.text]), [
+    [1, 'first'], [2, 'next'], [2, 'second'],
+  ]);
+  assert.deepEqual(frames.filter((f) => f.type === 'done').map((f) => f.turnId), [2]);
+  assert.equal(frames.at(-1), 'finish');
+});
+
+test('ASR refuses ambiguous, malformed and non-deduplicable anonymous results', () => {
+  const completed = {
+    type: 'conversation.item.input_audio_transcription.completed',
+    event_id: 'test', transcript: 'wrong', usage: { total_tokens: 88 },
+  };
+  for (const scenario of ['overlap', 'before-ack', 'no-creation', 'no-event', 'invalid-item', 'bound']) {
+    const { s, say, ack, frames } = session();
+    if (scenario === 'overlap') {
+      say();
+      ack('previous');
+    }
+    say();
+    if (scenario !== 'before-ack') s.receive({ type: 'input_audio_buffer.committed' });
+    if (scenario !== 'no-creation')
+      s.receive({ type: 'conversation.item.created', item: { id: scenario === 'bound' ? 'a' : null } });
+    assert.throws(() => s.receive({
+      ...completed,
+      ...(scenario === 'no-event' ? { event_id: undefined } : {}),
+      ...(scenario === 'invalid-item' ? { item_id: 5 } : {}),
+    }), { code: 'ASR_EVENT' }, scenario);
+    assert.equal(s.units, undefined);
+    assert(!frames.some((f) => f.type === 'done' || f.type === 'caption'));
+  }
+});
+
+test('ASR anonymous commit alone requires identified results and a successful terminal status', () => {
   const { s, say, frames, final } = session();
   const completed = { type: 'conversation.item.input_audio_transcription.completed', transcript: 'ok' };
   say();

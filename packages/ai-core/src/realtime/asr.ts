@@ -62,7 +62,7 @@ export function checkAsrHandshake(msg: any, configured: boolean) {
 }
 
 const prefix = 'conversation.item.input_audio_transcription.';
-export function asrEvent(msg: any) {
+export function asrEvent(msg: any, serialResult = false) {
   const type = msg?.type;
   if (type === 'error' || type === prefix + 'failed') return { type: 'failure' } as const;
   requireThat(
@@ -91,22 +91,22 @@ export function asrEvent(msg: any) {
     return { type: 'committed', id: undefined } as const;
   const stage = ack ? '提交确认' : partial ? '临时稿' : '终稿';
   requireThat(
-    typeof id === 'string' && id.trim() && id.length <= 256,
+    (typeof id === 'string' && id.trim() && id.length <= 256) ||
+      (serialResult && !ack && (id === undefined || id === null || id === '')),
     '百炼' + stage + '缺少识别项标识',
     502,
     'ASR_EVENT',
   );
-  if (ack) return { type: 'committed', id } as const;
+  if (ack && typeof id === 'string') return { type: 'committed', id } as const;
   if (partial) {
     requireThat(
-      typeof msg.text === 'string' && (msg.stash === undefined || typeof msg.stash === 'string'),
-      msg.text === undefined && typeof msg.stash === 'string'
-        ? '百炼临时稿仅返回了待定文本'
-        : '百炼临时稿的文本格式异常',
+      (typeof msg.text === 'string' && (msg.stash == null || typeof msg.stash === 'string')) ||
+        (msg.text == null && typeof msg.stash === 'string'),
+      '百炼临时稿的文本格式异常',
       502,
       'ASR_EVENT',
     );
-    return { type: 'partial', id, text: msg.text + (msg.stash ?? '') } as const;
+    return { type: 'partial', id, text: (msg.text ?? '') + (msg.stash ?? '') } as const;
   }
   requireThat(
     typeof msg.transcript === 'string' && msg.transcript.trim(),

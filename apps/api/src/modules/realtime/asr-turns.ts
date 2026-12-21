@@ -8,7 +8,14 @@ import { VoiceActivity } from './voice-activity.ts';
 const frameBytes = asrLimits.inputRate * 2;
 const capacity = frameBytes * asrLimits.maxAudioSeconds;
 const minBytes = (frameBytes * asrLimits.minTurnMs) / 1000;
-type Turn = { turnId: number; interrupted?: boolean; deadline: number; deferredId?: boolean; id?: string };
+type Turn = {
+  turnId: number;
+  interrupted?: boolean;
+  deadline: number;
+  deferredId?: boolean;
+  anonymousItem?: boolean;
+  id?: string;
+};
 
 type Transport = {
   notify: (message: unknown) => void;
@@ -177,18 +184,29 @@ export class AsrTurns {
     // 无标识的提交确认不放行下一次上送。只允许这一轮认领一个后续标识，
     // 直到终态再取排队音频。已知标识始终回到原轮，打断或迟到也不改绑。
     const waiting = this.awaiting;
+    let serialResult = false;
     if (
       !known && waiting?.deferredId && !waiting.id &&
-      typeof id === 'string' && id.trim() && id.length <= 256 &&
       [
         'conversation.item.input_audio_transcription.text',
         'conversation.item.input_audio_transcription.completed',
         'conversation.item.input_audio_transcription.failed',
       ].includes(msg.type)
     ) {
-      waiting.id = id;
-      this.items.set(id, waiting);
-      known = waiting;
+      if (typeof id === 'string' && id.trim() && id.length <= 256) {
+        waiting.id = id;
+        this.items.set(id, waiting);
+        known = waiting;
+      } else if (
+        (id === undefined || id === null || id === '') &&
+        waiting.anonymousItem && this.pending.size === this.queue.length + 1
+      ) {
+        // Manual 可能整轮不带 item_id。必须有确认和创建两道边界，
+        // 且上游仅这一轮未终结。排队的还没发送，重复事件已按 event_id 拦截。
+        requireThat(msg.event_id !== undefined, '百炼无标识识别结果缺少事件标识', 502, 'ASR_EVENT');
+        serialResult = true;
+        known = waiting;
+      }
     }
     // 只在匹配的终态取一次用量，终稿异常也保留已知数字，不能用秒数推算。
     if (
@@ -203,7 +221,7 @@ export class AsrTurns {
       if (Object.keys(units).length || (msg.type.endsWith('.completed') && !known?.interrupted))
         this.units = sessionTokens(this.units, units);
     }
-    const event = asrEvent(msg);
+    const event = asrEvent(msg, serialResult);
     if (event.type === 'finished') {
       requireThat(this.finishing, '百炼提前结束了识别会话', 502, 'ASR_EVENT');
       return this.io.complete();
@@ -212,7 +230,10 @@ export class AsrTurns {
       // 创建通知可能不带标识，或先于提交确认。它本身不放行字幕、用量或下一轮。
       if (known) return;
       requireThat(waiting && this.sent, '百炼创建的识别项与本轮不匹配', 502, 'ASR_EVENT');
-      if (id === undefined || id === null || id === '') return;
+      if (id === undefined || id === null || id === '') {
+        waiting.anonymousItem = true;
+        return;
+      }
       requireThat(
         typeof id === 'string' && id.trim() && id.length <= 256,
         '百炼创建的识别项标识无效',

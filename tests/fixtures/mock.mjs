@@ -1189,7 +1189,21 @@ new WebSocketServer({ server, verifyClient({req}, done) {
         send({ type: 'conversation.item.created', item: { id: item_id } });
         return send({ type: 'conversation.item.created', item: { id: 'other' } });
       }
-      if (fixture === 'test-unlabelled' || fixture === 'test-browser') {
+      if (fixture === 'test-serial' || fixture === 'test-browser' || fixture === 'test-no-event-id') {
+        send({ type: 'input_audio_buffer.committed' });
+        send({ type: 'conversation.item.created', item: {} });
+        if (fixture === 'test-no-event-id') return send({ ...final, item_id: undefined });
+        if (turn === 1) {
+          send({ type: prefix + 'text', event_id: 'p1', text: '临时', stash: '甲' });
+          send({ type: prefix + 'text', event_id: 'p2', text: '修订', stash: '乙' });
+        } else {
+          send({ ...final, item_id: undefined, event_id: 'f1', transcript: '过期终稿' });
+        }
+        return setTimeout(() => {
+          if (ws.readyState === 1) send({ ...final, item_id: undefined, event_id: 'f' + turn });
+        }, turn === 1 ? (fixture === 'test-browser' ? 1400 : 270) : 15);
+      }
+      if (fixture === 'test-unlabelled') {
         if (turn === 2) send({ type: 'conversation.item.created', item: { id: item_id } });
         send({ type: 'input_audio_buffer.committed' });
         if (turn === 1) send({ type: 'conversation.item.created', item: {} });
