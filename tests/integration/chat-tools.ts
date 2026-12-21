@@ -237,7 +237,9 @@ async function rounds() {
   checkRow(end.xRequestId!, null, units);
   await marked(chat, input('tool-plain'));
   assert.equal((await wire()).tool_choice, 'auto');
-  await request(chat, input());
+  const only = await request(chat, input('tool-empty-text'));
+  assert.equal(only.choices[0].message.content, '');
+  assert.equal(only.choices[0].finish_reason, 'tool_calls');
   assert.deepEqual(await sample(), verified);
   assert.deepEqual(await verifiedView(), old);
   assert.deepEqual((await sdk.multimodal()).data, multi);

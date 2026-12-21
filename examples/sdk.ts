@@ -95,7 +95,8 @@ async function run() {
       if (tool_choice === 'required')
         messages.push({
           role: 'user',
-          content: '再查一次 B，然后汇总两轮结果，明确指出被拒绝的项。',
+          content:
+            '请先用一句话说明你要做什么，在同一条回复中再调一次 read_sample 查询 B。拿到结果后汇总两轮，明确指出被拒绝的项。',
         });
     }
   } else if (action === 'json') {

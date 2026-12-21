@@ -49,7 +49,7 @@ export const toolFields = {
         }),
         z.strictObject({
           role: z.literal('assistant'),
-          content: text.nullable(),
+          content: z.union([text, z.literal(''), z.null()]),
           tool_calls: toolCalls,
         }),
         z.strictObject({ role: z.literal('tool'), tool_call_id: id, content: text }),

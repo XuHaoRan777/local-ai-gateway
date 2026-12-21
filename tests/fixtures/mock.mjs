@@ -563,7 +563,7 @@ const server = http
             finish_reason: raw.includes('tool-length') ? 'length' : plain ? 'stop' : 'tool_calls',
             message: {
               role: 'assistant',
-              content: plain ? 'mock final' : round ? null : 'private-explanation',
+              content: plain ? 'mock final' : raw.includes('tool-empty-text') ? '' : round ? null : 'private-explanation',
               ...(plain ? {} : { tool_calls: calls }),
             },
           }],

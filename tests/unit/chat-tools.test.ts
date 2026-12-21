@@ -171,6 +171,17 @@ test('all calls pass original JSON validation atomically, in history and new out
 test('the unique, complete assistant candidate must honor the selected mode', () => {
   const message = group(call());
   const good = reply(message);
+  const emptyText = { ...message, content: '' };
+  const request = { ...base, messages: [user, emptyText, result('a')] };
+  assert(matches(input, request));
+  assert.deepEqual(prepareTools(request).body.messages, request.messages);
+  assert.deepEqual(prepareTools(base).read(reply(emptyText), '').message, emptyText);
+  assert.throws(() => prepareTools(base).read(reply({ ...assistant, content: '' }, 'stop'), ''), {
+    code: 'FORMAT',
+  });
+  assert.throws(() => prepareTools(base).read(reply({ ...group(), content: '' }), ''), {
+    code: 'FORMAT',
+  });
   for (const tool_choice of [undefined, 'auto', 'none', 'required', choose]) {
     const prepared = prepareTools({ ...base, tool_choice });
     if (!tool_choice || tool_choice === 'auto' || tool_choice === 'none')
@@ -182,10 +193,10 @@ test('the unique, complete assistant candidate must honor the selected mode', ()
   const prepared = prepareTools({ ...base, tool_choice: choose });
   const choice = good.choices[0];
   const envelope = { id: 'one', created: 1, object: 'chat.completion', model: 'writer', usage: {} };
-  const result = api.components.schemas.ChatResult;
-  assert(matches(result, { ...envelope, ...good }));
-  assert(!matches(result, { ...envelope, choices: [choice, choice] }));
-  assert(!matches(result, { ...envelope, choices: [...plain.choices, choice] }));
+  const resultSchema = api.components.schemas.ChatResult;
+  assert(matches(resultSchema, { ...envelope, ...good }));
+  assert(!matches(resultSchema, { ...envelope, choices: [choice, choice] }));
+  assert(!matches(resultSchema, { ...envelope, choices: [...plain.choices, choice] }));
   for (const raw of [
     { ...good, error: {} },
     { ...good, status: 'incomplete' },

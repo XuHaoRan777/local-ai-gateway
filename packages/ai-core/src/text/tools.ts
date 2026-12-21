@@ -157,13 +157,16 @@ function readChoice(raw: any) {
   clean(m);
   valid(m.role === 'assistant' && m.finish_reason == null);
   const content: string | null = m.content;
+  // 仅在同一候选确有合规调用时允许空串。保留原文，不为缺字段的候选合成正文。
   valid(
     content === null ||
+      content === '' ||
       (typeof content === 'string' && content.trim() && content.length <= limits.maxMessageLength),
+    '上游工具消息缺少正文标记或正文格式无效',
   );
   const role = 'assistant' as const;
   if (m.tool_calls == null) {
-    valid(reason === 'stop' && content !== null);
+    valid(reason === 'stop' && content !== null && content !== '');
     return { index: 0, message: { role, content }, finish_reason: 'stop' as const };
   }
   const calls = toolCalls.safeParse(m.tool_calls);
