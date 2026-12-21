@@ -34,6 +34,7 @@
 - 图像模型的文生图和图生图默认项分别设置，互不顶替。同一模型可兼任，图生图默认要求支持本地参考图。升级时原默认继续用于文生图，图生图须显式指定。停用默认项会保留标记，该用途的外部新请求暂不可用。
 - 手动配置生图时在「基础配置」填写名称、交付方式、模型快照和密钥，在「HTTP 模板」核对请求地址、请求头、请求体、参考图、返回路径和轮询。其他类别按协议填写地址与上游 ID。
 - [千问语音匹配](../../packages/contracts/qwen-audio.ts)按已识别的精确型号匹配路径，保留百炼工作空间域名。自定义中转的非标准路径保持原样。设置用中文下拉选择默认音色，保存该选择与已有的同型号自定义音色。切换型号不沿用原型号的自定义音色。原配置可直接使用匹配的系统音色，未识别的旧型号保留原有地址与音色。详见[语音合成](conversations.md#语音合成)和[实时语音](conversations.md#实时语音)。
+- [音色目录](../../apps/api/src/modules/models/voices.ts)按模型别名、用途和原始 ID 区分音色。按协议、精确型号、地区和已保存配置展开并去重，保留首项默认规则和原顺序。同名或 ID 相同不代表兼容，每个用途都须在目标清单中独立匹配。没有已知名称时显示原 ID。工作台的筛选、临时选音和试听不改默认音色。
 - 「高级设置」可调整超时和并发上限。新建时可填写稳定别名，留空由工作台根据上游 ID 生成，重名时追加数字后缀。保存后别名固定。切换某一用途的默认模型会取消原默认项，复制配置不继承默认标记。
 
 ### 密钥与保存
@@ -56,6 +57,7 @@
 ## 外部项目接入
 
 - 同机程序按[接入指南](../integration/README.md)直连 HTTP，实时音频使用 [WebSocket](conversations.md#实时语音)。服务不再提供 SDK 或客户端下载。只读自检可查询健康状态、默认配置和[当月 Token 汇总](billing.md#数据契约归档时再生成)，无需领票或调用模型。
+- [音色查询](../integration/README.md#音色查询)只返回当前可调用的合成与实时默认项，不能通过查询参数列出其他模型。工作台可见全部启用的同类项。目录查询不读密钥、不外发、不计量。公开条目不含上游模型 ID、请求地址、凭据或工作台目标标识。调用方按用途选取原始 ID 传给合成或领票接口，保留大小写和空格。实际调用按当前默认项重新检查。
 - 新调用由服务端选用对应默认模型。请求体指定 `model` 返回 400。缺少可用默认项返回 422，即使只有一个可用模型也不自动替代。外部目录只列已启用的默认项，兼任两个图像用途时仅列一次，按标记选择参数范围。
 - [公共能力查询](../integration/README.md#能力查询)按操作区分型号声明、公共输入是否开放和当前默认项可调用性。只按已有精确型号表提供声明，未匹配或没有依据时为未知。兼容协议、助手的 `vision` 开关和一次调用结果均不能代替型号声明。公共对话仍仅接收文本。
 - 可发起只说明至少一种组合通过本机预检。目录查询与健康检查不调用上游，不创建票据、任务、验证样本或计量。新请求重新核对默认配置和参数，已受理的图像任务、幂等恢复和实时票据仍按各自规则处理。
@@ -80,6 +82,7 @@
 | `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，图像项分别用 `primary`、`editPrimary` 标记文生图和图生图默认。工作台返回全部启用项及 `helpers` |
 | `GET /v1/models?view=capabilities` | 保留同一份公共目录，在顶层增加 `operations`。视图名须唯一且精确匹配，省略、未知或重复均沿用旧响应。工作台不提供扩展 |
 | `GET /v1/models?view=verification` | 同一配置下返回能力视图的全部字段和 `verification`。仅列当前 `callable` 操作，由 `operation` 关联别名 |
+| `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
 | `POST /studio/connect` | 按生图模型 `alias` 检查生成地址，附带 `id` 时校验归属 |
@@ -87,6 +90,11 @@
 | `POST /studio/models`、`PUT /studio/models` | 按模型新建、编辑完整配置，成功返回 `id` 与 `alias` |
 | `POST /studio/image-models`、`PUT /studio/image-models` | 生图表单专用，沿用同一保存契约 |
 | `DELETE /studio/models/:alias` | 删除模型 |
+
+[音色条目](../../packages/contracts/voices.ts)含 `alias`、`kind`、`id`、`name`、`languages`、`styles`、`limits` 和 `limitsSource`。语言和风格取[已核实的音色资料](../../apps/api/src/modules/models/voice-tags.ts)，缺资料分别返回空数组，不从模型支持的语言、名称或样例猜测。`model` 表示仅有模型依据，`voice` 表示已取该音色与模型能力的交集。
+
+- `kind: speech` 的 `limits` 含 `maxInputLength`、`speed`、`speech` 和可用时的 `speech_stream`。按对应操作的同一行选择格式和采样率。只有工作台合成条目另含 `targetRef`，供[文本试听](conversations.md#语音合成)核对目标。
+- `kind: realtime` 的 `limits` 含 `inputRate`、`outputRate` 和 `realtime` 操作限制。领票只用所选条目的 `id` 指定音色。
 
 [设置响应](../../apps/api/src/modules/providers/providers.service.ts)中的 `transcriptionChecks[]` 只列模型与连接均启用的识别项。每个 `alias` 按 `operation: transcription`、`conditions.format`（`mp3` 或 `wav`）分两行。两行共用不透明的 `targetRef`，供[试转写请求](conversations.md#数据契约归档时再生成)核对目标。状态 `status` 及有结论时的 `checkedAt`、`source` 和失败时的 `code` 沿用下方验证条目的格式，样本独立保存。
 
@@ -106,7 +114,7 @@
 
 [模型表单](../../apps/api/src/modules/models/model-setup.ts)用 `model` 和 `connection` 一起预览、保存。新建不指定配置 ID。编辑携带 `connection.id` 和 `previous`，后者包含原 `model` 与原 `connection`，不含掩码或密钥。保存时可用 `connection.key` 设置新密钥或用 `connection.clear` 清除。本机 API 不提供这组管理操作。语音模型配置最多保存 64 个音色 ID，目录按已存选择和型号展开系统音色，可超过 64 项。工作台的千问目录还提供与 `voices` 对应的 `voiceLabels`。
 
-[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 13 个本机 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
+[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 14 个本机 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
 
 ## 修订记录
 
@@ -125,3 +133,4 @@
 - 2026-12-21 · AIG-005 通过显式查询提供八项公共操作、默认配置状态与参数组合限制，原目录保持兼容。
 - 2026-12-21 · AIG-006 支持在一次公共调用上显式验证，按操作和格式读取本进程最近结论，配置变更后过期。
 - 2026-12-21 · AIG-007 语音识别设置新增配置指引和按模型、格式分列的试转写结论，启用的非默认项也能单独测试。
+- 2026-12-21 · AIG-008 新增公共与工作台只读音色目录，分用途提供原始 ID、语言、风格与实际可用参数。
