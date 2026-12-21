@@ -28,23 +28,31 @@ export function checkAsrHandshake(msg: any, configured: boolean) {
   const failed = (x: any) =>
     x?.error != null ||
     ['failed', 'cancelled', 'canceled', 'incomplete', 'error'].includes(x?.status);
-  requireThat(
-    msg?.type === (configured ? 'session.updated' : 'session.created') &&
-      s &&
-      typeof s === 'object' &&
-      !Array.isArray(s) &&
-      !failed(msg) &&
-      !failed(s),
-    '识别握手异常',
+  // 只允许固定文案经过桥接层。上游错误、事件名和 session 字段均不回显。
+  const confirm = (ok: unknown, reason: string) =>
+    requireThat(ok, reason, 502, 'ASR_HANDSHAKE');
+  confirm(
+    msg?.type !== 'error' && !failed(msg) && !failed(s),
+    configured ? '百炼拒绝了识别参数' : '百炼拒绝创建识别会话',
   );
+  confirm(
+    msg?.type === (configured ? 'session.updated' : 'session.created'),
+    configured ? '未收到百炼识别配置确认' : '未收到百炼识别会话确认',
+  );
+  confirm(s && typeof s === 'object' && !Array.isArray(s), '百炼识别会话格式异常');
   if (!configured) return;
-  requireThat(
-    s.turn_detection === null &&
-      ['pcm', 'pcm16'].includes(s.input_audio_format) &&
-      (s.sample_rate === undefined || s.sample_rate === asrLimits.inputRate) &&
-      (s.modalities === undefined ||
-        (Array.isArray(s.modalities) && s.modalities.length === 1 && s.modalities[0] === 'text')),
-    '识别音频配置不匹配',
+  confirm(s.turn_detection !== undefined, '百炼未回传断句设置');
+  confirm(s.turn_detection === null, '百炼未关闭上游自动断句');
+  confirm(s.input_audio_format !== undefined, '百炼未回传音频格式');
+  confirm(['pcm', 'pcm16'].includes(s.input_audio_format), '百炼未确认 PCM 音频格式');
+  confirm(
+    s.sample_rate === undefined || s.sample_rate === asrLimits.inputRate,
+    '百炼未确认 16 kHz 采样率',
+  );
+  confirm(
+    s.modalities === undefined ||
+      (Array.isArray(s.modalities) && s.modalities.length === 1 && s.modalities[0] === 'text'),
+    '百炼未确认纯文本识别',
   );
 }
 

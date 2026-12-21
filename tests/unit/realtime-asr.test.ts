@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { model, preset } from '../../packages/contracts/index.ts';
 import { asrModel, asrProtocol } from '../../packages/contracts/catalog.ts';
+import { checkAsrHandshake } from '../../packages/ai-core/src/realtime/asr.ts';
 import { supportsAsr } from '../../apps/api/src/modules/models/realtime-catalog.ts';
 import {
   capture,
@@ -45,6 +46,24 @@ test('ASR accepts only exact regional workspaces, model, path and bearer authent
   assert(!supportsAsr({ ...m, upstream: asrModel + '-test' }, c, false));
   assert(!supportsAsr({ ...m, template: { ...m.template, headers: { X: '1' } } }, c, false));
   assert(!supportsAsr({ ...m, template: { ...m.template, route: '/v1/realtime' } }, c, false));
+});
+
+test('ASR handshake errors identify the stage without exposing any provider value', () => {
+  const session = { input_audio_format: 'pcm16', turn_detection: null, modalities: ['text'] };
+  const check = (changes: object) =>
+    checkAsrHandshake({ type: 'session.updated', session: { ...session, ...changes } }, true);
+  check({});
+  for (const configured of [false, true]) {
+    assert.throws(
+      () => checkAsrHandshake({ type: 'error', error: { message: 'private' } }, configured),
+      { message: configured ? '百炼拒绝了识别参数' : '百炼拒绝创建识别会话' },
+    );
+  }
+  assert.throws(() => check({ turn_detection: { type: 'server_vad' } }), /上游自动断句/);
+  assert.throws(() => check({ input_audio_format: 'private' }), { message: '百炼未确认 PCM 音频格式' });
+  assert.throws(() => check({ sample_rate: 8000 }), /16 kHz/);
+  assert.throws(() => check({ modalities: ['audio'] }), /纯文本/);
+  assert.throws(() => check({ status: 'failed' }), /拒绝了识别参数/);
 });
 
 function session(auto = false) {
