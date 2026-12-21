@@ -18,21 +18,44 @@ function safeText(value: unknown, key: string): value is string {
 }
 
 export function transcriptionText(raw: any, key: string, strict: boolean): string {
-  if (strict)
+  if (strict) {
+    valid(raw && typeof raw === 'object' && !Array.isArray(raw));
     requireThat(
-      raw && typeof raw === 'object' && raw.error == null && !raw.code && !raw.errors,
+      raw.error == null &&
+        !raw.code &&
+        !raw.errors &&
+        raw.success !== false &&
+        !['failed', 'error', 'rejected', 'cancelled', 'canceled'].includes(raw.status),
       '厂商拒绝转写或返回错误',
       502,
-      raw ? 'REJECTED' : 'FORMAT',
+      'REJECTED',
     );
+    requireThat(
+      !['partial', 'incomplete', 'in_progress', 'queued'].includes(raw.status) &&
+        raw.completed !== false,
+      '厂商转写尚未完成',
+      502,
+      'INCOMPLETE',
+    );
+  }
   const text = raw?.text;
-  requireThat(safeText(text, key), '厂商未返回有效的识别文本', 502, 'FORMAT');
+  requireThat(
+    strict ? safeText(text, key) : typeof text === 'string' && (!key || !text.includes(key)),
+    '厂商未返回有效的识别文本',
+    502,
+    'FORMAT',
+  );
   return text;
 }
 
 // 分词可能不带空白和标点，保留字母、数字、符号和原顺序。分人正文可带对应标签。
 function comparable(text: string) {
   return text.normalize('NFC').replace(/[\s\p{P}]/gu, '');
+}
+
+// 保留冒号，避免把普通正文的首字母当成说话人。标签必须和分段顺序一致。
+function withLabels(text: string) {
+  return text.normalize('NFC').replaceAll('：', ':').replace(/\s/gu, '');
 }
 
 function spans(
@@ -66,13 +89,20 @@ function spans(
     }
     return { text: label, startMs, endMs };
   });
-  const expected = comparable(text);
-  const plain = comparable(result.map((item) => item.text).join(''));
-  valid(
-    plain === expected ||
-      (kind === 'speaker' &&
-        comparable(result.map((item) => item.speaker + ': ' + item.text).join('\n')) === expected),
-  );
+  const combined = result.map((item) => item.text).join('');
+  valid(safeText(combined, key));
+  if (kind === 'speaker') {
+    const speakers = result.map((item) => item.speaker!);
+    valid(safeText(speakers.join(''), key));
+    const labels = new Set(speakers);
+    for (const item of result) {
+      const prefix = /^\s*([a-z\d_-]+)\s*[:：]/i.exec(item.text)?.[1];
+      if (prefix && (labels.has(prefix) || /^[A-Z]$/.test(prefix))) valid(prefix === item.speaker);
+    }
+    const labeled = result.map((item) => item.speaker + ': ' + item.text).join('\n');
+    const expected = withLabels(text);
+    valid(withLabels(combined) === expected || withLabels(labeled) === expected);
+  } else valid(comparable(combined) === comparable(text));
   return result;
 }
 
@@ -112,7 +142,12 @@ function time(ms: number) {
 function subtitles(segments: Segment[]) {
   return segments
     .map(({ startMs, endMs, text, speaker }, i) => {
-      const line = text
+      // 有些兼容响应的分段正文也带标签，SRT 只列一次。
+      const content =
+        speaker && /^\s*([a-z\d_-]+)\s*[:：]/i.exec(text)?.[1] === speaker
+          ? text.slice(text.search(/[:：]/u) + 1)
+          : text;
+      const line = content
         .trim()
         .replace(/[\s\p{Cc}]+/gu, ' ')
         .replaceAll('&', '&amp;')
@@ -142,6 +177,7 @@ export function detailedTranscript(
   key: string,
 ): DetailedTranscription {
   const text = transcriptionText(raw, key, true);
+  if (raw.duration !== undefined) valid(Number.isFinite(raw.duration) && raw.duration >= 0);
   const result: DetailedTranscription = {
     text,
     applied,
@@ -150,10 +186,12 @@ export function detailedTranscript(
   if (raw.languages !== undefined || raw.language !== undefined) {
     const languages = raw.languages ?? [{ code: raw.language }];
     valid(Array.isArray(languages));
-    result.detectedLanguages = languages.map((item) => {
+    const detected = languages.map((item) => {
       valid(safeText(item?.code, key) && item.code.trim());
       return item.code;
     });
+    valid(safeText(detected.join(''), key));
+    result.detectedLanguages = detected;
   }
   const { timestamps, diarization, subtitle } = applied;
   if (timestamps) {
@@ -168,10 +206,18 @@ export function detailedTranscript(
         durationMs,
         key,
       );
-      if (subtitle) result.subtitle = subtitles(result.segments);
+      if (subtitle) {
+        result.subtitle = subtitles(result.segments);
+        valid(safeText(result.subtitle, key));
+      }
     }
     if (timestamps !== 'segment') result.words = spans(raw.words, 'word', text, durationMs, key);
     if (result.segments && result.words) matchWords(result.segments, result.words);
+    // 厂商可能按解码后时长上报，文件时长仍是权威。两条时间轴均须落在上报范围内。
+    if (raw.duration !== undefined) {
+      const last = Math.max(result.segments?.at(-1)?.endMs ?? 0, result.words?.at(-1)?.endMs ?? 0);
+      valid(last <= Math.round(raw.duration * 1000));
+    }
   }
   return result;
 }

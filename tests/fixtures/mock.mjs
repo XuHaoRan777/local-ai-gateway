@@ -486,6 +486,14 @@ const server = http
           return json({error: 'invalid form'});
         }
         const usage = { input_tokens: 5, output_tokens: 2, total_tokens: 7 };
+        if (flag === 'STAT') return json({usage, text:'错误正文', status:'failed'});
+        if (flag === 'BILL') {
+          res.writeHead(403, {'Content-Type':'application/json'});
+          res.write(JSON.stringify({ usage, error:'should-not-escape' }), () => {
+            counts.asrUsage = (counts.asrUsage || 0) + 1;
+          });
+          return;
+        }
         if (flag === 'WAIT') {
           res.once('close', () => { counts.asrClosed = (counts.asrClosed || 0) + 1; });
           return;

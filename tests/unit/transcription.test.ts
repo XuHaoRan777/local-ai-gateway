@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { recordingInfo, recordingMime } from '../../apps/api/src/modules/speech/audio.ts';
-import { detailedTranscript } from '../../packages/ai-core/src/index.ts';
+import { detailedTranscript, transcriptionText } from '../../packages/ai-core/src/index.ts';
 import {
   transcriptionOptions,
   type AppliedTranscription,
@@ -106,6 +106,30 @@ const transcript = { text: 'A. B!', segments, words };
 const read = (raw: unknown, options = applied) =>
   detailedTranscript(raw, options, { silent: false, durationMs: 1000 }, 'private-key');
 
+test('reject mixed failures and credentials split across returned labels, keep basic text unchanged', () => {
+  assert.equal(transcriptionText({ text: 'x\0' }, 'key', false), 'x\0');
+  assert.throws(() => read({ ...transcript, status: 'failed' }), { code: 'REJECTED' });
+  assert.throws(() => read({ ...transcript, status: 'incomplete' }), { code: 'INCOMPLETE' });
+  const text = 'private key';
+  const parts = ['private-', 'key'];
+  for (const timestamps of ['segment', 'word'] as const)
+    assert.throws(
+      () =>
+        read(
+          {
+            text,
+            segments: segments.map((s, i) => ({ ...s, text: parts[i] })),
+            words: words.map((w, i) => ({ ...w, word: parts[i] })),
+          },
+          { ...applied, timestamps, subtitle: null },
+        ),
+      { code: 'FORMAT' },
+    );
+  assert.throws(() => read({ ...transcript, languages: parts.map((code) => ({ code })) }), {
+    code: 'FORMAT',
+  });
+});
+
 test('segment and word boundaries, labels, gaps, and text must agree with each other and the file', () => {
   const valid = read(transcript);
   assert.equal(
@@ -142,6 +166,9 @@ test('segment and word boundaries, labels, gaps, and text must agree with each o
     { words: [...words].reverse() },
     { languages: [{ code: 'private-key' }] },
     { language: 9 },
+    { duration: Infinity },
+    { duration: -1 },
+    { duration: 0.1 },
     { text: 'private-key' },
     { text: 3 },
   ])
@@ -152,8 +179,29 @@ test('segment and word boundaries, labels, gaps, and text must agree with each o
       code: 'FORMAT',
     });
   const labeled = [{ ...segments[0], speaker: 'A' }];
+  assert.throws(() => read({ text: 'ABC', segments: [{ ...labeled[0], text: 'BC' }] }, split), {
+    code: 'FORMAT',
+  });
+  assert.throws(
+    () =>
+      read(
+        {
+          text: 'A: hello\nB: bye',
+          segments: [
+            { ...segments[0], speaker: 'B', text: 'A: hello' },
+            { ...segments[1], speaker: 'A', text: 'B: bye' },
+          ],
+        },
+        split,
+      ),
+    { code: 'FORMAT' },
+  );
   assert.throws(() => read({ text: 'B: A.', segments: labeled }, split), { code: 'FORMAT' });
   assert.equal(read({ text: 'A: A.', segments: labeled }, split).segments?.[0].speaker, 'A');
+  assert.equal(
+    read({ text: 'A: hello', segments: [{ ...labeled[0], text: 'A: hello' }] }, split).subtitle,
+    '1\n00:00:00,050 --> 00:00:00,320\nA: hello\n',
+  );
   assert.equal(read({ text: '', segments: [], words: [] }).subtitle, '');
   const line = read(
     { text: 'x\n\n --> <b>', segments: [{ text: 'x\n\n --> <b>', start: 0, end: 1 }] },

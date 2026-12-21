@@ -287,7 +287,11 @@ async function queued<T>(
   signal.throwIfAborted();
   let cancel!: () => void;
   const aborted = new Promise<never>((_, reject) => {
-    cancel = () => reject(signal.reason);
+    cancel = () => {
+      // p-limit 仍保留排队回调。取消时即丢弃原闭包，避免积压录音和凭据。
+      work = () => Promise.reject(signal.reason);
+      reject(signal.reason);
+    };
     signal.addEventListener('abort', cancel, { once: true });
   });
   try {

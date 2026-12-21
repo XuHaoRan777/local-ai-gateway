@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { setTimeout as wait } from 'node:timers/promises';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -179,6 +180,7 @@ async function failures(wav: Buffer) {
   for (const [flag, code] of [
     ['DENY', 'REJECTED'],
     ['MIXD', 'REJECTED'],
+    ['STAT', 'REJECTED'],
     ['PART', 'INCOMPLETE'],
     ['RNGE', 'INCOMPLETE'],
     ['LEAK', 'FORMAT'],
@@ -235,8 +237,35 @@ async function cancel(wav: Buffer) {
   }
   await waitUntil(async () => !(await usage()).active && (await stats()).asrClosed >= closed + 5);
   assert.equal(await calls(), count + 5);
-  assert.equal((await usage()).failed, before.failed + 6);
-  assert.equal((await usage()).calls, before.calls + 6);
+  const unknown = await usage();
+  assert.equal(unknown.failed, before.failed + 6);
+  assert.equal(unknown.calls, before.calls + 6);
+  assert.equal(unknown.reported, before.reported);
+  assert.equal(unknown.tokens, before.tokens);
+  assert.deepEqual(await sample(), prior);
+
+  // 上游已传完含用量的拒绝正文，连接仍在等待最后一个 HTTP 分块。
+  const received = (await stats()).asrUsage ?? 0;
+  const control = new AbortController();
+  const paid = assert.rejects(
+    sdk.transcribeDetailed(file(wav, 'BILL'), auto, { signal: control.signal, verify: true }),
+    { kind: 'cancelled' },
+  );
+  await waitUntil(async () => (await stats()).asrUsage > received);
+  await wait(80);
+  control.abort();
+  await paid;
+  await waitUntil(async () => !(await usage()).active);
+  const after = await usage();
+  assert.equal(after.calls, unknown.calls + 1);
+  assert.equal(after.failed, unknown.failed + 1);
+  assert.equal(await calls(), count + 6);
+  assert.equal(after.reported, unknown.reported + 1);
+  assert.equal(Number(after.tokens), Number(unknown.tokens) + 7);
+  assert.equal(
+    sql("select code from calls where alias='asr-options' order by started desc limit 1"),
+    'CANCELLED',
+  );
   assert.deepEqual(await sample(), prior);
 }
 
