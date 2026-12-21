@@ -43,6 +43,9 @@
 - 仅本机 API 可按[合成目录](gateway.md#数据契约归档时再生成)扩展参数。须同时匹配 Qwen TTS、上游 ID `qwen-audio-3.1-tts-plus` 和[四个系统音色](../../packages/contracts/qwen-voices.ts)之一（龙安灵心、许南川、龙安欢、龙安风悦）。同名别名、其他型号或自定义音色不能据此使用扩展。`language` 为中英文提示，`emotion` 转为开心或悲伤的朗读指令，与自由指令互斥。提示不保证口音或情绪强度。
 - 这些音色的整段与流式 `pcm` 均从同一次、同采样率的 WAV 提取单声道有符号小端 PCM16，不发送文件头，不重采样。[流式解封装](../../apps/api/src/modules/speech/pcm-stream.ts)按到达顺序检查布局和样本，拒绝嵌套文件头、残缺样本及冲突终态。下载的长度修正规则不用于流式传输。
 - [流式合成](../integration/README.md#流式合成)一次提交完整文本。OpenAI Speech 读取原生 MP3，已识别的 Qwen-Audio 3.0、3.1 从 SSE 提取 MP3 或上述 PCM，须收到正常 `stop`。不提供 WAV 流。首个完整 MP3 帧或有效 PCM 样本通过检查后才开始返回 200。此前出错返回 JSON，此后出错中断传输，调用方应丢弃残缺音频。取消会停止传输并释放并发，厂商可能已受理，请勿自动重试。
+- [同次合成对齐](../integration/README.md#合成与字级时间轴)仅供本机 API 的整段请求显式启用，限上述四个系统音色。按[对齐目录](gateway.md#数据契约归档时再生成)选控制项。一次请求启用 `word_timestamp_enabled`，从同一条 SSE 取得 WAV 与厂商字级片段，无额外下载、转发或重发。未请求对齐时沿用二进制响应。
+- [事件流](../../apps/api/src/modules/speech/stream.ts)核对已提供的请求与音频标识。[字级解析](../../packages/ai-core/src/speech/alignment.ts)检查连续句序、事件类型及重复前缀。每句须有完整音频样本和非空标注。正常收尾后才按已核实的流布局填写成对占位长度，并[终验音频和时间轴](../../apps/api/src/modules/speech/alignment.ts)。音频上限 32 MiB，SSE 合计 64 MiB，单事件及字级数组各 4 MiB。标识或终态冲突、嵌套 WAV、标注缺失、倒序、重叠或越界均整组失败，不返回部分成品。
+- 字级时间以同次成品首个样本为零点，保留首尾静音。毫秒区间 `[startMs, endMs)` 非负、正长、有序、不重叠，可有间隔，不能超过实际时长。沿用厂商片段，可能合并标点、包含多个字符或规范化文本。不得按原文下标推算、缩放、平移或跨次复用。协议通过不保证与实际发音边界完全一致。
 - 工作台可试听或下载，浏览器支持 MediaSource 播放 MP3 时可选边合成边播放。完成后才提供下载，离开工作台暂停播放。按请求记录[用量](billing.md#token-用量)。
 
 工作台在当前模型内按语言、风格和参数能力[组合筛选](../../apps/web/src/features/modalities/VoicePicker.tsx)。所有已选条件须同时满足，未知属性不匹配指定值。可以清除筛选。筛选排除当前音色或刷新后原选择失效时，须重新选择。首次进入或主动切模时展示首项，若跨页修改了发送目标，即使重排后显示新默认音色，也须重新选择或确认。
@@ -82,14 +85,14 @@
 
 ## 没有的
 
-工作台没有聊天流式响应、工具调用或跨刷新聊天历史。公共对话没有工具执行、持久会话、流式图文、流式 JSON、流式工具或断点续传。历史不保存对话正文、工具定义、参数、结果、朗读文本、单次指令、合成音频、录音、原文件名或识别文本，不能从调用记录回放内容。请求内容仍会发送给所选厂商。显式采用为图像提示词的内容按[图像规则](images.md#创作与图库)保存。
+工作台没有聊天流式响应、工具调用或跨刷新聊天历史。公共对话没有工具执行、持久会话、流式图文、流式 JSON、流式工具或断点续传。历史不保存对话正文、工具定义、参数、结果、朗读文本、单次指令、合成音频、字级时间轴、录音、原文件名或识别文本，不能从调用记录回放内容。请求内容仍会发送给所选厂商。显式采用为图像提示词的内容按[图像规则](images.md#创作与图库)保存。
 
 ## 数据契约（归档时再生成）
 
 | HTTP 路径 | 结果 |
 | --- | --- |
 | `POST /chat/completions` | 整段响应含 `choices` 和 `usage`，本机 API 还可选 SSE |
-| `POST /audio/speech` | 200 返回完整 MP3 或 WAV，本机 API 还可选裸 PCM |
+| `POST /audio/speech` | 200 返回完整 MP3 或 WAV。本机 API 还可选裸 PCM，显式请求字级对齐时返回 JSON |
 | `POST /audio/speech/stream` | 200 返回 MP3 流，本机 API 还可选裸 PCM 流 |
 | `POST /audio/transcriptions` | multipart 上传 `file`，200 返回含 `text` 的 JSON 对象 |
 | `POST /realtime/sessions` | 201 返回票据、相对路径、时效、采样率、格式和声道数 |
@@ -116,6 +119,10 @@
 
 [二进制响应](../../apps/api/src/modules/speech/speech.controller.ts)用 `X-Audio-Format`、`X-Audio-Codec`、`X-Audio-Sample-Rate`、`X-Audio-Channels`、`X-Audio-Source` 标明成品规格和来源。裸 PCM 的类型为 `application/octet-stream`，网络分块可能截断单个样本。整段另有 `X-Audio-Duration-Ms`，按实际样本或完整 MP3 帧计算，含编码延迟和填充。流开始时不提供总长。
 
+仅 `POST /v1/audio/speech` 可加 `alignment: {granularity: "character"}`。必须显式提供 `voice`、`format`（`wav` 或 `pcm`）和 `sampleRate`。流式或工作台要求对齐、上传已有音频、传 URL、缺项或非法枚举返回 400。MP3 或其他已知但不支持的组合返回 422。
+
+成功返回 [JSON](../../packages/contracts/speech.ts)，含 `audio`、`durationMs` 和 `alignment`。`audio` 含 `base64`、`format`、`codec: "pcm_s16le"`、`sampleRate`、`channels: 1` 和 `source`（WAV 为 `native`，PCM 为 `unwrapped`）。`durationMs` 按实际样本计算，可含小数。`alignment` 含 `source: "provider"`、`granularity: "character"` 和 `characters[]`，每项为 `text`、`startMs`、`endMs`。响应异常返回 502，区分 `FORMAT`、`INCOMPLETE`、`LIMIT`、`REJECTED` 和 `TRANSPORT`。
+
 [试转写](../../apps/api/src/modules/speech/speech.controller.ts)仅开放 `POST /studio/audio/transcriptions/test`。multipart 必须各带一份 `model` 和 `file`，成功返回 `200 { text }`。唯一的 `X-Studio-Target` 请求头须带回[设置响应](gateway.md#数据契约归档时再生成)中的 `targetRef`。服务端在选模时核对该别名和目标，受理时复核配置与凭据。标识缺失、重复、错配或失效返回 `409 UNAVAILABLE`，不外发、不计量、不改结论。关闭弹窗刷新后重新确认。标识只在当前进程有效，不授予权限，不含密钥或版本，不进历史、验证样本、公共接口或上游请求。
 
 ## 修订记录
@@ -136,3 +143,4 @@
 - 2026-12-21 · AIG-012 公共纯文字对话可逐段读取，区分完成、截断、异常与取消。
 - 2026-12-21 · AIG-013 公共对话可声明函数、接收经校验的调用并按 ID 回填多轮结果。
 - 2026-12-21 · AIG-016 本机 API 按音色提供语言、情绪与整段或流式裸 PCM，二进制响应标明实际音频规格。
+- 2026-12-21 · AIG-017 整段合成可显式请求同次 WAV 或 PCM 与原生字级时间轴，整组检查通过后返回 JSON。

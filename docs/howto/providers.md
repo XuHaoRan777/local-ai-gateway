@@ -34,7 +34,7 @@
 
 ### 阿里云百炼
 
-百炼的北京通用域名仅用于兼容现有模型。新业务空间和部分实时模型需要把请求地址中的域名改为控制台的专属域名，如 https://你的业务空间ID.cn-beijing.maas.aliyuncs.com 。注意 API Key 所属地域。[文本](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[图像](https://help.aliyun.com/zh/model-studio/qwen-image-api)、[参考图](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)、[Qwen TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-api)、[Omni 实时](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)。Qwen Image 预设面向同步接口，可传 1–3 张参考图。Qwen TTS 的整段二进制合成取回临时地址对应的音频，下载只走 HTTPS，不向下载域名携带认证头。
+百炼的北京通用域名仅用于兼容现有模型。新业务空间和部分实时模型需要把请求地址中的域名改为控制台的专属域名，如 https://你的业务空间ID.cn-beijing.maas.aliyuncs.com 。注意 API Key 所属地域。[文本](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[图像](https://help.aliyun.com/zh/model-studio/qwen-image-api)、[参考图](https://help.aliyun.com/zh/model-studio/qwen-image-edit-api)、[Qwen TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-api)、[Omni 实时](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)。Qwen Image 预设面向同步接口，可传 1–3 张参考图。Qwen TTS 的整段二进制合成取回临时地址对应的音频，下载只走 HTTPS，不向下载域名携带认证头。流式合成与[同次字级对齐](../specs/conversations.md#语音合成)从 SSE 读取音频，无额外下载。
 
 - **百炼语音合成**在「设置 → 语音合成」选择「Qwen TTS」，粘贴业务空间域名或完整地址，选择或输入上游模型 ID。页面保留工作空间域名，按型号切换接口路径。展开「默认音色」直接选中文名，工作台合成时可临时切换。「校验并预览」只组装本地请求，不验证厂商账号权限。
   - `qwen-audio-3.1-tts-plus`、`qwen-audio-3.1-tts-flash` 和 3.0 对应型号使用 [Qwen-Audio-TTS 接口](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)。3.1 Plus 可选龙安灵心、许南川、龙安欢、龙安风悦。3.1 Flash 在新加坡工作空间隐藏北京限定音色。参见[系统音色列表](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)。
