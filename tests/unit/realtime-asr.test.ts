@@ -242,6 +242,26 @@ test('ASR ack without an item waits for the matching result and never reassigns 
   assert.equal(frames.at(-1), 'finish');
 });
 
+test('ASR never lets an unsent second turn claim a conflicting created item', () => {
+  for (const deferred of [true, false]) {
+    const { s, say, ack, sent, frames } = session();
+    const created = (id: string) => s.receive({ type: 'conversation.item.created', item: { id } });
+    say();
+    if (deferred) {
+      say();
+      s.receive({ type: 'input_audio_buffer.committed' });
+    } else ack('a');
+    created('a');
+    created('a');
+    assert.throws(() => created('x'), {
+      code: 'ASR_EVENT', message: '百炼创建的识别项与本轮不匹配',
+    });
+    assert.deepEqual(sent, [3200]);
+    assert.equal(s.units, undefined);
+    assert(!frames.some((e) => e.type === 'done' || e.type === 'caption'));
+  }
+});
+
 test('ASR anonymous commit requires identified results and a successful terminal status', () => {
   const { s, say, frames, final } = session();
   const completed = { type: 'conversation.item.input_audio_transcription.completed', transcript: 'ok' };

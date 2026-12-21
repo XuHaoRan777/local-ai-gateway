@@ -18,7 +18,7 @@ type Transport = {
   reset: (ms: number) => void;
 };
 
-// 未提交录音只在本机。提交按确认串行，收到 item_id 后允许下一轮上送，终稿可乱序。
+// 未提交录音只在本机。带标识的确认允许交错回稿，无标识的确认等该轮结束再上送下一轮。
 export class AsrTurns {
   private input?: { turnId: number; start: number };
   private detector?: VoiceActivity;
@@ -208,7 +208,11 @@ export class AsrTurns {
       requireThat(this.finishing, '百炼提前结束了识别会话', 502, 'ASR_EVENT');
       return this.io.complete();
     }
-    if (event.type === 'created') return;
+    if (event.type === 'created') {
+      // 不忽略冲突的创建事件，避免该标识的迟到终稿被尚未上送的下一轮认领。
+      requireThat(known, '百炼创建的识别项与本轮不匹配', 502, 'ASR_EVENT');
+      return;
+    }
     if (event.type === 'committed') {
       if (known) return;
       requireThat(this.awaiting && this.sent, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');

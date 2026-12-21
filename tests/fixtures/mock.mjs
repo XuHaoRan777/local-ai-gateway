@@ -1184,9 +1184,14 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       const ack = { type: 'input_audio_buffer.committed', item_id };
       const partial = { type: prefix + 'text', item_id };
       const final = { type: prefix + 'completed', item_id, transcript: '识别终稿' + turn, usage };
+      if (fixture === 'test-conflicting-item') {
+        send({ type: 'input_audio_buffer.committed' });
+        send({ type: 'conversation.item.created', item: { id: item_id } });
+        return send({ type: 'conversation.item.created', item: { id: 'other' } });
+      }
       if (fixture === 'test-unlabelled' || fixture === 'test-browser') {
         send({ type: 'input_audio_buffer.committed' });
-        if (turn === 2) send({ type: 'conversation.item.created', item: {id:item_id} });
+        if (turn === 2) send({ type: 'conversation.item.created', item: { id: item_id } });
       } else {
         send(ack);
         send(ack);
