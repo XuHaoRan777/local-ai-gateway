@@ -136,7 +136,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 
 | 请求参数 | 说明 |
 | --- | --- |
-| `messages` | 必填，1 至 64 条。每条含 `role` 和非空 `content`，单条最多 48000 字符，合计最多 96000 字符 |
+| `messages` | 必填，1 至 64 条。每条含 `role` 和非空 `content`，每条文字合计最多 48000 个 UTF-16 码元，全请求合计最多 96000 个 |
 | `messages[].role` | `system` 只能放首条，其余为 `user` 或 `assistant`，末条必须是 `user`。多轮对话自行带上历史 |
 | `temperature` | 可选，0 至 2 |
 | `max_tokens` | 可选，1 至 16384 的整数 |
@@ -154,6 +154,30 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
   "usage":{"total_tokens":30}
 }
 ```
+
+## 多轮图文
+
+`GET http://127.0.0.1:8787/v1/models?view=multimodal`
+
+只提供一次精确的视图名。返回 `200`，顶层与[最近验证](#最近验证)相同。查 `operations` 中的 `vision`，确认 `status: "callable"` 且 `limits.responseFormats` 包含 `text`（跳过未知格式）。`chat` 描述纯文字。两者按操作和输出格式分别记录显式验证，普通文字与旧视图共用样本，旧视图仍返回空条件。新视图中 `conditions.format` 为 `text`，含图样本有结论时另列 `imageCount`。
+
+当前只为 Chat Completions 和 Responses 的精确上游 ID `gpt-6.3-astra` 标注型号支持。默认项还须启用且开启识图。中转、账号能否成功和实际理解效果需另验。先通过 `POST /v1/assets` 上传两张图片，或使用本机 API 生图任务的结果 ID。把下面示例中的 UUID 换成真实值，发到同一[对话接口](#文本对话)。[直连与 SDK 示例](sdk.md#双图追问)会自动上传并带回上轮回答。
+
+```json
+{"messages":[
+  {"role":"user","content":[
+    {"type":"image_asset","assetId":"11111111-1111-4111-8111-111111111111"},
+    {"type":"text","text":"和下一张比较"},
+    {"type":"image_asset","assetId":"22222222-2222-4222-8222-222222222222"}
+  ]},
+  {"role":"assistant","content":"第一张是红色，第二张是蓝色。"},
+  {"role":"user","content":"第二张比第一张多了什么？"}
+]}
+```
+
+- 仅 `user` 可传非空数组。文字块须有非空白文字，纯文字数组无分隔拼接。文字中的链接不会被抓取。图片块只收素材 ID，不接收路径、URL 或内联数据。每轮按原顺序发送原图，追问也要重新携带，可能重复计费。
+- 全部轮次合计最多 4 张（`maxImages`），重复照计。静态 PNG、JPEG、WebP（`formats`），单张最多 12 MiB、3200 万像素（`maxBytes`、`maxPixels`），合计最多 24 MiB（`maxTotalBytes`）。字节按原图计算。任一无效或超限返回 400。未知、不可见、已清理或其他空间素材返回 404，记录存在但文件缺失返回 410。组合不可用返回 422。均不外发、不计量。
+- 新块请求受理前已观察到断开会取消受理。受理后停止等待仍可能产生费用，不自动重试，取消不覆盖验证。上游拒绝、传输异常或无有效正文返回 502。失败仍记录已取得的有效 Token，缺失不作零值。
 
 ## 音色查询
 
@@ -379,7 +403,7 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 
 `GET http://127.0.0.1:8787/v1/models?view=capabilities`
 
-返回 `200`。单个 `view=capabilities` 附加 `operations`，单个 `view=verification` 另附[最近验证](#最近验证)。省略、未知或重复时返回[旧视图](#默认配置)。所有目录查询和健康检查均不联系厂商、不领票、不创建任务、不计量。以下示例沿用上面的图像配置，另有停用的文本默认项。
+返回 `200`。单个 `view=capabilities` 附加 `operations`，单个 `view=verification` 另附[最近验证](#最近验证)。这两个视图只描述原输入集，图文请用单个 [view=multimodal](#多轮图文)。省略、未知或重复时返回[旧视图](#默认配置)。所有目录查询和健康检查均不联系厂商、不领票、不创建任务、不计量。以下示例沿用上面的图像配置，另有停用的文本默认项。
 
 ```json
 {
@@ -409,7 +433,7 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 | 操作 | 如何选择与排错 |
 | --- | --- |
 | `chat` | [文本对话](#文本对话)按 `maxMessages`、`maxMessageLength`、`maxTotalLength` 检查条数、单条与合计长度（UTF-16 码元），`max_tokens` 不超过 `maxOutputTokens`。超限返回 400。`contextTokens: null` 表示厂商上下文未知。 |
-| `vision` | 即使文本项 `vision: true`，公共对话仍不收图片。传 `{"messages":[{"role":"user","content":[{"type":"image_url"}]}]}` 返回 400。 |
+| `vision` | 旧视图固定为未适配，图片能力请查[多轮图文](#多轮图文)。传 `{"messages":[{"role":"user","content":[{"type":"image_url"}]}]}` 返回 400。 |
 | `image_generate`、`image_edit` | 分别按别名取比例、分辨率、数量和默认值。文生图带参考图、图生图超过 `maxReferences` 均返回 400。参考图按 `formats`、单张 `maxBytes`、`maxPixels` 和合计 `maxTotalBytes` 检查。 |
 | `speech`、`speech_stream` | 分开查 `limits.formats`，按下例选一行。型号上限见 `catalog` 的 `capabilities`。发请求前按[音色查询](#音色查询)核对该 ID 的有效范围。仅有对应范围时传音量、音调和指令，流式传 WAV 返回 422。 |
 | `transcription` | 按 `formats` 和 `maxBytes` 上传[录音](#语音识别)。改扩展名不能转换格式，损坏或非 MP3/WAV 返回 400，超限返回 413。 |

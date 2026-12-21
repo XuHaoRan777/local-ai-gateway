@@ -180,23 +180,48 @@ const content = z
   .string()
   .max(chatLimits.maxMessageLength)
   .refine((s) => !!s.trim());
+const message = z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content });
+const block = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('text'), text: content }),
+  z.strictObject({ type: z.literal('image_asset'), assetId: z.uuid() }),
+]);
+const publicMessage = z.union([
+  message,
+  z.strictObject({ role: z.literal('user'), content: z.array(block).nonempty() }),
+]);
+function textLength({ content }: z.infer<typeof publicMessage>) {
+  return typeof content === 'string'
+    ? content.length
+    : content.reduce((n, b) => n + (b.type === 'text' ? b.text.length : 0), 0);
+}
+const chatFields = {
+  temperature: z.number().min(0).max(2).optional(),
+  max_tokens: z.int().min(1).max(chatLimits.maxOutputTokens).optional(),
+  stream: z.literal(false).optional(),
+};
+function validConversation({ messages }: { messages: z.infer<typeof publicMessage>[] }) {
+  return (
+    messages.at(-1)?.role === 'user' &&
+    messages.every(
+      (m, i) => (m.role !== 'system' || i === 0) && textLength(m) <= chatLimits.maxMessageLength,
+    ) &&
+    messages.reduce((n, m) => n + textLength(m), 0) <= chatLimits.maxTotalLength
+  );
+}
 const chatBody = z
   .strictObject({
-    messages: z
-      .array(z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content }))
-      .min(1)
-      .max(chatLimits.maxMessages),
-    temperature: z.number().min(0).max(2).optional(),
-    max_tokens: z.int().min(1).max(chatLimits.maxOutputTokens).optional(),
-    stream: z.literal(false).optional(),
+    ...chatFields,
+    messages: z.array(publicMessage).min(1).max(chatLimits.maxMessages),
   })
-  .refine(
-    (x) =>
-      x.messages.at(-1)?.role === 'user' &&
-      x.messages.every((m, i) => m.role !== 'system' || i === 0) &&
-      x.messages.reduce((n, m) => n + m.content.length, 0) <= chatLimits.maxTotalLength,
-  );
-export const chatInput = chatBody.safeExtend({ model: alias });
+  .refine(validConversation, { path: ['messages'] });
+export type PublicChatInput = z.infer<typeof chatBody>;
+export const chatInput = z
+  .strictObject({
+    ...chatFields,
+    model: alias,
+    messages: z.array(message).min(1).max(chatLimits.maxMessages),
+  })
+  .refine(validConversation);
 export type ChatInput = z.infer<typeof chatInput>;
 // OpenAPI maxLength counts Unicode code points. Bound the string before expanding it.
 const audioText = (limit: number) =>

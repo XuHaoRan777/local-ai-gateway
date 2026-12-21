@@ -1,15 +1,19 @@
 import type { IncomingMessage } from 'node:http';
 import { Fault } from '@gateway/ai-core';
 
+export const maxJsonBytes = 64 * 1024 * 1024;
+
 // Error messages can contain keys, prompts, signed URLs or HTML. Never log or
 // forward them. Only a fixed set of diagnostic categories leaves this function.
-function category(code: number, body: string) {
+function category(code: number, body: string, report?: (body: unknown) => void) {
   let reason = '';
   try {
     const obj = JSON.parse(body);
+    report?.(obj);
     const error = obj?.error ?? obj;
     reason = [error?.code, error?.type, error?.message, typeof error === 'string' ? error : '']
       .filter((x) => typeof x === 'string')
+      .map((s) => s.slice(0, 8192))
       .join(' ');
   } catch {
     /* Some edge servers reply with HTML or no body. */
@@ -33,10 +37,15 @@ function category(code: number, body: string) {
   return '厂商拒绝了请求，请检查接口文档和调用记录';
 }
 
-export async function providerFailure(res: IncomingMessage, code: number): Promise<never> {
+export async function providerFailure(
+  res: IncomingMessage,
+  code: number,
+  report?: (body: unknown) => void,
+): Promise<never> {
   const chunks: Buffer[] = [];
   const timeout = setTimeout(() => res.destroy(), 1000);
-  let remaining = 8192;
+  // 仅取诊断时沿用小窗口。对话还需读取 JSON 尾部可能存在的用量。
+  let remaining = report ? maxJsonBytes : 8192;
   try {
     for await (const chunk of res) {
       chunks.push(chunk.subarray(0, remaining));
@@ -50,7 +59,7 @@ export async function providerFailure(res: IncomingMessage, code: number): Promi
     res.destroy();
   }
   throw new Fault(
-    '上游 HTTP ' + code + ' · ' + category(code, Buffer.concat(chunks).toString()),
+    '上游 HTTP ' + code + ' · ' + category(code, Buffer.concat(chunks).toString(), report),
     502,
     code >= 500 || code === 408 ? 'TRANSPORT' : 'REJECTED',
   );

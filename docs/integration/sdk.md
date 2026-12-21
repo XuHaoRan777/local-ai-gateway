@@ -26,7 +26,7 @@ node examples/sdk.ts $base discover
 node examples/sdk.ts $base invalid
 ```
 
-`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，只显示状态、用量或字节数。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
+`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文示例会打印回答，其他示例只显示状态、用量或字节数。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
 
 升级时整体替换 SDK、公共类型和所用示例，核对新版本[公开契约](../../apps/web/public/openapi.json)和依赖，重新严格检查并先运行 `discover`。已受理任务保留原 ID、幂等键与输入，先查询再决定是否恢复。只支持同提交网关与 Node.js 24。仓库不发布客户端包，网关没有 SDK 下载入口。旧客户端需移除认证头、手动选模和旧的自动重试逻辑。
 
@@ -57,8 +57,8 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 | SDK 方法 | 行为与判断 |
 | --- | --- |
-| `health()`、`models()`、`capabilities()`、`verification()`、`voices()`、`usage()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
-| `chat(body)`、`transcribe(file)` | 用户自带文本上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
+| `health()`、`models()`、`capabilities()`、`verification()`、`multimodal()`、`voices()`、`usage()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
+| `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。流式只返回 MP3，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
 | `job(jobId)`、`content(assetId)`、`thumb(assetId)` | 按 UUID 查询一次或读取原图、缩略图。轮询和等待期限由业务决定。成功仍查 `error` 和作品数。失败检查原因，`needs_review` 先核实厂商记录与账单。停止等待不会撤销已受理任务。 |
@@ -73,3 +73,12 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 ## 尚未开放
 
 公共对话只收文本，尚无图文消息、结构化输出、文本流和工具回传。图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+
+## 双图追问
+
+先确认允许把这两张非敏感样图的原文件和文字发给已配置的厂商。下面两行任选一行，每行先查[图文能力](README.md#多轮图文)，上传两份原图，再发两次可能计费的对话。控制台打印两轮回答。若要交换图片顺序，调换文件参数再执行一次。SDK 使用 `multimodal()`、`upload(file)` 和 `chat({ messages })`。需要更新验证时，在对应的 chat 调用选项里显式加 `verify: true`。
+
+```powershell
+node examples/direct.ts $base vision red.png blue.png
+node examples/sdk.ts $base vision red.png blue.png
+```

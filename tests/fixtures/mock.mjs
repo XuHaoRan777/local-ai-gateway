@@ -50,6 +50,7 @@ const pic = await sharp({ create: { width: 768, height: 480, channels: 3, backgr
 const data = pic.toString('base64');
 const counts = {};
 let releaseAudio;
+let visionBody;
 const server = http
   .createServer(async (req, res) => {
     const chunks = [];
@@ -62,6 +63,7 @@ const server = http
     };
     if ('x-verify-capability' in req.headers || 'x-studio-target' in req.headers) counts.leaked = true;
     if (url === '/stats') return json(counts);
+    if (url === '/vision-body') return json(visionBody);
     if (url === '/finish-audio') {
       releaseAudio?.();
       return json({ok:true});
@@ -423,6 +425,30 @@ const server = http
       !b.model.startsWith('qwen-audio-')
     )
       return json({ output: { finish_reason: 'stop', audio: { url: 'http://mock:9090/voice.wav' } } });
+    if (b.model === 'gpt-6.3-astra' && ['/v1/responses', '/v1/chat/completions'].includes(url)) {
+      visionBody = b;
+      const usage = { prompt_tokens: 13, completion_tokens: 0, total_tokens: 13 };
+      if (raw.includes('vision-reject')) {
+        res.statusCode = 403;
+        return json({ error: { message: raw }, usage });
+      }
+      if (raw.includes('vision-failed') || raw.includes('vision-error') || raw.includes('vision-cancelled')) {
+        return json({
+          status: raw.includes('vision-failed') ? 'failed' : raw.includes('vision-cancelled') ? 'cancelled' : 'completed',
+          error: raw.includes('vision-error') ? { message: 'private-partial' } : null,
+          output: [{ type:'message', content: [{ type:'output_text', text:'private-partial' }] }],
+          usage,
+        });
+      }
+      if (raw.includes('vision-malformed')) return res.end('broken');
+      if (raw.includes('vision-disconnect')) return res.destroy();
+      if (raw.includes('vision-timeout')) return;
+      if (raw.includes('vision-delay')) await new Promise((resolve) => setTimeout(resolve, 650));
+      const text = raw.includes('vision-empty') ? '' : 'image reply';
+      return json(url === '/v1/responses'
+        ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage }
+        : { choices: [{ finish_reason: 'stop', message: { content: text } }], usage });
+    }
     if (url === '/v1/responses' && b.input?.length)
       return json({
         output: [{ type: 'message', content: [{ type: 'output_text', text: 'Responses OK' }] }],

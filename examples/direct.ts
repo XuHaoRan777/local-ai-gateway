@@ -1,15 +1,16 @@
-// Standalone Node.js 24. Only the built-in fetch and WebSocket APIs are used.
-export {};
+// Standalone Node.js 24. Only built-in Node.js APIs are used.
+import { readFile } from 'node:fs/promises';
 const [, , base, action = 'discover'] = process.argv;
 const signal = AbortSignal.timeout(30000);
 
 async function json(path: string, body?: object) {
+  const form = body instanceof FormData;
   const response = await fetch(base + path, {
     redirect: 'error',
     signal,
     method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: JSON.stringify(body),
+    headers: body && !form ? { 'Content-Type': 'application/json' } : {},
+    body: form ? body : JSON.stringify(body),
   });
   const data = await response.json();
   if (!response.ok) {
@@ -79,6 +80,28 @@ try {
     const content = action === 'chat' ? '用一句话描写清晨' : '';
     const result = await json('/v1/chat/completions', { messages: [{ role: 'user', content }] });
     console.log(result.choices[0].finish_reason, result.usage.total_tokens);
+  } else if (action === 'vision') {
+    const view = await json('/v1/models?view=multimodal');
+    const op = view.operations.find((item: { operation: string }) => item.operation === 'vision');
+    if (op?.status !== 'callable' || !op.limits.responseFormats.includes('text')) throw new Error();
+    const files = await Promise.all(process.argv.slice(4, 6).map((path) => readFile(path)));
+    if (files.length !== 2) throw new Error();
+    const content = [];
+    for (const file of files) {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(file)]), 'image');
+      const { assetId } = await json('/v1/assets', form);
+      content.push({ type: 'image_asset', assetId });
+    }
+    content.push({ type: 'text', text: '按顺序分别描述两张图的主要内容和颜色。' });
+    const messages = [{ role: 'user', content }];
+    const first = await json('/v1/chat/completions', { messages });
+    const reply = first.choices[0].message;
+    console.log(reply.content);
+    const next = await json('/v1/chat/completions', {
+      messages: [...messages, reply, { role: 'user', content: '只说明第二张和第一张的区别。' }],
+    });
+    console.log(next.choices[0].message.content);
   } else if (action === 'live') await live();
   else throw new Error();
 } catch {

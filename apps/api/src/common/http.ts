@@ -2,7 +2,7 @@ import type { LookupFunction } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { request as https } from 'node:https';
 import { request as http, type IncomingMessage } from 'node:http';
-import { providerFailure } from './provider-failure.ts';
+import { maxJsonBytes, providerFailure } from './provider-failure.ts';
 import ipaddr from 'ipaddr.js';
 import limit from 'p-limit';
 import { Fault, requireThat, type RequestPlan } from '@gateway/ai-core';
@@ -116,6 +116,7 @@ async function transfer(
   req?: RequestPlan,
   head = false,
   audio?: AudioTransfer,
+  reportError?: (body: unknown) => void,
 ) {
   const u = target(raw),
     method = head ? 'HEAD' : (req?.method ?? 'GET'),
@@ -170,7 +171,7 @@ async function transfer(
       if (code < 200 || code >= 300) {
         // Adopt the rejection now. An abort during the optional diagnostic read
         // must not replace an already received status with a transport failure.
-        resolve(providerFailure(res, code));
+        resolve(providerFailure(res, code, reportError));
         return;
       }
       // No synthesis or audio download request asks for a byte range. A partial
@@ -199,7 +200,7 @@ async function transfer(
             return body;
           }),
         );
-      } else resolve(readBody(res, req ? 64 * 1024 * 1024 : maxBytes, audioDeadline));
+      } else resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline));
     });
     client.on('error', fail);
     client.end(payload);
@@ -214,9 +215,15 @@ async function retryRead<T>(fn: () => Promise<T>) {
     return fn();
   }
 }
-export function send(req: RequestPlan, seconds: number, poll = false, audio?: AudioTransfer) {
+export function send(
+  req: RequestPlan,
+  seconds: number,
+  poll = false,
+  audio?: AudioTransfer,
+  reportError?: (body: unknown) => void,
+) {
   return (poll ? pollLimit : submitLimit)(async () => {
-    const read = () => transfer(req.url, seconds * 1000, req, false, audio);
+    const read = () => transfer(req.url, seconds * 1000, req, false, audio, reportError);
     const b = await (poll ? retryRead(read) : read());
     try {
       return JSON.parse(b.toString());

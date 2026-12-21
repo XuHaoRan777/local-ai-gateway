@@ -7,6 +7,7 @@ import type {
   ChatInput,
   ChatResult,
   DefaultCatalog,
+  MultimodalCatalog,
   EditInput,
   GenerateInput,
   ImageJob,
@@ -45,6 +46,8 @@ export function createGateway(baseUrl: string) {
       json<CapabilityCatalog>(origin, '/v1/models?view=capabilities', read(options)),
     verification: (options?: Options) =>
       json<VerificationCatalog>(origin, '/v1/models?view=verification', read(options)),
+    multimodal: (options?: Options) =>
+      json<MultimodalCatalog>(origin, '/v1/models?view=multimodal', read(options)),
     voices: (options?: Options) =>
       json<{ voices: VoiceEntry[] }>(origin, '/v1/voices', read(options)),
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.3.0",
+    "version": "4.4.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -67,6 +67,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/VerificationCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MultimodalCatalog"
                     }
                   ]
                 },
@@ -348,14 +351,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。"
       }
     },
     "/v1/assets": {
@@ -752,7 +755,7 @@
     },
     "/v1/chat/completions": {
       "post": {
-        "summary": "多轮文本生成，非流式",
+        "summary": "多轮文本或图文对话，非流式",
         "requestBody": {
           "required": true,
           "content": {
@@ -827,13 +830,20 @@
           },
           "default": {
             "$ref": "#/components/responses/Other"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
           }
         },
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
           }
-        ]
+        ],
+        "description": "user 可按顺序引用已上传或生成的本机 API 原图。每次携带历史，最多 4 张，重复按次数累计。仅在 multimodal 视图的 vision 可调用时开放。素材不可见返回 404，缺文件返回 410，格式、像素或字节超限返回 400。"
       }
     },
     "/v1/audio/speech": {
@@ -1770,31 +1780,55 @@
           "messages": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "role": {
-                  "enum": [
-                    "system",
-                    "user",
-                    "assistant"
-                  ]
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "content": {
+                      "type": "string",
+                      "maxLength": 48000,
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ],
+                  "additionalProperties": false
                 },
-                "content": {
-                  "type": "string",
-                  "maxLength": 48000,
-                  "minLength": 1,
-                  "pattern": "\\S"
+                {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "const": "user"
+                    },
+                    "content": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "$ref": "#/components/schemas/ChatBlock"
+                      }
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ],
+                  "additionalProperties": false
                 }
-              },
-              "required": [
-                "role",
-                "content"
-              ],
-              "additionalProperties": false
+              ]
             },
             "minItems": 1,
             "maxItems": 64,
-            "description": "可选 system 置于首条，以 user 结束，合计不超过 96000 字符"
+            "description": "system 仅限首条，以 user 结束。文字按 UTF-16 码元计，单条所有文字块合计最多 48000，全请求最多 96000。纯文字数组无分隔拼接。"
           },
           "temperature": {
             "type": "number",
@@ -3307,6 +3341,606 @@
           "voices"
         ],
         "additionalProperties": false
+      },
+      "ChatBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 48000,
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "image_asset"
+              },
+              "assetId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "type",
+              "assetId"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "MultimodalCatalog": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/models"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/catalog"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 8,
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/MultimodalOperation"
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "chat"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "vision"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "image_generate"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "image_edit"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "speech"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "speech_stream"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "transcription"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "realtime"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "verification": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "$ref": "#/components/schemas/MultimodalVerification"
+            },
+            "description": "只列 callable，按 operation 和 conditions.format 分组，按受理先后保留各组最近有结论的样本。省略合成格式用 null，采样率和音色仅描述样本。只在本进程保留。"
+          }
+        },
+        "required": [
+          "models",
+          "catalog",
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "MultimodalOperation": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Operation",
+            "properties": {
+              "operation": {
+                "not": {
+                  "enum": [
+                    "chat",
+                    "vision"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/TextOperation"
+          }
+        ]
+      },
+      "TextOperation": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "enum": [
+              "chat",
+              "vision"
+            ]
+          },
+          "providerSupport": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "仅反映有依据的型号声明。未知或无可见默认项为 null。"
+          },
+          "adapted": {
+            "const": true
+          },
+          "status": {
+            "enum": [
+              "unconfigured",
+              "disabled",
+              "unsupported",
+              "callable"
+            ],
+            "description": "依次区分无默认、模型或连接停用、未适配或无合法组合、至少一个组合可发起。"
+          },
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "limits": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation",
+          "providerSupport",
+          "adapted",
+          "status"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "disabled",
+                    "unconfigured"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "alias": false
+              }
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "required": [
+                  "alias"
+                ]
+              }
+            },
+            "then": {
+              "properties": {
+                "providerSupport": {
+                  "const": null
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "callable"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "alias"
+              ],
+              "oneOf": [
+                {
+                  "properties": {
+                    "operation": {
+                      "const": "chat"
+                    },
+                    "limits": {
+                      "$ref": "#/components/schemas/TextLimits"
+                    }
+                  },
+                  "required": [
+                    "limits"
+                  ]
+                },
+                {
+                  "properties": {
+                    "operation": {
+                      "const": "vision"
+                    },
+                    "limits": {
+                      "$ref": "#/components/schemas/VisionLimits"
+                    }
+                  },
+                  "required": [
+                    "limits"
+                  ]
+                }
+              ]
+            },
+            "else": {
+              "properties": {
+                "limits": false
+              }
+            }
+          }
+        ]
+      },
+      "TextLimits": {
+        "type": "object",
+        "properties": {
+          "maxMessages": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxMessageLength": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "单条 UTF-16 码元数"
+          },
+          "maxTotalLength": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "全部消息 UTF-16 码元数"
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "contextTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "厂商上下文 Token 上限，未知为 null。"
+          },
+          "responseFormats": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "目前只有 text，忽略不能识别的格式。"
+          }
+        },
+        "required": [
+          "maxMessages",
+          "maxMessageLength",
+          "maxTotalLength",
+          "maxOutputTokens",
+          "contextTokens",
+          "responseFormats"
+        ],
+        "additionalProperties": false
+      },
+      "VisionLimits": {
+        "type": "object",
+        "properties": {
+          "maxMessages": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxMessageLength": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "单条 UTF-16 码元数"
+          },
+          "maxTotalLength": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "全部消息 UTF-16 码元数"
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "contextTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "厂商上下文 Token 上限，未知为 null。"
+          },
+          "responseFormats": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "目前只有 text，忽略不能识别的格式。"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ]
+            }
+          },
+          "maxBytes": {
+            "const": 12582912
+          },
+          "maxPixels": {
+            "const": 32000000
+          },
+          "maxTotalBytes": {
+            "const": 25165824
+          },
+          "maxImages": {
+            "const": 4
+          }
+        },
+        "required": [
+          "maxMessages",
+          "maxMessageLength",
+          "maxTotalLength",
+          "maxOutputTokens",
+          "contextTokens",
+          "responseFormats",
+          "formats",
+          "maxBytes",
+          "maxPixels",
+          "maxTotalBytes",
+          "maxImages"
+        ],
+        "additionalProperties": false
+      },
+      "MultimodalVerification": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/VerificationEntry",
+            "properties": {
+              "operation": {
+                "not": {
+                  "const": "chat"
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/TextVerification"
+          }
+        ]
+      },
+      "TextVerification": {
+        "type": "object",
+        "description": "unverified 未测，stale 旧配置已失效。verified 协议通过，failed 按 code 定位网关分类。checkedAt 是 UTC 完成时间。mock 仅代表隔离模拟，upstream 表示走配置的上游。无自动重试。",
+        "required": [
+          "operation",
+          "conditions",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "conditions": {
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "unverified",
+              "stale",
+              "verified",
+              "failed"
+            ]
+          },
+          "source": {
+            "enum": [
+              "mock",
+              "upstream"
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "status": {
+              "enum": [
+                "unverified",
+                "stale"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": false,
+            "checkedAt": false,
+            "code": false
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "operation": {
+                  "const": "vision"
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "const": "text"
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "const": "chat"
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "const": "text"
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ]
+        },
+        "else": {
+          "required": [
+            "source",
+            "checkedAt"
+          ],
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          },
+          "else": {
+            "properties": {
+              "code": false
+            }
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "operation": {
+                  "const": "vision"
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "const": "text"
+                    },
+                    "imageCount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "imageCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "operation": {
+                  "const": "chat"
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "const": "text"
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ]
+        }
       }
     },
     "responses": {

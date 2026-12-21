@@ -4,6 +4,9 @@ import limit from 'p-limit';
 import {
   transcriptionLimits,
   type TranscriptionCheck,
+  type MultimodalCatalog,
+  type MultimodalOperation,
+  type TextSample,
   type OperationEntry,
   type VerificationEntry,
   type VerificationSample,
@@ -12,7 +15,8 @@ import { testOnly } from '@api/common/http.ts';
 
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
-type Result = { order: number; entry: VerificationEntry };
+type CatalogEntry = VerificationEntry | MultimodalCatalog['verification'][number];
+type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
 const scopes = new Map<string, Groups>();
 type Scope = 'primary' | 'editPrimary' | 'studio';
@@ -72,7 +76,10 @@ function captureScope(alias: string, scope: Scope) {
   const key = scopeKey(alias, scope);
   const groups = scopes.get(key) ?? new Map<string, Result | undefined>();
   scopes.set(key, groups);
-  return (sample: VerificationSample, cancelled?: () => boolean) => {
+  return (
+    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample,
+    cancelled?: () => boolean,
+  ) => {
     const order = ++sequence;
     const id = group(
       sample.operation,
@@ -81,7 +88,7 @@ function captureScope(alias: string, scope: Scope) {
     return (code?: string) => {
       if (cancelled?.() || scopes.get(key) !== groups || (groups.get(id)?.order ?? 0) >= order)
         return;
-      const entry: VerificationEntry = {
+      const entry: CatalogEntry = {
         ...sample,
         source: testOnly ? 'mock' : 'upstream',
         checkedAt: new Date().toISOString(),
@@ -115,15 +122,23 @@ export function transcriptionChecks(alias: string): TranscriptionCheck[] {
   }));
 }
 
-export function verification(operations: OperationEntry[]) {
-  const entries: VerificationEntry[] = [];
+export function verification(operations: OperationEntry[]): VerificationEntry[];
+export function verification(
+  operations: MultimodalOperation[],
+  multimodal: true,
+): MultimodalCatalog['verification'];
+export function verification(
+  operations: (OperationEntry | MultimodalOperation)[],
+  multimodal = false,
+) {
+  const entries: CatalogEntry[] = [];
   for (const op of operations) {
     if (op.status !== 'callable') continue;
     const { operation, alias } = op;
     const groups = scopes.get(
       scopeKey(alias, operation === 'image_edit' ? 'editPrimary' : 'primary'),
     );
-    const add = (empty: Extract<VerificationEntry, { status: 'unverified' | 'stale' }>) => {
+    const add = (empty: Extract<CatalogEntry, { status: 'unverified' | 'stale' }>) => {
       const id = group(operation, 'format' in empty.conditions ? empty.conditions.format : null);
       entries.push(
         groups?.get(id)?.entry ?? {
@@ -140,6 +155,18 @@ export function verification(operations: OperationEntry[]) {
       }
     } else if (operation === 'transcription') {
       entries.push(...transcriptionEntries(groups));
+    } else if (operation === 'vision' || operation === 'chat') {
+      // 两个视图共享同一个普通文本样本，仅旧视图隐藏格式。
+      const id = group(operation, 'text');
+      const sample = groups?.get(id)?.entry;
+      const status = groups?.has(id) ? 'stale' : 'unverified';
+      if (operation === 'chat' && !multimodal) {
+        entries.push(
+          sample?.operation === 'chat'
+            ? { ...sample, operation, conditions: {} }
+            : { operation, conditions: {}, status },
+        );
+      } else add({ operation, status, conditions: { format: 'text' } });
     } else add({ operation, status: 'unverified', conditions: {} });
   }
   return entries;

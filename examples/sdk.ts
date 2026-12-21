@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { createGateway, GatewayError } from '../packages/sdk/index.ts';
+import { readFile } from 'node:fs/promises';
+import { createGateway, GatewayError, type ChatInput } from '../packages/sdk/index.ts';
 
 const [, , baseUrl, action = 'discover', key] = process.argv;
 const gateway = createGateway(baseUrl);
@@ -17,6 +18,30 @@ async function run() {
     const content = action === 'chat' ? '用一句话描写清晨' : '';
     const { data } = await gateway.chat({ messages: [{ role: 'user', content }] }, { signal });
     console.log(data.choices[0].finish_reason, data.usage.total_tokens);
+  } else if (action === 'vision') {
+    const { data } = await gateway.multimodal({ signal });
+    const op = data.operations.find((item) => item.operation === 'vision');
+    if (
+      op?.status !== 'callable' ||
+      op.operation !== 'vision' ||
+      !op.limits.responseFormats.includes('text')
+    )
+      throw new Error();
+    const files = await Promise.all(process.argv.slice(4, 6).map((path) => readFile(path)));
+    if (files.length !== 2) throw new Error();
+    const content = [];
+    for (const file of files) {
+      const uploaded = await gateway.upload(new File([new Uint8Array(file)], 'image'), { signal });
+      content.push({ type: 'image_asset' as const, assetId: uploaded.data.assetId });
+    }
+    content.push({ type: 'text' as const, text: '按顺序分别描述两张图的主要内容和颜色。' });
+    const messages: ChatInput['messages'] = [{ role: 'user', content }];
+    const first = await gateway.chat({ messages }, { signal });
+    const reply = first.data.choices[0].message;
+    console.log(reply.content);
+    messages.push(reply, { role: 'user', content: '只说明第二张和第一张的区别。' });
+    const next = await gateway.chat({ messages }, { signal });
+    console.log(next.data.choices[0].message.content);
   } else if (action === 'image' && key) {
     // Save the key and original input before submitting. Reuse both if acceptance is unknown.
     const {

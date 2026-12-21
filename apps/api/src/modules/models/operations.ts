@@ -7,6 +7,8 @@ import {
   realtimeLimits,
   speechLimits,
   transcriptionLimits,
+  visionLimits,
+  type MultimodalOperation,
   type Operation,
   type OperationEntry,
 } from '@gateway/contracts/operations.ts';
@@ -27,8 +29,19 @@ const kinds = {
   realtime: 'realtime',
 } as const satisfies Record<Operation, Capability>;
 
-function describeOperation(rows: ModelRow[], operation: Operation): OperationEntry {
-  const adapted = operation !== 'vision';
+export function textCapabilities(m: Model) {
+  const known =
+    m.upstream === 'gpt-6.3-astra' &&
+    (m.protocol === 'Chat Completions' || m.protocol === 'Responses');
+  return { known, vision: known && m.vision, responseFormats: ['text'] };
+}
+
+function describeOperation(
+  rows: ModelRow[],
+  operation: Operation,
+  multimodal: boolean,
+): OperationEntry | MultimodalOperation {
+  const adapted = multimodal || operation !== 'vision';
   const field = defaultField(operation === 'image_edit');
   const defaults = rows.filter(({ cfg }) => cfg[field] && kindOf(cfg) === kinds[operation]);
   const hidden = { operation, adapted, providerSupport: null };
@@ -44,9 +57,16 @@ function describeOperation(rows: ModelRow[], operation: Operation): OperationEnt
   const callable = { ...visible, status: 'callable' } as const;
   switch (operation) {
     case 'vision':
-      return { ...visible, operation, status: 'unsupported' };
-    case 'chat':
-      return { ...callable, operation, limits: chatLimits };
+    case 'chat': {
+      const text = textCapabilities(cfg);
+      const providerSupport = multimodal && text.known ? true : null;
+      const limits = { ...chatLimits, responseFormats: text.responseFormats };
+      if (operation === 'vision')
+        return multimodal && text.vision
+          ? { ...callable, operation, providerSupport, limits: { ...limits, ...visionLimits } }
+          : { ...visible, operation, providerSupport, status: 'unsupported' };
+      return { ...callable, operation, providerSupport, limits: multimodal ? limits : chatLimits };
+    }
     case 'image_generate':
       return { ...callable, operation };
     case 'image_edit':
@@ -68,6 +88,8 @@ function describeOperation(rows: ModelRow[], operation: Operation): OperationEnt
   }
 }
 
-export function operations(rows: ModelRow[]) {
-  return (Object.keys(kinds) as Operation[]).map((op) => describeOperation(rows, op));
+export function operations(rows: ModelRow[], multimodal?: false): OperationEntry[];
+export function operations(rows: ModelRow[], multimodal: true): MultimodalOperation[];
+export function operations(rows: ModelRow[], multimodal = false) {
+  return (Object.keys(kinds) as Operation[]).map((op) => describeOperation(rows, op, multimodal));
 }

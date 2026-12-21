@@ -6,6 +6,8 @@ import type { VoiceEntry } from '../contracts/voices.ts';
 
 export type {
   CapabilityCatalog,
+  MultimodalCatalog,
+  MultimodalOperation,
   Operation,
   OperationEntry,
   VerificationCatalog,

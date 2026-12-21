@@ -11,7 +11,8 @@ export class ChatController {
       req.owner,
       req.id,
       req.body,
-      wantsVerification(req) ? () => req.raw.socket.destroyed : undefined,
+      wantsVerification(req),
+      () => req.raw.socket.destroyed,
     );
   }
 

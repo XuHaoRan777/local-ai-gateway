@@ -53,7 +53,15 @@ type Limits = {
   realtime: typeof realtimeLimits;
 };
 export type Operation = keyof Limits | 'vision';
-export type OperationEntry = {
+export const visionLimits = { ...editLimits, maxImages: 4 };
+type TextFormats = { responseFormats: string[] };
+type MultimodalLimits = Limits & {
+  chat: typeof chatLimits & TextFormats;
+  vision: typeof chatLimits & typeof visionLimits & TextFormats;
+};
+export type OperationEntry = EntryFor<Limits>;
+export type MultimodalOperation = EntryFor<MultimodalLimits>;
+type EntryFor<L> = {
   operation: Operation;
   adapted: boolean;
 } & (
@@ -66,10 +74,10 @@ export type OperationEntry = {
   | ({ alias: string; providerSupport: boolean | null } & (
       | { status: 'unsupported'; limits?: never }
       | ({ status: 'callable' } & {
-          [K in keyof Limits]: { operation: K } & (Limits[K] extends undefined
+          [K in keyof L]: { operation: K } & (L[K] extends undefined
             ? { limits?: never }
-            : { limits: Limits[K] });
-        }[keyof Limits])
+            : { limits: L[K] });
+        }[keyof L])
     ))
 );
 export type CapabilityCatalog = {
@@ -96,11 +104,12 @@ export type VerificationEntry =
   | ({
       status: 'stale' | 'unverified';
     } & (
+      | { operation: 'chat'; conditions: Record<string, never> }
       | { operation: 'speech'; conditions: SpeechGroup }
       | { operation: 'speech_stream'; conditions: { format: 'mp3' | null } }
       | { operation: 'transcription'; conditions: Conditions['transcription'] }
       | {
-          operation: 'chat' | 'image_generate' | 'image_edit' | 'realtime';
+          operation: 'image_generate' | 'image_edit' | 'realtime';
           conditions: Record<string, never>;
         }
     ))
@@ -112,3 +121,16 @@ export type TranscriptionCheck = Extract<VerificationEntry, { operation: 'transc
   targetRef: string;
 };
 export type VerificationCatalog = CapabilityCatalog & { verification: VerificationEntry[] };
+
+export type TextSample =
+  | { operation: 'chat'; conditions: { format: 'text' } }
+  | { operation: 'vision'; conditions: { format: 'text'; imageCount: number } };
+type TextVerification =
+  | { operation: 'chat' | 'vision'; conditions: { format: 'text' }; status: 'stale' | 'unverified' }
+  | (TextSample & { checkedAt: string; source: 'mock' | 'upstream' } & (
+        { status: 'verified' } | { status: 'failed'; code: string }
+      ));
+export type MultimodalCatalog = Omit<CapabilityCatalog, 'operations'> & {
+  operations: MultimodalOperation[];
+  verification: (TextVerification | Exclude<VerificationEntry, { operation: 'chat' }>)[];
+};

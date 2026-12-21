@@ -4,25 +4,30 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T01 至 T03 合并验证
 - 阻塞：无
-- 下一步：开工检查通过后在主目录新会话执行 T01，交接后启动 AIG-011 同场验收。
+- 下一步：核对六门、独立审查失败路径与硬线，再部署并向 AIG-011 交棒。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | TXT-01 发现可用组合并按轮组装图片消息 | `pending` | AC-01、02、06、07，旧契约、目录、验证和两种上游请求测试 |
-| T02 | 同空间原图预检、失败与计量 | `pending` | AC-03 至 08、10 至 13，混合引用、守卫、上限、上游计数、取消与用量差值 |
-| T03 | 直连与 SDK 复现多轮追问 | `pending` | AC-01、09，OpenAPI、示例、隔离 QA 和真实条件记录 |
-| T04 | 最终代码审查 | `pending` | 按审查指南独立复核失败路径实现、测试及命中硬线路径的差异 |
+| T01 | TXT-01 发现可用组合并按轮组装图片消息 | `in_progress` | AC-01、02、06、07，旧契约、目录、验证和两种上游请求测试 |
+| T02 | 同空间原图预检、失败与计量 | `in_progress` | AC-03 至 08、10 至 13，混合引用、守卫、上限、上游计数、取消与用量差值 |
+| T03 | 直连与 SDK 复现多轮追问 | `in_progress` | AC-01、09，OpenAPI、示例、隔离 QA 和真实条件记录 |
+| T04 | 最终代码审查 | `in_progress` | 按审查指南独立复核失败路径实现、测试及命中硬线路径的差异 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+| T01、T03 | failed | `python scripts/gate.py types lint unit` | `a00c93141c058d22` | SDK 示例需同时收窄操作名和状态，独立消费者同样报错。已补判断，随全量重验。 |
+| T01 至 T03 | passed | `python scripts/gate.py workflow types lint unit build` | `94e2c4a35b39750c` | 工作流 187 项，单测 82 项，含独立 SDK 和直连消费者类型检查。后续改动重验受影响门。 |
+| T01 至 T03 | passed | `python scripts/gate.py qa` | `94e2c4a35b39750c` | 首轮通过，隔离 QA `f2695cb64a62` 已清理。旧版助手、目录、文字、上传与生图回归通过。修复审查问题后另跑新版。 |
+| T04 | failed | `git diff 16b73bd` 与新增文件 | 首轮实现 | 独立 Subagent 复现大拒绝正文截断丢失 Token、带部分正文的明确失败被误判成功、损坏 PNG 和 JPEG 仍能生成缩略图。已修复并增加用例，另补双默认与停用请求。 |
+| T01 至 T03 | passed | `python scripts/gate.py types lint unit build` | `19e991a0ff23a082` | 82 项单测，覆盖 UTF-16 边界、非法块和角色、精确型号、协议与旧助手。workflow 输入未变，沿用上行记录。 |
 
 ## 交接
 
@@ -35,6 +40,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- AIG-010 使用独立 `MultimodalCatalog`，旧视图仍只投影 chat 的 text 组。请求由 `textCapabilities` 核对精确型号、协议与开关。原图载入后，在同一受理事务内复查可见性、凭据版本和断连，受理后不因客户端取消重发或撤销。拒绝正文沿用 1 秒诊断期限，采集用量时上限同 JSON 响应 64 MiB，超出或未取得完整 JSON 的用量未知。
 
 - 2026-12-21 编排基线为 `69e4c74`。上批归档门通过，活动数与待同步修正均为零。主目录 Node.js 24，已查 Docker 本机实例归属，QA 两端口未占用。执行前复核。经 gate.py 核对 workflow、types、lint、unit、build、qa，写库注明清理。硬线提交写明改动。影响实际运行时按第 14 节验证后重部署、查健康和清旧镜像。
 - 只读核对默认项，别名与上游 ID 不同。现配第三方 Chat Completions，识图已开。依据[型号声明](https://developers.openai.com/api/docs/models/gpt-6.3-astra)、[视觉输入](https://developers.openai.com/api/docs/guides/images-vision)与[结构约束](https://developers.openai.com/api/docs/guides/structured-outputs)确定协议范围。实际站点的地区、留存、费用、参数支持与取消结算未获独立保证。不得推断中转保留或执行所有参数，取消也不保证免计费。只走已有配置，先隔离验证。不直接操作个人库和卷，业务回归只用隔离 QA。真实复验受限时列人工项。

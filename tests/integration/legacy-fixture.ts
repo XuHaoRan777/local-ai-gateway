@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 
 // Only the disposable Compose run can receive historical settings or usage data.
 const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
@@ -35,4 +35,52 @@ export function shareEndpoint(source: string, target: string) {
     from models s where m.alias='${target}' and s.alias='${source}' returning m.cid)
     delete from connections where id=(select cid from old) and id<>(select cid from shared) returning 1`);
   assert.equal(result, '1');
+}
+
+export function replaceQaOriginal(id: string, bytes: Buffer) {
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  execFileSync(
+    'docker',
+    [
+      'compose',
+      '-p',
+      qa,
+      '-f',
+      'tests/compose.yaml',
+      'exec',
+      '-T',
+      'app',
+      'node',
+      '-e',
+      "require('fs').writeFileSync('/images/original/'+process.argv[1],require('fs').readFileSync(0))",
+      id,
+    ],
+    { input: bytes, maxBuffer: 16 * 1024 * 1024 },
+  );
+  sql(`update assets set bytes=${bytes.length} where id='${id}'`);
+}
+
+export function holdCalls() {
+  const psql = spawn('docker', [
+    'compose',
+    '-p',
+    qa,
+    '-f',
+    'tests/compose.yaml',
+    'exec',
+    '-T',
+    'db',
+    'psql',
+    '-XAtq',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    'studio_qa',
+    '-d',
+    'studio_qa',
+  ]);
+  psql.stdin.write(
+    "begin; set local idle_in_transaction_session_timeout='15s'; lock calls in share mode; select 'locked';\n",
+  );
+  return psql;
 }

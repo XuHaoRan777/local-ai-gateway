@@ -36,6 +36,7 @@ import {
 import { checkTranscription } from './transcription-check.ts';
 import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voices.ts';
 import { checkSdk } from './sdk.ts';
+import { checkVision } from './vision.ts';
 import { checkVerification } from './verification.ts';
 
 const setImage = await model('illustrator', 'OpenAI');
@@ -999,3 +1000,4 @@ console.log(
 
 await checkSdk();
 await checkVerification();
+await checkVision(asset);

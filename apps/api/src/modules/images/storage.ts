@@ -1,5 +1,6 @@
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { mkdir, readFile, rename, rm, writeFile, readdir, stat } from 'node:fs/promises';
+import { crc32 } from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import limit from 'p-limit';
@@ -18,11 +19,33 @@ export async function prepare() {
     }
   }
 }
-export async function inspect(data: Buffer) {
+// libvips 可能只解码 APNG 的首帧，按 PNG 块边界查动画控制块。
+function staticPng(data: Buffer) {
+  for (let pos = 8; pos + 12 <= data.length;) {
+    const type = data.toString('latin1', pos + 4, pos + 8);
+    const length = data.readUInt32BE(pos);
+    const end = pos + 8 + length;
+    if (
+      type === 'acTL' ||
+      end + 4 > data.length ||
+      crc32(data.subarray(pos + 4, end)) !== data.readUInt32BE(end)
+    )
+      return false;
+    if (type === 'IEND') return length === 0 && pos + 12 === data.length;
+    pos += 12 + length;
+  }
+  return false;
+}
+
+export async function inspect(data: Buffer, strict = false) {
   return decode(async () => {
     try {
       requireThat(data.length <= editLimits.maxBytes, '图片超过 12 MB');
-      const img = sharp(data, { limitInputPixels: editLimits.maxPixels, failOn: 'error', animated: true }).timeout({
+      const img = sharp(data, {
+        limitInputPixels: editLimits.maxPixels,
+        failOn: strict ? 'warning' : 'error',
+        animated: true,
+      }).timeout({
         seconds: 10,
       });
       const meta = await img.metadata();
@@ -30,6 +53,17 @@ export async function inspect(data: Buffer) {
         editLimits.formats.includes(meta.format) && !(meta.pages && meta.pages > 1),
         '仅支持静态 PNG、JPEG、WebP',
       );
+      if (strict && meta.format === 'png') requireThat(staticPng(data), '图片无效');
+      if (strict && meta.format === 'jpeg') {
+        // 缩略图解码可能容忍缺失的 EOI，且 EXIF 内嵌预览本身也可能有结束标记。
+        const scan = data.lastIndexOf(Buffer.from([0xff, 0xda]));
+        requireThat(
+          scan >= 0 && data.indexOf(Buffer.from([0xff, 0xd9]), scan + 2) >= 0,
+          '图片无效',
+        );
+      }
+      if (strict && meta.format === 'webp')
+        requireThat(data.readUInt32LE(4) + 8 === data.length, '图片无效');
       const thumb = await img
         .rotate()
         .resize(480, 480, { fit: 'inside', withoutEnlargement: true })

@@ -13,6 +13,7 @@ type Intent = {
   source: 'image' | 'assistant' | 'chat' | 'speech' | 'realtime' | 'transcription';
   job?: string;
   credentialVersion?: string;
+  beforeAccept?: (db: PoolClient) => Promise<void>;
 };
 
 export function reportedTokens(usage: Record<string, number>) {
@@ -61,7 +62,13 @@ export async function recordCall(
   );
   return rows[0].id as string;
 }
-export const beginCall = (intent: Intent) => transaction((db) => recordCall(db, intent));
+export const beginCall = (intent: Intent) =>
+  transaction(async (db) => {
+    const id = await recordCall(db, intent);
+    // 提交前已观察到的断连或素材失效连同本次调用记录一起回滚。
+    await intent.beforeAccept?.(db);
+    return id;
+  });
 
 type Outcome = { units?: Units; code?: string };
 export async function finishCall(

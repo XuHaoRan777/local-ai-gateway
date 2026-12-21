@@ -136,3 +136,13 @@
 
 - Node.js 24 中，HTTP 响应已经建立，异步生成器第一次 `next()` 前调用 `return()` 会跳过生成器内部的 `finally`。若已有 `next()` 在等待下一段，`return()` 又会排在它后面。上游未结束时，连接可能一直不释放。
 - [SDK 音频流](../packages/sdk/http.ts)在迭代器的 `return()` 里先主动中止请求，再收尾生成器。用 `python scripts/gate.py unit` 跑[本机断开检查](../tests/unit/sdk.test.ts)，不传调用方超时，观察服务端收到关闭。改用其他流实现时复核。首次记录于 AIG-009。
+
+### 原图损坏仍能生成缩略图
+
+- 静态 PNG 的 IDAT 或 IEND 块校验值被改写，文件长度与格式仍一致，Sharp 即使用严格模式也可能生成缩略图。JPEG 结束标记损坏也可能通过解码。仅检查元数据与解码结果会把损坏的原图发给厂商。
+- [图文预检](../apps/api/src/modules/images/storage.ts)在解码之外核对块长度、CRC、动画标记与文件结束位置。用 `python scripts/gate.py qa` 跑[损坏原图检查](../tests/integration/vision.ts)，验证 400、零外发及调用记录不变。更换解码器时复核。首次记录于 AIG-010。
+
+### 上游错误正文可能带用量或部分答案
+
+- 错误 JSON 回显图片时可能超过原有 8 KiB 诊断窗口，末尾的用量会随解析失败丢失。HTTP 200 也可能带失败状态和部分文字，直接提取文字会误记成功。
+- [对话](../apps/api/src/modules/chat/chat.service.ts)在正文校验前提取有效 Token，[错误响应](../apps/api/src/common/provider-failure.ts)在限时和 JSON 大小限制内读取用量。用 `python scripts/gate.py qa` 检查[大图片拒绝和部分正文](../tests/integration/vision.ts)。修改读取限额或终态判据时复核。首次记录于 AIG-010。

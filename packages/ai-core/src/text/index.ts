@@ -1,35 +1,71 @@
-import type { Connection, Model, ChatInput } from '../../../contracts/index.ts';
+import type { Connection, Model, PublicChatInput, ChatInput } from '../../../contracts/index.ts';
 import { requestBase, requireThat, type Photo } from '../providers/request.ts';
+
+type Part = string | Photo;
+function formatPart(protocol: Model['protocol'], part: Part) {
+  if (typeof part === 'string') {
+    if (protocol === 'Gemini Text') return { text: part };
+    return { type: protocol === 'Responses' ? 'input_text' : 'text', text: part };
+  }
+  const { mime, data } = part;
+  if (protocol === 'Gemini Text') return { inlineData: { mimeType: mime, data } };
+  if (protocol === 'Anthropic Messages')
+    return { type: 'image', source: { type: 'base64', media_type: mime, data } };
+  const url = 'data:' + mime + ';base64,' + data;
+  return protocol === 'Responses'
+    ? { type: 'input_image', image_url: url }
+    : { type: 'image_url', image_url: { url } };
+}
 
 export function textPlan(
   c: Connection,
   m: Model,
   key: string,
-  input: ChatInput,
-  refs: Photo[] = [],
-  system = '',
+  input: PublicChatInput | ChatInput,
+  photos: ReadonlyMap<string, Photo> = new Map(),
+) {
+  const messages = input.messages.map(({ role, content }) => {
+    if (typeof content === 'string') return { role, content };
+    const parts = content.map((block) => {
+      if (block.type === 'text') return block.text;
+      const photo = photos.get(block.assetId.toLowerCase());
+      requireThat(photo && m.vision, '图片不可用');
+      return photo;
+    });
+    return {
+      role,
+      content: parts.every((part) => typeof part === 'string') ? parts.join('') : parts,
+    };
+  });
+  return buildText(c, m, key, { ...input, messages });
+}
+
+function buildText(
+  c: Connection,
+  m: Model,
+  key: string,
+  input: Omit<PublicChatInput, 'messages'> & {
+    messages: { role: string; content: string | Part[] }[];
+  },
 ) {
   const req = requestBase(c, m, key);
-  requireThat(!refs.length || m.vision, '该模型不支持识图');
-  const messages = input.messages.filter((x) => x.role !== 'system');
-  const instruction = [system, input.messages.find((x) => x.role === 'system')?.content]
-    .filter(Boolean)
-    .join('\n');
+  const instruction = input.messages.find((x) => x.role === 'system')?.content;
+  const messages = input.messages
+    .filter((x) => x.role !== 'system')
+    .map(({ role, content }) => ({
+      role,
+      content:
+        typeof content === 'string' ? content : content.map((part) => formatPart(m.protocol, part)),
+    }));
   const model = m.upstream,
     temperature = input.temperature,
     max = input.max_tokens;
-  const last = messages.length - 1;
   if (m.protocol === 'Gemini Text') {
     req.body = {
       ...(instruction ? { systemInstruction: { parts: [{ text: instruction }] } } : {}),
-      contents: messages.map(({ role, content }, i) => ({
+      contents: messages.map(({ role, content }) => ({
         role: role === 'assistant' ? 'model' : 'user',
-        parts: [
-          ...(i === last
-            ? refs.map(({ mime, data }) => ({ inlineData: { mimeType: mime, data } }))
-            : []),
-          { text: content },
-        ],
+        parts: typeof content === 'string' ? [{ text: content }] : content,
       })),
       generationConfig: { temperature, maxOutputTokens: max },
     };
@@ -40,48 +76,25 @@ export function textPlan(
       instructions: instruction || undefined,
       temperature,
       max_output_tokens: max,
-      input: messages.map(({ role, content }, i) => ({
-        role,
-        content:
-          i === last && refs.length
-            ? [
-                ...refs.map((x) => ({
-                  type: 'input_image',
-                  image_url: 'data:' + x.mime + ';base64,' + x.data,
-                })),
-                { type: 'input_text', text: content },
-              ]
-            : content,
-      })),
+      input: messages,
     };
   } else {
     const claude = m.protocol === 'Anthropic Messages';
-    const formatted = messages.map(({ role, content }, i) => ({
-      role,
-      content:
-        i === last && refs.length
-          ? [
-              ...refs.map(({ mime, data }) =>
-                claude
-                  ? { type: 'image', source: { type: 'base64', media_type: mime, data } }
-                  : { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } },
-              ),
-              { type: 'text', text: content },
-            ]
-          : content,
-    }));
     req.body = {
       model,
       temperature,
-      ...(claude ? { system: instruction || undefined, max_tokens: max ?? 4096 } : { max_tokens: max }),
+      ...(claude
+        ? { system: instruction || undefined, max_tokens: max ?? 4096 }
+        : { max_tokens: max }),
       messages: [
         ...(!claude && instruction ? [{ role: 'system', content: instruction }] : []),
-        ...formatted,
+        ...messages,
       ],
     };
   }
   return req;
 }
+
 // Only the image assistant inherits its configured writing prompt. Project requests use their own instructions.
 export function assistant(
   c: Connection,
@@ -91,30 +104,39 @@ export function assistant(
   refs: Photo[],
   system = m.system,
 ) {
-  return textPlan(
-    c,
-    m,
-    key,
-    { model: m.alias, messages: [{ role: 'user', content: text }] },
-    refs,
-    system,
-  );
+  requireThat(!refs.length || m.vision, '该模型不支持识图');
+  return buildText(c, m, key, {
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: refs.length ? [...refs, text] : text },
+    ],
+  });
 }
 export function readText(m: Model, raw: any) {
   const gem = m.protocol === 'Gemini Text',
     claude = m.protocol === 'Anthropic Messages',
     responses = m.protocol === 'Responses';
+  // 兼容中转可能以 HTTP 200 返回错误对象，甚至附有失败前的部分正文。
+  requireThat(
+    raw?.error == null && !['failed', 'cancelled', 'canceled'].includes(raw?.status),
+    '上游返回错误，请检查模型与调用记录',
+    502,
+    'FORMAT',
+  );
   const parts = gem
     ? raw?.candidates?.[0]?.content?.parts
     : claude
       ? raw?.content
       : responses
-        ? raw?.output?.filter((x: any) => x.type === 'message').flatMap((x: any) => x.content)
+        ? (Array.isArray(raw?.output) ? raw.output : [])
+            .filter((x: any) => x?.type === 'message')
+            .flatMap((x: any) => x.content)
         : null;
   const text = Array.isArray(parts)
     ? parts
         .filter(
-          (x) => !x?.thought && typeof x?.text === 'string' && (!responses || x.type === 'output_text'),
+          (x) =>
+            !x?.thought && typeof x?.text === 'string' && (!responses || x.type === 'output_text'),
         )
         .map((x) => x.text)
         .join('')
@@ -133,7 +155,9 @@ export function readText(m: Model, raw: any) {
   return {
     text,
     usage: readTokenUsage(raw),
-    reason: ['length', 'MAX_TOKENS', 'max_tokens', 'incomplete'].includes(reason) ? 'length' : 'stop',
+    reason: ['length', 'MAX_TOKENS', 'max_tokens', 'incomplete'].includes(reason)
+      ? 'length'
+      : 'stop',
   };
 }
 
@@ -142,7 +166,8 @@ export function readTokenUsage(raw: any) {
   const usage: Record<string, number> = {};
   for (const [k, n] of Object.entries({
     prompt_tokens: u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount,
-    completion_tokens: u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? u.responseTokenCount,
+    completion_tokens:
+      u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? u.responseTokenCount,
     total_tokens: u.total_tokens ?? u.totalTokenCount,
   })) {
     if (typeof n === 'number' && Number.isFinite(n)) usage[k] = n;

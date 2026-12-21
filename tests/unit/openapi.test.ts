@@ -37,6 +37,7 @@ test('without local deployment both the API and workspace fail closed', () => {
       '/v1/models',
       '/v1/models?view=capabilities',
       '/v1/models?view=verification',
+      '/v1/models?view=multimodal',
       ...Object.keys(api.paths).filter((p) => p !== '/health'),
       '/v1/usage',
       '/v1/voices',

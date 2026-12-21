@@ -2,7 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { apiInputs, chatInput, preset, template, type Model } from '@gateway/contracts';
 import { kindOf } from '@gateway/contracts/catalog.ts';
-import { requireThat, readText, textPlan, assistant, type Photo } from '@gateway/ai-core';
+import {
+  requireThat,
+  readText,
+  readTokenUsage,
+  textPlan,
+  assistant,
+  type Photo,
+} from '@gateway/ai-core';
+import { textCapabilities } from '../models/operations.ts';
+import { chatImages } from './images.ts';
 import { one, decrypt } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { send, testOnly } from '@api/common/http.ts';
@@ -18,19 +27,48 @@ export async function chat(
   owner: string,
   request: string,
   raw: unknown,
-  cancelled?: () => boolean,
+  verify: boolean,
+  cancelled: () => boolean,
 ) {
   const input =
     owner === 'studio' ? chatInput.parse(raw) : { ...apiInputs.text.parse(raw), model: undefined };
-  const { m, c, key, accept } = await resolveModel(input.model, 'text', !!cancelled);
-  const plan = textPlan(c, m, key, { ...input, model: m.alias });
+  const { m, c, key, accept, credentialVersion } = await resolveModel(input.model, 'text', verify);
+  const blocks = input.messages.flatMap(({ content }) =>
+    typeof content === 'string' ? [] : content,
+  );
+  const refs = blocks.flatMap((b) => (b.type === 'image_asset' ? [b.assetId.toLowerCase()] : []));
+  requireThat(
+    !refs.length || textCapabilities(m).vision,
+    '默认模型未开放图片输入',
+    422,
+    'UNAVAILABLE',
+  );
+  const images = refs.length ? await chatImages(refs) : undefined;
+  const plan = textPlan(c, m, key, input, images?.photos);
   const stop = acquire(c);
   try {
     return await metered(
-      { owner, request, m, c, source: 'chat' },
+      {
+        owner,
+        request,
+        m,
+        c,
+        source: 'chat',
+        ...(blocks.length
+          ? {
+              credentialVersion,
+              async beforeAccept(db) {
+                await images?.recheck(db);
+                requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
+              },
+            }
+          : {}),
+      },
       async (units) => {
-        const { text, usage, reason } = readText(m, await send(plan, c.timeout));
-        Object.assign(units, reportedTokens(usage));
+        const report = (raw: unknown) => Object.assign(units, reportedTokens(readTokenUsage(raw)));
+        const raw = await send(plan, c.timeout, false, undefined, report);
+        report(raw);
+        const { text, usage, reason } = readText(m, raw);
         requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
         return {
           id: 'chatcmpl-' + randomUUID(),
@@ -43,7 +81,13 @@ export async function chat(
           usage,
         };
       },
-      () => accept?.({ operation: 'chat', conditions: {} }, cancelled),
+      () =>
+        accept?.(
+          refs.length
+            ? { operation: 'vision', conditions: { format: 'text', imageCount: refs.length } }
+            : { operation: 'chat', conditions: { format: 'text' } },
+          cancelled,
+        ),
     );
   } finally {
     stop();

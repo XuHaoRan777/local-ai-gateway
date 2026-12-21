@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-010 | [在多轮公共对话中按顺序引用图片素材](work/AIG-010-vision-chat/spec.md) | `approved` | AIG-005、AIG-006、AIG-009 | 开工检查通过后在主目录新会话执行 T01，交接后启动 AIG-011 同场验收。 |
+| AIG-010 | [在多轮公共对话中按顺序引用图片素材](work/AIG-010-vision-chat/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 实现有序内容、模型能力与验证投影，再验证素材和受理边界。 |
 | AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | `approved` | AIG-010 | 等待 AIG-010 交接后由其启动本单，先核对上游提交、实际目录及验证分组差异，再做 T01。 |
 
 ## 待开单元（未批准，按建议顺序）
