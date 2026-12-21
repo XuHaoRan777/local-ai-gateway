@@ -32,6 +32,7 @@
 - [0004. 本机 API 共用独立调用空间](0004-local-access.md)
 - [0005. 模型改址沿用密钥，千问语音按型号选择路径和音色](0005-model-addresses.md)
 - [0006. 语音输入、实时会话与内容留存边界](0006-audio-sessions.md)
+- [0007. 长录音转写凭独立凭据短时取回](0007-transcription-jobs.md)
 
 ## 已取代
 

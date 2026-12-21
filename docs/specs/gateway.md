@@ -6,12 +6,14 @@
 
 - 本机 Compose 仅映射到回环地址。只接受 `127.0.0.1` 或 `localhost` 的 Host。HTTP 请求带 Origin 时必须与本站一致，带 Fetch Metadata 的站点标记时只允许同源或直接访问。不同端口也是跨源。健康检查 `GET /health` 仅检查服务与数据库连通性。
 - 只有启用本机部署才开放工作台和本机 HTTP API。两者都拒绝带 `Authorization` 的业务请求。工作台 `/studio/` 要求 `Sec-Fetch-Site: same-origin` 和 `X-Studio: 1`，读取原图或缩略图的 GET 只免第二个头。本机原生程序可构造这些请求，不能靠浏览器同源检查限制同机进程。
-- 连接和任务元数据保存在专用 PostgreSQL 库，图片及主密钥分卷存储。启动时核对数据库标记、主密钥指纹和迁移版本。已有库缺少对应主密钥时拒绝启动。进程使用数据库会话锁保证只有一个任务执行器。
+- 连接和图像任务元数据保存在专用 PostgreSQL 库，[长录音任务](conversations.md#长录音任务)只驻留当前进程，图片及主密钥分卷存储。启动时核对数据库标记、主密钥指纹和迁移版本。已有库缺少对应主密钥时拒绝启动。进程使用数据库会话锁保证只有一个任务执行器。
 - 生产上游请求使用 HTTPS，实时语音通过 WSS 连接。服务限制目标地址、端口与解析结果，禁用重定向，素材下载不携带厂商凭据。测试模式只允许隔离模拟厂商。
 
 ## 项目权限
 
-本机后端和脚本直接访问 `/v1/`，共用 `local` 空间，不再签发项目令牌或分配能力权限。所有能接触端口的本机调用方都能调用启用的默认模型、产生费用，并可凭 ID 读取同一空间的任务和素材。实时连接仍需[一次性票据](conversations.md#实时语音)。握手拒绝携带 `Authorization`、跨站来源或跨站标记的连接，工作台票据须有同源 Origin。票据继承领票入口的调用空间，禁止以握手参数改写归属。
+本机后端和脚本直接访问 `/v1/`，共用 `local` 空间，不再签发项目令牌或分配能力权限。所有能接触端口的本机调用方都能调用启用的默认模型、产生费用，并可凭 ID 读取同一空间的图像任务和素材。实时连接仍需[一次性票据](conversations.md#实时语音)。握手拒绝携带 `Authorization`、跨站来源或跨站标记的连接，工作台票据须有同源 Origin。票据继承领票入口的调用空间，禁止以握手参数改写归属。
+
+[长录音任务](conversations.md#长录音任务)仍归 `local`。调用方在上传前为每个任务生成 32 个安全随机字节，以无填充规范 base64url 编码为 43 个字符，通过唯一的 `X-Transcription-Key` 请求头提交。持有人能读取和取消该任务，不能据此取得项目身份。请求 ID、图像任务 ID 和实时票据均不能代替它。网关按凭据摘要查找，不将凭据放入 URL、响应、日志、历史、验证样本、上游请求或持久存储。三个入口和目录均执行本机来源和业务授权头限制。
 
 工作台的 `studio` 空间与本机 API 分开。服务端按入口确定归属，图像素材、任务、幂等键和工作台历史按归属隔离。升级不合并旧项目数据。工作台的[用量概览](billing.md#token-用量)仍可查看全局统计。
 
@@ -78,6 +80,7 @@
 - [语音合成](conversations.md#语音合成)一次提交全文。用 SDK `speechCatalog()` 查询整段与流式组合，再用 `speech()` 或 `speechStream()` 读取二进制内容和 `audio` 规格。目录按当前合成默认项与音色取交集。语言提示和情绪预设查[合成参数](../integration/README.md#合成参数与音频规格)，音色资料不能代替参数声明。原模型目录、通用视图和音色查询保持原形。
 - 需要[字级时间轴](../integration/README.md#合成与字级时间轴)时，用 `alignmentCatalog()` 选择可用组合，再用 `speechAligned()` 取得同次音频与时间轴。SDK 的两个二进制方法拒绝对齐参数。仅整组检查通过才记对齐验证成功，受理后失败记失败，主动取消不覆盖。
 - [录音转写](../integration/README.md#语音识别)使用文件上传。SDK 的 `transcribe()` 只传文件。`transcriptionCatalog()` 查询[增强组合](conversations.md#语音识别)，`transcribeDetailed()` 传文件和选项。显式验证只在增强终验后通过，受理后失败记录脱敏分类，不覆盖基础或工作台样本。
+- [长录音 SDK](../integration/sdk.md#长录音示例)用 `transcriptionJobsCatalog()` 查询组合，用 `createTranscriptionKey()` 在本机生成并由调用方保管凭据。用 `submitTranscription()` 提交一次。丢应答后只用 `getTranscription()` 查询，需撤销时用 `cancelTranscription()`。不自动轮询、重传或改投。
 - [实时语音](../integration/realtime.md)先领票，再对同一主机建立 WebSocket 连接。
 - [文生图](../integration/README.md#文生图)和[图生图](../integration/README.md#图生图)分别提交，共用素材、任务查询与下载。提交结果不明时按[幂等规则](images.md#任务与幂等)恢复，不要更换幂等键重复提交。
 
@@ -100,6 +103,7 @@
 | `GET /v1/models?view=detection` | 在 conversation 基础上增加 `image_detect`，共 11 项操作、最多 19 组验证。与 images 视图独立 |
 | `GET /v1/models?view=speech` | 仅返回 `operations` 和 `verification`，操作为整段 `speech` 与流式 `speech_stream` |
 | `GET /v1/models?view=transcription` | 仅返回 `operations` 和 `verification`，操作为 `transcription_detailed`，仅可调用时列格式、字节、语言、热词、标点、时间、分人和字幕限制 |
+| `GET /v1/models?view=transcription_jobs` | 仅返回 `operations` 和 `verification`。操作为 `transcription_job`，可用时按增强组合列出限制，`maxBytes` 为 24000000，另含 `retentionSeconds: 600`、连接的 `timeoutSeconds`、`maxUpstreamCalls: 1` 和 `cancel: "local"` |
 | `GET /v1/models?view=alignment` | 仅返回 `operations` 和 `verification`，操作为 `speech_alignment`，与二进制合成视图独立 |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
@@ -132,11 +136,12 @@
 
 [对齐视图](../../apps/api/src/modules/models/speech-catalog.ts)复用上述状态和音色控制项，仅列可返回原生标注的音色。音色的 `source` 为 `provider`，`granularities` 为 `["character"]`。格式仅 `wav` 和 `pcm`，均须指定采样率。默认合成可用但无匹配音色时为 `unsupported`。
 
-八个公共 POST（文本对话、文生图、图生图、目标定位、整段和流式合成、转写、实时领票）接受可选请求头 `X-Verify-Capability: 1`。非法或重复返回 `400 INVALID`。[验证视图](../../packages/contracts/operations.ts)按 `operation` 分组，合成按各入口的请求 `format`（省略为 `null`）分列，转写按文件内容的 `format` 分列。
+九个公共 POST（文本对话、文生图、图生图、目标定位、整段和流式合成、同步转写、长录音提交、实时领票）接受可选请求头 `X-Verify-Capability: 1`。非法或重复返回 `400 INVALID`。[验证视图](../../packages/contracts/operations.ts)按 `operation` 分组，合成按各入口的请求 `format`（省略为 `null`）分列，转写按文件内容的 `format` 分列。
 
 - `verification[]` 含 `operation`、`status` 和 `conditions`。未验证 `unverified` 与过期 `stale` 只列分组条件。通过 `verified` 与失败 `failed` 另有 UTC 完成时间 `checkedAt` 和来源 `source`（隔离模拟 `mock`，配置的上游路径 `upstream`），失败另列网关分类 `code`。
 - 带验证头且使用 `language`、`emotion` 或 PCM 的二进制调用只更新 `view=speech` 中对应操作和请求格式组。结论附 `voice`、`sampleRate`、`language`、`emotion` 和 `instructions`，最后一项只标记是否传入自由指令。其他二进制验证仍在原组。
 - 同步增强样本只在 `view=transcription` 按实际 MP3、WAV 分组。有效结论附 [applied](conversations.md#数据契约归档时再生成) 中的公开条件，不含热词内容。多个默认项或未匹配精确型号为 `unsupported`。
+- 异步转写只在首次提交时绑定验证意图，按实际 `format` 和 `mode`（`basic`、`detailed`）独立分组。增强结论附公开条件。只在最终成功或失败时记录，受理、重放、取消、配置失效和重启不补记。与工作台、同步和旧视图隔离。
 - 显式验证对齐请求时，只更新 `view=alignment` 的 `speech_alignment` 组，按请求格式分列，结论附 `voice`、`sampleRate` 与 `granularity`。即使指定语言、情绪或 PCM，也不覆盖二进制样本。
 - 有效样本仅记录公开条件。旧验证视图中文本为空对象，沿用 `chat` 普通文本的结果。多模态视图分别按 `chat` 和 `vision` 的 `conditions.format` 分组，省略格式和显式 `text` 共用样本，`json_object`、`json_schema` 各自独立。有结论的图文样本另有 `imageCount`，不记录 Schema 或名称。多模态视图合计最多 16 组，旧验证视图仍最多 11 组。图像为请求数量 `count` 与参考图数量 `referenceCount`，合成除格式外有音色 `voice` 和请求采样率 `sampleRate`（省略为 `null`），实时为 `mode` 和 `voice`。不保留请求正文、媒体、文件名、素材或任务 ID、错误原文、模板、地址、票据和凭据信息。
 
@@ -144,7 +149,7 @@
 
 [模型表单](../../apps/api/src/modules/models/model-setup.ts)用 `model` 和 `connection` 一起预览、保存。新建不指定配置 ID。编辑携带 `connection.id` 和 `previous`，后者包含原 `model` 与原 `connection`，不含掩码或密钥。保存时可用 `connection.key` 设置新密钥或用 `connection.clear` 清除。本机 API 不提供这组管理操作。语音模型配置最多保存 64 个音色 ID，目录按已存选择和型号展开系统音色，可超过 64 项。工作台的千问目录还提供与 `voices` 对应的 `voiceLabels`。
 
-[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 15 个本机 HTTP 接口，包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
+[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 18 个本机 HTTP 操作（17 条 `/v1` 路径），包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
 
 ## 修订记录
 
@@ -174,3 +179,4 @@
 - 2026-12-21 · AIG-016 新增按音色和操作查询的合成视图，扩展参数样本与原验证组隔离。
 - 2026-12-21 · AIG-017 新增同次合成对齐目录与按格式独立验证，SDK 可按音色选取原生字级片段。
 - 2026-12-21 · AIG-018 增加文件转写增强目录、独立格式验证和 SDK 入口。
+- 2026-12-21 · AIG-019 新增异步转写目录、单任务凭据和按格式、模式分组的独立验证。
