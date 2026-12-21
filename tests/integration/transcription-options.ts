@@ -96,8 +96,12 @@ async function preflight(wav: Buffer) {
     { Authorization: 'old' },
     { Origin: mock },
     { 'Sec-Fetch-Site': 'cross-site' },
-  ] as Record<string, string>[])
-    assert.equal((await fetch(baseURL + view, { headers })).status, 403);
+  ] as Record<string, string>[]) {
+    // 与公共测试辅助函数一致，隔离跨 Docker 端口的连接，不重放请求。
+    const denied = await fetch(baseURL + view, { headers: { ...headers, Connection: 'close' } });
+    assert.equal(denied.status, 403);
+    await denied.arrayBuffer();
+  }
   await guardCases(form(wav), path);
   await rejectChat(form(wav), { 'X-Studio-Target': 'bad' }, 400, path);
   for (const field of ['model', 'owner', 'project', 'targetRef', 'options', 'file']) {
@@ -141,8 +145,11 @@ async function preflight(wav: Buffer) {
   missing.delete('file');
   await marked(path, missing, 400);
   await marked(path, form(wav.subarray(0, -1)), 400);
-  await marked(path, form(Buffer.alloc(12 * 1024 * 1024 + 1)), 413);
+  await marked(path, form(Buffer.alloc(12 * 1024 * 1024 + 1)), 413).catch((cause) => {
+    throw new Error('Detailed ASR oversized multipart rejection failed', { cause });
+  });
   const encoded = new Response(form(wav));
+  encoded.headers.set('Connection', 'close');
   const raw = Buffer.from(await encoded.arrayBuffer());
   for (const end of [raw.indexOf('name="options"') + 20, raw.length - 6]) {
     const response = await fetch(baseURL + path, {
@@ -151,6 +158,7 @@ async function preflight(wav: Buffer) {
       body: raw.subarray(0, end),
     });
     assert.equal(response.status, 400);
+    await response.arrayBuffer();
   }
   await beforeAcceptance(form(wav), path);
   assert.equal((await sample()).status, 'unverified');
@@ -365,6 +373,7 @@ async function changedBeforeAccept(wav: Buffer) {
 
 export async function checkDetailedTranscription(wav: Buffer, mp3: Buffer) {
   await preflight(wav);
+  console.log('PASS detailed ASR discovery, access, multipart rejection and preflight isolation');
   const studioSamples = async () =>
     (await studio('settings', undefined, 'GET')).transcriptionChecks;
   const basic = await verifiedView(),
@@ -402,6 +411,7 @@ export async function checkDetailedTranscription(wav: Buffer, mp3: Buffer) {
   assert.deepEqual(await verifiedView(), basic);
   assert.deepEqual(await studioSamples(), studioBefore);
   await cancel(wav);
+  console.log('PASS detailed ASR acceptance, sample isolation and cancellation');
   await failures(wav);
   await timing(wav);
   const history = await studio('billing?alias=' + alias, undefined, 'GET');
