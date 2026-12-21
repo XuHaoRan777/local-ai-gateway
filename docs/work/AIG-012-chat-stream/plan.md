@@ -4,12 +4,12 @@
 
 ## 当前状态
 
-- 工作单元状态：`in_progress`
-- 归档状态：`active`
+- 工作单元状态：`verified`
+- 归档状态：`archived`
 - 当前任务：无
-- 阻塞：待人工验收。真实默认中转未返回 length，不阻塞 AIG-013 开工。
-- 下一步：交给 AIG-013 会话同场验收、分别确认，后续回修及归档由该会话负责。
-- 已交付：公共文本流、取消与计量、独立验证、直连和 SDK。提交 `986877a`、`c9b5c4f`、`9416dc5`、`b83d1b3`。无待同步回修，[六个 Promote 目标](spec.md#涉及的当前事实)待本单确认。
+- 阻塞：无
+- 下一步：本单已验收，继续归档同场的 AIG-013。
+- 已交付：公共文本流、取消与计量、独立验证、直连和 SDK。提交 `986877a`、`c9b5c4f`、`9416dc5`、`b83d1b3`。无待同步回修，[六个 Promote 目标](spec.md#涉及的当前事实)已同步。
 
 ## 任务表
 
@@ -41,7 +41,7 @@
 | T03 | passed | `deploy/package.ps1 gateway`、Compose 重建、/health | `b83d1b3` | 重新打包，dd1a48014a0c 健康，仍仅 127.0.0.1:8787，chat_stream 可调用，旧 f17831d1b55f 已清理。 |
 | T03 | passed | `node examples/sdk.ts http://127.0.0.1:8787 text-stream`、`text-cancel` | `11761c6b`、`7a7116b9` | 第二批 3 次中的 2 次。中文 stop，输入 3498、输出 106、总 3604，首段退出 CANCELLED，未知用量为空。均按请求 ID 核账。 |
 | T03 | blocked | `node examples/direct.ts http://127.0.0.1:8787 text-length` | `4e46288c` | 第二批另 1 次。上限 64，计数完整到 150，stop，核账输入 9148、输出 303、总 9451。当前中转未按上限截断，真实 length 未观察到。真实 Responses 未测，双协议截断证据仅来自隔离测试。 |
-| T03 | blocked | 人工验收 | [文本流](../../integration/sdk.md#文本流) | 等用户在 AIG-013 会话同场核对逐段、截断、取消并单独确认本单。 |
+| T03 | passed | 人工验收 | [文本流](../../integration/sdk.md#文本流) | 2026-12-21 用户确认「012、013 都通过，继续下一批。」 |
 | T04 | passed | `git diff 9416dc5..b83d1b3` | [隔离回归](../../../tests/integration/chat-stream.ts) | 独立 Subagent 补审通过。内存复验仅 Chat Completions 流改用 max_completion_tokens，Responses 仍用 max_output_tokens，整段及省略上限不变。示例一致，出站字段及互斥测试齐全。 |
 
 ## 交接
@@ -55,6 +55,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 交接后无回修、待同步修正或未清理的 QA 资源。沿用最终代码指纹 `192004d90f991228` 的六门通过结果。复核 AIG-013 的八处依赖。对话视图按操作名消费，工具增量不影响流式的条件、取消与验证。真实中转未复现 length 的限制保留。
 
 - 首批实测后核对 [Chat Completions 文档](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)，流式请求改用 max_completion_tokens 表达上限，Responses 保持 max_output_tokens。公共输入名和既有整段路径不变。不自动降级或重发。示例改用较短的计数任务，减少中转忽略上限时的额外输出。重新过门和部署后第二批最多 3 次，先检查上限。
 - 复用现有受理事务、连接并发与受理顺序。上游生成结束后仍读到 HTTP 正常收尾，避免部分传输冒充完成。有效 stop 和 length 都交付终态，后者仅验证失败。首段后错误可写才发一个错误事件。原有工作台和整段路径不使用流式取消。
