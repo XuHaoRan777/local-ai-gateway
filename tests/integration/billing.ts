@@ -22,6 +22,8 @@ async function call(
   const r = await fetch(base + space + '/' + path, {
     method: method ?? (body ? 'POST' : 'GET'),
     headers: {
+      // 并发检查后不复用 Docker 映射端口上的空闲连接，业务请求只发送一次。
+      Connection: 'close',
       ...(space === 'studio' ? { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(idem ? { 'Idempotency-Key': idem } : {}),
