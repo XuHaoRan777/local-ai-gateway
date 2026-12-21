@@ -16,7 +16,7 @@
 | 按厂商和模型查看 Token 用量与调用日志 | 有 | [Token 用量](specs/billing.md#token-用量) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
-| 公共图文对话、严格结构、文本流和工具调用 | 部分 | 已支持[多轮图文、严格结构与文本流](specs/conversations.md#对话与助手)，工具调用见[公共对话扩展](context/multimodal.md#第二阶段--文本与多模态理解) |
+| 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 复用[素材和图生图任务](specs/images.md#任务与幂等)，缺[几何处理和像素保护](context/multimodal.md#第三阶段--图像与几何) |
 | 音频控制、对齐和连续识别 | 部分 | [音色筛选与试听](specs/conversations.md#语音合成)、[转写](specs/conversations.md#语音识别)与[实时对话](specs/conversations.md#实时语音)已有，见[音频扩展](context/multimodal.md#第四阶段--音频与实时交互) |
 | 用途选择、多项目隔离、限额、追踪和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
@@ -29,11 +29,10 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-013 | [由调用方执行或拒绝工具并按调用 ID 回传结果](work/AIG-013-chat-tools/spec.md) | `in_progress` | AIG-011、AIG-012 | 与 AIG-012 同场验收，按各自交接清单分别确认、回修和归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 09 对应已归档的 AIG-004 至 AIG-012。10 对应 AIG-013，11 至 31 按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 10 对应已归档的 AIG-004 至 AIG-013。11 至 31 按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 | 顺序 | 目标 | 前置 | 类型 |
 | --- | --- | --- | --- |
@@ -65,7 +64,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-013 / T03 | 按[工具示例](integration/sdk.md#工具调用)核对说明与调用是否并存、第一项拒绝和其余 42 是否按 ID 对应、指定 B 是否产生新 ID、最终总结是否正确。 | [交接](work/AIG-013-chat-tools/plan.md#交接) |
 
 ## 已归档
 
@@ -83,3 +81,4 @@
 | AIG-010 | [在多轮公共对话中按顺序引用图片素材](work/AIG-010-vision-chat/spec.md) | 2026-12-21 | `48b68d0`（[验收与审查](work/AIG-010-vision-chat/plan.md#证据)） |
 | AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | 2026-12-21 | `8273a0d`（[验收与审查](work/AIG-011-structured-chat/plan.md#证据)） |
 | AIG-012 | [流式读取公共文本并识别取消与未完成响应](work/AIG-012-chat-stream/spec.md) | 2026-12-21 | `986877a`、`c9b5c4f`、`9416dc5`、`b83d1b3`（[验收与审查](work/AIG-012-chat-stream/plan.md#证据)） |
+| AIG-013 | [由调用方执行或拒绝工具并按调用 ID 回传结果](work/AIG-013-chat-tools/spec.md) | 2026-12-21 | `fe70230`、`d8a002e`、`27d023c`、`2619782`（[验收与审查](work/AIG-013-chat-tools/plan.md#证据)） |
