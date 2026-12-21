@@ -41,6 +41,61 @@ async function listen(t: TestContext, handle: RequestListener) {
   assert(addr && typeof addr !== 'string');
   return 'http://127.0.0.1:' + addr.port;
 }
+test('text stream validates the actual mode before send, event sequence and both error IDs', async (t) => {
+  let hits = 0, body = '';
+  const api = createGateway(await listen(t, (_req,res) => {
+    hits++;
+    res.writeHead(200, {'Content-Type':'text/event-stream','X-Request-Id':'header'});
+    res.end(body);
+  }));
+  const input = {messages:[{role:'user' as const,content:'test'}]};
+  const wrong = {...input, stream:true as const};
+  // @ts-expect-error stream flag is reserved to the SDK
+  await assert.rejects(api.chatStream(wrong),{kind:'invalid'});
+  // @ts-expect-error whole-response method cannot select SSE through a variable
+  await assert.rejects(api.chat(wrong),{kind:'invalid'});
+  const tool = {...input,tools:[]};
+  // @ts-expect-error tool requests cannot use chat
+  await assert.rejects(api.chat(tool),{kind:'invalid'});
+  // @ts-expect-error tool requests cannot stream
+  await assert.rejects(api.chatStream(tool),{kind:'invalid'});
+  const image = {messages:[{role:'user' as const, content:[{type:'image_asset' as const,assetId:crypto.randomUUID()}]}]};
+  // @ts-expect-error image input is incompatible with SSE
+  await assert.rejects(api.chatStream(image),{kind:'invalid'});
+  const structured = {...input, response_format:{type:'json_object' as const}};
+  // @ts-expect-error structured responses cannot stream
+  await assert.rejects(api.chatStream(structured),{kind:'invalid'});
+  await assert.rejects(api.chat(Object.assign({},input,{toJSON:()=>wrong})),{kind:'invalid'});
+  assert.equal(hits,0);
+  const delta = 'data: {"type":"delta","text":"好"}\n\n';
+  const done = 'data: {"type":"done","finish_reason":"stop","usage":{}}\n\n';
+  async function read() {
+    const {data} = await api.chatStream(input);
+    const events = [];
+    for await (const event of data) events.push(event);
+    return events;
+  }
+  for (const invalid of [done,delta+done+done,delta+done+delta,delta+'data: {}\n\n',delta+'data: !\n\n',
+    delta+done.replace('stop','unknown'), delta+done.replace('{}','{"total_tokens":-1}'),delta+'data: {']) {
+    body=invalid;
+    await assert.rejects(read(),{kind:'protocol'});
+  }
+  body=delta;
+  await assert.rejects(read(), {kind:'stream',details:{status:200,xRequestId:'header'}});
+  body=delta+'data: '+JSON.stringify({type:'error',code:'FORMAT',message:'private',retryable:false,requestId:'payload',usage:{total_tokens:0}})+'\n\n';
+  await assert.rejects(read(), (error) => {
+    assert(error instanceof GatewayError && error.kind==='stream');
+    assert.equal(error.details.requestId,'payload');
+    assert.equal(error.details.xRequestId,'header');
+    assert.deepEqual(error.details.usage,{total_tokens:0});
+    assert(!inspect(error).includes('private'));
+    return true;
+  });
+  body=delta+done;
+  assert.equal((await read()).length,2);
+  assert.equal(hits,11);
+});
+
 const ticket = 'a'.repeat(64);
 const session = {
   ticket,

@@ -4,6 +4,8 @@ import { kindOf, speechCapabilities, type Capability } from '@gateway/contracts/
 import { qwenAudio } from '@gateway/contracts/qwen-audio.ts';
 import {
   chatLimits,
+  streamLimits,
+  type ConversationOperation,
   editLimits,
   realtimeLimits,
   speechLimits,
@@ -41,12 +43,12 @@ export function textCapabilities(m: Model) {
 
 function describeOperation(
   rows: ModelRow[],
-  operation: Operation,
+  operation: ConversationOperation['operation'],
   multimodal: boolean,
-): OperationEntry | MultimodalOperation {
+): OperationEntry | ConversationOperation {
   const adapted = multimodal || operation !== 'vision';
   const field = defaultField(operation === 'image_edit');
-  const defaults = rows.filter(({ cfg }) => cfg[field] && kindOf(cfg) === kinds[operation]);
+  const defaults = rows.filter(({ cfg }) => cfg[field] && kindOf(cfg) === (operation === 'chat_stream' ? 'text' : kinds[operation]));
   const hidden = { operation, adapted, providerSupport: null };
   if (!defaults.length) return { ...hidden, status: 'unconfigured' };
   // 与 readModel 一样，异常的多默认配置不能任选其一或暴露停用身份。
@@ -59,6 +61,10 @@ function describeOperation(
   const visible = { alias: cfg.alias, adapted, providerSupport: known ? true : null };
   const callable = { ...visible, status: 'callable' } as const;
   switch (operation) {
+    case 'chat_stream':
+      return textCapabilities(cfg).known
+        ? { ...callable, operation, providerSupport: true, limits: streamLimits }
+        : { ...visible, operation, status: 'unsupported', providerSupport: null };
     case 'vision':
     case 'chat': {
       const text = textCapabilities(cfg);
@@ -93,6 +99,9 @@ function describeOperation(
 
 export function operations(rows: ModelRow[], multimodal?: false): OperationEntry[];
 export function operations(rows: ModelRow[], multimodal: true): MultimodalOperation[];
-export function operations(rows: ModelRow[], multimodal = false) {
+export function operations(rows: ModelRow[], multimodal: 'conversation'): ConversationOperation[];
+export function operations(rows: ModelRow[], multimodal: boolean | 'conversation' = false) {
+  if (multimodal === 'conversation')
+    return [...operations(rows, true), describeOperation(rows, 'chat_stream', true)];
   return (Object.keys(kinds) as Operation[]).map((op) => describeOperation(rows, op, multimodal));
 }

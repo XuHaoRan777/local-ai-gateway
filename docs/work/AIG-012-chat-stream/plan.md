@@ -4,25 +4,29 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T02
 - 阻塞：无
-- 下一步：先执行 T01，完成交接后自动启动 AIG-013 同场验收。
+- 下一步：核对隔离 QA 的逐请求计量、断开、验证与 SDK 消费，完成交接后自动启动 AIG-013 同场验收。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 选择文本流并在生成中读到中文 | `pending` | AC-01 至 04、08，双协议分片、终态和错误测试 |
-| T02 | 断开即停，逐请求核对用量与独立验证 | `pending` | AC-02 至 08、10 至 14，隔离 QA 验取消竞态、组合拒绝、越权、脱敏和配置失效 |
-| T03 | 用直连与 SDK 跑通示例并交付契约 | `pending` | AC-01 至 09，类型、OpenAPI、提前退出、真实条件及回归 |
+| T01 | 选择文本流并在生成中读到中文 | `done` | AC-01 至 04、08，双协议分片、终态和错误测试 |
+| T02 | 断开即停，逐请求核对用量与独立验证 | `in_progress` | AC-02 至 08、10 至 14，隔离 QA 验取消竞态、组合拒绝、越权、脱敏和配置失效 |
+| T03 | 用直连与 SDK 跑通示例并交付契约 | `in_progress` | AC-01 至 09，类型、OpenAPI、提前退出、真实条件及回归 |
 | T04 | 最终代码审查 | `pending` | 按[审查范围](../../howto/final-review.md)独立审查目录硬线路径及失败路径实现与测试 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+| T01 | passed | `python scripts/gate.py types lint unit` | [协议测试](../../../tests/unit/chat-stream.test.ts) | 两种协议的逐字节 UTF-8、首段空白、完成判据、伪造候选、超限及异常用例通过。新增 SDK 测试另见 T03。 |
+| T03 | failed | `python scripts/gate.py unit` | [SDK 测试](../../../tests/unit/sdk.test.ts) | EOF 异常实际同时有 HTTP 200 和响应头 ID，深比较预期漏列 status，补齐后重验。 |
+| T02 | failed | `python scripts/gate.py types` | [隔离回归](../../../tests/integration/chat-stream.ts) | 首段断言后数组类型被收窄成只有增量，显式声明事件联合后重验。 |
+| T03 | passed | `python scripts/gate.py` | `583d8f33337c7706` | workflow、types、lint、unit、build 通过。复验 SDK 的变量误用、EOF、非法事件、错误终态两个 ID 和已知用量，仓库外严格编译通过。QA 单列。 |
 
 ## 交接
 
@@ -35,6 +39,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 复用现有受理事务、连接并发与受理顺序。上游生成结束后仍读到 HTTP 正常收尾，避免部分传输冒充完成。有效 stop 和 length 都交付终态，后者仅验证失败。首段后错误可写才发一个错误事件。原有工作台和整段路径不使用流式取消。
 
 - TXT-03 外呼额度（2026-12-21）已用 0 次，剩余 50 次。先隔离 QA，再按项目协议第 14 节核余量、限次并逐批记账，失败、取消、重连和结果不明均计。仅用已配置厂商、非敏感合成样本。
 - 开单时本机公共目录 chat 可调用，上批记录为第三方 Chat Completions。依据[型号表](https://developers.openai.com/api/docs/models/gpt-6.3-astra)核对精确 ID 和协议。已有中转的地区、实际参数支持、[数据留存](https://developers.openai.com/api/docs/guides/your-data)、费用与取消结算不能由官方直连资料推定。只发到原默认目标，真实条件不足写明受阻，不用模拟冒充实测。

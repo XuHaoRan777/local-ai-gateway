@@ -63,8 +63,12 @@ type MultimodalLimits = Limits & {
 };
 export type OperationEntry = EntryFor<Limits>;
 export type MultimodalOperation = EntryFor<MultimodalLimits>;
+export const streamLimits = {
+  ...chatLimits, responseFormats: ['text'], images: false, tools: false,
+} as const;
+export type ConversationOperation = EntryFor<MultimodalLimits & { chat_stream: typeof streamLimits }>;
 type EntryFor<L> = {
-  operation: Operation;
+  operation: Operation | keyof L;
   adapted: boolean;
 } & (
   | {
@@ -135,4 +139,17 @@ type TextVerification =
 export type MultimodalCatalog = Omit<CapabilityCatalog, 'operations'> & {
   operations: MultimodalOperation[];
   verification: (TextVerification | Exclude<VerificationEntry, { operation: 'chat' }>)[];
+};
+export type ConversationSample = { operation: 'chat_stream'; conditions: Record<string, never> };
+export type ConversationCatalog = Omit<CapabilityCatalog, 'operations'> & {
+  operations: ConversationOperation[];
+  verification: (
+    | MultimodalCatalog['verification'][number]
+    | (ConversationSample & (
+      | { status: 'unverified' | 'stale' }
+      | ({ checkedAt: string; source: 'mock' | 'upstream' } & (
+          { status: 'verified' } | { status: 'failed'; code: string }
+        ))
+    ))
+  )[];
 };

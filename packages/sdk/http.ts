@@ -141,16 +141,27 @@ export async function binary(
 }
 
 export async function stream(origin: string, body: Body, options: ImageOptions) {
+  return openStream(origin, '/v1/audio/speech/stream', 'audio/mpeg', body, options, (parts) => parts);
+}
+
+export async function openStream<T>(
+  origin: string, path: string, mime: string, body: Body, options: ImageOptions,
+  decode: (parts: AsyncGenerator<Buffer>, info: ResponseInfo, signal: AbortSignal) => AsyncGenerator<T>
+) {
   const ctrl = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, ctrl.signal]) : ctrl.signal;
   const { res, info } = await open(
     origin,
-    '/v1/audio/speech/stream',
+    path,
     { signal, verify: options.verify },
     body,
   );
-  expectType(res, info, ['audio/mpeg']);
-  const source = chunks(res, info, signal);
+  expectType(res, info, [mime]);
+  if (info.status !== 200 || res.headers['content-range'] !== undefined) {
+    res.destroy();
+    throw new GatewayError('protocol', info);
+  }
+  const source = decode(chunks(res, info, signal), info, signal);
   const cancel = () => ctrl.abort();
   const data = {
     [Symbol.asyncIterator]() {

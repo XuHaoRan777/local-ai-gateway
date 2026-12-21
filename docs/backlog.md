@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-012 | [流式读取公共文本并识别取消与未完成响应](work/AIG-012-chat-stream/spec.md) | `approved` | AIG-005、AIG-006、AIG-009、AIG-011 | 先执行 T01，完成交接后自动启动 AIG-013 同场验收。 |
+| AIG-012 | [流式读取公共文本并识别取消与未完成响应](work/AIG-012-chat-stream/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009、AIG-011 | 核对隔离 QA 的逐请求计量、断开、验证与 SDK 消费，完成交接后自动启动 AIG-013 同场验收。 |
 | AIG-013 | [由调用方执行或拒绝工具并按调用 ID 回传结果](work/AIG-013-chat-tools/spec.md) | `approved` | AIG-011、AIG-012 | 等待 AIG-012 交接，由其启动本单 T01，接手两单验收与归档。 |
 
 ## 待开单元（未批准，按建议顺序）

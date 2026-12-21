@@ -113,6 +113,8 @@ type AudioTransfer = {
 type ChatTransfer = {
   report: (body: unknown) => void;
   structured: boolean;
+  signal?: AbortSignal;
+  stream?: (response: IncomingMessage) => Promise<void>;
   partial?: boolean;
 };
 async function transfer(
@@ -127,14 +129,15 @@ async function transfer(
     method = head ? 'HEAD' : (req?.method ?? 'GET'),
     headers = { ...req?.headers };
   const deadline = AbortSignal.timeout(timeout);
-  const signal = audio?.signal ? AbortSignal.any([deadline, audio.signal]) : deadline;
+  const caller = audio?.signal ?? chat?.signal;
+  const signal = caller ? AbortSignal.any([deadline, caller]) : deadline;
   requireThat(!signal.aborted, '请求已取消', 499, 'CANCELLED');
   let payload: Buffer | undefined;
   if (req) {
     // Like the original HTTP client, identify the client even with a minimal provider template.
     const supplied = new Set(Object.keys(headers).map((k) => k.toLowerCase()));
     if (!supplied.has('user-agent')) headers['user-agent'] = 'codexu-ai-gateway/1.0';
-    if (!supplied.has('accept')) headers.accept = 'application/json, text/plain, */*';
+    if (!supplied.has('accept')) headers.accept = chat?.stream ? 'text/event-stream' : 'application/json, text/plain, */*';
     if (method === 'GET') {
       for (const [k, v] of Object.entries(req.body))
         u.searchParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -188,10 +191,10 @@ async function transfer(
         reject(new Fault('上游只返回了部分音频', 502, 'INCOMPLETE'));
         return;
       }
-      if (audio?.stream) {
+      const stream = chat?.stream ?? audio?.stream;
+      if (stream) {
         resolve(
-          audio
-            .stream(res)
+          stream(res)
             .then(() => Buffer.alloc(0))
             .finally(() => res.destroy()),
         );
@@ -213,6 +216,29 @@ async function transfer(
     client.end(payload);
   });
 }
+// 与整段共用受限的提交队列。排队取消后立即释放调用方，排到时 transfer 会在建连前复查。
+export async function streamChat(
+  req: RequestPlan,
+  seconds: number,
+  signal: AbortSignal,
+  report: (body: unknown) => void,
+  stream: (response: IncomingMessage) => Promise<void>,
+) {
+  let stop!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+  try {
+    signal.throwIfAborted();
+    await Promise.race([aborted, submitLimit(() =>
+      transfer(req.url, seconds * 1000, req, false, undefined, { structured: false, signal, report, stream }),
+    )]);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
 async function retryRead<T>(fn: () => Promise<T>) {
   try {
     return await fn();

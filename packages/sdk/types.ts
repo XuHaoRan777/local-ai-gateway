@@ -6,6 +6,8 @@ import type { VoiceEntry } from '../contracts/voices.ts';
 
 export type {
   CapabilityCatalog,
+  ConversationCatalog,
+  ConversationOperation,
   MultimodalCatalog,
   MultimodalOperation,
   Operation,
@@ -23,7 +25,22 @@ export type ImageOptions = CallOptions & { idempotencyKey?: string };
 export type ResponseInfo = { status: number; contentType: string; xRequestId?: string };
 export type Result<T> = ResponseInfo & { data: T };
 
-export type ChatInput = z.input<typeof apiInputs.text>;
+export type ChatInput = z.input<typeof apiInputs.text> & {
+  stream?: false;
+  tools?: never;
+  tool_choice?: never;
+};
+export type ChatStreamInput = Omit<ChatInput, 'messages' | 'stream' | 'response_format'> & {
+  messages: (
+    | { role: 'system' | 'assistant' | 'user'; content: string }
+    | { role: 'user'; content: { type: 'text'; text: string }[] }
+  )[];
+  stream?: never;
+  response_format?: { type: 'text' };
+};
+export type ChatStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'done'; finish_reason: 'stop' | 'length'; usage: ChatResult['usage'] };
 export type ChatResult = {
   id: string;
   model: string;

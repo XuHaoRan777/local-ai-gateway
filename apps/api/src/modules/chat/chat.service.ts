@@ -24,7 +24,7 @@ import { modelSetup } from '../models/model-setup.ts';
 import { prepareDraftDocument } from '../models/document.ts';
 import { readImageDraft } from '../models/image-draft.ts';
 
-function parsePublicChat(raw: unknown) {
+export function parsePublicChat(raw: unknown) {
   const result = apiInputs.text.safeParse(raw);
   if (result.success) return result.data;
   const issue = result.error.issues.find((i) => i.path[0] === 'response_format');
@@ -44,6 +44,7 @@ export async function chat(
     owner === 'studio'
       ? { ...chatInput.parse(raw), response_format: undefined }
       : { ...parsePublicChat(raw), model: undefined };
+  requireThat(!input.stream, '请使用流式响应');
   const format = input.response_format?.type ?? 'text';
   const structured = format !== 'text';
   const { m, c, key, accept, credentialVersion } = await resolveModel(input.model, 'text', verify);

@@ -38,6 +38,7 @@ test('without local deployment both the API and workspace fail closed', () => {
       '/v1/models?view=capabilities',
       '/v1/models?view=verification',
       '/v1/models?view=multimodal',
+      '/v1/models?view=conversation',
       ...Object.keys(api.paths).filter((p) => p !== '/health'),
       '/v1/usage',
       '/v1/voices',
@@ -173,7 +174,7 @@ test('OpenAPI request examples and boundary values agree with the project valida
       [
         { messages: [] },
         { messages: [{ role: 'user', content: ' ' }] },
-        { stream: true },
+        { stream: 'true' },
         { max_tokens: 16385 },
         { temperature: 2.1 },
         { messages: Array(65).fill({ role: 'user', content: 'x' }) },

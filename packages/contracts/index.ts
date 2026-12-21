@@ -212,10 +212,20 @@ function validConversation({ messages }: { messages: z.infer<typeof publicMessag
 const chatBody = z
   .strictObject({
     ...chatFields,
+    stream: z.boolean().optional(),
     response_format: responseFormat.optional(),
     messages: z.array(publicMessage).min(1).max(chatLimits.maxMessages),
   })
-  .refine(validConversation, { path: ['messages'] });
+  .refine(validConversation, { path: ['messages'] })
+  .refine(
+    ({ stream, response_format, messages }) =>
+      !stream ||
+      ((!response_format || response_format.type === 'text') &&
+        messages.every(({ content }) =>
+          typeof content === 'string' || content.every((block) => block.type === 'text'),
+        )),
+    { path: ['stream'] },
+  );
 export type PublicChatInput = z.infer<typeof chatBody>;
 export const chatInput = z
   .strictObject({

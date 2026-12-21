@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.5.0",
+    "version": "4.6.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -70,6 +70,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/MultimodalCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConversationCatalog"
                     }
                   ]
                 },
@@ -351,14 +354,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream。按操作名查找，忽略未知项。"
       }
     },
     "/v1/assets": {
@@ -755,7 +758,7 @@
     },
     "/v1/chat/completions": {
       "post": {
-        "summary": "多轮文本或图文对话，非流式",
+        "summary": "多轮文本或图文对话，纯文本可选 SSE",
         "requestBody": {
           "required": true,
           "content": {
@@ -801,6 +804,16 @@
                     "total_tokens": 30
                   }
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "每个 data 为一个 ChatStreamEvent JSON，多个 delta 后必须有唯一 done 或 error。仅 stop 完整，length 已截断。"
+                },
+                "x-event-schema": {
+                  "$ref": "#/components/schemas/ChatStreamEvent"
+                },
+                "example": "data: {\"type\":\"delta\",\"text\":\"清晨\"}\n\ndata: {\"type\":\"done\",\"finish_reason\":\"stop\",\"usage\":{}}\n\n"
               }
             }
           },
@@ -843,7 +856,7 @@
             "$ref": "#/components/parameters/VerifyCapability"
           }
         ],
-        "description": "user 可按顺序引用已上传或生成的本机 API 原图。每次携带历史，最多 4 张，重复按次数累计。仅在 multimodal 视图的 vision 可调用时开放。素材不可见返回 404，缺文件返回 410，格式、像素或字节超限返回 400。 结构模式保留原始 JSON 字符串，拒绝重复字段名。格式错误 400 INVALID，组合不可用 422 UNAVAILABLE。部分响应或未完成 502 INCOMPLETE，拒答或终验不合格 502 FORMAT。受理后失败也保留有效 Token，不重试。"
+        "description": "user 可按顺序引用已上传或生成的本机 API 原图。每次携带历史，最多 4 张，重复按次数累计。仅在 multimodal 视图的 vision 可调用时开放。素材不可见返回 404，缺文件返回 410，格式、像素或字节超限返回 400。 结构模式保留原始 JSON 字符串，拒绝重复字段名。格式错误 400 INVALID，组合不可用 422 UNAVAILABLE。部分响应或未完成 502 INCOMPLETE，拒答或终验不合格 502 FORMAT。受理后失败也保留有效 Token，不重试。 stream 为 true 仅支持纯文本和 text 格式，冲突返回 400。首段前失败返回 JSON，之后读取 SSE，缺失终态或 error 均视作失败。关闭连接取消，不自动重试。"
       }
     },
     "/v1/audio/speech": {
@@ -1841,7 +1854,8 @@
             "maximum": 16384
           },
           "stream": {
-            "const": false
+            "type": "boolean",
+            "default": false
           },
           "response_format": {
             "$ref": "#/components/schemas/ResponseFormat"
@@ -1850,7 +1864,43 @@
         "required": [
           "messages"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "stream"
+          ],
+          "properties": {
+            "stream": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "response_format": {
+              "properties": {
+                "type": {
+                  "const": "text"
+                }
+              }
+            },
+            "messages": {
+              "items": {
+                "properties": {
+                  "content": {
+                    "items": {
+                      "properties": {
+                        "type": {
+                          "const": "text"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       },
       "ChatResult": {
         "type": "object",
@@ -4179,6 +4229,388 @@
             "additionalProperties": false
           }
         ]
+      },
+      "ChatStreamUsage": {
+        "type": "object",
+        "properties": {
+          "prompt_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChatStreamEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "delta"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "done"
+              },
+              "finish_reason": {
+                "enum": [
+                  "stop",
+                  "length"
+                ]
+              },
+              "usage": {
+                "$ref": "#/components/schemas/ChatStreamUsage"
+              }
+            },
+            "required": [
+              "type",
+              "finish_reason",
+              "usage"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "error"
+              },
+              "code": {
+                "type": "string",
+                "minLength": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "usage": {
+                "$ref": "#/components/schemas/ChatStreamUsage"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "message",
+              "requestId",
+              "retryable",
+              "usage"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ConversationCatalog": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/models"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/catalog"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 9,
+            "maxItems": 9,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MultimodalOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/ChatStreamOperation"
+                }
+              ]
+            },
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/0"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/1"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/2"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/3"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/4"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/5"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/6"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/7"
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "chat_stream"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "verification": {
+            "type": "array",
+            "maxItems": 17,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MultimodalVerification"
+                },
+                {
+                  "$ref": "#/components/schemas/ConversationVerification"
+                }
+              ]
+            },
+            "description": "只列 callable，按 operation 和 conditions.format 分组，按受理先后保留各组最近有结论的样本。省略合成格式用 null，采样率和音色仅描述样本。只在本进程保留。"
+          }
+        },
+        "required": [
+          "models",
+          "catalog",
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "ChatStreamOperation": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "const": "chat_stream"
+          },
+          "providerSupport": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "仅反映有依据的型号声明。未知或无可见默认项为 null。"
+          },
+          "adapted": {
+            "const": true
+          },
+          "status": {
+            "enum": [
+              "unconfigured",
+              "disabled",
+              "unsupported",
+              "callable"
+            ],
+            "description": "依次区分无默认、模型或连接停用、未适配或无合法组合、至少一个组合可发起。"
+          },
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "limits": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation",
+          "providerSupport",
+          "adapted",
+          "status"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TextOperation/allOf/0"
+          },
+          {
+            "$ref": "#/components/schemas/TextOperation/allOf/1"
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "callable"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "alias",
+                "limits"
+              ],
+              "properties": {
+                "limits": {
+                  "$ref": "#/components/schemas/ChatStreamLimits"
+                },
+                "providerSupport": {
+                  "const": true
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "limits": false
+              }
+            }
+          }
+        ]
+      },
+      "ChatStreamLimits": {
+        "type": "object",
+        "properties": {
+          "maxMessages": {
+            "$ref": "#/components/schemas/ChatLimits/properties/maxMessages"
+          },
+          "maxMessageLength": {
+            "$ref": "#/components/schemas/ChatLimits/properties/maxMessageLength"
+          },
+          "maxTotalLength": {
+            "$ref": "#/components/schemas/ChatLimits/properties/maxTotalLength"
+          },
+          "maxOutputTokens": {
+            "$ref": "#/components/schemas/ChatLimits/properties/maxOutputTokens"
+          },
+          "contextTokens": {
+            "$ref": "#/components/schemas/ChatLimits/properties/contextTokens"
+          },
+          "responseFormats": {
+            "const": [
+              "text"
+            ]
+          },
+          "images": {
+            "const": false
+          },
+          "tools": {
+            "const": false
+          }
+        },
+        "required": [
+          "maxMessages",
+          "maxMessageLength",
+          "maxTotalLength",
+          "maxOutputTokens",
+          "contextTokens",
+          "responseFormats",
+          "images",
+          "tools"
+        ],
+        "additionalProperties": false
+      },
+      "ConversationVerification": {
+        "type": "object",
+        "description": "unverified 未测，stale 旧配置已失效。verified 协议通过，failed 按 code 定位网关分类。checkedAt 是 UTC 完成时间。mock 仅代表隔离模拟，upstream 表示走配置的上游。无自动重试。",
+        "required": [
+          "operation",
+          "conditions",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "const": "chat_stream"
+          },
+          "conditions": {
+            "const": {}
+          },
+          "status": {
+            "enum": [
+              "unverified",
+              "stale",
+              "verified",
+              "failed"
+            ]
+          },
+          "source": {
+            "enum": [
+              "mock",
+              "upstream"
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "status": {
+              "enum": [
+                "unverified",
+                "stale"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": false,
+            "checkedAt": false,
+            "code": false
+          }
+        },
+        "else": {
+          "required": [
+            "source",
+            "checkedAt"
+          ],
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          },
+          "else": {
+            "properties": {
+              "code": false
+            }
+          }
+        }
       }
     },
     "responses": {

@@ -18,6 +18,29 @@ async function run() {
     const content = action === 'chat' ? '用一句话描写清晨' : '';
     const { data } = await gateway.chat({ messages: [{ role: 'user', content }] }, { signal });
     console.log(data.choices[0].finish_reason, data.usage.total_tokens);
+  } else if (['text-stream', 'text-length', 'text-cancel'].includes(action)) {
+    const catalog = (await gateway.conversation({ signal })).data;
+    if (catalog.operations.find((op) => op.operation === 'chat_stream')?.status !== 'callable')
+      throw new Error();
+    const content =
+      action === 'text-stream'
+        ? '用三句话描写清晨的山谷，每句话单独一行。'
+        : '直接从一写到一千，数字之间用空格隔开，不要省略。';
+    const messages = [{ role: 'user' as const, content }];
+    const max_tokens = action === 'text-length' ? 64 : 1024;
+    const result = await gateway.chatStream({ messages, max_tokens }, { signal });
+    console.log('X-Request-Id', result.xRequestId);
+    for await (const event of result.data) {
+      if (event.type === 'done') {
+        console.log('\n' + event.finish_reason, event.usage);
+      } else {
+        process.stdout.write(event.text);
+        if (action === 'text-cancel') {
+          console.log('\ncancel');
+          break;
+        }
+      }
+    }
   } else if (action === 'json') {
     const catalog = (await gateway.multimodal({ signal })).data;
     if (

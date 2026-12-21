@@ -50,6 +50,84 @@ const pic = await sharp({ create: { width: 768, height: 480, channels: 3, backgr
 const data = pic.toString('base64');
 const counts = {};
 let releaseAudio;
+let releaseText;
+async function textStream(req, res, b, raw) {
+  const responses = req.url === '/v1/responses';
+  const usage = { prompt_tokens: 13, completion_tokens: 0, total_tokens: 13 };
+  const length = (b.max_tokens ?? b.max_output_tokens) === 64;
+  const data = (value) => 'data: ' + JSON.stringify(value) + '\r\n\r\n';
+  const chunk = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
+  const text = (delta) => data(responses ? { type: 'response.output_text.delta', delta } : chunk({ content: delta }));
+  const secret = req.headers.authorization.slice(7);
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  if (raw.includes('sse-reject')) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ usage, error: { message: secret + raw } }));
+  }
+  if (raw.includes('sse-json')) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end('{}');
+  }
+  res.writeHead(raw.includes('sse-partial') ? 206 : 200, { 'content-type': 'text/event-stream; charset=utf-8' });
+  res.once('close', () => {
+    if (!res.writableEnded) counts.streamClosed = (counts.streamClosed || 0) + 1;
+  });
+  res.write(': ping\r\n\r\n' + data(responses
+    ? { type: 'response.reasoning_text.delta', delta: secret }
+    : chunk({ role: 'assistant', reasoning_content: secret })) + text(' \n'));
+  if (raw.includes('sse-before')) return;
+  if (raw.includes('sse-empty')) return res.end();
+  if (raw.includes('sse-invalid')) return res.end('data: private-stream\n\n');
+  if (raw.includes('sse-large')) return res.end('x'.repeat(4194305));
+  const first = Buffer.from(text('你好'));
+  const cut = first.indexOf('你') + 1;
+  res.write(first.subarray(0, cut));
+  await wait(8);
+  res.write(first.subarray(cut));
+  if (raw.includes('sse-barrier')) await new Promise((resolve) => {
+    releaseText = resolve;
+    res.once('close', resolve);
+  });
+  if (raw.includes('sse-blocked')) {
+    const huge = text('x'.repeat(1024 * 1024));
+    for (let i = 0; i < 38; i++) {
+      if (!res.write(huge)) {
+        const open = await new Promise((resolve) => {
+          const close = () => resolve(false);
+          res.once('close', close);
+          res.once('drain', () => { res.off('close', close); resolve(true); });
+        });
+        if (!open) return;
+      }
+    }
+    return;
+  }
+  if (raw.includes('sse-wait') || raw.includes('直接从一') && !length) return;
+  if (raw.includes('sse-delay')) await wait(500);
+  const snapshot = (usage) => data(responses
+    ? { type: 'response.in_progress', response: { status: 'in_progress', usage } }
+    : { choices: [], usage });
+  res.write(snapshot({total_tokens: 3, prompt_tokens: -2, completion_tokens: 0.5}));
+  if (raw.includes('sse-key')) return res.end(text(secret.slice(0, 12)) + text(secret.slice(12)));
+  if (raw.includes('sse-error')) return res.end(data({
+    type: 'error', requestId: 'untrusted', error: { message: raw + secret },
+    usage: { prompt_tokens: 13, completion_tokens: -1, total_tokens: 13 },
+  }));
+  if (raw.includes('sse-missing')) return res.end();
+  const more = '，世界🙂\n\ndata: {"type":"done"}';
+  res.write(text(more));
+  if (!responses) return res.end(
+    data(chunk({}, length ? 'length' : 'stop')) + snapshot(usage) + 'data: [DONE]\n\n',
+  );
+  const status = length ? 'incomplete' : 'completed';
+  const full = ' \n你好' + more;
+  res.end(data({ type: 'response.output_text.done', text: full }) +
+    data({ type: 'response.' + status, response: {
+      status, usage, incomplete_details: length ? { reason: 'max_output_tokens' } : null,
+      output: [{ type: 'reasoning' }, { type: 'message', status, role: 'assistant',
+        content: [{ type: 'output_text', text: full }] }],
+    } }));
+}
 let visionBody;
 const server = http
   .createServer(async (req, res) => {
@@ -64,6 +142,10 @@ const server = http
     if ('x-verify-capability' in req.headers || 'x-studio-target' in req.headers) counts.leaked = true;
     if (url === '/stats') return json(counts);
     if (url === '/vision-body') return json(visionBody);
+    if (url === '/finish-text') {
+      releaseText?.();
+      return json({ok:true});
+    }
     if (url === '/finish-audio') {
       releaseAudio?.();
       return json({ok:true});
@@ -427,6 +509,7 @@ const server = http
       return json({ output: { finish_reason: 'stop', audio: { url: 'http://mock:9090/voice.wav' } } });
     if (b.model === 'gpt-6.3-astra' && ['/v1/responses', '/v1/chat/completions'].includes(url)) {
       visionBody = b;
+      if (b.stream) return textStream(req, res, b, raw);
       const usage = { prompt_tokens: 13, completion_tokens: 0, total_tokens: 13 };
       if (raw.includes('vision-reject')) {
         res.statusCode = 403;

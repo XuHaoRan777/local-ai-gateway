@@ -1,11 +1,14 @@
 import { GatewayError } from './errors.ts';
 import { binary, json, localOrigin, stream } from './http.ts';
+import { chatBody, textStream } from './chat.ts';
 import { connect } from './realtime.ts';
 import type {
   CallOptions,
   CapabilityCatalog,
   ChatInput,
   ChatResult,
+  ChatStreamInput,
+  ConversationCatalog,
   DefaultCatalog,
   MultimodalCatalog,
   EditInput,
@@ -48,11 +51,15 @@ export function createGateway(baseUrl: string) {
       json<VerificationCatalog>(origin, '/v1/models?view=verification', read(options)),
     multimodal: (options?: Options) =>
       json<MultimodalCatalog>(origin, '/v1/models?view=multimodal', read(options)),
+    conversation: (options?: Options) =>
+      json<ConversationCatalog>(origin, '/v1/models?view=conversation', read(options)),
     voices: (options?: Options) =>
       json<{ voices: VoiceEntry[] }>(origin, '/v1/voices', read(options)),
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
-    chat: (body: ChatInput, options?: CallOptions) =>
-      json<ChatResult>(origin, '/v1/chat/completions', call(options), body),
+    chat: async (body: ChatInput, options?: CallOptions) =>
+      json<ChatResult>(origin, '/v1/chat/completions', call(options), chatBody(body, false)),
+    chatStream: (body: ChatStreamInput, options?: CallOptions) =>
+      textStream(origin, body, call(options)),
     transcribe: (file: File, options?: CallOptions) =>
       json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file),
     speech: (body: SpeechInput, options?: CallOptions) =>

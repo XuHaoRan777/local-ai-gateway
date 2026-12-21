@@ -1,3 +1,5 @@
+import type { ChatResult } from './types.ts';
+
 export type ErrorKind =
   'invalid' | 'http' | 'transport' | 'cancelled' | 'stream' | 'protocol' | 'realtime';
 export type ErrorDetails = {
@@ -8,6 +10,7 @@ export type ErrorDetails = {
   retryable?: boolean;
   requestId?: string;
   closeCode?: number;
+  usage?: ChatResult['usage'];
 };
 
 // Keep server text available for explicit inspection, away from stack traces and JSON logs.
@@ -19,7 +22,7 @@ export class GatewayError extends Error {
     super('Gateway ' + kind);
     this.name = 'GatewayError';
     this.kind = kind;
-    const { status, xRequestId, code, message, retryable, requestId, closeCode } = details;
+    const { status, xRequestId, code, message, retryable, requestId, closeCode, usage } = details;
     const supplied = Object.entries({
       status,
       xRequestId,
@@ -28,6 +31,7 @@ export class GatewayError extends Error {
       retryable,
       requestId,
       closeCode,
+      usage,
     }).filter(([, value]) => value !== undefined);
     this.#details = Object.freeze(Object.fromEntries(supplied));
   }

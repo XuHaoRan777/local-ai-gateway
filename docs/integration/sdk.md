@@ -9,7 +9,7 @@
 | 用法 | 复制内容 | 依赖 |
 | --- | --- | --- |
 | [HTTP 和 WebSocket 直连示例](../../examples/direct.ts) | 只需 `examples/direct.ts` | Node.js 24 内置 API |
-| [TypeScript SDK](../../packages/sdk/index.ts) | `packages/sdk/*.ts` 五个文件，类型检查还需同级 [packages/contracts](../../packages/contracts/) 下所有 `.ts` 文件 | 运行用 ws 8，类型检查用 TypeScript 5.9、@types/node 24、@types/ws 8、Zod 4 |
+| [TypeScript SDK](../../packages/sdk/index.ts) | `packages/sdk/*.ts` 全部文件，类型检查还需同级 [packages/contracts](../../packages/contracts/) 下所有 `.ts` 文件 | 运行用 ws 8，类型检查用 TypeScript 5.9、@types/node 24、@types/ws 8、Zod 4 |
 | [SDK 示例](../../examples/sdk.ts) | 在上一行基础上加 `examples/sdk.ts` | 同上 |
 
 在独立的空目录建立 ESM 项目。下面的 PowerShell 假设已按表复制文件。仅直连时可跳过依赖安装和 SDK 命令。Node 直接运行源码，保留导入路径中的 `.ts`。无须打包、路径别名、服务端模块或网关环境文件。
@@ -26,7 +26,7 @@ node examples/sdk.ts $base discover
 node examples/sdk.ts $base invalid
 ```
 
-`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文和 JSON 示例会打印回答，其他示例只显示状态、用量或字节数。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
+`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文、文本流和 JSON 示例会打印回答，其他示例只显示状态、用量或字节数。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
 
 升级时整体替换 SDK、公共类型和所用示例，核对新版本[公开契约](../../apps/web/public/openapi.json)和依赖，重新严格检查并先运行 `discover`。已受理任务保留原 ID、幂等键与输入，先查询再决定是否恢复。只支持同提交网关与 Node.js 24。仓库不发布客户端包，网关没有 SDK 下载入口。旧客户端需移除认证头、手动选模和旧的自动重试逻辑。
 
@@ -57,7 +57,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 | SDK 方法 | 行为与判断 |
 | --- | --- |
-| `health()`、`models()`、`capabilities()`、`verification()`、`multimodal()`、`voices()`、`usage()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
+| `health()`、`models()`、`capabilities()`、`verification()`、`multimodal()`、`conversation()`、`voices()`、`usage()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。流式只返回 MP3，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
@@ -72,7 +72,34 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 ## 尚未开放
 
-公共对话尚无文本流和工具回传。图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+公共对话尚无工具回传。图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+
+## 文本流
+
+在仓库根目录或按上文复制的独立目录运行。每个动作任选一种方式，每行先查 `conversation` 目录，匹配到可用的 `chat_stream` 后提交一次可能计费的纯文本请求。看控制台的请求 ID、逐段正文和终态。截断示例要求长输出并限制 64 Token，厂商可能先用完推理额度而没有有效正文，也可能提前结束。以实际终态为准。取消示例在首段后主动退出，若上游已结束，按已结束的结果计量。
+
+```powershell
+$base = 'http://127.0.0.1:8787'
+node examples/direct.ts $base text-stream
+node examples/sdk.ts $base text-stream
+node examples/direct.ts $base text-length
+node examples/sdk.ts $base text-length
+node examples/direct.ts $base text-cancel
+node examples/sdk.ts $base text-cancel
+```
+
+`chat(body)` 只收整段，`stream` 省略或为 `false`。`chatStream(body, { signal, verify })` 自行设置 `stream: true`，不要在 body 里传开关。输入和迭代结果类型分别是 `ChatStreamInput` 和 `ChatStreamEvent`。可在首次读取前调用返回对象的 `cancel()`，也可以退出循环。等待响应头时用 `signal` 取消。按[文本流契约](README.md#文本流)处理未完成和计量。
+
+```ts
+const res = await api.chatStream({ messages: [{ role: 'user', content: '写两句春天的诗' }] }, { signal });
+console.log(res.xRequestId);
+for await (const event of res.data) {
+  if (event.type === 'delta') process.stdout.write(event.text);
+  else console.log(event.finish_reason, event.usage);
+}
+```
+
+首段前错误为 `GatewayError('http')`，流中错误或缺终态为 `stream`，非法事件为 `protocol`，主动取消后读取为 `cancelled`。错误终态的 `details` 保留 `requestId`、响应头 `xRequestId` 和 `usage`。只记录排错所需的 ID 和分类，不记录完整正文。
 
 ## 双图追问
 

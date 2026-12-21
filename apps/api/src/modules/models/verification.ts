@@ -4,6 +4,9 @@ import limit from 'p-limit';
 import {
   transcriptionLimits,
   type TranscriptionCheck,
+  type ConversationCatalog,
+  type ConversationSample,
+  type ConversationOperation,
   type MultimodalCatalog,
   type MultimodalOperation,
   type TextSample,
@@ -15,7 +18,7 @@ import { testOnly } from '@api/common/http.ts';
 
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
-type CatalogEntry = VerificationEntry | MultimodalCatalog['verification'][number];
+type CatalogEntry = VerificationEntry | ConversationCatalog['verification'][number];
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
 const scopes = new Map<string, Groups>();
@@ -77,7 +80,7 @@ function captureScope(alias: string, scope: Scope) {
   const groups = scopes.get(key) ?? new Map<string, Result | undefined>();
   scopes.set(key, groups);
   return (
-    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample,
+    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample | ConversationSample,
     cancelled?: () => boolean,
   ) => {
     const order = ++sequence;
@@ -128,7 +131,11 @@ export function verification(
   multimodal: true,
 ): MultimodalCatalog['verification'];
 export function verification(
-  operations: (OperationEntry | MultimodalOperation)[],
+  operations: ConversationOperation[],
+  multimodal: true,
+): ConversationCatalog['verification'];
+export function verification(
+  operations: (OperationEntry | ConversationOperation)[],
   multimodal = false,
 ) {
   const entries: CatalogEntry[] = [];

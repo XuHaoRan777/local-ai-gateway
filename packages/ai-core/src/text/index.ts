@@ -109,6 +109,10 @@ function buildText(
       ],
     };
   }
+  if (input.stream) {
+    req.body.stream = true;
+    if (m.protocol === 'Chat Completions') req.body.stream_options = { include_usage: true };
+  }
   return req;
 }
 

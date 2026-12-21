@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkChatStream } from './chat-stream.ts';
 import { randomUUID } from 'node:crypto';
 import { on, once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -1003,3 +1004,4 @@ await checkSdk();
 await checkVerification();
 await checkVision(asset);
 await checkStructured();
+await checkChatStream();

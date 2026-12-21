@@ -100,18 +100,19 @@ function fieldCount(text: string) {
   return count;
 }
 
-export function matchesJson(text: string, schema?: ObjectSchema) {
+export function parseUniqueObject(text: string, schema?: ObjectSchema) {
   let fields = 0;
   const value: unknown = JSON.parse(text, (_key, v, context?: { source?: string }) => {
     if (typeof v === 'number' && schema) return new OutputNumber(context!.source!);
     if (v !== null && typeof v === 'object' && !Array.isArray(v)) fields += Object.keys(v).length;
     return v;
   });
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    fieldCount(text) === fields &&
-    (!schema || matches(value, schema, new Map()))
-  );
+  if (!value || typeof value !== 'object' || Array.isArray(value) || fieldCount(text) !== fields)
+    throw new SyntaxError('JSON 对象无效');
+  return value;
+}
+
+export function matchesJson(text: string, schema?: ObjectSchema) {
+  const value = parseUniqueObject(text, schema);
+  return !schema || matches(value, schema, new Map());
 }

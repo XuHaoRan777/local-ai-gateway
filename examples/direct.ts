@@ -80,6 +80,68 @@ try {
     const content = action === 'chat' ? '用一句话描写清晨' : '';
     const result = await json('/v1/chat/completions', { messages: [{ role: 'user', content }] });
     console.log(result.choices[0].finish_reason, result.usage.total_tokens);
+  } else if (['text-stream', 'text-length', 'text-cancel'].includes(action)) {
+    const catalog = await json('/v1/models?view=conversation');
+    if (
+      catalog.operations.find((op: { operation: string }) => op.operation === 'chat_stream')
+        ?.status !== 'callable'
+    )
+      throw new Error();
+    const content =
+      action === 'text-stream'
+        ? '用三句话描写清晨的山谷，每句话单独一行。'
+        : '直接从一写到一千，数字之间用空格隔开，不要省略。';
+    const messages = [{ role: 'user' as const, content }];
+    const max_tokens = action === 'text-length' ? 64 : 1024;
+    const res = await fetch(base + '/v1/chat/completions', {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, max_tokens, stream: true }),
+    });
+    console.log('X-Request-Id', res.headers.get('x-request-id'));
+    if (!res.ok) {
+      console.error(res.status, (await res.json()).code);
+      throw new Error();
+    }
+    if (res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/event-stream'))
+      throw new Error();
+    let pending = '',
+      cancelled = false,
+      started = false;
+    let done;
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    // 网关用一个空行结束每个单行 data。提前退出会关闭 fetch 响应。
+    read: for await (const chunk of res.body!) {
+      pending += decoder.decode(chunk, { stream: true });
+      const frames = pending.split(/\r?\n\r?\n/);
+      pending = frames.pop()!;
+      for (const frame of frames) {
+        if (done || !frame.startsWith('data:')) throw new Error();
+        const event = JSON.parse(frame.slice(5));
+        if (event.type === 'error') {
+          console.error(event.code, event.requestId, event.usage);
+          throw new Error();
+        }
+        if (event.type === 'done' && started && ['stop', 'length'].includes(event.finish_reason)) {
+          done = event;
+          continue;
+        }
+        if (event.type !== 'delta' || typeof event.text !== 'string') throw new Error();
+        started = true;
+        process.stdout.write(event.text);
+        if (action === 'text-cancel') {
+          cancelled = true;
+          break read;
+        }
+      }
+    }
+    if (cancelled) console.log('\ncancel');
+    else {
+      if (!done || pending || decoder.decode()) throw new Error();
+      console.log('\n' + done.finish_reason, done.usage);
+    }
   } else if (action === 'json') {
     const catalog = await json('/v1/models?view=multimodal');
     if (

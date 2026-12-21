@@ -33,10 +33,10 @@ import {
   withConfiguration,
 } from './verification.ts';
 
-type CatalogView = 'capabilities' | 'verification' | 'multimodal';
+type CatalogView = 'capabilities' | 'verification' | 'multimodal' | 'conversation';
 
 export function listModels(admin: boolean, view?: CatalogView) {
-  return !admin && (view === 'verification' || view === 'multimodal')
+  return !admin && (view === 'verification' || view === 'multimodal' || view === 'conversation')
     ? withConfiguration(() => catalogView(false, view))
     : catalogView(admin, view);
 }
@@ -76,8 +76,8 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
   const defaults = { catalog, models: models.filter(isImage).map(capabilities) };
-  if (!admin && view === 'multimodal') {
-    const ops = operations(rows, true);
+  if (!admin && (view === 'multimodal' || view === 'conversation')) {
+    const ops = view === 'conversation' ? operations(rows, view) : operations(rows, true);
     return { ...defaults, operations: ops, verification: verification(ops, true) };
   }
   const ops = !admin && view ? operations(rows) : undefined;
