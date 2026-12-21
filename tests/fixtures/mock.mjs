@@ -1129,6 +1129,7 @@ const server = http
       res.statusCode = Number((b.prompt || url).slice(-3));
       return json({ error: { message: 'private-upstream?signature=hidden' } });
     }
+    if (url === '/poll/check-empty') return json({ status: 'done', data: [] });
     if (url === '/poll/check') return json({ status: 'done', data: [{ url: 'http://mock:9090/check-download' }] });
     if (url.startsWith('/poll/'))
       return json({
@@ -1150,7 +1151,7 @@ const server = http
     if (b.prompt === 'output-mixed')
       return json({ data: [{}, {b64_json:data}, {b64_json:''}, {b64_json:'corrupt'}],usage:{total_tokens:44} });
     if (url === '/check-partial') return json({ data: [{ b64_json: data }, {}], usage: { total_tokens: 8 } });
-    if (url === '/check-submit') return json({id:counts[url]===1 ? 'check' : 'poll-403'});
+    if (url === '/check-submit') return json({ id: ['check', 'poll-403', 'check-empty'][counts[url] - 1] });
     if (b.prompt === 'output-solid' || b.prompt === '一只蓝色纸船，背景透明，主体不透明。' ||
         (multi && raw.includes('output-alpha'))) {
       if (multi ? !raw.includes('name="image[]"') || raw.includes('preserve') :

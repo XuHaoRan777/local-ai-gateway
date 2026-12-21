@@ -232,7 +232,9 @@ async function execute(j: any) {
       const result = `合格 ${good.length} / ${Math.max(j.params.count, reports.length)} 张` +
         (first ? ` · ${first.width} × ${first.height} · ${first.format} · 全透明 ${((first.transparentRatio ?? 0) * 100).toFixed(2)}%` : '');
       const passed = status === 'succeeded' && !msg && good.length >= j.params.count;
-      const unconfirmed = status === 'needs_review' ||
+      // 任务待核实也可能有明确的零交付结果。查询被拒则无法判断原推理的结果。
+      const missingAll = code === 'INCOMPLETE' && progress.state === 'received';
+      const unconfirmed = (status === 'needs_review' && !missingAll) ||
         (progress.stage === 'polling' && progress.state === 'possible' && code === 'REJECTED');
       test.finish(passed ? 'passed' : unconfirmed ? 'unknown' : 'failed',
         passed ? undefined : code ?? (msg && good.length ? 'INCOMPLETE' : 'RESULT'), result,

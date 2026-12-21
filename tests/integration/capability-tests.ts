@@ -250,6 +250,12 @@ async function pictures() {
   assert.equal(query.polls, 1);
   assert.equal((await refused.run(1)).status, 409);
   assert.deepEqual(pick(await preview(), 'image_generate', image).latest[0], item);
+  const blank = await batch(image, 'image_generate');
+  await blank.start();
+  const missing = await blank.end(0, 'failed');
+  assert.equal(missing.code, 'INCOMPLETE');
+  assert.equal(missing.diagnostic?.upstreamState, 'received');
+  assert.deepEqual(pick(await preview(), 'image_generate', image).latest[0], missing);
   console.log(
     'PASS image delivery, transparency, partial results, polling, anonymous download retry and exact counts',
   );
