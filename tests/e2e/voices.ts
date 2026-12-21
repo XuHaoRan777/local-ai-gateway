@@ -164,8 +164,8 @@ export async function checkVoicePicker(browser: Browser) {
   assert(await audition.isEnabled());
   assert.equal(await input.inputValue(), '仅向原模型发送');
   await page.route('**/studio/voices', async (route) => {
-    const r = await route.fetch();
-    const data = await r.json();
+    // route.fetch 不保证携带浏览器的 Sec-Fetch-Site，显式通过同源测试助手取目录。
+    const data = await studio('voices', undefined, 'GET');
     for (const v of data.voices) delete v.targetRef;
     await route.fulfill({ json: data });
   });
