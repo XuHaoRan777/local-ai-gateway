@@ -5,6 +5,7 @@ import { requireThat, plan, normalize } from '@gateway/ai-core';
 import { alias, connection, isImage, type Model, type Connection } from '@gateway/contracts';
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
+import { realtimeTargets } from '../models/realtime-catalog.ts';
 import { enabled } from '../models/operations.ts';
 import { transcriptionChecks, withConfiguration } from '../models/verification.ts';
 import { q, one, encrypt, decrypt } from '@api/database/db.ts';
@@ -19,6 +20,7 @@ export async function settings() {
         ...model,
         endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },
       })),
+      realtimeTargets: rows.flatMap(({ model, endpoint }) => realtimeTargets(model, endpoint)),
       transcriptionChecks: rows.flatMap(({ model, endpoint }) =>
         model.protocol === 'OpenAI Transcription' && enabled(model, endpoint.enabled)
           ? transcriptionChecks(model.alias)

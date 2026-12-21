@@ -277,6 +277,43 @@
 .liveOptions {
   margin-top: 12px;
 }
+.captionChoice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.captionNotice,
+.captionList span {
+  color: var(--muted);
+  font-size: var(--small);
+}
+.captionNotice {
+  margin: 10px 0 0;
+  line-height: 1.6;
+}
+.captionList {
+  max-height: 38%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 0 6px 14px;
+}
+.captionList section + section {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.captionList strong {
+  color: var(--ink);
+  font-size: var(--small);
+}
+.captionList p {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  margin-top: 8px;
+  text-align: left;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
 .liveOptions .system {
   margin-top: 8px;
   display: block;

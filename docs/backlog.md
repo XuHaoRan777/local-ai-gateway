@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | `approved` | AIG-005、AIG-006、AIG-009 | 核对依赖、工作树和运行状态，开始 T01。交接后复核并启动 AIG-021。 |
+| AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 依赖与主目录已核对，目录、领票与分轮协议已接入，已补充跨端和乱序测试，核对全量门与独立审查。交接后复核并启动 AIG-021。 |
 | AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | `approved` | AIG-005、AIG-006、AIG-009、AIG-020 | 等 AIG-020 交接，核对实际字幕协议、票据与回修后再开始 T01。 |
 
 ## 待开单元（未批准，按建议顺序）

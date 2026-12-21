@@ -25,6 +25,7 @@ import type {
   ImageOutputJob,
   ImagesCatalog,
   ImageOptions,
+  TranscriptInput, TranscriptSession, TranscriptCatalog, TranscriptEvent,
   LiveEvent,
   LiveInput,
   LiveSession,
@@ -88,6 +89,42 @@ const jobs = '/v1/audio/transcription-jobs';
 export function createGateway(baseUrl: string) {
   const origin = localOrigin(baseUrl);
   const issued = new WeakSet<LiveSession>();
+  const transcriptTickets = new WeakSet<TranscriptSession>();
+  async function issue<T extends LiveSession>(
+    input: LiveInput | TranscriptInput, enhanced: boolean, tickets: WeakSet<T>, options?: CallOptions,
+  ) {
+    let body;
+    try {
+      body = JSON.parse(JSON.stringify(input));
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          (enhanced ? !['input','output','both'].includes(body.transcription) : 'transcription' in body))
+        throw new GatewayError('invalid');
+    } catch {
+      throw new GatewayError('invalid');
+    }
+    const result = await json<T>(origin, '/v1/realtime/sessions', call(options), body);
+    const session = result.data;
+    if (
+      session?.path !== '/v1/realtime' ||
+      ('transcription' in session ? session.transcription : undefined) !== body.transcription ||
+      typeof session.ticket !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(session.ticket) ||
+      session.channels !== 1 ||
+      session.format !== 'pcm_s16le' ||
+      !Number.isSafeInteger(session.inputRate) ||
+      session.inputRate <= 0 ||
+      !Number.isSafeInteger(session.outputRate) ||
+      session.outputRate <= 0
+    ) {
+      throw new GatewayError('protocol', {
+        status: result.status,
+        xRequestId: result.xRequestId,
+      });
+    }
+    tickets.add(Object.freeze(session));
+    return result;
+  }
+
   return {
     health: (options?: Options) => json<{ ok: true }>(origin, '/health', read(options)),
     models: (options?: Options) => json<DefaultCatalog>(origin, '/v1/models', read(options)),
@@ -118,6 +155,8 @@ export function createGateway(baseUrl: string) {
       if (!(file instanceof File)) throw new GatewayError('invalid');
       return json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file);
     },
+    transcriptCatalog: (options?: Options) =>
+      json<TranscriptCatalog>(origin, '/v1/models?view=realtime_transcripts', read(options)),
     transcriptionJobsCatalog: (options?: Options) =>
       json<TranscriptionJobsCatalog>(origin, '/v1/models?view=transcription_jobs', read(options)),
     createTranscriptionKey: () => randomBytes(32).toString('base64url'),
@@ -165,27 +204,17 @@ export function createGateway(baseUrl: string) {
     async thumb(assetId: string, options?: Options) {
       return binary(origin, '/v1/assets/' + id(assetId) + '/thumb', read(options));
     },
-    async ticket(body: LiveInput, options?: CallOptions) {
-      const result = await json<LiveSession>(origin, '/v1/realtime/sessions', call(options), body);
-      const session = result.data;
-      if (
-        session?.path !== '/v1/realtime' ||
-        typeof session.ticket !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(session.ticket) ||
-        session.channels !== 1 ||
-        session.format !== 'pcm_s16le' ||
-        !Number.isSafeInteger(session.inputRate) ||
-        session.inputRate <= 0 ||
-        !Number.isSafeInteger(session.outputRate) ||
-        session.outputRate <= 0
-      ) {
-        throw new GatewayError('protocol', {
-          status: result.status,
-          xRequestId: result.xRequestId,
-        });
-      }
-      issued.add(Object.freeze(session));
-      return result;
+    ticket: (body: LiveInput, options?: CallOptions) =>
+      issue<LiveSession>(body, false, issued, options),
+    transcriptTicket: (body: TranscriptInput, options?: CallOptions) =>
+      issue<TranscriptSession>(body, true, transcriptTickets, options),
+    async connectTranscript(
+      session: TranscriptSession,
+      receive: (event: TranscriptEvent, send: Send) => void,
+      options?: Options,
+    ) {
+      if (!transcriptTickets.has(session)) throw new GatewayError('invalid');
+      return connect(origin, session, receive, options?.signal);
     },
     async connect(
       session: LiveSession,

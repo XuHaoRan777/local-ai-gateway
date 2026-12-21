@@ -849,8 +849,12 @@ try {
   await btn('结束发言').waitFor();
   await page.waitForTimeout(300);
   const disconnected = liveSocket.waitForEvent('close');
+  const liveLog = page.waitForResponse('**/studio/billing?source=realtime&page=1');
   await navigate(page, '实时语音', '历史');
   await disconnected;
+  const log = await liveLog;
+  assert.equal(log.status(),200);
+  assert((await log.json()).logs.some((call: { alias: string }) => call.alias === 'live-' + uid));
   assert.deepEqual(await mic.evaluate((tracks) => tracks.map((t) => t.readyState)), [
     'ended',
     'ended',
@@ -922,6 +926,37 @@ try {
   await btn('开始收音').waitFor();
   assert(await mic.evaluate((tracks) => tracks.every((t) => t.readyState === 'ended')));
   await click('断开');
+  await label('自动断句').uncheck();
+  const direction = label('转录方向');
+  assert.equal(await direction.inputValue(), '');
+  const number = await mic.evaluate(tracks => tracks.length);
+  await direction.selectOption('both');
+  await page.getByText(/可能额外收费/).waitFor();
+  await label('本次会话指令').fill('hold-first');
+  assert.equal(await mic.evaluate(tracks => tracks.length), number);
+  await shot('omni-both');
+  await click('连接会话');
+  for (const first of [true, false]) {
+    await click('开始说话');
+    await btn('结束发言').waitFor();
+    assert(!await direction.count());
+    await page.waitForTimeout(380);
+    await click('结束发言');
+    if (first) {
+      await page.locator('.captionList').getByText(/waiting/).waitFor();
+      await click('打断回复');
+      await page.getByText('第 1 轮 · 已打断').waitFor();
+    }
+  }
+  const captions = page.locator('.captionList');
+  await captions.getByText(/本人终稿/).waitFor();
+  await captions.getByText(/模型终稿/).waitFor();
+  assert.equal(await captions.locator('section').count(), 2);
+  assert.doesNotMatch(await captions.innerText(), /late/);
+  await shot('omni-captions');
+  await click('断开');
+  assert.equal(await captions.count(), 0);
+  assert(await mic.evaluate(tracks => tracks.every(t => t.readyState === 'ended')));
   await mic.dispose();
   await checkSettingsTranscription(browser);
   await checkVoicePicker(browser);

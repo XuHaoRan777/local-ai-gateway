@@ -1,3 +1,4 @@
+import type { Transcription } from '../../../contracts/realtime.ts';
 import { modelAuth } from '../../../contracts/presets.ts';
 import type { Connection, Model } from '../../../contracts/index.ts';
 import { specs } from '../../../contracts/catalog.ts';
@@ -13,7 +14,10 @@ export function livePlan(
   key: string,
   voiceId?: string,
   override?: string,
+  transcription?: Transcription,
 ) {
+  if (transcription)
+    requireThat(m.protocol === 'Qwen Omni Realtime' && m.upstream === omni38, '该模型不支持分轮转录', 422, 'UNAVAILABLE');
   const req = requestBase(c, m, key),
     voice = selectVoice(m, voiceId, c.base),
     instructions = override ?? (m.system || undefined);
@@ -51,7 +55,12 @@ export function livePlan(
     : {
         type: 'session.update',
         session: qwen
-          ? { modalities: ['text', 'audio'], ...qwenVoice, turn_detection: null, instructions }
+          ? {
+              modalities: ['text', 'audio'], ...qwenVoice, turn_detection: null, instructions,
+              ...(transcription && transcription !== 'output'
+                ? { input_audio_transcription: { model: 'qwen3-asr-flash-realtime' } }
+                : {}),
+            }
           : {
               type: 'realtime',
               output_modalities: ['audio'],

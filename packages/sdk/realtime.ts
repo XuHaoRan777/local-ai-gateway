@@ -1,11 +1,11 @@
 import WebSocket from 'ws';
 import { fields, GatewayError } from './errors.ts';
-import type { LiveEvent, LiveSession, Send } from './types.ts';
+import type { LiveEvent, LiveSession, Send, TranscriptSession, TranscriptEvent } from './types.ts';
 
-export function connect(
+export function connect<E extends LiveEvent | TranscriptEvent>(
   origin: string,
-  session: LiveSession,
-  receive: (event: LiveEvent, send: Send) => void,
+  session: LiveSession | TranscriptSession,
+  receive: (event: E, send: Send) => void,
   signal?: AbortSignal,
 ): Promise<1000> {
   if (signal?.aborted) throw new GatewayError('cancelled');
@@ -51,6 +51,8 @@ export function connect(
         if (event.type === 'ready') {
           if (
             ready ||
+            event.transcription !==
+              ('transcription' in session ? session.transcription : undefined) ||
             event.inputRate !== session.inputRate ||
             event.outputRate !== session.outputRate
           )
@@ -58,6 +60,21 @@ export function connect(
           ready = true;
         }
         if (!ready) return stop(new GatewayError('protocol'));
+        if ('transcription' in session) {
+          if (
+            event.type === 'transcript' ||
+            (event.type === 'caption' &&
+              (!Number.isSafeInteger(event.turnId) ||
+                event.turnId <= 0 ||
+                !['input', 'output'].includes(event.direction) ||
+                (session.transcription !== 'both' && session.transcription !== event.direction) ||
+                typeof event.text !== 'string' ||
+                !['partial', 'final'].includes(event.phase) ||
+                !['replace', 'append'].includes(event.update) ||
+                (event.phase === 'final' && (!event.text.trim() || event.update !== 'replace'))))
+          )
+            return stop(new GatewayError('protocol'));
+        } else if (event.type === 'caption') return stop(new GatewayError('protocol'));
         receive(event, send);
       } catch {
         stop(new GatewayError('protocol'));

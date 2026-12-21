@@ -1,3 +1,4 @@
+import type { TranscriptCatalog, TranscriptSample, Transcription } from '@gateway/contracts/realtime.ts';
 import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +25,7 @@ import { testOnly } from '@api/common/http.ts';
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
 type CatalogEntry =
+  | TranscriptCatalog['verification'][number]
   | TranscriptionJobsCatalog['verification'][number]
   | TranscriptionCatalog['verification'][number]
   | AlignmentCatalog['verification'][number]
@@ -45,9 +47,13 @@ export function studioTarget(alias: string) {
   return ref;
 }
 
+export function currentTarget(alias: string, ref: string) {
+  return targets.get(alias) === ref;
+}
+
 export function checkStudioTarget(alias: string | undefined, ref: unknown) {
   requireThat(
-    alias && typeof ref === 'string' && targets.get(alias) === ref,
+    alias && typeof ref === 'string' && currentTarget(alias, ref),
     '发送目标已失效，请刷新设置并重新确认',
     409,
     'UNAVAILABLE',
@@ -55,6 +61,7 @@ export function checkStudioTarget(alias: string | undefined, ref: unknown) {
 }
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
 function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
+  if (op === 'realtime_transcript' && 'transcription' in conditions) return group(op, conditions.transcription);
   if (op === 'transcription_job' && 'mode' in conditions && 'format' in conditions)
     return group(op + ':' + conditions.mode, conditions.format);
   if ('emotion' in conditions) return group(op + ':extended', conditions.format);
@@ -106,6 +113,7 @@ function captureScope(alias: string, scope: Scope) {
       | ConversationSample
       | OutputSample
       | DetectionSample
+      | TranscriptSample
       | TranscriptionJobSample
       | TranscriptionSample
       | AlignmentSample
@@ -126,6 +134,17 @@ function captureScope(alias: string, scope: Scope) {
       groups.set(id, { order, entry });
     };
   };
+}
+
+export function transcriptVerification(
+  alias: string, transcription: Transcription,
+): TranscriptCatalog['verification'][number] {
+  const operation = 'realtime_transcript';
+  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const id = group(operation, transcription);
+  const sample = groups?.get(id)?.entry;
+  if (sample?.operation === operation) return sample;
+  return { operation, conditions: { transcription }, status: groups?.has(id) ? 'stale' : 'unverified' };
 }
 
 export function jobVerification(

@@ -1,3 +1,4 @@
+import type { CaptionControl, Transcription } from '../contracts/realtime.ts';
 import type { z } from 'zod';
 import type { apiInputs, Job } from '../contracts/index.ts';
 import type { ToolCall } from '../contracts/tools.ts';
@@ -121,7 +122,15 @@ export type SpeechInput = Omit<SynthesisBody,'format'> & { alignment?: never } &
   | { format: 'pcm'; sampleRate: number }
 ) & ControlChoice;
 export type StreamInput = SpeechInput & { format?: 'mp3' | 'pcm' };
-export type LiveInput = z.input<typeof apiInputs.realtime>;
+export type { Caption, CaptionControl, Transcription, TranscriptCatalog } from '../contracts/realtime.ts';
+export type LiveInput = Omit<z.input<typeof apiInputs.realtime>, 'transcription'>;
+export type TranscriptInput = LiveInput & { transcription: Transcription };
+export type TranscriptSession = LiveSession & { readonly transcription: Transcription };
+export type TranscriptEvent =
+  | Exclude<LiveEvent, { type: 'ready' | 'transcript' | 'done' | 'interrupted' | 'speech_started' | 'speech_stopped' }>
+  | { type: 'ready'; inputRate: number; outputRate: number; transcription: Transcription }
+  | { type: 'speech_started' | 'speech_stopped' }
+  | CaptionControl;
 export type LiveSession = Readonly<{
   ticket: string;
   path: '/v1/realtime';

@@ -11,3 +11,4 @@ export * from './speech/alignment.ts';
 export * from './speech/transcription.ts';
 export * from './speech/transcript.ts';
 export * from './realtime/index.ts';
+export { OmniCaptions } from './realtime/captions.ts';

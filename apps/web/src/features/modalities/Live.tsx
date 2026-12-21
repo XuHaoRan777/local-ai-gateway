@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Phone, PhoneOff, Square, AudioLines, Volume2 } from 'lucide-react';
 import { api } from '../../api/studio';
 import type { Entry } from '@gateway/contracts/catalog';
+import type { CaptionControl, RealtimeTarget, Transcription } from '@gateway/contracts/realtime';
+import { Captions, updateCaptions, type CaptionRow } from './Captions';
+
 type Stage =
   'idle' | 'connecting' | 'ready' | 'permission' | 'record' | 'waiting' | 'playing' | 'listening';
 const labels = {
@@ -24,6 +27,8 @@ class Call {
   private replyDone = false;
   private ignoreReply = false;
   private flushing = false;
+  private transcription?: Transcription;
+  private readonly controller = new AbortController();
   count = 0;
   closed = false;
   speaker: AudioContext;
@@ -37,20 +42,39 @@ class Call {
     readonly write: (s: string) => void,
     readonly fail: (s: string) => void,
     readonly level: (v: number) => void,
+    readonly caption: (event: CaptionControl) => void,
   ) {
     this.speaker = new AudioContext();
   }
-  async connect(model: string, voice: string, auto: boolean, instructions: string) {
+  async connect(
+    model: string,
+    voice: string,
+    auto: boolean,
+    instructions: string,
+    transcription?: Transcription,
+    target?: RealtimeTarget,
+  ) {
     this.auto = auto;
+    this.transcription = transcription;
     this.stage('connecting');
     try {
       await this.speaker.resume();
-      const s = await api('realtime/sessions', {
-        model,
-        voice,
-        mode: auto ? 'auto' : 'manual',
-        instructions: instructions.trim() ? instructions : undefined,
-      });
+      if (this.closed) return;
+      const s = await api(
+        'realtime/sessions',
+        {
+          model,
+          voice,
+          mode: auto ? 'auto' : 'manual',
+          instructions: instructions.trim() ? instructions : undefined,
+          transcription,
+        },
+        'POST',
+        undefined,
+        transcription && target
+          ? { targetRef: target.targetRef, signal: this.controller.signal }
+          : undefined,
+      );
       if (this.closed) return;
       this.inputRate = s.inputRate;
       this.outputRate = s.outputRate;
@@ -89,14 +113,22 @@ class Call {
         }
         const msg = JSON.parse(e.data);
         if (msg.type === 'ready') {
+          if (msg.transcription !== transcription) return this.finish('转录方向不匹配');
           this.inputRate = msg.inputRate;
           this.outputRate = msg.outputRate;
           this.stage('ready');
         }
-        if (this.ignoreReply && ['done', 'interrupted', 'transcript'].includes(msg.type)) {
-          if (msg.type !== 'transcript') this.ignoreReply = false;
+        if (
+          this.ignoreReply &&
+          ['done', 'interrupted', 'transcript', 'caption'].includes(msg.type)
+        ) {
+          if (msg.type === 'done' || msg.type === 'interrupted') {
+            this.ignoreReply = false;
+            if (msg.turnId) this.caption({ type: 'interrupted', turnId: msg.turnId });
+          }
           return;
         }
+        if (msg.turnId) this.caption(msg);
         if (msg.type === 'speech_started') {
           this.ignoreReply = false;
           this.clearPlayback();
@@ -153,6 +185,7 @@ class Call {
     this.stage('permission');
     try {
       await this.speaker.resume();
+      if (this.closed) return;
       const capture = (this.capture = new AudioContext({ sampleRate: this.inputRate }));
       await capture.audioWorklet.addModule('/capture.js');
       if (this.closed) return;
@@ -228,6 +261,9 @@ class Call {
     this.closed = true;
     this.clearPlayback();
     this.stopMic();
+    this.controller.abort();
+    if (this.socket?.readyState === WebSocket.OPEN && !message && this.transcription)
+      this.socket.send(JSON.stringify({ type: 'close' }));
     this.socket?.close();
     void this.speaker.close();
     this.level(0);
@@ -253,6 +289,31 @@ export function Live({
   const [auto, automatic] = useState(false),
     [instructions, instruct] = useState(''),
     [custom, toggle] = useState(false);
+  const [target, setTarget] = useState<RealtimeTarget>();
+  const [direction, choose] = useState<Transcription | ''>('');
+  const [rows, setRows] = useState<CaptionRow[]>([]);
+  const alias = entry?.alias;
+  useEffect(() => {
+    let current = true;
+    choose('');
+    setTarget(undefined);
+    if (alias)
+      void api('settings')
+        .then(({ realtimeTargets }: { realtimeTargets: RealtimeTarget[] }) => {
+          if (current)
+            setTarget(
+              realtimeTargets.find(
+                (item) => item.operation === 'realtime_transcript' && item.alias === alias,
+              ),
+            );
+        })
+        .catch(() => {
+          if (current) fail('无法读取转录选项，请刷新页面');
+        });
+    return () => {
+      current = false;
+    };
+  }, [alias]);
   const active = stage !== 'idle';
   const listening = auto && !!call.current?.mic;
   const speaking = stage === 'waiting' || stage === 'playing';
@@ -276,7 +337,7 @@ export function Live({
     };
   }, []);
   function connect() {
-    if (!entry || active) return;
+    if (!entry || active || (direction && target?.alias !== entry.alias)) return;
     fail('');
     write('');
     time(0);
@@ -284,13 +345,26 @@ export function Live({
       call.current = new Call(
         (state) => {
           if (state === 'ready') instruct('');
+          if (state === 'idle') {
+            setRows([]);
+            write('');
+            instruct('');
+          }
           set(state);
         },
         (s) => write((old) => (s ? old + s : '')),
         fail,
         meter,
+        (event) => setRows((old) => updateCaptions(old, event)),
       );
-      void call.current.connect(entry.alias, voice, auto, instructions);
+      void call.current.connect(
+        entry.alias,
+        voice,
+        auto,
+        instructions,
+        direction || undefined,
+        target,
+      );
     } catch {
       fail('当前浏览器不支持 Web Audio');
     }
@@ -317,10 +391,32 @@ export function Live({
               <input type="checkbox" checked={auto} onChange={(e) => automatic(e.target.checked)} />
               自动断句
             </label>
+            {target && (
+              <label className="captionChoice">
+                转录
+                <select
+                  aria-label="转录方向"
+                  value={direction}
+                  onChange={(e) => choose(e.target.value as Transcription | '')}
+                >
+                  <option value="">默认回复</option>
+                  <option value="input">仅本人</option>
+                  <option value="output">仅模型</option>
+                  <option value="both">双向</option>
+                </select>
+              </label>
+            )}
             <button aria-expanded={custom} onClick={() => toggle(!custom)}>
               本次会话指令{instructions.trim() ? ' · 已设置' : ''}
             </button>
           </div>
+          {target && direction && (
+            <p className="captionNotice">
+              {direction === 'output'
+                ? '语音发送至百炼对话模型，按对话计费。仅显示模型字幕，不开启本人识别。录音留存由百炼决定。'
+                : target.notice}
+            </p>
+          )}
           {custom && (
             <label className="system">
               本次会话指令
@@ -366,6 +462,7 @@ export function Live({
         {transcript && <p className="transcript">{transcript}</p>}
         {error && <strong role="alert">{error}</strong>}
       </div>
+      <Captions rows={rows} />
       <div className="callActions">
         {!active ? (
           <button className="primary" disabled={!entry} onClick={connect}>

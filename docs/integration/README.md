@@ -592,6 +592,10 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 }
 ```
 
+需要按轮转录时先查 `GET /v1/models?view=realtime_transcripts`。仅当 `operations` 中的 `realtime_transcript` 为 `callable` 时才可使用。查看 `limits.directions`、音色 `voices`、采样率、断句模式、时限和 `notice`。仅适用于北京或新加坡百炼业务空间的 Qwen Omni Realtime 精确型号 `qwen3.8-omni-flash-realtime`。不支持时领票返回 422。
+
+在原领票请求中传 `{"transcription":"both"}` 选双向，`input` 只看本人字幕，`output` 只看模型字幕。三种方式均进行语音对话、生成回复音频。本人或双向会把输入语音交给百炼同一连接内的语音识别模型，可能额外收费，留存由厂商决定。仅查看目录、选择方向或领票不会连接厂商。方向随票据响应和 ready 返回，未指定则维持原协议。验证结果见新目录的 `verification`，按方向分组。
+
 接下来按[实时语音 WebSocket 接入](realtime.md)建立连接、发送音频帧并接收回复。
 
 ## 默认配置

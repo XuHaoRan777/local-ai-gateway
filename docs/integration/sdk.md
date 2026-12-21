@@ -204,3 +204,14 @@ node examples/sdk.ts http://127.0.0.1:8787 output $key
 node examples/direct.ts $base detect $assetId 红色方块
 node examples/sdk.ts $base detect $assetId 红色方块
 ```
+
+## 实时对话转录示例
+
+先读[费用说明](README.md#实时语音)和[分轮事件](realtime.md#分轮转录)。只用允许发给百炼的非敏感语音，准备 0.1 至 60 秒的 16 kHz 单声道 PCM16LE 文件，无 WAV 头。任选一条命令。每条命令都会建立一次对话，提交录音后打断，再把同一文件作为下一轮主动提交，可能产生两轮费用。示例仅打印轮号、方向、处理方式、文字长度和音频字节数。失败时按错误码与请求 ID 核对，不自动重试。
+
+```powershell
+node examples/direct.ts $base captions ./sample.pcm both
+node examples/sdk.ts $base captions ./sample.pcm both
+```
+
+末尾换成 `input` 或 `output` 可单看本人或模型。调用 `gateway.transcriptCatalog()` 查可用方向，`gateway.transcriptTicket({ transcription: 'both' }, { verify: true })` 仅在需要验证时传 verify，把返回的 data 原样交给同一客户端的 `connectTranscript(data, (event, send) => { ... }, { signal })`。回调收到 ready 才可 send，收到 done 后发送 close，正常关闭返回 1000。失败从 GatewayError.details 读取 code、requestId 和 closeCode。基础的 `ticket` 和 `connect` 保留原行为，两类方法不能混用。

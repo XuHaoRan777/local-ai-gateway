@@ -4,25 +4,29 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T03
 - 阻塞：无
-- 下一步：核对依赖、工作树和运行状态，开始 T01。交接后复核并启动 AIG-021。
+- 下一步：依赖与主目录已核对，目录、领票与分轮协议已接入，已补充跨端和乱序测试，核对全量门与独立审查。交接后复核并启动 AIG-021。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 按精确配置协商转录和领票，保留旧请求 | `pending` | AC-01 至 03、06、07，目录、同源、越权和兼容回归 |
-| T02 | 在同一连接分轮处理双向转录与打断 | `pending` | AC-01、04、05、07 至 09、11，逐帧乱序、失败、失效、计量和验证回归 |
-| T03 | 桌面、HTTP、WebSocket 与 SDK 展示同一轮结果 | `pending` | AC-01 至 11，实渲、直连与 SDK 对照、完整机器门与交接准备 |
+| T01 | 按精确配置协商转录和领票，保留旧请求 | `in_progress` | AC-01 至 03、06、07，目录、同源、越权和兼容回归 |
+| T02 | 在同一连接分轮处理双向转录与打断 | `in_progress` | AC-01、04、05、07 至 09、11，逐帧乱序、失败、失效、计量和验证回归 |
+| T03 | 桌面、HTTP、WebSocket 与 SDK 展示同一轮结果 | `in_progress` | AC-01 至 11，实渲、直连与 SDK 对照、完整机器门与交接准备 |
 | T04 | 最终代码审查 | `pending` | 独立复核全部差异及硬线，按影响补测 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+| T02 | passed | `python scripts/gate.py types lint unit` | `b4a790bfce545141` | 初验 136 项，含手动与自动两轮、晚到终稿、四个阶段连续打断、错配、已完成用量与工作台修订。最终以全量结果为准。 |
+
+| T03 | failed | `python scripts/gate.py` | `a38c4f97a92d8bed` | workflow 187 项及 types、lint、unit、build 通过。QA 首轮旧会话切历史未等到别名，隔离栈已清理。保留旧断开方式，补接口与渲染分步检查后重跑。 |
+| T02 | passed | `python scripts/gate.py types lint unit build` | `9e2ce636eaa0aeb1` | 138 项单测。仅精确事件可终验，混合错误帧拒绝，缺列不跨轮拼接，双向拥塞在入队前拦截。 |
 
 ## 交接
 
@@ -35,6 +39,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 · 复核 AC-05、08 与[现行用量](../../specs/billing.md#token-用量)。收到已完成回复即纳入统计，即使输入终稿仍未到。完成轮缺失的列按原规则保持缺失，禁止拿不同轮的输入和输出凑总数。使用 `turn_started` 标记轮次，工作台沿用 `X-Studio-Target`，增强与旧 SDK 票据分别绑定方法。未改变 AIG-021 的批准范围。
 
 - 2026-12-21 · 规划 20 · RT-01。外呼已用 0 次，剩余 50 次。仅已配置厂商和非敏感测试样本，先限制本轮次数，按批记消耗。失败、重连、未知结果和回修都计，每次建连计入，保守预留每轮识别或对话请求。隔离模拟不占额度。不读取个人配置或卷，不代开服务。
 - 核对[型号与地区费用](https://help.aliyun.com/zh/model-studio/qwen3-8-omni-flash-realtime)、[会话配置](https://help.aliyun.com/zh/model-studio/client-events)、[时序](https://help.aliyun.com/zh/model-studio/realtime)和[服务端事件](https://help.aliyun.com/zh/model-studio/server-events)。输入转录为同一连接可选的 qwen3-asr-flash-realtime，未核实内置转录单独收费规则，不承诺免费。原适配忽略输入事件，增强模式核对 committed 后再请求回复、分开关联 item 与 response，避免把晚到输入挂到下一轮。公开别名不能证明真实型号或地址。

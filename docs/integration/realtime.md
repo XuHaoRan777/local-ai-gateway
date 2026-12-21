@@ -22,11 +22,32 @@
 | 4 | 接收 | 按 `outputRate` 顺序播放音频帧。若收到 `{"type":"transcript","data":"早上好"}`，将 `data` 追加到转录文本 |
 | 5 | 接收 | 收到 `{"type":"done"}` 或 `{"type":"interrupted"}` 后才可开始下一轮 |
 
+## 分轮转录
+
+[领票前核对去向和费用](README.md#实时语音)。启用后仍走原路径和子协议，`ready` 增加 `transcription`，保留二进制回复音频。手动开始发言或自动检测到有效发言时收到 `turn_started`。新协议以 `caption` 代替旧的 `transcript`，用本次连接、`turnId` 和 `direction` 定位同一行。示意顺序如下，终稿可能直接到达。
+
+```json
+[
+  {"type":"turn_started","turnId":1},
+  {"type":"caption","turnId":1,"direction":"input","phase":"partial","update":"replace","text":"早安"},
+  {"type":"caption","turnId":1,"direction":"output","phase":"partial","update":"append","text":"你好"},
+  {"type":"caption","turnId":1,"direction":"output","phase":"final","update":"replace","text":"你好！"},
+  {"type":"caption","turnId":1,"direction":"input","phase":"final","update":"replace","text":"早上好。"},
+  {"type":"done","turnId":1}
+]
+```
+
+- `partial` 允许修订，`append` 追加，`replace` 整段替换。`final` 只覆盖一次。只显示选中方向，不保证有临时稿。输入临时稿取百炼 text 与 stash 拼接的当前快照，模型临时稿取音频转录增量。网关收到提交确认才请求回复。
+- `done` 需要有效回复音频、回复正常结束以及所选方向的非空终稿。等待从本轮提交开始计时，最长为目录中的 `replySeconds`。迟迟缺稿返回 `TIMEOUT`，识别失败、空终稿或异常回复返回 `UPSTREAM_RESPONSE`。原始回复已完成时保留已知 Token，即使随后转录失败。一次上游连接只结算一次实时对话，不根据录音长度推测 Token。
+- 收到 `{"type":"interrupted","turnId":1}` 后冻结该轮，临时稿不能转为终稿。可立即再说，旧确认或旧回复尚未结束时暂存新发言，再次打断会丢弃已打断的待送发言。打断和关闭不能保证免单。`close` 丢弃未提交录音，等待中关闭会取消本次验证。重连后轮号从 1 开始，不会重传。
+- 工作台增强领票在 `/studio/realtime/sessions` 传 `model` 和相同方向选项，用 `X-Studio-Target` 携带同源 `GET /studio/settings` 中该模型的 `realtimeTargets` 引用。目标过期后重新确认。公共调用不能指定目标或模型。握手和控制帧不得修改领票选项。控制帧只传 `type`。
+- 使用 [SDK 和直连示例](sdk.md#实时对话转录示例)练习打断与继续。仅显式验证、至少一轮正常完成且正常发送 close 时更新成功样本。用户断网、中断或本机帧错误都不会把临时稿记为验证成功。
+
 ## 自动断句与打断
 
 - 领票时指定 `"mode":"auto"`，就绪后发一次 `start` 并持续传送 PCM，包含停顿期间的静音帧。网关在本机按 20 毫秒窗口检测音量，持续约 100 毫秒的有效声音触发 `speech_started`，停顿约 600 毫秒或累计 60 秒触发 `speech_stopped` 并提交本轮。背景噪声可能触发误判，建议使用耳机。上游保持手动提交。
 - 自动收音时可在回复中继续说话。收到 `speech_started` 或 `interrupted` 立即停止播放并清空排队音频。每次收到 `done` 只表示本轮生成结束，无需再发 `start`。发送 `commit` 停止持续收音并提交尚未结束的有效语音。收到 `capture_stopped` 时，`waiting` 为真表示仍须等回复结束。
-- 两种模式均可在等待或播放中发送 `{"type":"interrupt"}` 并清空本机播放队列。正在生成时网关通知 `interrupted`，已收到 `done` 时直接停止本机播放即可。中断轮次不计用量，已完成轮次按会话汇总。响应等待时限沿用模型配置的秒数。
+- 两种模式均可在等待或播放中发送 `{"type":"interrupt"}` 并清空本机播放队列。正在生成时网关通知 `interrupted`，已收到 `done` 时直接停止本机播放即可。中断前未完成的回复不计入汇总，已完成的回复按会话汇总。响应等待时限沿用模型配置的秒数。
 - 保留领票的 `X-Request-Id`。连接建立后的 `error` 携带同一个 `requestId`、`code` 和 `message`。`BUSY` 表示连接已满，稍后重新领票。`CONFIG_CHANGED` 表示模型、默认项、连接或凭据已变更，请刷新目录。`FRAME` 表示帧格式或顺序错误。`TIMEOUT`、`SESSION_LIMIT` 表示超时。上游失败或异常断开后先核实调用记录。
 
 ## 结束与重连

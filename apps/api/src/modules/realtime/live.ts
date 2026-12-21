@@ -6,12 +6,27 @@ import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { apiInputs, sessionInput } from '@gateway/contracts';
-import { Fault, incoming, livePlan, requireThat, selectVoice } from '@gateway/ai-core';
+import {
+  Fault,
+  incoming,
+  parseUniqueObject,
+  livePlan,
+  requireThat,
+  selectVoice,
+} from '@gateway/ai-core';
 import { acquire } from '@api/common/concurrency.ts';
-import { resolveModel } from '../models/models.service.ts';
+import type { Transcription } from '@gateway/contracts/realtime.ts';
+import { supportsTranscripts } from '../models/realtime-catalog.ts';
+import {
+  checkStudioTarget,
+  currentTarget,
+  studioTarget,
+  withConfiguration,
+  capture,
+} from '../models/verification.ts';
+import { readModel, resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
 import { target, publicLookup } from '@api/common/http.ts';
-import type { capture } from '../models/verification.ts';
 
 type Ticket = {
   accept?: ReturnType<typeof capture>;
@@ -21,23 +36,51 @@ type Ticket = {
   voice?: string;
   instructions?: string;
   auto: boolean;
+  transcription?: Transcription;
+  binding?: string;
   expires: number;
   version: string;
 };
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
-export async function issueTicket(owner: string, request: string, raw: unknown, verify = false) {
+export async function issueTicket(
+  owner: string,
+  request: string,
+  raw: unknown,
+  verify = false,
+  targetRef?: string,
+) {
   const input =
     owner === 'studio'
       ? sessionInput.parse(raw)
       : { ...apiInputs.realtime.parse(raw), model: undefined };
-  const { m, c, credentialVersion, accept } = await resolveModel(input.model, 'realtime', verify);
-  const { inputRate, outputRate } = livePlan(c, m, '', input.voice);
+  const { transcription } = input;
+  requireThat(
+    (!!transcription && owner === 'studio') === (targetRef !== undefined),
+    '请核对转录目标',
+  );
+  const { m, c, credentialVersion, accept, binding } = transcription
+    ? await withConfiguration(async () => {
+        if (owner === 'studio') checkStudioTarget(input.model, targetRef);
+        const { m, c, secret } = await readModel(input.model, 'realtime');
+        requireThat(supportsTranscripts(m, c), '该目标不支持分轮转录', 422, 'UNAVAILABLE');
+        return {
+          m,
+          c,
+          credentialVersion: hash(secret ?? ''),
+          binding: studioTarget(m.alias),
+          accept: verify ? capture(m.alias) : undefined,
+        };
+      })
+    : { ...(await resolveModel(input.model, 'realtime', verify)), binding: undefined };
+  const { inputRate, outputRate } = livePlan(c, m, '', input.voice, undefined, transcription);
   requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
   const ticket = randomBytes(32).toString('hex'),
     digest = hash(ticket);
   tickets.set(digest, {
     accept,
+    transcription,
+    binding,
     owner,
     request,
     model: m.alias,
@@ -55,9 +98,11 @@ export async function issueTicket(owner: string, request: string, raw: unknown, 
     inputRate,
     outputRate,
     ...pcm,
+    ...(transcription ? { transcription } : {}),
   };
 }
 async function modelUnchanged(t: Ticket) {
+  if (t.binding && !currentTarget(t.model, t.binding)) return false;
   const row = await one(
     `select m.cfg model,c.cfg conn,c.secret from models m join connections c on m.cid=c.id where m.alias=$1`,
     [t.model],
@@ -92,7 +137,13 @@ export function attachLive(server: Server) {
     }
     const digest = hash(offered[1].slice(7)),
       ticket = tickets.get(digest);
-    if (!ticket || ticket.expires <= Date.now() || (ticket.owner === 'studio' && !h.origin)) {
+    if (
+      !ticket ||
+      ticket.expires <= Date.now() ||
+      (ticket.owner === 'studio' && !h.origin) ||
+      (ticket.transcription &&
+        ['x-verify-capability', 'x-studio', 'x-studio-target'].some((name) => name in h))
+    ) {
       reject();
       return;
     }
@@ -102,6 +153,22 @@ export function attachLive(server: Server) {
     });
   });
 }
+// 单帧就超过本机发送队列上限时也必须在入队前拒绝。
+export function sendLiveFrame(
+  socket: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send'>,
+  side: 'upstream' | 'client',
+  frame: string | Buffer,
+) {
+  const max = side === 'upstream' ? 512000 : 1048576;
+  requireThat(
+    socket.readyState === WebSocket.OPEN && socket.bufferedAmount + Buffer.byteLength(frame) <= max,
+    '实时音频发送拥塞',
+    502,
+    'CONGESTION',
+  );
+  socket.send(frame);
+}
+
 async function bridge(client: WebSocket, t: Ticket) {
   let remote: WebSocket | undefined,
     release: (() => void) | undefined,
@@ -157,9 +224,18 @@ async function bridge(client: WebSocket, t: Ticket) {
     if (closed) return;
     try {
       if (!binary) {
-        const { type } = JSON.parse(data.toString());
+        const frame = parseUniqueObject(data.toString());
+        requireThat(
+          frame &&
+            'type' in frame &&
+            typeof frame.type === 'string' &&
+            Object.keys(frame).length === 1,
+          '无效控制帧',
+        );
+        const { type } = frame;
         if (type === 'close') {
           // 主动断开套接字和明确结束会话沿用各自计量规则，只有后者确认本次验证。
+          if (t.transcription && turns?.waitingForReply) return stop(undefined, 'CANCELLED');
           if (turns?.completedAudio) finish?.();
           return stop();
         }
@@ -175,7 +251,10 @@ async function bridge(client: WebSocket, t: Ticket) {
     }
   });
   try {
-    const { c, m, key, credentialVersion } = await resolveModel(t.model, 'realtime');
+    const { c, m, key, credentialVersion } = await resolveModel(
+      t.owner === 'local' && t.transcription ? undefined : t.model,
+      'realtime',
+    );
     requireThat(
       hash(JSON.stringify([m, c, credentialVersion])) === t.version,
       '模型已变更',
@@ -184,25 +263,49 @@ async function bridge(client: WebSocket, t: Ticket) {
     );
     if (closed) return;
     release = acquire(c);
-    const plan = livePlan(c, m, key, t.voice, t.instructions);
+    const plan = livePlan(c, m, key, t.voice, t.instructions, t.transcription);
     const url = target(plan.url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    callId = await beginCall({
-      owner: t.owner,
-      request: t.request,
-      m,
-      c,
-      credentialVersion,
-      source: 'realtime',
-    });
+    const accept = () =>
+      beginCall({
+        owner: t.owner,
+        request: t.request,
+        m,
+        c,
+        credentialVersion,
+        source: 'realtime',
+        beforeAccept: async () => {
+          requireThat(
+            !closed && client.readyState === WebSocket.OPEN,
+            '客户端已断开',
+            499,
+            'CANCELLED',
+          );
+          requireThat(
+            !t.binding || currentTarget(t.model, t.binding),
+            '模型已变更',
+            409,
+            'UNAVAILABLE',
+          );
+        },
+      });
+    callId = await (t.transcription ? withConfiguration(accept) : accept());
     if (closed) {
       await endCall(t.owner, callId, { code: 'CANCELLED' });
       return;
     }
-    finish = t.accept?.({
-      operation: 'realtime',
-      conditions: { mode: t.auto ? 'auto' : 'manual', voice: selectVoice(m, t.voice, c.base) },
-    });
+    const conditions = {
+      mode: t.auto ? ('auto' as const) : ('manual' as const),
+      voice: selectVoice(m, t.voice, c.base),
+    };
+    finish = t.accept?.(
+      t.transcription
+        ? {
+            operation: 'realtime_transcript',
+            conditions: { ...conditions, transcription: t.transcription },
+          }
+        : { operation: 'realtime', conditions },
+    );
     const upstream = (remote = new WebSocket(url, {
       headers: plan.headers,
       agent: false,
@@ -213,15 +316,7 @@ async function bridge(client: WebSocket, t: Ticket) {
       maxPayload: 2097152,
       perMessageDeflate: false,
     }));
-    const push = (msg: unknown) => {
-      requireThat(
-        upstream.readyState === WebSocket.OPEN && upstream.bufferedAmount < 512000,
-        '上游拥塞',
-        502,
-        'CONGESTION',
-      );
-      upstream.send(JSON.stringify(msg));
-    };
+    const push = (msg: unknown) => sendLiveFrame(upstream, 'upstream', JSON.stringify(msg));
     upstream.on('error', () => stop('无法连接实时模型，请检查地址、凭据和协议', 'UPSTREAM'));
     upstream.on('close', () => stop('上游已结束会话', 'UPSTREAM_CLOSED'));
     upstream.on('open', () => {
@@ -233,32 +328,59 @@ async function bridge(client: WebSocket, t: Ticket) {
         }
       }
     });
-    upstream.on('message', (data) => {
+    let configured = false;
+    upstream.on('message', (data, binary) => {
       if (closed) return;
       try {
-        for (const e of incoming(plan, JSON.parse(data.toString()))) {
-          if (!turns && e.type === 'configure') push(plan.setup);
-          else if (!turns && e.type === 'ready') {
-            turns = new LiveTurns(plan, t.auto, c.timeout * 1000, {
-              upstream: push,
-              reset,
-              notify: (msg) => {
-                requireThat(client.bufferedAmount < 1048576, '客户端拥塞');
-                send(msg);
+        const msg = t.transcription
+          ? parseUniqueObject(data.toString())
+          : JSON.parse(data.toString());
+        if (t.transcription) {
+          requireThat(!binary && msg && typeof msg.type === 'string', '上游帧异常');
+          if (turns?.captions) return turns.captions.receive(msg);
+          requireThat(
+            msg.type === (configured ? 'session.updated' : 'session.created'),
+            '上游未就绪',
+          );
+        }
+        for (const e of incoming(plan, msg)) {
+          if (!turns && e.type === 'configure') {
+            configured = true;
+            push(plan.setup);
+          } else if (!turns && e.type === 'ready') {
+            turns = new LiveTurns(
+              plan,
+              t.auto,
+              c.timeout * 1000,
+              {
+                upstream: push,
+                reset,
+                notify: (msg) => {
+                  if (msg && typeof msg === 'object' && 'text' in msg)
+                    requireThat(
+                      typeof msg.text === 'string' && (!key || !msg.text.includes(key)),
+                      '转录异常',
+                    );
+                  sendLiveFrame(client, 'client', JSON.stringify(msg));
+                },
+                play: (data) => {
+                  requireThat(typeof data === 'string', '无效音频');
+                  const pcm = Buffer.from(data, 'base64');
+                  requireThat(!t.transcription || pcm.toString('base64') === data, '无效音频');
+                  requireThat(pcm.length > 0 && pcm.length % 2 === 0, '无效音频');
+                  sendLiveFrame(client, 'client', pcm);
+                },
               },
-              play: (data) => {
-                requireThat(
-                  client.bufferedAmount < 1048576 && typeof data === 'string',
-                  '客户端拥塞',
-                );
-                const pcm = Buffer.from(data, 'base64');
-                requireThat(pcm.length > 0 && pcm.length % 2 === 0, '无效音频');
-                client.send(pcm);
-              },
-            });
+              t.transcription,
+            );
             limit = setTimeout(() => stop('本次会话已达 10 分钟', 'SESSION_LIMIT'), 600000);
             reset();
-            send({ type: 'ready', inputRate: plan.inputRate, outputRate: plan.outputRate });
+            send({
+              type: 'ready',
+              inputRate: plan.inputRate,
+              outputRate: plan.outputRate,
+              ...(t.transcription ? { transcription: t.transcription } : {}),
+            });
           } else {
             if (e.type === 'transcript')
               requireThat(
@@ -268,7 +390,9 @@ async function bridge(client: WebSocket, t: Ticket) {
             turns?.receive(e);
           }
         }
-      } catch {
+      } catch (e) {
+        if (e instanceof Fault && e.code === 'CONGESTION')
+          return stop('实时音频发送拥塞', 'CONGESTION');
         stop('实时模型响应异常，请核对模型 ID、音色和协议', 'UPSTREAM_RESPONSE');
       }
     });

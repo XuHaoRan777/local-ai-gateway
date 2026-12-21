@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.12.0",
+    "version": "4.13.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -91,6 +91,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/TranscriptionJobsCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TranscriptCatalog"
                     }
                   ]
                 },
@@ -372,14 +375,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment、transcription、transcription_jobs 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment、transcription、transcription_jobs、realtime_transcripts 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。 transcription_jobs 仅列异步转写及按文件格式和基础或增强模式独立记录的样本。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。 transcription_jobs 仅列异步转写及按文件格式和基础或增强模式独立记录的样本。 realtime_transcripts 列出实时对话转录方向、限制、费用提示和按方向独立的验证。"
       }
     },
     "/v1/assets": {
@@ -1102,7 +1105,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。",
+        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。 省略 transcription 沿用回复追加。显式选择 input、output 或 both 时按轮收取 caption 事件。本人和双向转录启用同一百炼连接内的识别，可能额外收费，录音留存由厂商决定。",
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
@@ -2512,6 +2515,13 @@
             ],
             "default": "manual",
             "description": "手动提交或连续收音自动断句"
+          },
+          "transcription": {
+            "enum": [
+              "input",
+              "output",
+              "both"
+            ]
           }
         },
         "additionalProperties": false
@@ -2542,6 +2552,13 @@
           },
           "outputRate": {
             "type": "integer"
+          },
+          "transcription": {
+            "enum": [
+              "input",
+              "output",
+              "both"
+            ]
           }
         },
         "required": [
@@ -9092,6 +9109,339 @@
           "verification"
         ],
         "additionalProperties": false
+      },
+      "TranscriptCatalog": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operations",
+              "verification"
+            ],
+            "properties": {
+              "operations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "operation",
+                    "status"
+                  ],
+                  "properties": {
+                    "operation": {
+                      "const": "realtime_transcript"
+                    },
+                    "status": {
+                      "enum": [
+                        "unsupported",
+                        "disabled",
+                        "unconfigured"
+                      ]
+                    }
+                  }
+                },
+                "minItems": 1,
+                "maxItems": 1
+              },
+              "verification": {
+                "type": "array",
+                "items": {},
+                "minItems": 0,
+                "maxItems": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operations",
+              "verification"
+            ],
+            "properties": {
+              "operations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "operation",
+                    "status",
+                    "alias",
+                    "limits"
+                  ],
+                  "properties": {
+                    "operation": {
+                      "const": "realtime_transcript"
+                    },
+                    "status": {
+                      "const": "callable"
+                    },
+                    "alias": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "format",
+                        "channels",
+                        "directions",
+                        "modes",
+                        "interrupt",
+                        "voices",
+                        "inputRate",
+                        "outputRate",
+                        "maxFrameMs",
+                        "minTurnMs",
+                        "maxTurnMs",
+                        "idleSeconds",
+                        "sessionSeconds",
+                        "replySeconds",
+                        "inputRecognition",
+                        "notice"
+                      ],
+                      "properties": {
+                        "format": {
+                          "const": "pcm_s16le"
+                        },
+                        "channels": {
+                          "const": 1
+                        },
+                        "directions": {
+                          "const": [
+                            "input",
+                            "output",
+                            "both"
+                          ]
+                        },
+                        "modes": {
+                          "const": [
+                            "manual",
+                            "auto"
+                          ]
+                        },
+                        "interrupt": {
+                          "const": true
+                        },
+                        "voices": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "minItems": 1,
+                          "maxItems": 200
+                        },
+                        "inputRate": {
+                          "const": 16000
+                        },
+                        "outputRate": {
+                          "const": 24000
+                        },
+                        "maxFrameMs": {
+                          "const": 1000
+                        },
+                        "minTurnMs": {
+                          "const": 100
+                        },
+                        "maxTurnMs": {
+                          "const": 60000
+                        },
+                        "idleSeconds": {
+                          "const": 90
+                        },
+                        "sessionSeconds": {
+                          "const": 600
+                        },
+                        "replySeconds": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "inputRecognition": {
+                          "const": "qwen3-asr-flash-realtime"
+                        },
+                        "notice": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                },
+                "minItems": 1,
+                "maxItems": 1
+              },
+              "verification": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "operation",
+                        "status",
+                        "conditions"
+                      ],
+                      "properties": {
+                        "operation": {
+                          "const": "realtime_transcript"
+                        },
+                        "status": {
+                          "enum": [
+                            "unverified",
+                            "stale"
+                          ]
+                        },
+                        "conditions": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "transcription"
+                          ],
+                          "properties": {
+                            "transcription": {
+                              "enum": [
+                                "input",
+                                "output",
+                                "both"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "operation",
+                        "conditions",
+                        "checkedAt",
+                        "source",
+                        "status"
+                      ],
+                      "properties": {
+                        "operation": {
+                          "const": "realtime_transcript"
+                        },
+                        "conditions": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "transcription",
+                            "mode",
+                            "voice"
+                          ],
+                          "properties": {
+                            "transcription": {
+                              "enum": [
+                                "input",
+                                "output",
+                                "both"
+                              ]
+                            },
+                            "mode": {
+                              "enum": [
+                                "manual",
+                                "auto"
+                              ]
+                            },
+                            "voice": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "checkedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "source": {
+                          "enum": [
+                            "mock",
+                            "upstream"
+                          ]
+                        },
+                        "status": {
+                          "const": "verified"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "operation",
+                        "conditions",
+                        "checkedAt",
+                        "source",
+                        "status",
+                        "code"
+                      ],
+                      "properties": {
+                        "operation": {
+                          "const": "realtime_transcript"
+                        },
+                        "conditions": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "transcription",
+                            "mode",
+                            "voice"
+                          ],
+                          "properties": {
+                            "transcription": {
+                              "enum": [
+                                "input",
+                                "output",
+                                "both"
+                              ]
+                            },
+                            "mode": {
+                              "enum": [
+                                "manual",
+                                "auto"
+                              ]
+                            },
+                            "voice": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "checkedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "source": {
+                          "enum": [
+                            "mock",
+                            "upstream"
+                          ]
+                        },
+                        "status": {
+                          "const": "failed"
+                        },
+                        "code": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                "minItems": 3,
+                "maxItems": 3
+              }
+            }
+          }
+        ]
       }
     },
     "responses": {

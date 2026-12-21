@@ -329,6 +329,35 @@ async function run() {
       if (action === 'cancel') audio.cancel();
     }
     console.log(audio.contentType, bytes);
+  } else if (action === 'captions') {
+    const transcription = process.argv[5] ?? 'both';
+    const [op] = (await gateway.transcriptCatalog({signal})).data.operations;
+    if (op.status !== 'callable' || !key ||
+        (transcription !== 'both' && transcription !== 'input' && transcription !== 'output'))
+      throw new Error();
+    console.log(op.limits.notice);
+    const pcm = await readFile(key);
+    if (pcm.length < 3200 || pcm.length > 1920000 || pcm.length % 2) throw new Error();
+    const ticket = await gateway.transcriptTicket({ transcription }, {signal});
+    let bytes = 0;
+    let again = true;
+    const code = await gateway.connectTranscript(ticket.data, (event, send) => {
+      if (event.type === 'ready' || (event.type === 'interrupted' && again)) {
+        if (event.type === 'interrupted') {
+          console.log('interrupted', event.turnId);
+          again = false;
+        }
+        send('start');
+        for (let i = 0; i < pcm.length; i += 1280) send(pcm.subarray(i,i+1280));
+        send('commit');
+        if (again) send('interrupt');
+      } else if (event.type === 'audio') bytes += event.data.length;
+      else if (event.type === 'caption')
+        console.log(event.turnId, event.direction, event.phase, event.update, event.text.length);
+      else if (event.type === 'done') send('close');
+      else if (event.type === 'interrupted') throw new Error();
+    }, {signal});
+    console.log(code,bytes);
   } else if (action === 'live') {
     const ticket = await gateway.ticket({ mode: 'manual' }, { signal });
     let bytes = 0;

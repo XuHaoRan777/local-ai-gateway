@@ -1121,6 +1121,49 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
   )
     return ws.close();
   if (!gem) send({ type: 'session.created' });
+  const omni = model === 'qwen3.8-omni-flash-realtime';
+  let turn = 0, recognize = false, scenario = '';
+  function count(name) { counts[name] = (counts[name] ?? 0) + 1; }
+  function omniReply(n, pcm) {
+    const item_id = 'input-' + n;
+    const reply = { item_id: 'output-' + n, response_id: 'response-' + n };
+    const delta = { type: 'response.audio_transcript.delta', ...reply, event_id: 'text-' + n };
+    send({ type: 'response.created', response: { id: reply.response_id } });
+    if (scenario === 'bad-frame') return ws.send('{');
+    if (scenario === 'disconnect') return ws.terminate();
+    if (recognize) {
+      const partial = { type: 'conversation.item.input_audio_transcription.delta', item_id };
+      send({ ...partial, text: '', stash: '早安', event_id: 'p1' });
+      send({ ...partial, text: '早', stash: '上好', event_id: 'p2' });
+    }
+    if (hold && first) {
+      first = false;
+      send({ ...delta, delta: 'waiting' });
+      send({ type: 'response.audio.delta', ...reply, event_id: 'a', delta: Buffer.alloc(240000).toString('base64') });
+      return;
+    }
+    send({ ...delta, delta: 'Qwen live OK' });
+    if (recognize) send({ ...delta, delta: 'Qwen live OK' });
+    const speech = { type: 'response.audio.delta', ...reply, event_id: 'a', delta: pcm };
+    if (scenario === 'congested') return send({ ...speech, delta: Buffer.alloc(1048578).toString('base64') });
+    if (scenario !== 'no-audio') send(speech);
+    const done = { type: 'response.done', response: { id: reply.response_id, status: 'completed',
+      usage: { input_tokens: 4, output_tokens: 7, total_tokens: 11 } } };
+    send({ type: 'response.audio_transcript.done', ...reply, transcript: '模型终稿' });
+    send(done);
+    if (!recognize || scenario === 'no-final') return;
+    if (scenario === 'asr-failed')
+      return send({type:'conversation.item.input_audio_transcription.failed', item_id, error: 'private'});
+    const final = { type: 'conversation.item.input_audio_transcription.completed', item_id,
+      transcript: scenario === 'empty-final' ? ' ' : '本人终稿' };
+    setTimeout(() => {
+      if (ws.readyState !== 1) return;
+      send(final);
+      send(final);
+      send(speech);
+      send(done);
+    }, scenario === 'slow-final' ? 420 : 30);
+  }
   let interrupt = false,
     delayed = false,
     first = true,
@@ -1178,7 +1221,13 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
       if (x.session.instructions === 'verify-error') return send({type:'error',error:'private'});
       if (x.session.instructions === 'verify-stall') return;
       hold = x.session.instructions === 'hold-first';
-      if (model === 'qwen3.8-omni-flash-realtime') {
+      if (omni) {
+        recognize = !!x.session.input_audio_transcription;
+        scenario = x.session.instructions;
+        if (recognize) {
+          if (x.session.input_audio_transcription.model !== 'qwen3-asr-flash-realtime') return ws.close();
+          count('omniRecognition');
+        }
         const audio = x.session.audio;
         if (
           x.session.voice !== undefined ||
@@ -1201,15 +1250,38 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
         return ws.close();
       send({ type: 'session.updated' });
     }
+    if (omni && x.type === 'response.cancel') {
+      const n = turn;
+      count('omniCancel');
+      send({type:'response.done',response:{id:'response-'+n,status:'cancelled'}});
+      setTimeout(() => {
+        if (ws.readyState !== 1) return;
+        send({ type:'conversation.item.input_audio_transcription.completed', item_id:'input-'+n,transcript:'late' });
+        send({ type:'response.audio.delta', response_id:'response-'+n, item_id:'output-'+n, event_id:'old',delta:pcm });
+        send({ type:'response.done', response:{id:'response-'+n,status:'completed',usage:{total_tokens:999}} });
+      }, 15);
+      return;
+    }
     if (x.type === 'response.cancel') {
       send({ type: 'response.done', response: { status: 'cancelled' } });
       return;
     }
     if (x.type === 'input_audio_buffer.append') bytes += Buffer.from(x.audio, 'base64').length;
     if (x.type === 'input_audio_buffer.commit' && bytes > 0) commit = true;
+    if (omni && commit && x.type === 'input_audio_buffer.commit') {
+      count('omniCommit');
+      const ack = { type:'input_audio_buffer.committed', item_id:'input-'+ (++turn) };
+      if (scenario === 'slow-ack' && turn === 1)
+        setTimeout(() => { if (ws.readyState === 1) send(ack); }, 200);
+      else send(ack);
+    }
     if (commit && x.type === 'response.create') {
       commit = false;
       bytes = 0;
+      if (omni) {
+        count('omniReply');
+        return omniReply(turn, pcm);
+      }
       if (hold && first) {
         first = false;
         send({ type: 'response.output_audio_transcript.delta', delta: 'waiting' });

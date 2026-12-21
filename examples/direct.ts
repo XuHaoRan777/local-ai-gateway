@@ -31,8 +31,20 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
   return data;
 }
 
-async function live() {
-  const session = await json('/v1/realtime/sessions', { mode: 'manual' });
+async function live(captions = false) {
+  const direction = process.argv[5] ?? 'both';
+  let pcm: Buffer | undefined;
+  if (captions) {
+    const [op] = (await json('/v1/models?view=realtime_transcripts')).operations;
+    if (op.status !== 'callable' || !op.limits.directions.includes(direction)) throw new Error();
+    console.log(op.limits.notice);
+    pcm = await readFile(process.argv[4]);
+    if (pcm.length < 3200 || pcm.length > 1920000 || pcm.length % 2) throw new Error();
+  }
+  const session = await json('/v1/realtime/sessions', {
+    mode: 'manual', ...(captions ? { transcription: direction } : {}),
+  });
+  if (captions && session.transcription !== direction) throw new Error();
   if (session.path !== '/v1/realtime' || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
   await new Promise<void>((resolve, reject) => {
     const socket = new WebSocket(base.replace('http:', 'ws:') + session.path, [
@@ -41,6 +53,15 @@ async function live() {
     ]);
     socket.binaryType = 'arraybuffer';
     let bytes = 0;
+    let retry = captions;
+    function say(rate: number) {
+      socket.send('{"type":"start"}');
+      if (pcm) {
+        for (let i = 0; i < pcm.length; i += 1280) socket.send(pcm.subarray(i,i+1280));
+      } else socket.send(new Uint8Array(rate));
+      socket.send('{"type":"commit"}');
+      if (retry) socket.send('{"type":"interrupt"}');
+    }
     let finished = false;
     const stop = () => socket.close();
     signal.addEventListener('abort', stop, { once: true });
@@ -52,10 +73,16 @@ async function live() {
       try {
         const event = JSON.parse(data);
         if (event.type === 'ready') {
-          socket.send('{"type":"start"}');
-          socket.send(new Uint8Array(event.inputRate));
-          socket.send('{"type":"commit"}');
+          if (captions && event.transcription !== direction) throw new Error();
+          say(event.inputRate);
+        } else if (event.type === 'caption') {
+          console.log(event.turnId, event.direction, event.phase, event.update, event.text.length);
+        } else if (event.type === 'interrupted' && retry) {
+          console.log('interrupted', event.turnId);
+          retry = false;
+          say(session.inputRate);
         } else if (event.type === 'done' || event.type === 'interrupted') {
+          if (captions && event.type !== 'done') throw new Error();
           finished = true;
           socket.send('{"type":"close"}');
         } else if (event.type === 'error') {
@@ -423,7 +450,8 @@ try {
     }
     if (!bytes || bytes % 2) throw new Error();
     console.log(id,res.headers.get('x-audio-source'),bytes/2,'samples',bytes*500/24000,'ms');
-  } else if (action === 'live') await live();
+  } else if (action === 'captions') await live(true);
+  else if (action === 'live') await live();
   else throw new Error();
 } catch {
   console.error(signal.aborted ? 'cancelled' : 'request failed');

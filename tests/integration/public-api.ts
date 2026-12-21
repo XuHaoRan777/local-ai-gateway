@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { checkSpeechControls, unsupportedSpeech } from './speech-controls.ts';
 import { checkAlignment, unsupportedAlignment } from './speech-alignment.ts';
+import { checkRealtimeTranscripts } from './realtime-transcripts.ts';
 import { checkChatTools } from './chat-tools.ts';
 import { checkTranscriptionJobs } from './transcription-jobs.ts';
 import { checkDetailedTranscription } from './transcription-options.ts';
@@ -47,6 +48,8 @@ import { checkVision } from './vision.ts';
 import { checkStructured } from './structured.ts';
 import { checkVerification } from './verification.ts';
 
+// 先验证并清理独立的转录配置，再建立通用目录的默认项。
+await checkRealtimeTranscripts();
 const setImage = await model('illustrator', 'OpenAI');
 const setSecond = await model('alternative', 'OpenAI', false);
 const setWriter = await model('writer', 'Chat Completions');

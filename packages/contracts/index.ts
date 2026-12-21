@@ -1,3 +1,4 @@
+import { directions } from './realtime.ts';
 import { imageOutput, outputMapping, validOutputPaths } from './image-output.ts';
 import { kindOf, protocols, vendors } from './catalog.ts';
 import { qwenAudio, qwenOmni, qwenTts } from './qwen-audio.ts';
@@ -259,6 +260,7 @@ export const sessionInput = z.strictObject({
   voice: realtimeVoice.optional(),
   instructions: audioText(5000).optional(),
   mode: z.enum(realtimeLimits.modes).optional(),
+  transcription: z.enum(directions).optional(),
 });
 
 // /v1 只接受业务参数。工作台和调用核心仍使用带别名的完整输入。
