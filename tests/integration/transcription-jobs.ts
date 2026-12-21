@@ -142,6 +142,58 @@ async function raw(
   });
 }
 
+async function stalledUploads(wav: Buffer) {
+  const before = await counters();
+  const started = Date.now();
+  const pending = Array.from({ length: 8 }, () => {
+    const key = newKey();
+    const req = http(baseURL + route, {
+      method: 'POST',
+      agent: false,
+      headers: { [header]: key, 'Content-Type': 'multipart/form-data; boundary=slow' },
+    });
+    const closed = new Promise<void>((resolve) => req.once('close', resolve));
+    req.on('error', () => {
+      /* 主动断开或服务端超时断开。 */
+    });
+    const sent = new Promise<void>((resolve, reject) => {
+      req.write(
+        '--slow\r\nContent-Disposition: form-data; name="file"; filename="voice.wav"\r\n\r\n',
+        () => req.write(wav, (error) => (error ? reject(error) : resolve())),
+      );
+    });
+    return { req, closed, sent, key };
+  });
+  try {
+    await Promise.all(pending.map((item) => item.sent));
+    await wait(150);
+    const key = newKey();
+    const full = await fetch(baseURL + route, {
+      method: 'POST',
+      body: form(file(wav)),
+      headers: { [header]: key },
+      signal: AbortSignal.timeout(3000),
+    });
+    assert.equal(full.status, 429);
+    assert.equal((await full.json()).code, 'BUSY');
+    await missing(key);
+    pending[0].req.destroy();
+    await pending[0].closed;
+    await wait(100);
+    // 其余七个仍未传完，释放一个窗口后即可读入表单并执行内容校验。
+    await send(route, 400, key, form(file(wav.subarray(0, -1))));
+    await Promise.race([
+      Promise.all(pending.map((item) => item.closed)),
+      wait(35000, undefined, { ref: false }).then(() => assert.fail('上传窗口未回收')),
+    ]);
+    assert(Date.now() - started >= 29000);
+    for (const item of pending) await missing(item.key);
+    assert.deepEqual(await counters(), before);
+  } finally {
+    for (const item of pending) item.req.destroy();
+  }
+}
+
 async function preflight(wav: Buffer) {
   const key = newKey();
   const before = await counters();
@@ -600,6 +652,7 @@ export async function checkTranscriptionJobs(
   ticket: string,
 ) {
   const key = await preflight(wav);
+  await stalledUploads(wav);
   await permissions(wav, key, [imageId, ticket]);
   await longRecording(wav);
   await compare(wav, mp3);

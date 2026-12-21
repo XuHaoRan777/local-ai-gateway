@@ -1695,7 +1695,7 @@
     "/v1/audio/transcription-jobs": {
       "post": {
         "summary": "提交异步文件转写",
-        "description": "先生成随机凭据，只上传一次。仅 view=transcription_jobs 可用型号。带 options 时复用增强组合。同凭据同体重放返回原摘要，异体冲突。每任务最多一次外呼。丢应答后仅查询，重启或过期再提可能重复计费。",
+        "description": "先生成随机凭据，只上传一次。仅 view=transcription_jobs 可用型号。最多并行读入 8 份表单，30 秒未读完会断开。处理中的任务最多 8 个，含终态最多 64 个，每份结果 JSON 限 1 MiB。带 options 时复用增强组合。同凭据同体重放返回原摘要，异体冲突。每任务最多一次外呼。丢应答后仅查询，重启或过期再提可能重复计费。",
         "parameters": [
           {
             "$ref": "#/components/parameters/TranscriptionKey"

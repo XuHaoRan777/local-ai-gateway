@@ -30,7 +30,7 @@
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
 | AIG-018 | [按识别模型选择文件转写选项并核对字幕](work/AIG-018-transcription-options/spec.md) | `blocked` | AIG-005、AIG-006、AIG-007、AIG-009 | 已交付 `4f4c70c`、`8c60ab4`，由下游 AIG-019 会话接手同场验收，分别确认后 Promote 和归档。 |
-| AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | `in_progress` | AIG-018、AIG-006 | 在隔离栈复验受理竞态、重放、取消和重启，核对机器门及独立审查。 |
+| AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | `in_progress` | AIG-018、AIG-006 | 复验最终版隔离栈与慢上传，确认补审、重部署、同场交接。 |
 
 ## 待开单元（未批准，按建议顺序）
 

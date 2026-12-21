@@ -1,7 +1,6 @@
 import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
-import limit from 'p-limit';
 import type { FastifyReply } from 'fastify';
-import { requireThat } from '@gateway/ai-core';
+import { Fault, requireThat } from '@gateway/ai-core';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { transcriptionJobLimits } from '@gateway/contracts/transcription.ts';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
@@ -82,8 +81,7 @@ async function prepare(
 @Controller('v1')
 export class TranscriptionJobsController {
   private readonly jobs = new TranscriptionJobs();
-  // 任务名额在静态校验之后才占用。独立限制同时读入内存的表单，排队不占模型名额。
-  private readonly uploads = limit(4);
+  private uploading = 0;
 
   @Post(route)
   @HttpCode(202)
@@ -91,14 +89,21 @@ export class TranscriptionJobsController {
     const key = credential(req, true);
     const verify = wantsVerification(req);
     const disconnected = () => reply.raw.destroyed || req.raw.socket.destroyed;
-    return this.uploads(async () => {
-      requireThat(!disconnected(), '提交已断开', 499, 'CANCELLED');
-      const { input } = await readRecording(req, transcriptionJobLimits.maxBytes);
-      const digest = recordingDigest(input.recording.bytes, input.options);
-      return this.jobs.submit(key, digest, req.id, () =>
-        prepare(req.id, input, verify, disconnected),
-      );
-    });
+    // 不排队保留未读请求和凭据。仅限制上传窗口，不占任务或模型并发。
+    if (this.uploading >= 8) throw new Fault('录音上传繁忙，请稍后再试', 429, 'BUSY', true);
+    this.uploading++;
+    const deadline = setTimeout(() => req.raw.destroy(), 30_000);
+    let input: Input;
+    try {
+      ({ input } = await readRecording(req, transcriptionJobLimits.maxBytes));
+    } finally {
+      clearTimeout(deadline);
+      this.uploading--;
+    }
+    const digest = recordingDigest(input.recording.bytes, input.options);
+    return this.jobs.submit(key, digest, req.id, () =>
+      prepare(req.id, input, verify, disconnected),
+    );
   }
 
   @Get(route)
