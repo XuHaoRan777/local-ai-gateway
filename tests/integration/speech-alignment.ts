@@ -1,4 +1,5 @@
-import { expected } from './diagnostics.ts';
+import { bind } from './purposes.ts';
+import { expected, logFor } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -343,6 +344,16 @@ export async function checkAlignment() {
   await failures();
   assert.deepEqual(await binary(), old);
   await pending('changed');
+  const alias = 'qwen-audio-3.1-tts-plus';
+  await bind('speech_alignment', alias);
+  await edit(alias, {}, { primary: false });
+  assert.equal((await catalog()).operations[0].alias, alias);
+  const aligned = await sdk.speechAligned(body, { verify: true });
+  assert.equal((await logFor(aligned.xRequestId!)).alias, alias);
+  assert.equal((await sample()).status, 'verified');
+  await edit(alias, {}, { primary: true });
+  assert.equal((await sample()).status, 'verified');
+  await bind('speech_alignment');
   console.log(
     'PASS alignment access, preflight, SSE integrity, accounting, cancellation and verification isolation',
   );

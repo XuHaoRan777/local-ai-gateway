@@ -52,12 +52,14 @@ export async function chat(
   requireThat(!input.stream, '请使用流式响应');
   const format = input.response_format?.type ?? 'text';
   const structured = format !== 'text';
-  const { m, c, key, accept, credentialVersion } = await resolveModel(input.model, 'text', verify);
   const tools = input.tools;
   const blocks = tools
     ? []
     : input.messages.flatMap(({ content }) => (typeof content === 'string' ? [] : content));
   const refs = blocks.flatMap((b) => (b.type === 'image_asset' ? [b.assetId.toLowerCase()] : []));
+  const special = tools ? 'chat_tools' : refs.length ? 'vision' : structured ? 'structured' : undefined;
+  const { m, c, key, accept, credentialVersion, route } =
+    await resolveModel(input.model, 'text', verify, undefined, special);
   const capabilities = textCapabilities(m);
   requireThat(!tools || capabilities.tools, '默认模型不支持工具调用', 422, 'UNAVAILABLE');
   requireThat(
@@ -81,9 +83,10 @@ export async function chat(
         m,
         c,
         source: 'chat',
+        credentialVersion,
+        route,
         ...(blocks.length || structured || tools
           ? {
-              credentialVersion,
               async beforeAccept(db) {
                 await images?.recheck(db);
                 requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');

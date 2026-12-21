@@ -50,7 +50,7 @@ async function prepare(
   verify: boolean,
   disconnected: () => boolean,
 ) {
-  const selection = await resolveModel(undefined, 'transcription', verify);
+  const selection = await resolveModel(undefined, 'transcription', verify, undefined, 'transcription_job');
   const { m, c, credentialVersion, accept } = selection;
   const { run, applied } = planRecording(input, selection, true);
   const format = input.recording.ext;
@@ -62,6 +62,7 @@ async function prepare(
       m,
       c,
       credentialVersion,
+      route: selection.route,
       source: 'transcription',
       beforeAccept: async () => requireThat(!disconnected(), '提交已断开', 499, 'CANCELLED'),
     });

@@ -29,6 +29,7 @@ import {
   withConfiguration,
   capture,
 } from '../models/verification.ts';
+import { routeCurrent, type RouteSnapshot } from '../models/purpose-routing.ts';
 import { readModel, resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
 import { target, publicLookup } from '@api/common/http.ts';
@@ -46,6 +47,7 @@ type Ticket = {
   auto: boolean;
   transcription?: Transcription;
   binding?: string;
+  route?: RouteSnapshot;
   expires: number;
   version: string;
 };
@@ -108,17 +110,20 @@ export async function issueTicket(
     (!!transcription && owner === 'studio') === (targetRef !== undefined),
     '请核对转录目标',
   );
-  const { m, c, credentialVersion, accept, binding } = transcription
+  const { m, c, credentialVersion, accept, binding, route } = transcription
     ? await withConfiguration(async () => {
         if (owner === 'studio') checkStudioTarget(input.model, targetRef);
-        const { m, c, secret } = await readModel(input.model, 'realtime');
+        const { m, c, secret, route } = await readModel(
+          input.model, 'realtime', undefined, 'generate', 'realtime_transcript',
+        );
         requireThat(supportsTranscripts(m, c), '该目标不支持分轮转录', 422, 'UNAVAILABLE');
         return {
           m,
           c,
           credentialVersion: hash(secret ?? ''),
           binding: studioTarget(m.alias),
-          accept: verify ? capture(m.alias) : undefined,
+          route,
+          accept: verify ? capture(m.alias, false, route?.purpose) : undefined,
         };
       })
     : { ...(await resolveModel(input.model, 'realtime', verify)), binding: undefined };
@@ -128,6 +133,7 @@ export async function issueTicket(
     accept,
     transcription,
     binding,
+    route,
     owner,
     request,
     model: m.alias,
@@ -148,6 +154,7 @@ export async function issueTicket(
 }
 async function modelUnchanged(t: Ticket) {
   if (t.binding && !currentTarget(t.model, t.binding)) return false;
+  if (t.route && !(await routeCurrent(t.route))) return false;
   const row = await one(
     `select m.cfg model,c.cfg conn,c.secret from models m join connections c on m.cid=c.id where m.alias=$1`,
     [t.model],
@@ -311,8 +318,9 @@ async function bridge(client: WebSocket, t: Ticket) {
   });
   try {
     const { c, m, key, credentialVersion } = await resolveModel(
-      t.owner === 'local' && t.binding ? undefined : t.model,
+      t.owner === 'local' ? undefined : t.model,
       t.asr ? 'realtime_asr' : 'realtime',
+      false, undefined, t.route?.purpose,
     );
     requireThat(
       hash(JSON.stringify([m, c, credentialVersion])) === t.version,
@@ -335,6 +343,7 @@ async function bridge(client: WebSocket, t: Ticket) {
         m,
         c,
         credentialVersion,
+        route: t.route,
         source: t.asr ? 'transcription' : 'realtime',
         beforeAccept: async () => {
           requireThat(

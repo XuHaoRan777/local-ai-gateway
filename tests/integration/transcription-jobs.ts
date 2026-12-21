@@ -23,6 +23,7 @@ import {
   usage,
   verifiedView,
 } from './public-helpers.ts';
+import { bind } from './purposes.ts';
 import { edit } from './verification.ts';
 import { beforeAcceptance, waitUntil } from './vision.ts';
 
@@ -715,6 +716,14 @@ export async function jobsBeforeRestart(wav: Buffer) {
   assert.equal((await sample()).status, 'verified');
   const pending = await send(route, 202, active, form(file(wav, 'WAIT')), mark);
   await waitUntil(async () => (await calls()) === count + 2);
+  await bind('transcription_job', null);
+  assert.equal((await send(route, 202, active, form(file(wav, 'WAIT')))).requestId, pending.requestId);
+  assert.equal((await send(route, 202, success, form(file(wav)))).requestId, finished.requestId);
+  await send(route, 409, active, form(file(wav, 'DIFF')));
+  await send(route, 422, newKey(), form(file(wav)));
+  assert.equal((await logFor(pending.requestId)).alias, 'gpt-transcribe');
+  await bind('transcription_job', 'gpt-transcribe');
+  assert.equal(await calls(), count + 2);
   return async () => {
     await missing(success);
     await missing(active);

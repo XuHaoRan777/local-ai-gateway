@@ -12,7 +12,11 @@ const gateway = createGateway(baseUrl);
 const signal = AbortSignal.timeout(30000);
 
 async function run() {
-  if (action === 'discover') {
+  if (action === 'purposes') {
+    const { data } = await gateway.purposes({ signal });
+    for (const p of data.purposes) console.log(p.purpose, p.base, p.source, p.status, p.reason,
+      p.status === 'callable' ? p.alias : '—');
+  } else if (action === 'discover') {
     const { data } = await gateway.verification({ signal });
     for (const op of data.operations) {
       console.log(op.operation, op.adapted, op.status);
@@ -105,13 +109,14 @@ async function run() {
         });
     }
   } else if (action === 'json') {
-    const catalog = (await gateway.multimodal({ signal })).data;
+    const catalog = (await gateway.purposes({ signal })).data;
     if (
-      !catalog.operations.some(
+      !catalog.purposes.some(
         (op) =>
-          op.operation === 'chat' &&
+          op.purpose === 'structured' &&
           op.status === 'callable' &&
-          op.limits.responseFormats.includes('json_object'),
+          op.limits && 'responseFormats' in op.limits &&
+          op.limits.responseFormats.some(format => format === 'json_object'),
       )
     )
       throw new Error();

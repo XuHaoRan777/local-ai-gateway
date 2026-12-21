@@ -9,6 +9,7 @@ import { modelAuth } from '@gateway/contracts/presets.ts';
 import { requireThat } from '@gateway/ai-core';
 import { transaction } from '@api/database/db.ts';
 import { parseConnection, writeConnection } from '../providers/providers.service.ts';
+import { readBindings } from './purpose-routing.ts';
 import { invalidate, withConfiguration } from './verification.ts';
 import { checkAsrDetach, preview, writeModel } from './models.service.ts';
 
@@ -45,7 +46,7 @@ export async function modelSetup(
   const edit = mode === 'edit';
   requireThat(edit === !!c.id && (edit || !input.previous), '模型标识与操作不匹配');
   return withConfiguration(async () => {
-    const { id, credentialChanged, displaced } = await transaction(async (db) => {
+    const { id, credentialChanged, displaced, bindings } = await transaction(async (db) => {
       await db.query('lock table connections, models in share row exclusive mode');
       if (edit) {
         const before = input.previous;
@@ -73,10 +74,10 @@ export async function modelSetup(
       if (edit) await checkAsrDetach(db, c.id!, m.alias, m.protocol === asrProtocol);
       const saved = await writeConnection(db, { ...parsed, auth: c.auth });
       const displaced = await writeModel(db, { ...m, connection: saved.id }, edit);
-      return { ...saved, displaced };
+      return { ...saved, displaced, bindings: await readBindings(db) };
     });
     // 锁内已核对 previous 与数据库一致。只在 COMMIT 后淘汰结果，包括被挤掉的默认项。
-    for (const item of displaced) invalidate(item.alias, item.role);
+    for (const item of displaced) invalidate(item.alias, item.role, bindings);
     const before = input.previous;
     if (before) {
       const withoutRoles = (value: typeof m) => ({ ...value, primary: false, editPrimary: false });
@@ -88,7 +89,7 @@ export async function modelSetup(
       ) {
         invalidate(m.alias);
       } else {
-        if (m.primary !== before.model.primary) invalidate(m.alias, 'primary');
+        if (m.primary !== before.model.primary) invalidate(m.alias, 'primary', bindings);
         if (!!m.editPrimary !== !!before.model.editPrimary) invalidate(m.alias, 'editPrimary');
       }
     }

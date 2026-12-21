@@ -1,6 +1,6 @@
 # 本机 HTTP 接口
 
-同一台电脑上的后端或脚本直接请求 `http://127.0.0.1:8787`。先在[工作台](http://127.0.0.1:8787/)的「设置」中启用对应类别的默认模型。
+同一台电脑上的后端或脚本直接请求 `http://127.0.0.1:8787`。先在[工作台](http://127.0.0.1:8787/)的「设置」中启用模型，再核对[用途默认项](#按用途查默认模型)。
 
 - 无需安装客户端。不要发送 `Authorization`、厂商密钥或请求字段 `model`。除素材上传和语音识别外，POST 使用 `Content-Type: application/json`。
 - 新请求只使用对应用途的默认配置。该配置缺失或停用时返回 `422`。图像分文生图和图生图，升级后请在「设置 → 图像」单独指定图生图默认模型。已受理的图像任务继续按原配置执行。
@@ -258,7 +258,7 @@ data: {"type":"done","finish_reason":"stop","usage":{"total_tokens":23}}
 
 ## 结构化输出
 
-在同一个[文本对话](#文本对话)入口传 `response_format`。先查 [multimodal 目录](#多轮图文)，按是否含图选择 `vision` 或 `chat`，只使用该可调用项列出的格式。两种 JSON 格式仅开放给 Chat Completions、Responses 的精确上游 ID `gpt-6.3-astra`。图片还需开启识图并通过素材预检。[直连和 SDK 示例](sdk.md#结构化输出)可直接运行。
+在同一个[文本对话](#文本对话)入口传 `response_format`。先查[用途目录](#按用途查默认模型)，按是否含图选择 `vision` 或 `structured`，只使用该可调用项列出的格式。两种 JSON 格式仅开放给 Chat Completions、Responses 的精确上游 ID `gpt-6.3-astra`。图片还需开启识图并通过素材预检。[直连和 SDK 示例](sdk.md#结构化输出)可直接运行。
 
 - `{"type":"json_object"}` 要求正文整体可解析为一个 JSON 对象。网关在系统指令末尾补充输出 JSON 对象的要求，不保证字段、类型和语义。
 - `json_schema` 还会逐层检查结构。以下示例提取一个字符串和一个整数。名称只能用 1 至 64 个 ASCII 字母、数字、下划线或连字符。必须传 `strict: true`。
@@ -621,6 +621,29 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 
 接下来按[实时语音 WebSocket 接入](realtime.md)建立连接、发送音频帧并接收回复。
 
+## 按用途查默认模型
+
+`GET http://127.0.0.1:8787/v1/models?view=purposes`
+
+返回 `200` 和 `purposes[]`，每个用途一项。单个精确的 `view` 才生效。下面的命令只读本机配置，不领票、不创建任务、不外发。
+
+```powershell
+(Invoke-RestMethod 'http://127.0.0.1:8787/v1/models?view=purposes').purposes |
+  Format-Table purpose, base, source, status, reason, alias
+```
+
+| 基础默认 `base` | 请求对应的 `purpose` |
+| --- | --- |
+| `chat` | 普通整段文字用基础项。文本流用 `chat_stream`，工具对话用 `chat_tools`。整段任一轮有图片（包括图文 JSON）用 `vision`，无图 JSON 用 `structured`。定位单用 `image_detect` |
+| `speech` | 整段二进制用基础项，流式用 `speech_stream`，同次字级对齐用 `speech_alignment` |
+| `transcription` | 只传文件用基础项，同步带增强选项用 `transcription_detailed`。长录音无论是否带增强选项都用 `transcription_job` |
+| `realtime` | 显式请求分轮转录用 `realtime_transcript`，其他对话用基础项 |
+| `image_generate`、`image_edit`、`realtime_asr` | 文生图、图生图、独立实时识别各自独立 |
+
+`source` 为基础默认 `default`、跟随基础项 `inherited`、独立指定 `assigned` 或单独停用 `off`。升级后专项均跟随。只有 `status=callable` 且 `reason=selected` 才有 `alias`、`verification` 和适用的 `limits`、`voices`。其他状态为 `unconfigured`、`disabled`、`unsupported`，原因分别可见缺省 `missing`、主动停用 `off`、模型或连接停用 `model_disabled` / `connection_disabled`、重复默认 `conflict` 或能力不符 `unsupported`。配置只在桌面设置修改。
+
+按选定用途核对全部输入、音色、格式和验证条件。纯文本 JSON 的验证沿用 `operation=chat` 和相应格式。旧文本视图仅在同一别名承接时列 JSON，旧音色查询只在同一别名承接流式时列流式限制。专用操作的别名可能不在基础目录。请求仍按原协议提交，不能指定用途、模型或项目。查询不会锁定后续调用，受理前目标变化返回 409。受理后按原任务、票据和幂等规则处理，不会因专项失效而改投基础项。
+
 ## 默认配置
 
 `GET http://127.0.0.1:8787/v1/models`
@@ -733,7 +756,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 
 - `unverified` 表示当前进程没有该组结论，重启或删除重建后从这里开始。`stale` 表示配置、默认项或密钥改变，改回也不会恢复旧结论。停用时隐藏。
 - `verified` 和 `failed` 都给出 UTC 完成时间 `checkedAt`、条件 `conditions` 及来源 `source`。隔离模拟为 `mock`，走配置的上游为 `upstream`。一次通过不能证明账号持续可用、其他参数可用或输出质量。失败时结合操作与 `code` 排查，例如 `REJECTED` 检查上游拒绝，`FORMAT` 检查响应格式，`TRANSPORT` 检查超时或传输中断，`INCOMPLETE` 检查缺图或未完整结束。先核对用量，勿自动重试。
-- 按操作找样本。整段和流式合成再按请求的 `format` 区分，省略为 `null`。音色和请求采样率（省略为 `null`）描述最近样本。流须正常结束。使用[语言、情绪或 PCM](#合成参数与音频规格)的二进制调用查 `view=speech`。请求[字级时间轴](#合成与字级时间轴)时只查 `view=alignment`。转写按文件实际格式分组，返回空字符串也算协议通过。整段普通文本因长度结束但有有效正文仍通过。[文本流](#文本流)须正常 stop，查 `view=conversation`。[结构化输出](#结构化输出)须完整且通过终验，查 `view=multimodal`。
+- 按操作找样本。整段和流式合成再按请求的 `format` 区分，省略为 `null`。音色和请求采样率（省略为 `null`）描述最近样本。流须正常结束。使用[语言、情绪或 PCM](#合成参数与音频规格)的二进制调用查 `view=speech`。请求[字级时间轴](#合成与字级时间轴)时只查 `view=alignment`。转写按文件实际格式分组，返回空字符串也算协议通过。整段普通文本因长度结束但有有效正文仍通过。[文本流](#文本流)须正常 stop，查 `view=conversation`。[结构化输出](#结构化输出)须完整且通过终验，查 `view=purposes` 的 `structured` 或 `vision`。
 - 图像记录请求张数和参考图数。仅首次提交可标记，幂等恢复不会补记。等任务结束再查，缺图即使任务成功也记验证失败。实时见[会话结束规则](realtime.md#结束与重连)。
 - 同机调用方共享结论。组内按受理顺序保留最近一次有确定结果的样本，不能用来追踪某个请求。普通调用、工作台、未受理、本机校验失败、主动取消和待核实均不覆盖。验证结果不影响选模和操作限制。
 
@@ -797,7 +820,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 
 ## 目标定位与坐标
 
-先查 [定位目录](http://127.0.0.1:8787/v1/models?view=detection)。仅当 `image_detect` 为 `callable` 且 `limits.sources` 包含 `vision_estimate`，才可向该文本默认项发送估算。别名见 `alias`。`providerSupport: null` 表示没有检测型号声明，`detector` 返回 422，不改投。原图来自同空间的上传或合格生图结果，读取报告不会自动定位。
+先查 [定位目录](http://127.0.0.1:8787/v1/models?view=detection)。仅当 `image_detect` 为 `callable` 且 `limits.sources` 包含 `vision_estimate`，才可向该定位默认项发送估算。别名见 `alias`。`providerSupport: null` 表示没有检测型号声明，`detector` 返回 422，不改投。原图来自同空间的上传或合格生图结果，读取报告不会自动定位。
 
 `POST http://127.0.0.1:8787/v1/images/detections`
 

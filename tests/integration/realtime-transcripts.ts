@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { bind } from './purposes.ts';
 import { createGateway, type Transcription } from '../../packages/sdk/index.ts';
 import type { RealtimeTarget } from '../../packages/contracts/realtime.ts';
 import { omni38 } from '../../packages/contracts/qwen-omni.ts';
@@ -374,6 +375,20 @@ async function interrupts() {
 }
 
 async function invalidation() {
+  await edit('rt-alt', {}, { primary: true });
+  await bind('realtime_transcript', alias);
+  assert.equal((await catalog()).operations[0].status, 'callable');
+  const active = open(await issue());
+  await active.next('ready');
+  const prior = await issue();
+  const beforeBinding = await stats();
+  await bind('realtime_transcript', null);
+  await bind('realtime_transcript', alias);
+  assert.equal((await open(prior).next('error')).code, 'CONFIG_CHANGED');
+  assert.equal((await active.next('error')).code, 'CONFIG_CHANGED');
+  assert.deepEqual(await stats(), beforeBinding);
+  await bind('realtime_transcript');
+  await edit(alias, {}, { primary: true });
   for (const change of ['default', 'disable', 'address', 'credential', 'delete']) {
     const s = open(await issue());
     await s.next('ready');

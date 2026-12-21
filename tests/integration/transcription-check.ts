@@ -7,6 +7,7 @@ import { preset } from '../../packages/contracts/index.ts';
 import { qwenFileModel, qwenFileProtocol, qwenFileRoute } from '../../packages/contracts/qwen-file.ts';
 import type { TranscriptionCheck } from '../../packages/contracts/operations.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
+import { bind } from './purposes.ts';
 import { jobsBeforeRestart, rejectUnsupportedJob } from './transcription-jobs.ts';
 import { sql } from './legacy-fixture.ts';
 import {
@@ -74,7 +75,10 @@ export async function beforeRestart() {
   assert.equal((await checks(name))[1].status, 'verified');
   const enhanced = 'gpt-transcribe';
   const view = '/v1/models?view=transcription';
-  await model(enhanced, 'OpenAI Transcription');
+  await model(enhanced, 'OpenAI Transcription', false);
+  await bind('transcription_detailed', enhanced);
+  await bind('transcription_job', enhanced);
+  await bind('speech_alignment', null);
   const upload = form(bytes, '');
   upload.set('options', '{"language":"auto"}');
   await marked(publicPath, upload);
@@ -84,6 +88,12 @@ export async function beforeRestart() {
   return async () => {
     await checkReset();
     assert.equal(await verification(), 'unverified');
+    const { purposeDefaults } = await settings();
+    for (const p of ['transcription_job', 'transcription_detailed', 'speech_alignment'] as const) {
+      const row = purposeDefaults.find((item: { purpose: string }) => item.purpose === p);
+      assert.equal(row.source, p === 'speech_alignment' ? 'off' : 'assigned');
+      await bind(p);
+    }
     await studio('models/' + enhanced, undefined, 'DELETE');
     const reset = await checks(name);
     assert.equal(reset[1].status, 'unverified');

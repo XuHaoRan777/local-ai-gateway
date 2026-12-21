@@ -1,3 +1,4 @@
+import { checkRoute, type RouteSnapshot } from '../models/purpose-routing.ts';
 import type { PoolClient } from 'pg';
 import { asrProtocol, kindOf } from '@gateway/contracts/catalog.ts';
 import type { Connection, Model } from '@gateway/contracts';
@@ -15,6 +16,7 @@ type Intent = {
   source: 'image' | 'assistant' | 'chat' | 'speech' | 'realtime' | 'transcription';
   job?: string;
   credentialVersion?: string;
+  route?: RouteSnapshot;
   beforeAccept?: (db: PoolClient) => Promise<void>;
 };
 
@@ -70,6 +72,7 @@ export const beginCall = (intent: Intent) =>
   transaction(async (db) => {
     const id = await recordCall(db, intent);
     // 提交前已观察到的断连或素材失效连同本次调用记录一起回滚。
+    if (intent.route) await checkRoute(intent.route, db);
     await intent.beforeAccept?.(db);
     return id;
   });

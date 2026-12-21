@@ -1,0 +1,77 @@
+.purposeDefaults {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  margin-bottom: 16px;
+  color: var(--sub);
+  font-size: var(--small);
+}
+.purposeDefaults summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 14px 20px;
+  cursor: pointer;
+}
+.purposeDefaults summary:hover {
+  color: var(--text);
+}
+.purposeDefaults summary svg:first-child,
+.purposeDefaults .purposeReady,
+.purposeLine button:enabled {
+  color: var(--ink);
+}
+.purposeDefaults summary svg:last-child {
+  margin-left: auto;
+}
+.purposeDefaults[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.purposeDefaults small,
+.purposeBlocked {
+  font-size: inherit;
+  color: var(--warn);
+}
+.purposeDefaults small {
+  margin-left: auto;
+}
+.purposeDefaults small + svg:last-child {
+  margin-left: 0;
+}
+.purposeDefaults strong {
+  font-size: 14px;
+  color: var(--text);
+}
+.purposeAdvice,
+.purposeDefaults p {
+  padding: 0 20px 14px;
+}
+.purposeLine {
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 1.3fr 1fr minmax(155px, 1fr) 76px;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 20px;
+}
+.purposeLine > div {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.purposeLine > div span:last-child:not(:first-child),
+.purposeLine > span,
+.purposeDefaults summary span {
+  color: var(--muted);
+}
+.purposeLine select {
+  width: 100%;
+  text-overflow: ellipsis;
+  background: var(--wash);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 8px;
+}
+.purposeLine button:disabled {
+  color: var(--muted);
+}

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.14.0",
+    "version": "4.15.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
@@ -102,6 +102,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AsrCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PurposeCatalog"
                     }
                   ]
                 },
@@ -388,14 +391,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment、transcription、transcription_jobs、realtime_transcripts、realtime_asr 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 purposes、capabilities、multimodal、conversation、images、detection、speech、alignment、transcription、transcription_jobs、realtime_transcripts、realtime_asr 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。 transcription_jobs 仅列异步转写及按文件格式和基础或增强模式独立记录的样本。 realtime_transcripts 列出实时对话转录方向、限制、费用提示和按方向独立的验证。 realtime_asr 仅列独立实时识别及按模式分组的验证。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项。图像参数按 alias 关联 models，专用项的别名未必在基础 catalog 中。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。 transcription_jobs 仅列异步转写及按文件格式和基础或增强模式独立记录的样本。 realtime_transcripts 列出实时对话转录方向、限制、费用提示和按方向独立的验证。 realtime_asr 仅列独立实时识别及按模式分组的验证。 view=purposes 逐项解释实际选择及当前组合。整段对话任一轮含图时使用 vision（含 JSON），无图 JSON 使用 structured，流和工具各有专用项。专用项失效、停用或组合不支持时不会改投。基础目录不扩展到专用项。"
       }
     },
     "/v1/assets": {
@@ -10042,6 +10045,482 @@
             }
           }
         }
+      },
+      "PurposeTranscriptLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "format",
+          "channels",
+          "directions",
+          "modes",
+          "interrupt",
+          "inputRate",
+          "outputRate",
+          "maxFrameMs",
+          "minTurnMs",
+          "maxTurnMs",
+          "idleSeconds",
+          "sessionSeconds",
+          "replySeconds",
+          "notice"
+        ],
+        "properties": {
+          "format": {
+            "const": "pcm_s16le"
+          },
+          "channels": {
+            "const": 1
+          },
+          "directions": {
+            "const": [
+              "input",
+              "output",
+              "both"
+            ]
+          },
+          "modes": {
+            "const": [
+              "manual",
+              "auto"
+            ]
+          },
+          "interrupt": {
+            "const": true
+          },
+          "inputRate": {
+            "const": 16000
+          },
+          "outputRate": {
+            "const": 24000
+          },
+          "maxFrameMs": {
+            "const": 1000
+          },
+          "minTurnMs": {
+            "const": 100
+          },
+          "maxTurnMs": {
+            "const": 60000
+          },
+          "idleSeconds": {
+            "const": 90
+          },
+          "sessionSeconds": {
+            "const": 600
+          },
+          "replySeconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "notice": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "PurposeEntry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "purpose": {
+                "enum": [
+                  "chat",
+                  "vision",
+                  "structured",
+                  "chat_stream",
+                  "chat_tools",
+                  "image_detect",
+                  "image_generate",
+                  "image_edit",
+                  "speech",
+                  "speech_stream",
+                  "speech_alignment",
+                  "transcription",
+                  "transcription_detailed",
+                  "transcription_job",
+                  "realtime",
+                  "realtime_transcript",
+                  "realtime_asr"
+                ]
+              },
+              "base": {
+                "enum": [
+                  "chat",
+                  "image_generate",
+                  "image_edit",
+                  "speech",
+                  "transcription",
+                  "realtime",
+                  "realtime_asr"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "default",
+                  "inherited",
+                  "assigned",
+                  "off"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "unconfigured",
+                  "disabled",
+                  "unsupported"
+                ]
+              },
+              "reason": {
+                "enum": [
+                  "missing",
+                  "off",
+                  "model_disabled",
+                  "connection_disabled",
+                  "conflict",
+                  "unsupported"
+                ]
+              }
+            },
+            "required": [
+              "purpose",
+              "base",
+              "source",
+              "status",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "purpose": {
+                "enum": [
+                  "chat",
+                  "vision",
+                  "structured",
+                  "chat_stream",
+                  "chat_tools",
+                  "image_detect",
+                  "image_generate",
+                  "image_edit",
+                  "speech",
+                  "speech_stream",
+                  "speech_alignment",
+                  "transcription",
+                  "transcription_detailed",
+                  "transcription_job",
+                  "realtime",
+                  "realtime_transcript",
+                  "realtime_asr"
+                ]
+              },
+              "base": {
+                "enum": [
+                  "chat",
+                  "image_generate",
+                  "image_edit",
+                  "speech",
+                  "transcription",
+                  "realtime",
+                  "realtime_asr"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "default",
+                  "inherited",
+                  "assigned",
+                  "off"
+                ]
+              },
+              "status": {
+                "const": "callable"
+              },
+              "reason": {
+                "const": "selected"
+              },
+              "alias": {
+                "$ref": "#/components/schemas/Alias"
+              },
+              "limits": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TextLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VisionLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChatStreamLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChatToolsLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DetectionOperation/allOf/2/then/properties/limits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ImageOutputOperation/allOf/1/then/then/properties/limits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ImageOutputOperation/allOf/1/then/else/properties/limits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SpeechLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TranscriptionLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DetailedLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TranscriptionJobLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RealtimeLimits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AsrCatalog/oneOf/1/properties/operations/items/properties/limits"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PurposeTranscriptLimits"
+                  }
+                ]
+              },
+              "voices": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpeechVoiceOptions"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlignmentVoiceOptions"
+                    }
+                  ]
+                }
+              },
+              "verification": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ImagesCatalog/properties/verification/items"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetectionVerification"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpeechVerification"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlignmentVerification"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailedVerification"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TranscriptionJobVerification"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TranscriptCatalog/oneOf/1/properties/verification/items"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AsrCatalog/oneOf/1/properties/verification/items"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "purpose",
+              "base",
+              "source",
+              "status",
+              "reason",
+              "alias",
+              "verification"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "PurposeCatalog": {
+        "type": "object",
+        "properties": {
+          "purposes": {
+            "type": "array",
+            "minItems": 17,
+            "maxItems": 17,
+            "items": {
+              "$ref": "#/components/schemas/PurposeEntry"
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "chat"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "vision"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "structured"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "chat_stream"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "chat_tools"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "image_detect"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "image_generate"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "image_edit"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "speech"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "speech_stream"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "speech_alignment"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "transcription"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "transcription_detailed"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "transcription_job"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "realtime"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "realtime_transcript"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "purpose": {
+                      "const": "realtime_asr"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "purposes"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {

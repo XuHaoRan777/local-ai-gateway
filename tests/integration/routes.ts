@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { get, request } from 'node:http';
+import { request } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { checkAsrAlone } from './realtime-asr.ts';
 import { api, checkResponse } from '../unit/public-contract.ts';
@@ -46,9 +46,12 @@ const extended = '/v1/models?view=capabilities';
 const view = '/v1/models?view=verification';
 const mark = { 'X-Verify-Capability': '1' };
 const posts = Object.keys(api.paths).filter((p) => api.paths[p].post && p !== '/v1/assets');
-for (const path of ['/v1/models', extended, view]) {
+const purposes = '/v1/models?view=purposes';
+const writePurpose = '/studio/purpose-defaults';
+for (const path of ['/v1/models', extended, view, purposes, '/studio/settings', writePurpose]) {
   const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
-    get(base + path, { headers: { Host: 'example.invalid' } }, resolve).on('error', reject);
+    request(base + path, { method: path === writePurpose ? 'PUT' : 'GET',
+      headers: { ...studio, Host: 'example.invalid' } }, resolve).on('error', reject).end();
   });
   let raw = '';
   for await (const chunk of res.setEncoding('utf8')) raw += chunk;
@@ -127,6 +130,9 @@ for (const headers of [
   { Origin: 'null' },
   { Authorization: 'Bearer obsolete' },
 ] as Record<string, string>[]) {
+  await check(purposes, 403, 'FORBIDDEN', headers);
+  await check('/studio/settings', 403, 'FORBIDDEN', { ...studio, ...headers });
+  await check(writePurpose, 403, 'FORBIDDEN', { ...studio, ...headers }, 'PUT', {});
   await check(extended, 403, 'FORBIDDEN', headers);
   await check(view, 403, 'FORBIDDEN', headers);
   for (const path of posts)
@@ -145,7 +151,16 @@ for (const headers of [
     checkResponse(api.paths[path][method.toLowerCase()], 403, 'application/json', data);
   }
 }
-await check('/studio/settings', 403, 'FORBIDDEN');
+for (const missing of [{}, { 'X-Studio': '1' }, { 'Sec-Fetch-Site': 'same-origin' }] as Record<string,string>[]) {
+  await check('/studio/settings', 403, 'FORBIDDEN', missing);
+  await check(writePurpose, 403, 'FORBIDDEN', missing, 'PUT', {});
+}
+await check('/v1/purpose-defaults', 404, 'NOT_FOUND', studio, 'PUT', {});
+await check(purposes, 404, 'NOT_FOUND', studio, 'PUT', {});
+const initial = await check(purposes, 200);
+assert.equal(initial.purposes.length, 17);
+assert(initial.purposes.every((p: { reason: string }) => p.reason === 'missing'));
+checkResponse(api.paths['/v1/models'].get, 200, 'application/json', initial);
 await check('/studio/models', 403, 'FORBIDDEN', { 'X-Studio': '1' });
 await check('/studio/jobs?offset=-1', 400, 'INVALID', studio);
 await check('/studio/billing?source=chat', 403, 'FORBIDDEN');

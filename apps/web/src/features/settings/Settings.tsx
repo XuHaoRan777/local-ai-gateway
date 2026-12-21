@@ -14,6 +14,8 @@ import { api } from '../../api/studio';
 import { isImage, type Model } from '@gateway/contracts';
 import { asrProtocol, kindOf, labels, type Capability } from '@gateway/contracts/catalog';
 import type { TranscriptionCheck } from '@gateway/contracts/operations';
+import type { PurposeDefault } from '@gateway/contracts/purposes';
+import { forCategory, followers, PurposeDefaults } from './PurposeDefaults';
 import { CheckResults, CheckDialog, recognitionGuide } from './TranscriptionChecks';
 import { ModelDialog } from './SettingsDialog';
 import { ImageSetupDialog } from './ImageSetupDialog';
@@ -34,6 +36,7 @@ export function Settings({
   const [settings, setSettings] = useState<{
     models: SavedModel[];
     transcriptionChecks: TranscriptionCheck[];
+    purposeDefaults: PurposeDefault[];
   }>();
   const [testing, setTesting] = useState<{
     row: SavedModel;
@@ -144,6 +147,7 @@ export function Settings({
       </main>
     );
   const { models, transcriptionChecks } = settings;
+  const entries = forCategory(kind, settings.purposeDefaults ?? []);
   const recognition = kind === 'transcription';
   const rows = models
     .filter((m) => kindOf(m) === kind)
@@ -186,11 +190,11 @@ export function Settings({
         rows.length > 0 &&
         missing && (
           <p className="modelNotice" role="status">
-            {missing}
-            接口暂无可用模型。请启用默认配置，或将已启用的配置设为默认。
+            {missing}{kind === 'image' ? '接口暂无可用模型' : '暂无可用基础默认'}。请启用默认配置，或将已启用的配置设为默认。
           </p>
         )
       )}
+      {!!entries.length && <PurposeDefaults entries={entries} models={models} reload={load} />}
       <div className="modelTable">
         <table
           className={recognition ? 'recognitionTable' : undefined}
@@ -411,6 +415,7 @@ export function Settings({
       )}
       {dialog && kind !== 'image' && (
         <ModelDialog
+          following={followers(entries)}
           row={dialog.row}
           copy={dialog.copy}
           kind={kind}

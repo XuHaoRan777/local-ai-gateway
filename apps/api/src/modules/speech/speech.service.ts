@@ -78,11 +78,12 @@ export async function speech(
   { signal, write, verify, targetRef }: Synthesis = {},
 ) {
   const v = parseSpeech(owner, raw, !!write);
-  const { c, m, key, credentialVersion, accept } = await resolveModel(
+  const { c, m, key, credentialVersion, accept, route } = await resolveModel(
     v.model,
     'speech',
     verify,
     targetRef,
+    write ? 'speech_stream' : 'alignment' in v ? 'speech_alignment' : undefined,
   );
   requireThat(targetRef === undefined || v.voice, '试听请指定音色');
   const req = speechPlan(c, m, key, { ...v, model: m.alias }, !!write);
@@ -95,6 +96,7 @@ export async function speech(
         m,
         c,
         credentialVersion,
+        route,
         source: 'speech',
         beforeAccept: async () => requireThat(!signal?.aborted, '合成已取消', 499, 'CANCELLED'),
       },
@@ -274,7 +276,9 @@ export async function transcribe(
     verify: boolean; signal?: AbortSignal; targetRef?: string; cancelled: () => boolean;
   },
 ) {
-  const selection = await resolveModel(alias, 'transcription', verify, targetRef);
+  const selection = await resolveModel(
+    alias, 'transcription', verify, targetRef, input.options ? 'transcription_detailed' : undefined,
+  );
   const { m, c, credentialVersion, accept } = selection;
   const check = () => requireThat(!signal?.aborted, '转写已取消', 499, 'CANCELLED');
   check();
@@ -284,7 +288,7 @@ export async function transcribe(
   try {
     return await metered(
       {
-        owner, request, m, c, credentialVersion, source: 'transcription',
+        owner, request, m, c, credentialVersion, route: selection.route, source: 'transcription',
         beforeAccept: async () => check(),
       },
       (units, progress) => run(units, signal, progress),

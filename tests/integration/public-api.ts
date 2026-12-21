@@ -47,10 +47,12 @@ import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voice
 import { checkSdk } from './sdk.ts';
 import { checkDetection } from './detection.ts';
 import { checkVision } from './vision.ts';
+import { checkPurposes } from './purposes.ts';
 import { checkStructured } from './structured.ts';
 import { checkVerification } from './verification.ts';
 
 // 先验证并清理独立的转录配置，再建立通用目录的默认项。
+await checkPurposes();
 await checkRealtimeTranscripts();
 await checkRealtimeAsr();
 const setImage = await model('illustrator', 'OpenAI');

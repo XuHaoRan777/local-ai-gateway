@@ -74,6 +74,8 @@ export async function init() {
       await client.query(await readFile('apps/api/migrations/004.sql', 'utf8'));
     if (!(await client.query('select 1 from migrations where version=5')).rowCount)
       await client.query(await readFile('apps/api/migrations/005.sql', 'utf8'));
+    if (!(await client.query('select 1 from migrations where version=6')).rowCount)
+      await client.query(await readFile('apps/api/migrations/006.sql', 'utf8'));
     key = existing ?? randomBytes(32);
     if (!existing) {
       await client.query('insert into vault values($1)', [hash(key)]);
@@ -86,7 +88,7 @@ export async function init() {
   await q(`update calls c set status='interrupted',ended=now(),code='RESTART',diagnostic=$1
  where status='active' and (job is null or exists(select 1 from jobs j where j.id=c.job and j.ended is not null))`,
     [diagnostic('gateway', 'possible')]);
-  console.log('PostgreSQL migration 005 ready');
+  console.log('PostgreSQL migration 006 ready');
 }
 export function encrypt(s: string, id: string) {
   const iv = randomBytes(12),

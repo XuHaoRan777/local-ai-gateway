@@ -16,7 +16,8 @@ const frame = (event: object) => 'data: ' + JSON.stringify(event) + '\n\n';
 export async function streamReply(req: GatewayRequest, reply: FastifyReply, verify: boolean) {
   const details = wantsDetails(req);
   const input = parsePublicChat(req.body);
-  const { m, c, key, accept, credentialVersion } = await resolveModel(undefined, 'text', verify);
+  const { m, c, key, accept, credentialVersion, route } =
+    await resolveModel(undefined, 'text', verify, undefined, 'chat_stream');
   requireThat(textCapabilities(m).known, '默认模型不支持文本流', 422, 'UNAVAILABLE');
   const plan = textPlan(c, m, key, input);
   const out = reply.raw;
@@ -38,6 +39,7 @@ export async function streamReply(req: GatewayRequest, reply: FastifyReply, veri
         c,
         source: 'chat',
         credentialVersion,
+        route,
         async beforeAccept() {
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
         },

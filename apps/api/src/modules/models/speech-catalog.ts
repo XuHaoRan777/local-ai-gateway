@@ -57,10 +57,10 @@ export function alignmentCatalog(rows: ModelRow[]): AlignmentCatalog {
   };
 }
 
-export function speechCatalog(rows: ModelRow[]): SpeechCatalog {
+export function speechCatalog(rows: ModelRow[], ops = operations(rows)): SpeechCatalog {
   const entries: SpeechCatalog['operations'] = [];
   const verification: SpeechCatalog['verification'] = [];
-  for (const { operation, alias, status } of operations(rows)) {
+  for (const { operation, alias, status } of ops) {
     if (operation !== 'speech' && operation !== 'speech_stream') continue;
     if (status !== 'callable' || !alias) {
       entries.push({ operation, alias, status, voices: [] });

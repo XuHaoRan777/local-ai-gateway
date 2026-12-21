@@ -2,21 +2,21 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireThat, plan, normalize } from '@gateway/ai-core';
+import { settingsRows, purposeDefaults } from '../models/purpose-settings.ts';
 import { asrProtocol, purposeOf } from '@gateway/contracts/catalog.ts';
-import { alias, connection, isImage, type Model, type Connection } from '@gateway/contracts';
+import { alias, connection, isImage } from '@gateway/contracts';
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { realtimeTargets } from '../models/realtime-catalog.ts';
 import { enabled, fileAvailable } from '../models/operations.ts';
 import { transcriptionChecks, withConfiguration } from '../models/verification.ts';
-import { q, one, encrypt, decrypt } from '@api/database/db.ts';
+import { one, encrypt, decrypt } from '@api/database/db.ts';
 
 export async function settings() {
   return withConfiguration(async () => {
-    const rows: { model: Model; endpoint: Connection; keyed: boolean }[] =
-      await q(`select m.cfg model, c.cfg endpoint, c.secret is not null as keyed
-               from models m join connections c on c.id=m.cid order by m.alias`);
+    const rows = await settingsRows();
     return {
+      purposeDefaults: await purposeDefaults(rows),
       models: rows.map(({ model, endpoint, keyed }) => ({
         ...model,
         endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },

@@ -45,6 +45,8 @@ node examples/sdk.ts $base invalid
 
 ## 调用
 
+用 `(await gateway.purposes()).data.purposes` 查询[实际用途和限制](README.md#按用途查默认模型)。可运行 `node examples/sdk.ts http://127.0.0.1:8787 purposes` 查看全部选择，不向厂商发请求。旧的 `models()` 只列基础目录，不能据此推断专用模型。图文 JSON 查看 `vision`，无图 JSON 查看 `structured`。调用照原方法传入完整请求，网关在受理时复核目标。
+
 在项目根目录的 TS 文件按以下方式导入。只传显式的 HTTP 回环地址，可带端口。SDK 将 `localhost` 固定到 IPv4 回环，拒绝账号、路径、查询参数和重定向。请核实端口归属，本机其他程序也能监听端口。
 
 ```ts
@@ -186,7 +188,7 @@ node examples/direct.ts $base compare red.png blue.png
 node examples/sdk.ts $base compare red.png blue.png
 ```
 
-SDK 的 `chat({ messages, response_format })` 沿用相同响应类型，另导出 `ResponseFormat`、`ObjectSchema`、`OutputSchema`。用 `JSON.parse(data.choices[0].message.content)` 解析成功正文。查 `multimodal()` 时用操作和格式一起筛选。子集、限制、失败分类和已受理用量见 [HTTP 契约](README.md#结构化输出)。
+SDK 的 `chat({ messages, response_format })` 沿用相同响应类型，另导出 `ResponseFormat`、`ObjectSchema`、`OutputSchema`。用 `JSON.parse(data.choices[0].message.content)` 解析成功正文。查 `purposes()` 时用 `structured` 或 `vision` 和格式一起筛选。子集、限制、失败分类和已受理用量见 [HTTP 契约](README.md#结构化输出)。
 
 ## 图像输出报告
 

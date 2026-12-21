@@ -1,3 +1,5 @@
+import { isSpecial, specials, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
+import type { Bindings } from './purpose-routing.ts';
 import type { AsrCatalog, AsrSample, TranscriptCatalog, TranscriptSample, Transcription } from '@gateway/contracts/realtime.ts';
 import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
@@ -37,7 +39,8 @@ type CatalogEntry =
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
 const scopes = new Map<string, Groups>();
-type Scope = 'primary' | 'editPrimary' | 'studio';
+type Scope = 'primary' | 'editPrimary' | 'studio' | SpecialPurpose;
+const allScopes: Scope[] = ['primary', 'editPrimary', 'studio', ...specials];
 const scopeKey = (alias: string, scope: Scope) => scope + ':' + alias;
 
 // 只在配置锁内签发和核对。每个已展示的目标持有一个随机值，配置提交后废弃。
@@ -75,17 +78,19 @@ let sequence = 0;
 
 export function forget(alias: string) {
   targets.delete(alias);
-  for (const scope of ['primary', 'editPrimary', 'studio'] as const) {
+  for (const scope of allScopes) {
     const key = scopeKey(alias, scope);
     scopes.get(key)?.clear();
     scopes.delete(key);
   }
 }
 
-export function invalidate(alias: string, role?: 'primary' | 'editPrimary') {
+export function invalidate(alias: string, role?: 'primary' | 'editPrimary' | SpecialPurpose, bindings?: Bindings) {
   if (!role || role === 'primary') targets.delete(alias);
-  for (const scope of ['primary', 'editPrimary', 'studio'] as const) {
-    if (role && role !== (scope === 'studio' ? 'primary' : scope)) continue;
+  for (const scope of allScopes) {
+    // 仅切换基础默认时，显式绑定在相同模型上的专项保持原有结论。
+    const inherited = isSpecial(scope) && !bindings?.has(scope);
+    if (role && role !== scope && !(role === 'primary' && (scope === 'studio' || inherited))) continue;
     const key = scopeKey(alias, scope);
     const previous = scopes.get(key);
     // 只保留有过结论的组名。旧请求即使在配置改回之后才完成，也只持有旧 Map。
@@ -96,8 +101,8 @@ export function invalidate(alias: string, role?: 'primary' | 'editPrimary') {
 }
 
 // 选模时绑定配置，受理后分配顺序，确定终态才覆盖结果。无结论无需占位。
-export function capture(alias: string, edit = false) {
-  return captureScope(alias, edit ? 'editPrimary' : 'primary');
+export function capture(alias: string, edit = false, purpose?: SpecialPurpose) {
+  return captureScope(alias, purpose ?? (edit ? 'editPrimary' : 'primary'));
 }
 
 export function captureStudio(alias: string) {
@@ -154,7 +159,7 @@ export function transcriptVerification(
   alias: string, transcription: Transcription,
 ): TranscriptCatalog['verification'][number] {
   const operation = 'realtime_transcript';
-  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const groups = scopes.get(scopeKey(alias, operation));
   const id = group(operation, transcription);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation) return sample;
@@ -167,7 +172,7 @@ export function jobVerification(
   mode: TranscriptionJobSample['conditions']['mode'],
 ): TranscriptionJobsCatalog['verification'][number] {
   const operation = 'transcription_job';
-  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const groups = scopes.get(scopeKey(alias, operation));
   const conditions = { format, mode };
   const id = sampleGroup(operation, conditions);
   const sample = groups?.get(id)?.entry;
@@ -180,7 +185,7 @@ export function detailedVerification(
   format: TranscriptionSample['conditions']['format'],
 ): TranscriptionCatalog['verification'][number] {
   const operation = 'transcription_detailed';
-  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const groups = scopes.get(scopeKey(alias, operation));
   const id = group(operation, format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation) return sample;
@@ -192,7 +197,7 @@ export function alignmentVerification(
   format: AlignmentSample['conditions']['format'],
 ): AlignmentCatalog['verification'][number] {
   const operation = 'speech_alignment';
-  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const groups = scopes.get(scopeKey(alias, operation));
   const id = group(operation, format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation) return sample;
@@ -204,7 +209,7 @@ export function speechVerification(
   operation: SpeechOperation,
   format: AudioFormat | null,
 ): SpeechCatalog['verification'][number] {
-  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const groups = scopes.get(scopeKey(alias, operation === 'speech_stream' ? operation : 'primary'));
   const id = group(operation + ':extended', format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation && 'language' in sample.conditions)
@@ -260,14 +265,16 @@ export function verification(
     if (op.status !== 'callable') continue;
     const { operation, alias } = op;
     const groups = scopes.get(
-      scopeKey(alias, operation === 'image_edit' ? 'editPrimary' : 'primary'),
+      scopeKey(alias, isSpecial(operation) ? operation : operation === 'image_edit' ? 'editPrimary' : 'primary'),
     );
     const add = (empty: Extract<CatalogEntry, { status: 'unverified' | 'stale' }>) => {
       const id = sampleGroup(operation, empty.conditions);
+      const selected = operation === 'chat' && 'format' in empty.conditions && empty.conditions.format !== 'text'
+        ? scopes.get(scopeKey(alias, 'structured')) : groups;
       entries.push(
-        groups?.get(id)?.entry ?? {
+        selected?.get(id)?.entry ?? {
           ...empty,
-          status: groups?.has(id) ? 'stale' : 'unverified',
+          status: selected?.has(id) ? 'stale' : 'unverified',
         },
       );
     };

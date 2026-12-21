@@ -59,6 +59,8 @@ test('without local deployment both the API and workspace fail closed', () => {
     for (const url of [
       '/v1/models',
       '/v1/models?view=capabilities',
+      '/v1/models?view=purposes',
+      '/studio/purpose-defaults',
       '/v1/models?view=verification',
       '/v1/models?view=multimodal',
       '/v1/models?view=conversation',
@@ -76,7 +78,7 @@ test('without local deployment both the API and workspace fail closed', () => {
         url,
         query: Object.fromEntries(new URL(url, 'http://localhost').searchParams),
         routeOptions: { url: url.split('?')[0] },
-        method: api.paths[url]?.post || url.endsWith('/test') || url.includes('/audio/') || url.endsWith('/sessions') ? 'POST' : 'GET',
+        method: url === '/studio/purpose-defaults' ? 'PUT' : api.paths[url]?.post || url.endsWith('/test') || url.includes('/audio/') || url.endsWith('/sessions') ? 'POST' : 'GET',
         headers: { 'x-verify-capability': '1', 'x-studio': '1', 'sec-fetch-site': 'same-origin' },
       };
       const context = { switchToHttp: () => ({ getRequest: () => req }) } as ExecutionContext;

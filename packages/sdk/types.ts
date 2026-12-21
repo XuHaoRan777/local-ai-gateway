@@ -21,6 +21,7 @@ export type {
   VerificationEntry,
 } from '../contracts/operations.ts';
 export type { VoiceEntry, CallDiagnostic };
+export type { PurposeCatalog, PurposeEntry, Purpose, BasePurpose, SpecialPurpose } from '../contracts/purposes.ts';
 export type {
   TranscriptionJob, TranscriptionJobSummary, TranscriptionJobSample, TranscriptionJobsCatalog,
   TranscriptionCatalog, TranscriptionOptions, TranscriptionSample, TranscriptionSpan,

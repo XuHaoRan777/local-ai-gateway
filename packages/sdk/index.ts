@@ -10,6 +10,7 @@ import type {
   CallOptions,
   EventOptions,
   CapabilityCatalog,
+  PurposeCatalog,
   ChatInput,
   ChatResult,
   ChatStreamInput,
@@ -134,6 +135,8 @@ export function createGateway(baseUrl: string) {
   return {
     health: (options?: Options) => json<{ ok: true }>(origin, '/health', read(options)),
     models: (options?: Options) => json<DefaultCatalog>(origin, '/v1/models', read(options)),
+    purposes: (options?: Options) =>
+      json<PurposeCatalog>(origin, '/v1/models?view=purposes', read(options)),
     capabilities: (options?: Options) =>
       json<CapabilityCatalog>(origin, '/v1/models?view=capabilities', read(options)),
     verification: (options?: Options) =>

@@ -158,7 +158,10 @@ async function live(captions = false) {
 
 try {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base)) throw new Error();
-  if (action === 'discover') {
+  if (action === 'purposes') {
+    for (const p of (await json('/v1/models?view=purposes')).purposes)
+      console.log(p.purpose, p.base, p.source, p.status, p.reason, p.alias ?? '—');
+  } else if (action === 'discover') {
     for (const op of (await json('/v1/models?view=verification')).operations)
       console.log(op.operation, op.adapted, op.status);
   } else if (action === 'chat' || action === 'invalid') {
@@ -285,11 +288,11 @@ try {
         });
     }
   } else if (action === 'json') {
-    const catalog = await json('/v1/models?view=multimodal');
+    const catalog = await json('/v1/models?view=purposes');
     if (
-      !catalog.operations.some(
-        (op: { operation: string; status: string; limits: { responseFormats: string[] } }) =>
-          op.operation === 'chat' &&
+      !catalog.purposes.some(
+        (op: { purpose: string; status: string; limits: { responseFormats: string[] } }) =>
+          op.purpose === 'structured' &&
           op.status === 'callable' &&
           op.limits.responseFormats.includes('json_object'),
       )

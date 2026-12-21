@@ -73,7 +73,8 @@ export async function detect(
 ) {
   const input = detectionInput.parse(raw);
   requireThat(input.source === 'vision_estimate', '尚未接入专业检测', 422, 'UNAVAILABLE');
-  const { m, c, key, credentialVersion, accept } = await resolveModel(undefined, 'text', verify);
+  const { m, c, key, credentialVersion, accept, route } =
+    await resolveModel(undefined, 'text', verify, undefined, 'image_detect');
   const caps = textCapabilities(m);
   requireThat(
     caps.vision && caps.responseFormats.includes('json_schema'),
@@ -95,6 +96,7 @@ export async function detect(
         m,
         c,
         credentialVersion,
+        route,
         source: 'chat',
         async beforeAccept(db) {
           await images.recheck(db);

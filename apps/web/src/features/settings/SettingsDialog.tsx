@@ -6,7 +6,7 @@ import { Modal } from '../../components/Modal';
 import { useSettingsForm, type ModelProps } from './useSettingsForm';
 import { ModelFields } from './ModelFields';
 
-export function ModelDialog(props: ModelProps) {
+export function ModelDialog(props: ModelProps & { following: string }) {
   const form = useSettingsForm(props);
   const { busy, editing, message, preview, submit } = form;
   return (
@@ -15,6 +15,9 @@ export function ModelDialog(props: ModelProps) {
         <fieldset disabled={busy}>
           <ModelFields form={form} hasKey={editing && !!props.row?.endpoint.mask} />
         </fieldset>
+        {props.following && form.draft.protocol !== 'Qwen ASR Realtime' && (
+          <p>更改基础默认会同时影响{props.following}。</p>
+        )}
         {preview && (
           <>
             <h3>本地校验通过 · 未发出请求</h3>

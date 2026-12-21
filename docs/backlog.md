@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-023 | [在设置中按用途指定全局默认模型并查明选模原因](work/AIG-023-purpose-defaults/spec.md) | `approved` | AIG-005、AIG-006、AIG-009 | 本批先做全局用途选模，交接后自动开 AIG-024，同场分别验收。 |
+| AIG-023 | [在设置中按用途指定全局默认模型并查明选模原因](work/AIG-023-purpose-defaults/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 复验旧目录兼容性和专项切换，汇总机器门，重部署并向 AIG-024 交接，两单同场分别验收。 |
 | AIG-024 | [在工作台确认发送目标并限次测试模型能力](work/AIG-024-capability-tests/spec.md) | `approved` | AIG-006、AIG-022、AIG-023 | 等 AIG-023 交接后在主目录接手，完成能力测试并汇报两单待验项。 |
 
 ## 待开单元（未批准，按建议顺序）

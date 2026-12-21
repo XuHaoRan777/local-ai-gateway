@@ -13,6 +13,7 @@ import {
 import type { GatewayRequest } from '@api/common/access.guard.ts';
 import { listModels, listVoices, deleteModel } from './models.service.ts';
 import { modelSetup } from './model-setup.ts';
+import { savePurpose } from './purpose-settings.ts';
 import { readDocument } from './document.ts';
 
 @Controller()
@@ -40,12 +41,18 @@ export class ModelsController {
     return modelSetup(data, 'edit', true);
   }
 
+  @Put('studio/purpose-defaults')
+  savePurpose(@Body() data: unknown) {
+    return savePurpose(data);
+  }
+
   @Get(['studio/models', 'v1/models'])
   list(@Req() req: GatewayRequest, @Query('view') view: unknown) {
     // Fastify 将重复的查询键解析为数组。
     return listModels(
       req.admin,
-      view === 'capabilities' ||
+      view === 'purposes' ||
+        view === 'capabilities' ||
         view === 'verification' ||
         view === 'multimodal' ||
         view === 'conversation' ||

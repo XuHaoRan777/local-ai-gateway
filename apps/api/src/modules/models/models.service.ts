@@ -1,5 +1,8 @@
-import { alignmentCatalog, speechCatalog, transcriptionCatalog, transcriptionJobsCatalog } from './speech-catalog.ts';
-import { asrCatalog, supportsAsr, transcriptCatalog } from './realtime-catalog.ts';
+import type { SpecialPurpose } from '@gateway/contracts/purposes.ts';
+import { readBindings, routeSnapshot } from './purpose-routing.ts';
+import { asrCatalog, supportsAsr } from './realtime-catalog.ts';
+import { catalogRows, settingsRows } from './purpose-settings.ts';
+import { PurposeViews } from './purpose-catalog.ts';
 import { voiceEntries } from './voices.ts';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -23,10 +26,7 @@ import {
   fileAvailable,
   defaultField,
   enabled,
-  operations,
   imageOperations,
-  detectionOperations,
-  type ModelRow,
 } from './operations.ts';
 import {
   capture,
@@ -39,38 +39,30 @@ import {
 } from './verification.ts';
 
 type CatalogView =
-  | 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection'
+  | 'purposes' | 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection'
   | 'speech' | 'alignment' | 'transcription' | 'transcription_jobs' | 'realtime_transcripts' | 'realtime_asr';
 
 export function listModels(admin: boolean, view?: CatalogView) {
-  return !admin && view && view !== 'capabilities'
-    ? withConfiguration(() => catalogView(false, view))
-    : catalogView(admin, view);
-}
-
-async function catalogRows(admin: boolean): Promise<(ModelRow & { timeout: number; auth: Connection['auth'] })[]> {
-  // 同一条查询内取得默认标记和启停状态。停用项仅用于判断状态，不参与目录投影。
-  return q(
-    `select m.cfg, c.cfg->>'auth' as auth, c.secret is not null as keyed,
-      exists(select 1 from models other where other.cid=m.cid and other.alias<>m.alias) as shared, c.cfg->>'base' as base, (c.cfg->>'timeout')::int as timeout, (c.cfg->>'enabled')::boolean as connected
-     from models m join connections c on c.id=m.cid
-     where $1 or (m.cfg->>'primary')::boolean or (m.cfg->>'editPrimary')::boolean order by m.alias`,
-    [admin],
-  );
+  return withConfiguration(() => catalogView(admin, view));
 }
 
 export function listVoices(admin: boolean) {
   return withConfiguration(async () => {
-    const rows = await catalogRows(admin);
-    const callable = admin ? undefined : new Set(
-      operations(rows).flatMap(op =>
-        op.status === 'callable' && (op.operation === 'speech' || op.operation === 'realtime')
-          ? [op.alias] : []),
-    );
+    const rows = catalogRows(await settingsRows());
+    const views = new PurposeViews(rows, await readBindings());
+    const ops = views.operations();
+    const stream = ops.find(op => op.operation === 'speech_stream');
     const voices = rows.flatMap(({ cfg, base, connected }) => {
-      if (!enabled(cfg, connected) || (callable && !callable.has(cfg.alias))) return [];
+      if (!enabled(cfg, connected) || (!admin && !ops.some(op =>
+        op.status === 'callable' && (op.operation === 'speech' || op.operation === 'realtime') &&
+          op.alias === cfg.alias))) return [];
       const entries = voiceEntries(cfg, base);
-      if (!admin || kindOf(cfg) !== 'speech') return entries;
+      if (kindOf(cfg) !== 'speech') return entries;
+      if (!admin) {
+        if (stream?.status !== 'callable' || stream.alias !== cfg.alias)
+          for (const entry of entries) if (entry.kind === 'speech') delete entry.limits.speech_stream;
+        return entries;
+      }
       const targetRef = studioTarget(cfg.alias);
       return entries.map(entry => ({ ...entry, targetRef }));
     });
@@ -79,14 +71,17 @@ export function listVoices(admin: boolean) {
 }
 
 async function catalogView(admin: boolean, view?: CatalogView) {
-  const all = await catalogRows(admin);
+  const all = catalogRows(await settingsRows());
   if (!admin && view === 'realtime_asr') return asrCatalog(all);
-  const rows = all.filter(({ cfg }) => cfg.protocol !== asrProtocol);
-  if (!admin && view === 'realtime_transcripts') return transcriptCatalog(rows);
-  if (!admin && view === 'speech') return speechCatalog(rows);
-  if (!admin && view === 'alignment') return alignmentCatalog(rows);
-  if (!admin && view === 'transcription_jobs') return transcriptionJobsCatalog(rows);
-  if (!admin && view === 'transcription') return transcriptionCatalog(rows);
+  const views = new PurposeViews(all, !admin && view ? await readBindings() : new Map());
+  if (!admin && view === 'purposes') return views.catalog();
+  if (!admin && view === 'realtime_transcripts') return views.transcripts();
+  if (!admin && view === 'speech') return views.speech();
+  if (!admin && view === 'alignment') return views.alignment();
+  if (!admin && view === 'transcription_jobs') return views.jobs();
+  if (!admin && view === 'transcription') return views.detailed();
+  const rows = all.filter(({ cfg }) => cfg.protocol !== asrProtocol &&
+    (admin || cfg.primary || cfg.editPrimary));
   const visible = rows.filter(({ cfg, connected, base, auth, keyed }) =>
     enabled(cfg, connected) &&
     (purposeOf(cfg) !== 'transcription' || fileAvailable(cfg, { base, auth }, !!keyed)));
@@ -94,18 +89,18 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
   const defaults = { catalog, models: models.filter(isImage).map(capabilities) };
   if (!admin && view === 'detection') {
-    const ops = detectionOperations(operations(rows, 'conversation'));
+    const ops = views.detection();
     return { ...defaults, operations: ops, verification: verification(ops, true, 'detection') };
   }
   if (!admin && view === 'images') {
-    const ops = operations(rows, 'conversation');
+    const ops = views.operations('conversation');
     return { ...defaults, operations: imageOperations(rows, ops), verification: verification(ops, true, true) };
   }
   if (!admin && (view === 'multimodal' || view === 'conversation')) {
-    const ops = view === 'conversation' ? operations(rows, view) : operations(rows, true);
+    const ops = view === 'conversation' ? views.operations(view) : views.operations(true);
     return { ...defaults, operations: ops, verification: verification(ops, true) };
   }
-  const ops = !admin && view ? operations(rows) : undefined;
+  const ops = !admin && view ? views.operations() : undefined;
   return {
     ...defaults,
     ...(ops ? { operations: ops } : {}),
@@ -129,15 +124,19 @@ export async function readModel(
   kind: Purpose,
   db?: PoolClient,
   operation: 'generate' | 'edit' = 'generate',
+  special?: SpecialPurpose,
 ) {
-  const byDefault = alias === undefined;
+  const route = alias === undefined && special ? routeSnapshot(special, await readBindings(db)) : undefined;
+  requireThat(route?.assigned !== null, '该用途已停用', 422, 'UNAVAILABLE');
+  const selected = route?.assigned ?? alias;
+  const byDefault = selected === undefined;
   const field = defaultField(operation === 'edit');
   const from =
     ' from models m join connections c on m.cid=c.id where ' +
     (byDefault
       ? "(m.cfg->>$2::text)::boolean and m.cfg->>'protocol'=any($1::text[])"
       : 'm.alias=$1');
-  const args = byDefault ? [protocolsFor(kind), field] : [alias];
+  const args = byDefault ? [protocolsFor(kind), field] : [selected];
   const rows = db
     ? (await db.query('select m.cfg model,c.cfg conn' + from + ' for share', args)).rows
     : await q('select m.cfg model,c.cfg conn,c.secret' + (kind === 'realtime_asr'
@@ -157,7 +156,7 @@ export async function readModel(
     422,
     'UNAVAILABLE',
   );
-  return { m, c, secret: row.secret };
+  return { m, c, secret: row.secret, route };
 }
 
 export async function resolveModel(
@@ -165,24 +164,23 @@ export async function resolveModel(
   kind: Purpose,
   verify = false,
   targetRef?: string,
+  special?: SpecialPurpose,
 ) {
-  const { m, c, secret, accept } =
-    verify || targetRef !== undefined
-      ? await withConfiguration(async () => {
-          if (targetRef !== undefined) checkStudioTarget(alias, targetRef);
-          const row = await readModel(alias, kind);
-          const accept = verify
-            ? targetRef === undefined
-              ? capture(row.m.alias)
-              : captureStudio(row.m.alias)
-            : undefined;
-          return { ...row, accept };
-        })
-      : { ...(await readModel(alias, kind)), accept: undefined };
+  const { m, c, secret, accept, route } = await withConfiguration(async () => {
+    if (targetRef !== undefined) checkStudioTarget(alias, targetRef);
+    const row = await readModel(alias, kind, undefined, 'generate', special);
+    const accept = verify
+      ? targetRef === undefined
+        ? capture(row.m.alias, false, row.route?.purpose)
+        : captureStudio(row.m.alias)
+      : undefined;
+    return { ...row, accept };
+  });
   return {
     m,
     c,
     accept,
+    route,
     key: c.auth === 'none' ? '' : decrypt(secret, c.id!),
     credentialVersion: hash(secret ?? ''),
   };

@@ -660,6 +660,26 @@ try {
   );
   await page.locator('.modelSettings').evaluate((el) => el.scrollTo(0, 0));
   await shot('settings-text');
+  const purposes = page.locator('details.purposeDefaults');
+  await purposes.locator('summary').click();
+  const structured = label('纯文本 JSON默认模型');
+  const vision = label('图文理解默认模型');
+  assert.equal(await structured.inputValue(), 'inherit');
+  for (const value of ['off', 'inherit']) {
+    await structured.selectOption(value);
+    const written = page.waitForResponse(r => r.url().endsWith('/studio/purpose-defaults') && r.ok());
+    await click('保存纯文本 JSON');
+    await written;
+    await purposes.getByRole('status').waitFor();
+    await purposes.locator('select:enabled').first().waitFor();
+    assert.equal(await structured.inputValue(), value);
+    assert.equal(await vision.inputValue(), 'inherit');
+    if (value === 'off') {
+      await purposes.getByText('已单独停用', { exact: true }).waitFor();
+      await shot('settings-purposes');
+    }
+  }
+  await purposes.locator('summary').click();
   await checkTextTrial(browser, 'text-' + uid);
   await textCard.getByText('试用', { exact: true }).click();
   assert.equal(await label('文本模型').inputValue(), 'text-' + uid);
