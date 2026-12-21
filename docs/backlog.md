@@ -18,7 +18,7 @@
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
-| 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)和[实时对话](specs/conversations.md#实时语音)。既有音频独立对齐、双向转录和连续识别见[规划 17、20、21](context/multimodal.md#第四阶段--音频与实时交互) |
+| 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)和[实时对话双向转录](specs/conversations.md#实时语音)。既有音频独立对齐和连续识别见[规划 17、21](context/multimodal.md#第四阶段--音频与实时交互) |
 | 用途选择、多项目隔离、限额、追踪和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
@@ -29,7 +29,6 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 已交接，待人工验收。下游 AIG-021 接手两单，同场验收、分别确认。 |
 | AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | `approved` | AIG-005、AIG-006、AIG-009、AIG-020 | 等 AIG-020 交接，核对实际字幕协议、票据与回修后再开始 T01。 |
 
 ## 待开单元（未批准，按建议顺序）
@@ -64,7 +63,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-020 | 在支持增强转录的百炼实时对话配置上，用麦克风核对双向字幕、打断后继续说话的播放与分轮归属，单独确认 AIG-020。 | [交接](work/AIG-020-realtime-transcripts/plan.md#交接) |
 
 ## 已归档
 
@@ -89,3 +87,4 @@
 | AIG-017 | [在一次合成中取得音频与原生字级时间轴](work/AIG-017-speech-alignment/spec.md) | 2026-12-21 | `92068c0`、`15cc5c5`、`5a6d458`（[验收与审查](work/AIG-017-speech-alignment/plan.md#证据)） |
 | AIG-018 | [按识别模型选择文件转写选项并核对字幕](work/AIG-018-transcription-options/spec.md) | 2026-12-21 | `4f4c70c`、`8c60ab4`、`f340502`（[验收与审查](work/AIG-018-transcription-options/plan.md#证据)） |
 | AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | 2026-12-21 | `822bd35`、`275ddf4`、`2375786`、`463522d`、`ef03db5`、`3e42d14`、`132240b`（[验收与审查](work/AIG-019-transcription-jobs/plan.md#证据)） |
+| AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | 2026-12-21 | `42c64de`、`33f74b6`（[验收与审查](work/AIG-020-realtime-transcripts/plan.md#证据)） |
