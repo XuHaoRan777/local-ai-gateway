@@ -17,10 +17,13 @@ function valid(ok: unknown, message: string): asserts ok {
 export class SpeechTimeline {
   private next = 0;
   private current?: Word[];
-  private hasAudio = false;
+  private previousBytes = 0;
+  private invalidAudio = false;
   private characters: AlignedSpeech['alignment']['characters'] = [];
   private size = 2;
   private encoder = new TextEncoder();
+
+  constructor(private readonly sampleBytes: () => number) {}
 
   observe(output: { type?: unknown; sentence?: unknown; finish_reason?: unknown }, audio: boolean) {
     if (output.finish_reason === 'stop') {
@@ -37,10 +40,8 @@ export class SpeechTimeline {
     if (type === 'sentence-begin') {
       valid(!this.current, '合成句子重复开始');
       this.current = [];
-      this.hasAudio = false;
     } else valid(type === 'sentence-synthesis' || type === 'sentence-end', '合成句子事件异常');
     valid(this.current, '缺少句子开始事件');
-    this.hasAudio ||= audio;
 
     // 同一句的前缀可以在多个事件中重现。位置、文本和时间必须全部一致。
     for (const [i, word] of (sentence.words as Word[]).entries()) {
@@ -85,7 +86,9 @@ export class SpeechTimeline {
       this.current.push(word);
     }
     if (type === 'sentence-end') {
-      valid(this.hasAudio, '句子缺少音频');
+      const bytes = this.sampleBytes();
+      this.invalidAudio ||= bytes <= this.previousBytes || bytes % 2 !== 0;
+      this.previousBytes = bytes;
       valid(
         this.current.length && sentence.words.length === this.current.length,
         '句子缺少完整字级时间轴',
@@ -97,6 +100,7 @@ export class SpeechTimeline {
 
   finish(durationMs: number): AlignedSpeech['alignment'] {
     requireThat(!this.current, '合成句子未结束', 502, 'INCOMPLETE');
+    valid(!this.invalidAudio, '句子缺少完整音频样本');
     valid(this.characters.length, '缺少字级时间轴');
     valid(this.characters.at(-1)!.endMs <= durationMs, '字级时间超出成品时长');
     return { source: 'provider', granularity: 'character', characters: this.characters };

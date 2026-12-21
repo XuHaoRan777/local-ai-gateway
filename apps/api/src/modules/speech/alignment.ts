@@ -12,8 +12,8 @@ export async function alignedProduct(
   { sampleRate, format }: AlignedInput,
   key: string,
 ): Promise<AlignedSpeech> {
-  const timeline = new SpeechTimeline();
   const wave = new PcmStream(sampleRate);
+  const timeline = new SpeechTimeline(() => wave.sampleBytes);
   const chunks: Buffer[] = [];
   try {
     for await (const chunk of dashScope(response, units, timeline)) {

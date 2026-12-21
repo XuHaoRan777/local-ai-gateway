@@ -27,6 +27,9 @@
 | T04 | failed | `512cc1e..92068c0` | 独立 Subagent | 复现不同请求或音频 ID 混入、事件类型与音频块不符、后续完整 WAV 头被当作 PCM 样本。补测后限制在对齐模式修复。 |
 | T02 | failed | `python scripts/gate.py unit` | `672a078136be3486` | 新增两项行为测试，修复前均错误交付。 |
 | T02 | passed | `python scripts/gate.py types lint unit build` | `7dc435c3c329d5ba` | 114 项单测通过。跨事件标识冲突、错位和缺失音频、分片嵌套 WAV 两种交付均拒绝，保留已知用量。单纯 RIFF 样本不误拒。 |
+| T04 | failed | `92068c0..15cc5c5` | 独立 Subagent 补审 | 原反例已修复，发现第一句仅有 WAV 头时可被后续句子的样本掩盖。 |
+| T02 | failed | `python scripts/gate.py unit` | `ddca2d68b6810bbd` | 新增双句反例在修复前错误成功。 |
+| T02 | passed | `python scripts/gate.py types lint unit build` | `41a83e63886127a9` | 115 项单测。每句只计实际数据区增量，不把文件头和元数据算作发音样本。补四条隔离集成反例。 |
 
 ### 外部调用
 

@@ -17,7 +17,7 @@ const input = {
   format: 'pcm',
   alignment: { granularity: 'character' },
 } as const;
-function event(type: string, bytes?: Buffer, id = 'a', request = 'r') {
+function event(type: string, bytes?: Buffer, id = 'a', request = 'r', index = 0) {
   const output = {
     ...(type === 'stop'
       ? { finish_reason: 'stop' }
@@ -25,8 +25,16 @@ function event(type: string, bytes?: Buffer, id = 'a', request = 'r') {
           type: 'sentence-' + type,
           finish_reason: 'null',
           sentence: {
-            index: 0,
-            words: [{ text: '一', begin_time: 10, end_time: 50, begin_index: 0, end_index: 1 }],
+            index,
+            words: [
+              {
+                text: '一',
+                begin_time: 10 + 100 * index,
+                end_time: 50 + 100 * index,
+                begin_index: 0,
+                end_index: 1,
+              },
+            ],
           },
         }),
     audio: { id, data: bytes?.toString('base64') ?? '' },
@@ -63,6 +71,24 @@ test('alignment rejects inconsistent request and audio identities and missing or
     await assert.rejects(read(parts, units), { code: 'FORMAT' });
     assert.deepEqual(units, { total });
   }
+});
+
+test('a sentence with just the WAV header cannot borrow samples from the next sentence', async () => {
+  const second = (bytes: Buffer) => [
+    event('begin', undefined, 'a', 'r', 1),
+    event('synthesis', bytes, 'a', 'r', 1),
+    event('end', undefined, 'a', 'r', 1),
+    stop,
+  ];
+  const first = [begin, event('synthesis', header)];
+  const units = {};
+  await assert.rejects(read([...first, end, ...second(Buffer.concat([samples, samples]))], units), {
+    code: 'FORMAT',
+  });
+  assert.deepEqual(units, { total: 9 });
+  const result = await read([...first, event('synthesis', samples), end, ...second(samples)]);
+  assert.equal(result.durationMs, 200);
+  assert.equal(result.alignment.characters.length, 2);
 });
 
 test('alignment rejects a second WAV even across synthesis events without rejecting a plain RIFF sample', async () => {

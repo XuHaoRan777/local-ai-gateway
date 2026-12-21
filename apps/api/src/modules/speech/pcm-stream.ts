@@ -22,6 +22,11 @@ export class PcmStream {
   private count = 0;
   constructor(private readonly rate: number) {}
 
+  // 已收到的数据区字节数，包含还在检查的前缀与半个样本，不含文件头或元数据。
+  get sampleBytes() {
+    return this.count + (this.prefix?.length ?? 0) + Number(this.odd !== undefined);
+  }
+
   metadata(): AudioMetadata {
     return {
       format: 'pcm',

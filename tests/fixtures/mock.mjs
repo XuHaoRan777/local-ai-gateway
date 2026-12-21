@@ -73,6 +73,7 @@ function alignmentStream(res, input) {
   if (text === 'align-empty') file = file.subarray(0,44);
   if (text === 'align-odd') file = file.subarray(0,-1);
   if (text === 'align-nested') file.write('RIFF',44);
+  if (text === 'align-second-file') file.copy(file,44+rate*0.8-2,0,44);
   const times = fast ? [[30,110],[160,250],[470,530],[600,750]]
     : [[50,140],[200,320],[540,640],[700,890]];
   const words = ['一','二。','三','四。'].map((s,i)=>({
@@ -85,6 +86,7 @@ function alignmentStream(res, input) {
   if (text === 'align-blank') words[0].text='  ';
   if (text === 'align-missing') words.length=2;
   const event = (output,total_tokens=4) => 'event:result\ndata:'+JSON.stringify({
+    request_id: text === 'align-mixed' && output.type === 'sentence-synthesis' ? 'other' : 'sample',
     output,usage:{total_tokens},
   })+'\n\n';
   const sentence = (type,index,words,bytes) => event({
@@ -92,7 +94,7 @@ function alignmentStream(res, input) {
     audio:{data:bytes?.toString('base64')??''},
   });
   res.setHeader('Content-Type','text/event-stream');
-  const split = Math.min(44+rate*0.8,file.length-1);
+  const split = text === 'align-header-only' ? 44 : Math.min(44+rate*0.8,file.length-1);
   for (const index of [0,1]) {
     const list = words.slice(2*index,2*index+2);
     const bytes = index ? file.subarray(split) : file.subarray(0,split);
@@ -101,6 +103,7 @@ function alignmentStream(res, input) {
     if (text === 'align-conflict' && !index) list[0].end_time++;
     if (!index) res.write(sentence('synthesis',index,list.slice(0,1),bytes.subarray(0,3)));
     res.write(sentence('synthesis',index,list,index ? bytes : bytes.subarray(3)));
+    if (text === 'align-empty-block') res.write(sentence('synthesis',index,list));
     res.write(sentence('end',index,list));
   }
   const finish = () => res.end(event({finish_reason:'stop',audio:{data:'',url:'http://mock:9090/unused'}},11));
