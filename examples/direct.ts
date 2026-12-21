@@ -325,6 +325,37 @@ try {
       }
       await wait(500, undefined, { signal });
     }
+  } else if (action === 'pcm' || action === 'pcm-stream') {
+    const { operations } = await json('/v1/models?view=speech');
+    const operation = action === 'pcm' ? 'speech' : 'speech_stream';
+    const voice = 'xunanchuan_v3.1';
+    const choice = operations.find((op: {operation:string}) => op.operation === operation)
+      ?.voices.find((v: {voice:string}) => v.voice === voice);
+    if (!choice?.formats.some((f: {format:string|null;sampleRates:number[]}) =>
+      f.format === 'pcm' && f.sampleRates.includes(24000))) throw new Error();
+    const res = await fetch(base + '/v1/audio/speech' + (action === 'pcm' ? '' : '/stream'), {
+      method:'POST', headers:{'Content-Type':'application/json'}, redirect:'error', signal,
+      body:JSON.stringify({input:'早上好，今天阳光很好。', voice, language:'zh',
+        emotion:'happy', format:'pcm', sampleRate:24000}),
+    });
+    const id = res.headers.get('x-request-id');
+    if (!res.ok) {
+      console.error('http', res.status, (await res.json()).code, id);
+      throw new Error();
+    }
+    if (res.headers.get('x-audio-codec') !== 'pcm_s16le' ||
+        res.headers.get('x-audio-channels') !== '1' ||
+        res.headers.get('x-audio-sample-rate') !== '24000') throw new Error();
+    let bytes = 0;
+    const reader = res.body!.getReader();
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      if (!bytes && action === 'pcm-stream') console.log('first',value.length);
+      bytes += value.length;
+    }
+    if (!bytes || bytes % 2) throw new Error();
+    console.log(id,res.headers.get('x-audio-source'),bytes/2,'samples',bytes*500/24000,'ms');
   } else if (action === 'live') await live();
   else throw new Error();
 } catch {

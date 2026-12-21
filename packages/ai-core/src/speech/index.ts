@@ -1,7 +1,7 @@
-import type { Connection, Model, SpeechInput } from '../../../contracts/index.ts';
+import type { Connection, Model } from '../../../contracts/index.ts';
 import { voiceCapabilities } from '../../../contracts/voices.ts';
 import { voiceList } from '../../../contracts/catalog.ts';
-import { speechLimits } from '../../../contracts/operations.ts';
+import { synthesisOptions, type SynthesisInput } from '../../../contracts/speech.ts';
 import { qwenTts } from '../../../contracts/qwen-audio.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
 
@@ -14,7 +14,13 @@ export function selectVoice(m: Model, voice?: string, base?: string) {
 export const gemVoice = (voiceName: string) => ({
   voiceConfig: { prebuiltVoiceConfig: { voiceName } },
 });
-export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput, stream = false) {
+export function speechPlan(
+  c: Connection,
+  m: Model,
+  key: string,
+  v: SynthesisInput & { model: string },
+  stream = false,
+) {
   const req = requestBase(c, m, key),
     voice = selectVoice(m, v.voice, c.base),
     model = m.upstream,
@@ -28,20 +34,28 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput,
   );
   requireThat(v.speed == null || caps.speed, '此型号不支持语速', 422, 'SPEED');
   requireThat(!stream || caps.streaming, '当前型号不支持流式合成', 422, 'STREAM');
-  const limits = speechLimits(caps, stream);
-  const choice = limits.formats.find(({ format }) => format === (v.format ?? null));
+  const limits = synthesisOptions(m, voice, stream);
   requireThat(
-    choice,
-    '当前型号或合成方式不支持该音频格式',
-    422,
-    'FORMAT',
+    !(v.emotion && v.instructions) && (v.format !== 'pcm' || !!v.sampleRate),
+    '合成参数冲突',
   );
+  requireThat(
+    (!v.language || limits.languages.includes(v.language)) &&
+      (!v.emotion || limits.emotions.includes(v.emotion)),
+    '此音色不支持该语言或情绪提示',
+    422,
+    'OPTIONS',
+  );
+  const choice = limits.formats.find(({ format }) => format === (v.format ?? null));
+  requireThat(choice, '当前型号或合成方式不支持该音频格式', 422, 'FORMAT');
   requireThat(
     (v.sampleRate == null || choice.sampleRates.includes(v.sampleRate)) &&
       (v.volume == null || limits.volume) &&
       (v.pitch == null || limits.pitch) &&
       (!v.instructions || limits.maxInstructionsLength),
-    v.instructions && !limits.maxInstructionsLength ? '当前型号或音色不支持朗读指令' : '当前型号不支持所选合成参数，请核对音色目录',
+    v.instructions && !limits.maxInstructionsLength
+      ? '当前型号或音色不支持朗读指令'
+      : '当前型号不支持所选合成参数，请核对音色目录',
     422,
     'OPTIONS',
   );
@@ -70,9 +84,14 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput,
           rate: v.speed,
           pitch: v.pitch,
           volume: v.volume,
-          instruction: v.instructions,
+          instruction: v.emotion
+            ? v.emotion === 'happy'
+              ? '请用开心的语气朗读。'
+              : '请用悲伤的语气朗读。'
+            : v.instructions,
+          ...(v.language ? { language_hints: [v.language] } : {}),
           sample_rate: v.sampleRate,
-          format: stream ? 'mp3' : v.format,
+          format: v.format === 'pcm' ? 'wav' : stream ? 'mp3' : v.format,
         });
         if (stream) req.headers['X-DashScope-SSE'] = 'enable';
       }

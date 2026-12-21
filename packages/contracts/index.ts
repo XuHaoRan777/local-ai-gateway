@@ -270,6 +270,10 @@ export const apiInputs = {
   edit: publicImage.refine((v) => v.referenceAssetIds.length > 0 && v.operation !== 'generate'),
   text: chatBody,
   tools: z.strictObject({ ...chatFields, ...toolFields }),
-  speech: speechInput.omit({ model: true }),
+  speech: speechInput.omit({ model: true }).extend({
+    language: z.enum(['zh', 'en']).optional(),
+    emotion: z.enum(['happy', 'sad']).optional(),
+    format: z.enum(['mp3', 'wav', 'pcm']).optional(),
+  }).refine(v => !(v.emotion && v.instructions) && (v.format !== 'pcm' || !!v.sampleRate)),
   realtime: sessionInput.omit({ model: true }),
 };

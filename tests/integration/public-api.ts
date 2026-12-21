@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkSpeechControls, unsupportedSpeech } from './speech-controls.ts';
 import { checkChatTools } from './chat-tools.ts';
 import { checkChatStream } from './chat-stream.ts';
 import { randomUUID } from 'node:crypto';
@@ -625,7 +626,9 @@ await request(stream, example(stream), 422);
 assert.equal((await request(speech, { input: 'test' }, 422)).code, 'UNAVAILABLE');
 assert.deepEqual(await stats(), beforeMissing);
 assert.deepEqual(await usage(), missingUsage);
+await unsupportedSpeech();
 await model('public-speaker', 'OpenAI Speech');
+await unsupportedSpeech();
 const binaryWave = await marked(speech, { input: 'sample', format: 'wav' });
 assert.equal(binaryWave.mime, 'audio/wav');
 assert.deepEqual(binaryWave.bytes, wav.bytes);
@@ -794,7 +797,7 @@ console.log(
   'PASS ASR upload limits, native MP3 first frame, cancellation, truncated streams and cumulative SSE usage',
 );
 
-await model('qwen-audio-3.1-tts-plus', 'Qwen TTS');
+await model('qwen-audio-3.1-tts-plus', 'Qwen TTS', true, { ...standard, timeout: 3, parallel: 6 });
 const synthesisPath = '/api/v1/services/audio/tts/SpeechSynthesizer';
 const plus = await discover();
 const full = operation(plus, 'speech');
@@ -894,6 +897,8 @@ assert.equal(endAudio.reported, beginAudio.reported);
 console.log(
   'PASS Chrome decoded WAV and MP3, sample rates, anonymous downloads, failures and metering',
 );
+
+await checkSpeechControls(wav.bytes.subarray(44));
 
 function queue(ws: WebSocket) {
   const messages = on(ws, 'message', { signal: AbortSignal.timeout(10000), close: ['close'] });

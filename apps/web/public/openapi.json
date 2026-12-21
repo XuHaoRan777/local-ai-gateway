@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.9.0",
+    "version": "4.10.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -79,6 +79,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DetectionCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpeechCatalog"
                     }
                   ]
                 },
@@ -360,7 +363,7 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
@@ -887,7 +890,7 @@
     "/v1/audio/speech": {
       "post": {
         "summary": "合成语音，直接返回音频字节",
-        "description": "使用可用的合成默认项，缺失时返回 422 UNAVAILABLE。省略格式时 OpenAI Speech 和 MiniMax T2A 请求 MP3，Gemini TTS 和经典千问输出 WAV，Qwen-Audio 按上游默认处理。请按实际 Content-Type 保存完整文件。不支持的选项在调用前返回 422。损坏或与请求格式、采样率不符返回 502 FORMAT，未正常完成返回 502 INCOMPLETE。请勿自动重发。",
+        "description": "使用可用的合成默认项，缺失时返回 422 UNAVAILABLE。省略格式时 OpenAI Speech 和 MiniMax T2A 请求 MP3，Gemini TTS 和经典千问输出 WAV，Qwen-Audio 按上游默认处理。请按实际 Content-Type 保存完整文件。不支持的选项在调用前返回 422。损坏或与请求格式、采样率不符返回 502 FORMAT，未正常完成返回 502 INCOMPLETE。请勿自动重发。 PCM 从同采样率 WAV 数据区解封装，单声道有符号 16 位小端。MP3 时长按完整帧计，含编码延迟与填充。",
         "requestBody": {
           "required": true,
           "content": {
@@ -915,6 +918,52 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Audio-Format": {
+                "schema": {
+                  "enum": [
+                    "mp3",
+                    "wav",
+                    "pcm"
+                  ]
+                }
+              },
+              "X-Audio-Codec": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Audio-Channels": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Audio-Sample-Rate": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Audio-Source": {
+                "schema": {
+                  "enum": [
+                    "native",
+                    "wrapped",
+                    "unwrapped"
+                  ]
+                }
+              },
+              "X-Audio-Duration-Ms": {
+                "schema": {
+                  "type": "number"
                 }
               }
             }
@@ -1190,7 +1239,7 @@
     },
     "/v1/audio/speech/stream": {
       "post": {
-        "summary": "流式合成 MP3，接收完整文本后逐帧返回音频",
+        "summary": "流式合成 MP3 或 PCM，接收完整文本后逐帧或逐样本返回",
         "requestBody": {
           "required": true,
           "content": {
@@ -1203,7 +1252,10 @@
                   {
                     "properties": {
                       "format": {
-                        "const": "mp3"
+                        "enum": [
+                          "mp3",
+                          "pcm"
+                        ]
                       }
                     }
                   }
@@ -1223,6 +1275,46 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Audio-Format": {
+                "schema": {
+                  "enum": [
+                    "mp3",
+                    "pcm"
+                  ]
+                }
+              },
+              "X-Audio-Codec": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Audio-Channels": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Audio-Sample-Rate": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Audio-Source": {
+                "schema": {
+                  "enum": [
+                    "native",
+                    "wrapped",
+                    "unwrapped"
+                  ]
                 }
               }
             }
@@ -1255,7 +1347,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "仅限 streaming 为 true 的型号。首帧前错误返回 JSON，开始后出错中断传输，须丢弃未完成音频。",
+        "description": "仅限 streaming 为 true 的型号。首帧前错误返回 JSON，开始后出错中断传输，须丢弃未完成音频。 PCM 从同采样率 WAV 数据区解封装，单声道有符号 16 位小端。MP3 时长按完整帧计，含编码延迟与填充。",
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
@@ -2092,12 +2184,12 @@
             "description": "仅 catalog 的 speed 为 true 时传入"
           },
           "format": {
-            "type": "string",
-            "description": "整段按当前配置的 formats 选择，省略时采用协议默认。流式只支持 MP3。",
             "enum": [
               "mp3",
-              "wav"
-            ]
+              "wav",
+              "pcm"
+            ],
+            "description": "PCM 必填 sampleRate，流式不支持 WAV。"
           },
           "sampleRate": {
             "type": "integer",
@@ -2119,13 +2211,52 @@
             "type": "string",
             "maxLength": 4096,
             "pattern": "\\S"
+          },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ]
+          },
+          "emotion": {
+            "enum": [
+              "happy",
+              "sad"
+            ]
           }
         },
         "required": [
           "input"
         ],
         "additionalProperties": false,
-        "description": "从 view=capabilities 按 speech 或 speech_stream 的 alias 读取音色、字数和语速，按 limits 检查格式与采样率的组合、音量、音调和指令长度。"
+        "description": "按 view=speech 的操作与音色查可用参数。语言为提示，情绪预设和自由指令互斥。",
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "emotion",
+                "instructions"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "format": {
+                  "const": "pcm"
+                }
+              },
+              "required": [
+                "format"
+              ]
+            },
+            "then": {
+              "required": [
+                "sampleRate"
+              ]
+            }
+          }
+        ]
       },
       "LiveInput": {
         "type": "object",
@@ -6630,6 +6761,491 @@
           "inputHeight",
           "objects",
           "usage"
+        ],
+        "additionalProperties": false
+      },
+      "SpeechVoiceOptions": {
+        "type": "object",
+        "properties": {
+          "voice": {
+            "type": "string"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "format": {
+                  "enum": [
+                    null,
+                    "mp3",
+                    "wav",
+                    "pcm"
+                  ]
+                },
+                "sampleRates": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "sampleRateRequired": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "native",
+                      "wrapped",
+                      "unwrapped"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "format",
+                "sampleRates",
+                "sampleRateRequired",
+                "source"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxInputLength": {
+            "type": "integer"
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "zh",
+                "en"
+              ]
+            }
+          },
+          "emotions": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "happy",
+                "sad"
+              ]
+            }
+          },
+          "defaults": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "enum": [
+                  "mp3",
+                  "wav",
+                  "provider"
+                ]
+              },
+              "sampleRate": {
+                "enum": [
+                  32000,
+                  "provider"
+                ]
+              },
+              "controls": {
+                "enum": [
+                  "provider"
+                ]
+              }
+            },
+            "required": [
+              "format",
+              "sampleRate",
+              "controls"
+            ],
+            "additionalProperties": false
+          },
+          "units": {
+            "type": "object",
+            "properties": {
+              "sampleRate": {
+                "enum": [
+                  "Hz"
+                ]
+              },
+              "speed": {
+                "enum": [
+                  "ratio"
+                ]
+              },
+              "pitch": {
+                "enum": [
+                  "ratio"
+                ]
+              },
+              "volume": {
+                "enum": [
+                  "level"
+                ]
+              },
+              "length": {
+                "enum": [
+                  "codePoint"
+                ]
+              }
+            },
+            "required": [
+              "sampleRate",
+              "speed",
+              "pitch",
+              "volume",
+              "length"
+            ],
+            "additionalProperties": false
+          },
+          "exclusive": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "emotion",
+                  "instructions"
+                ]
+              }
+            }
+          },
+          "volume": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "min",
+              "max"
+            ],
+            "additionalProperties": false
+          },
+          "pitch": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "min",
+              "max"
+            ],
+            "additionalProperties": false
+          },
+          "maxInstructionsLength": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "voice",
+          "formats",
+          "speed",
+          "maxInputLength",
+          "languages",
+          "emotions",
+          "defaults",
+          "units",
+          "exclusive"
+        ],
+        "additionalProperties": false
+      },
+      "SpeechVerification": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "enum": [
+                  "speech",
+                  "speech_stream"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "unverified",
+                  "stale"
+                ]
+              },
+              "conditions": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      null,
+                      "mp3",
+                      "wav",
+                      "pcm"
+                    ]
+                  }
+                },
+                "required": [
+                  "format"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "operation",
+              "status",
+              "conditions"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "enum": [
+                  "speech",
+                  "speech_stream"
+                ]
+              },
+              "conditions": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      null,
+                      "mp3",
+                      "wav",
+                      "pcm"
+                    ]
+                  },
+                  "voice": {
+                    "type": "string"
+                  },
+                  "sampleRate": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "language": {
+                    "enum": [
+                      null,
+                      "zh",
+                      "en"
+                    ]
+                  },
+                  "emotion": {
+                    "enum": [
+                      null,
+                      "happy",
+                      "sad"
+                    ]
+                  },
+                  "instructions": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "format",
+                  "voice",
+                  "sampleRate",
+                  "language",
+                  "emotion",
+                  "instructions"
+                ],
+                "additionalProperties": false
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "enum": [
+                  "upstream",
+                  "mock"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "verified"
+                ]
+              }
+            },
+            "required": [
+              "operation",
+              "conditions",
+              "checkedAt",
+              "source",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "enum": [
+                  "speech",
+                  "speech_stream"
+                ]
+              },
+              "conditions": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      null,
+                      "mp3",
+                      "wav",
+                      "pcm"
+                    ]
+                  },
+                  "voice": {
+                    "type": "string"
+                  },
+                  "sampleRate": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "language": {
+                    "enum": [
+                      null,
+                      "zh",
+                      "en"
+                    ]
+                  },
+                  "emotion": {
+                    "enum": [
+                      null,
+                      "happy",
+                      "sad"
+                    ]
+                  },
+                  "instructions": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "format",
+                  "voice",
+                  "sampleRate",
+                  "language",
+                  "emotion",
+                  "instructions"
+                ],
+                "additionalProperties": false
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "enum": [
+                  "upstream",
+                  "mock"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "failed"
+                ]
+              },
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "conditions",
+              "checkedAt",
+              "source",
+              "status",
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SpeechCatalog": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "speech",
+                    "speech_stream"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "unconfigured",
+                    "disabled",
+                    "unsupported",
+                    "callable"
+                  ]
+                },
+                "alias": {
+                  "type": "string"
+                },
+                "voices": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeechVoiceOptions"
+                  }
+                }
+              },
+              "required": [
+                "operation",
+                "status",
+                "voices"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "verification": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeechVerification"
+            }
+          }
+        },
+        "required": [
+          "operations",
+          "verification"
         ],
         "additionalProperties": false
       }

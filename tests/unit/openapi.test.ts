@@ -251,9 +251,15 @@ test('upload, idempotency, download parameters and media types are explicit', ()
   assert(!matches(upload, { file: 'audio', model: 'forbidden' }));
   const stream = api.paths['/v1/audio/speech/stream'].post;
   const input = stream.requestBody.content[json].schema;
-  assert.deepEqual(Object.keys(stream.responses[200].content), ['audio/mpeg']);
+  assert.deepEqual(Object.keys(stream.responses[200].content), ['audio/mpeg','application/octet-stream']);
   assert(matches(input, { input: '🎵'.repeat(4000), format: 'mp3' }));
   assert(!matches(input, { input: 'test', format: 'wav' }));
+  for (const schema of [input, api.components.schemas.SpeechInput]) {
+    for (const options of [{format:'pcm'}, {format:'pcm', sampleRate:16000, language:'en'}, {emotion:'happy', instructions:'x'}, {language:'xx'}, {emotion:'bad'}]) {
+      const body = {input:'test',...options};
+      assert.equal(matches(schema, body), apiInputs.speech.safeParse(body).success);
+    }
+  }
   assert(!matches(input, { input: 'test', model: 'forbidden' }));
   const generation = api.paths['/v1/images/generations'].post;
   const [key] = generation.parameters;
@@ -275,6 +281,7 @@ test('upload, idempotency, download parameters and media types are explicit', ()
     );
   }
   assert.deepEqual(Object.keys(api.paths['/v1/audio/speech'].post.responses[200].content).sort(), [
+    'application/octet-stream',
     'audio/mpeg',
     'audio/wav',
   ]);

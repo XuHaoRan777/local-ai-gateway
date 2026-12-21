@@ -2,6 +2,17 @@
 
 网关须已启动，调用程序无需打开工作台或配置厂商密钥。只读检查不要求有默认模型。实际调用前，请先在网关配置对应用途的默认项。所有同机 API 调用方共用本机空间，调用可能收费。
 
+## 合成控制示例
+
+按下方步骤准备好文件与依赖后运行。每条命令都先查[音色与输出组合](README.md#合成参数与音频规格)，再以许南川、中文提示、开心预设和 24000 Hz 提交一次合成，可能计费。无对应组合则停止。示例只输出请求 ID、来源、样本数与时长，流式另报首块字节数。
+
+```powershell
+node examples/direct.ts $base pcm
+node examples/sdk.ts $base pcm-stream
+```
+
+两份示例均支持 `pcm` 与 `pcm-stream`。比对真实请求时请分别核对解码和采样率，同文再次合成的语速与字节可能不同。SDK 的 `data` 仍为 Buffer 或异步字节流，`audio` 提供 format、codec、sampleRate、channels、source 和整段的 durationMs。中途报错要丢弃已收片段。
+
 ## 取得相同版本
 
 使用网关构建时的 Git 提交。在构建目录用 `git rev-parse HEAD` 记录提交号，同时保存锁文件和部署记录。按该提交从干净检出复制下列文件，保持相对路径。OpenAPI 版本、镜像标签和健康检查都无法证明 Git 提交相同。来源不明时先核实构建记录。
@@ -61,7 +72,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 | `detection()`、`detect(body)` | 查询可选来源，显式提交一张公共素材 ID [定位目标和命名关键点](README.md#目标定位与坐标)。只有 POST 支持验证。 |
 | `chatTools(body)` | [声明函数和回填结果](#工具调用)，只用整段纯文字。调用与正文可能同时出现。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
-| `speech(body)`、`speechStream(body)` | 整段按响应类型使用。流式只返回 MP3，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
+| `speech(body)`、`speechStream(body)` | 整段按响应类型使用。整段和流均可通过 `speechCatalog()` 选择 PCM，返回值的 `audio` 含实际规格。流式支持 MP3 或 PCM，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
 | `images()`、`output(jobId)` | 读两种用途的输出组合和验证组，按原序号查实测值与不合格原因。两种提交方法都接受 `output`，可在选项中传 `verify: true`。 |
 | `job(jobId)`、`content(assetId)`、`thumb(assetId)` | 按 UUID 查询一次或读取原图、缩略图。轮询和等待期限由业务决定。成功仍查 `error` 和作品数。失败检查原因，`needs_review` 先核实厂商记录与账单。停止等待不会撤销已受理任务。 |

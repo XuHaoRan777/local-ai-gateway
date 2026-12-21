@@ -1,3 +1,4 @@
+import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import { Fault, requireThat } from '@gateway/ai-core';
 import { speechCapabilities } from '@gateway/contracts/catalog.ts';
 
@@ -61,7 +62,10 @@ function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) 
   );
   let offset = 12,
     align = 0,
-    hasAudio = false;
+    channels = 0,
+    rate = 0,
+    codec = '';
+  let samples: Buffer | undefined;
   while (offset < bytes.length) {
     valid(offset + 8 <= bytes.length);
     const type = bytes.toString('latin1', offset, offset + 4);
@@ -71,8 +75,8 @@ function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) 
     if (type === 'fmt ') {
       valid(size >= 16 && !align);
       let format = bytes.readUInt16LE(offset);
-      const channels = bytes.readUInt16LE(offset + 2);
-      const rate = bytes.readUInt32LE(offset + 4);
+      channels = bytes.readUInt16LE(offset + 2);
+      rate = bytes.readUInt32LE(offset + 4);
       const bits = bytes.readUInt16LE(offset + 14);
       align = bytes.readUInt16LE(offset + 12);
       valid(format && channels && rate && align);
@@ -85,6 +89,7 @@ function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) 
         valid(bytes.readUInt16LE(offset + 18) <= bits);
         format = bytes.readUInt16LE(offset + 24);
       }
+      codec = bits === 8 ? 'pcm_u8' : 'pcm_' + (format === 3 ? 'f' : 's') + bits + 'le';
       if (synthesis) {
         valid(
           (format === 1 && [8, 16, 24, 32].includes(bits)) ||
@@ -99,12 +104,19 @@ function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) 
       }
     }
     if (type === 'data') {
-      valid(align && size && size % align === 0 && (!synthesis || !hasAudio));
-      hasAudio = true;
+      valid(align && size && size % align === 0 && (!synthesis || !samples));
+      samples = bytes.subarray(offset, offset + size);
     }
     offset += size + (size & 1);
   }
-  valid(offset === bytes.length && hasAudio);
+  valid(offset === bytes.length && samples);
+  return {
+    samples,
+    channels,
+    sampleRate: rate,
+    codec,
+    durationMs: (samples.length * 1000) / (align * rate),
+  };
 }
 
 const bitrates = [
@@ -112,7 +124,7 @@ const bitrates = [
   [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
 ];
 // MPEG Layer III frame lengths vary with the bitrate, version and padding flag.
-function frameSize(b: Buffer, offset: number, expectedRate?: number) {
+function frameInfo(b: Buffer, offset: number, expectedRate?: number) {
   const second = b[offset + 1],
     third = b[offset + 2];
   const version = (second >> 3) & 3;
@@ -122,7 +134,12 @@ function frameSize(b: Buffer, offset: number, expectedRate?: number) {
   const bitrate = bitrates[version === 3 ? 1 : 0][third >> 4];
   valid(rate && bitrate);
   valid(expectedRate === undefined || rate === expectedRate);
-  return Math.floor(((version === 3 ? 144000 : 72000) * bitrate) / rate) + ((third >> 1) & 1);
+  return {
+    rate,
+    samples: version === 3 ? 1152 : 576,
+    channels: b[offset + 3] >> 6 === 3 ? 1 : 2,
+    length: Math.floor(((version === 3 ? 144000 : 72000) * bitrate) / rate) + ((third >> 1) & 1),
+  };
 }
 
 // Keep only an incomplete frame between reads. Require a real frame before HTTP 200.
@@ -130,7 +147,24 @@ export class Mp3Frames {
   private pending: Buffer = Buffer.alloc(0);
   private started = false;
   private size = 0;
-  constructor(private readonly expectedRate?: number) {}
+  private samples = 0;
+  private rate = 0;
+  private channels = 0;
+  constructor(
+    private readonly expectedRate?: number,
+    private readonly synthesis = true,
+  ) {}
+  metadata(final = false): AudioMetadata {
+    valid(this.started);
+    return {
+      format: 'mp3',
+      codec: 'mp3',
+      sampleRate: this.rate,
+      channels: this.channels,
+      source: 'native',
+      ...(final ? { durationMs: (this.samples * 1000) / this.rate } : {}),
+    };
+  }
   feed(chunk: Buffer, final = false) {
     this.size += chunk.length;
     requireThat(this.size <= audioLimit, '音频过大', 502, 'LIMIT');
@@ -156,8 +190,12 @@ export class Mp3Frames {
         }
         break;
       }
-      const length = frameSize(b, pos, this.expectedRate);
+      const { length, rate, channels, samples } = frameInfo(b, pos, this.expectedRate);
       if (pos + length > b.length) break;
+      valid(!this.synthesis || !this.started || (rate === this.rate && channels === this.channels));
+      this.rate = rate;
+      this.channels = channels;
+      this.samples += samples;
       pos += length;
       this.started = true;
     }
@@ -174,8 +212,36 @@ function inspectAudio(bytes: Buffer, synthesis: boolean, expectedRate?: number) 
     validateWave(bytes, synthesis, expectedRate);
     return 'audio/wav';
   }
-  new Mp3Frames(expectedRate).feed(bytes, true);
+  new Mp3Frames(expectedRate, synthesis).feed(bytes, true);
   return 'audio/mpeg';
+}
+
+export function audioProduct(bytes: Buffer, expectedRate?: number, pcm = false, wrapped = false) {
+  valid(bytes.length > 0 && bytes.length <= audioLimit);
+  if (bytes.toString('latin1', 0, 4) !== 'RIFF') {
+    valid(!pcm);
+    const frames = new Mp3Frames(expectedRate);
+    frames.feed(bytes, true);
+    return { bytes, mime: 'audio/mpeg', metadata: frames.metadata(true) };
+  }
+  const { samples, ...info } = validateWave(bytes, true, expectedRate);
+  if (pcm)
+    valid(
+      info.channels === 1 &&
+        info.codec === 'pcm_s16le' &&
+        !isEncodedMp3(samples) &&
+        samples.toString('latin1', 0, 4) !== 'RIFF',
+    );
+  const metadata: AudioMetadata = {
+    ...info,
+    format: pcm ? 'pcm' : 'wav',
+    source: pcm ? 'unwrapped' : wrapped ? 'wrapped' : 'native',
+  };
+  return {
+    bytes: pcm ? samples : bytes,
+    mime: pcm ? 'application/octet-stream' : 'audio/wav',
+    metadata,
+  };
 }
 
 export function audioMime(bytes: Buffer, expectedRate?: number) {
@@ -188,10 +254,10 @@ export function isEncodedMp3(bytes: Buffer) {
   if (bytes.toString('latin1', 0, 3) === 'ID3' && [2, 3, 4].includes(bytes[3])) return true;
   if (bytes[0] !== 0xff || bytes.length < 4) return false;
   try {
-    const next = frameSize(bytes, 0);
+    const next = frameInfo(bytes, 0).length;
     if (next === bytes.length) return true;
     if (next + 4 > bytes.length) return false;
-    frameSize(bytes, next);
+    frameInfo(bytes, next);
     return true;
   } catch (error) {
     if (error instanceof Fault && error.code === 'FORMAT') return false;

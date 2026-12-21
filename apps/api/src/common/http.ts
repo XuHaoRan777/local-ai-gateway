@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import type { LookupFunction } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { request as https } from 'node:https';
@@ -105,6 +106,7 @@ export async function checkConnection(base: string) {
   return { status: Number(raw.toString()) };
 }
 type AudioTransfer = {
+  report?: (body: unknown) => void;
   signal?: AbortSignal;
   recording?: { bytes: Buffer; mime: string; ext: string };
   stream?: (response: IncomingMessage) => Promise<void>;
@@ -181,7 +183,7 @@ async function transfer(
       if (code < 200 || code >= 300) {
         // Adopt the rejection now. An abort during the optional diagnostic read
         // must not replace an already received status with a transport failure.
-        resolve(providerFailure(res, code, chat?.report));
+        resolve(providerFailure(res, code, chat?.report ?? audio?.report));
         return;
       }
       const partial = code === 206 || res.headers['content-range'] !== undefined;
@@ -249,12 +251,39 @@ export async function streamChat(
   }
 }
 
-async function retryRead<T>(fn: () => Promise<T>) {
+// 排队时即响应取消。轮到已取消的任务时不调用 work，也不占用模型并发。
+async function queued<T>(
+  queue: typeof submitLimit,
+  signal: AbortSignal | undefined,
+  work: () => Promise<T>,
+) {
+  if (!signal) return queue(work);
+  signal.throwIfAborted();
+  let cancel!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    return await Promise.race([
+      aborted,
+      queue(() => {
+        signal.removeEventListener('abort', cancel);
+        signal.throwIfAborted();
+        return work();
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function retryRead<T>(fn: () => Promise<T>, signal?: AbortSignal) {
   try {
     return await fn();
   } catch (e) {
-    if (!(e instanceof Fault) || e.code !== 'TRANSPORT') throw e;
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    if (signal?.aborted || !(e instanceof Fault) || e.code !== 'TRANSPORT') throw e;
+    await delay(600, undefined, { signal });
     return fn();
   }
 }
@@ -265,7 +294,7 @@ export function send(
   audio?: AudioTransfer,
   chat?: ChatTransfer,
 ) {
-  return (poll ? pollLimit : submitLimit)(async () => {
+  return queued(poll ? pollLimit : submitLimit, audio?.recording ? undefined : audio?.signal, async () => {
     const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat);
     const b = await (poll ? retryRead(read) : read());
     let body;
@@ -295,15 +324,15 @@ export function download(raw: string) {
 }
 
 export const synthesizeBinary = (req: RequestPlan, seconds: number, audio?: AudioTransfer) =>
-  submitLimit(() => transfer(req.url, seconds * 1000, req, false, audio));
+  queued(submitLimit, audio?.signal, () => transfer(req.url, seconds * 1000, req, false, audio));
 export function downloadAudio(raw: string, signal?: AbortSignal) {
   // Some DashScope examples use HTTP for OSS. Only attempt a TLS connection with the same host and path.
   const url = testOnly ? raw : raw.replace(/^http:\/\//i, 'https://');
-  return downloadLimit(() =>
+  return queued(downloadLimit, signal, () =>
     retryRead(async () => {
       const audio: AudioTransfer = { signal };
       const bytes = await transfer(url, 30000, undefined, false, audio);
       return { bytes, framed: audio.framed === true };
-    }),
+    }, signal),
   );
 }

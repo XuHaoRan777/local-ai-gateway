@@ -246,6 +246,26 @@ async function run() {
       }
       await wait(500, undefined, { signal });
     }
+  } else if (action === 'pcm' || action === 'pcm-stream') {
+    const { operations } = (await gateway.speechCatalog({ signal })).data;
+    const operation = action === 'pcm' ? 'speech' : 'speech_stream';
+    const choice = operations.find(op => op.operation === operation && op.status === 'callable')
+      ?.voices.find(v => v.voice === 'xunanchuan_v3.1' &&
+        v.formats.some(f => f.format === 'pcm' && f.sampleRates.includes(24000)));
+    if (!choice) throw new Error();
+    const body = { input: '早上好，今天阳光很好。', voice: choice.voice, language: 'zh',
+      emotion: 'happy', format: 'pcm', sampleRate: 24000 } as const;
+    const result = action === 'pcm' ? await gateway.speech(body, {signal})
+      : await gateway.speechStream(body, {signal});
+    let bytes = 0;
+    if (Buffer.isBuffer(result.data)) bytes = result.data.length;
+    else for await (const part of result.data) {
+      if (!bytes) console.log('first', part.length);
+      bytes += part.length;
+    }
+    if (!bytes || bytes % 2 || result.audio?.codec !== 'pcm_s16le' ||
+        result.audio.sampleRate !== body.sampleRate) throw new Error();
+    console.log(result.xRequestId, result.audio.source, bytes/2, 'samples', bytes*500/body.sampleRate, 'ms');
   } else if (action === 'stream' || action === 'cancel') {
     const audio = await gateway.speechStream({ input: '早上好' }, { signal });
     let bytes = 0;

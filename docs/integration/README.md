@@ -388,6 +388,19 @@ const wav = await response.arrayBuffer()
 - `limitsSource: "model"` 表示仅有模型依据，`"voice"` 表示已与音色限制取交集。合成先核对 `maxInputLength` 和 `speed`（为 `null` 时省略），再按 `speech` 或 `speech_stream` 选同一行格式和采样率。`format: null` 代表省略格式，空采样率列表代表不能传采样率。缺少流式、音调、音量或指令长度字段时不可使用对应选项。例如上面的沧明子不能传语速、采样率或指令，也不能请求流式。
 - 请求时重新按当前默认模型校验。无默认项返回 422，音色不在清单返回 `422 VOICE`，不支持的参数返回 422，输入不合法返回 400。配置可能变化，请重新查询和确认，避免自动改用首项或重发。
 
+## 合成参数与音频规格
+
+`GET http://127.0.0.1:8787/v1/models?view=speech`
+
+该视图只含 `operations` 与 `verification`。按操作找 `speech`（整段）或 `speech_stream`（流），只有 `status: "callable"` 可用。两者都一次提交全文。按 `voices[].voice` 选择 ID，省略时使用首项。每项只列该音色的组合和范围。语言、风格资料另查[音色查询](#音色查询)，不要把资料当作合成参数。
+
+- 在 `formats` 内按同一行取 `format`、`sampleRates`（Hz）、`sampleRateRequired` 和可能的 `source`。未列出的格式不支持，空采样率列表须省略采样率，格式为 `null` 代表省略。缺省看 `defaults`，`provider` 由厂商决定。语速、音调为倍数，音量为整数档位，文本和指令长度按 Unicode 码点。范围含端点，缺少或为 null 的控制项不可用。
+- 仅精确的千问 3.1 Plus 四个系统音色开放 `languages` 中的 `language`（`zh` 或 `en` 语言提示）和 `emotions` 中的 `emotion`（`happy` 或 `sad` 朗读预设）。二者都可省略。预设生成开心或悲伤的朗读指令，与 `instructions` 互斥，同传返回 400。提示和指令不保证口音或情绪强度。
+- 这些音色还可请求 `format: "pcm"`，此时必填 `sampleRate`。例如向任一合成入口提交 `{"input":"早上好","voice":"xunanchuan_v3.1","language":"zh","emotion":"happy","format":"pcm","sampleRate":24000}`。网关向厂商请求同采样率 WAV，仅输出有效样本。响应为 `application/octet-stream`，单声道有符号小端 PCM16，不能直接当 WAV 播放。
+- 读取 `X-Audio-Format`、`X-Audio-Codec`、`X-Audio-Sample-Rate`、`X-Audio-Channels` 和 `X-Audio-Source`。来源 `native` 为厂商格式，`wrapped` 为本地加 WAV 头，`unwrapped` 为本地解封装。整段另有 `X-Audio-Duration-Ms`。MP3 按完整 Layer III 帧的样本总数计算，包含可能的编码延迟与填充。流开始时不报总长。裸 PCM 正常结束后按总字节数 ÷ 2 ÷ 采样率得到秒数，网络分块可能拆开样本。
+- 带[验证头](#最近验证)且使用语言、情绪或 PCM 的调用只更新本视图的对应操作和请求格式组，省略格式单列。验证条件里的 `instructions` 布尔值指是否传入自由指令，不保留原文。其余二进制验证仍查旧组。受理后失败也更新该组，主动取消不覆盖。配置变更使原样本过期，重启清空。
+- 公共接口不接受工作台试听标识。预检拒绝与受理事务提交前已观察到的断开不外发、不计量。受理后即使取消也可能计费，每次合成记一次 speech 调用，保留已知累计 Token。下载仅匿名 HTTPS，不跟随重定向。传输失败可重读一次下载，不重新合成。
+
 ## 语音合成
 
 `POST http://127.0.0.1:8787/v1/audio/speech`
@@ -431,7 +444,7 @@ Content-Type: audio/mpeg
 {"input":"早上好"}
 ```
 
-提交一段完整文本，参数沿用[语音合成](#语音合成)，只接受省略格式或指定 `mp3`。要求 `capabilities.streaming` 为真，当前支持 OpenAI Speech 和已匹配的 Qwen-Audio 3.0、3.1。网关校验首个完整音频帧后返回 `200`，按收到的顺序边读边播。首帧前出现错误时读取 JSON。开始返回音频后出错会中断传输，丢弃未完成的结果。客户端关闭连接会取消上游传输。
+提交一段完整文本，参数沿用[语音合成](#语音合成)，接受省略格式、指定 `mp3` 或按[合成参数与音频规格](#合成参数与音频规格)显式选择 `pcm`，不支持流式 WAV。要求 `capabilities.streaming` 为真，当前支持 OpenAI Speech 和已匹配的 Qwen-Audio 3.0、3.1。网关校验首个完整音频帧或 PCM 样本后返回 `200`，按收到的顺序边读边播。首帧前出现错误时读取 JSON。开始返回音频后出错会中断传输，丢弃未完成的结果。客户端关闭连接会取消上游传输。
 
 ```http
 HTTP/1.1 200 OK

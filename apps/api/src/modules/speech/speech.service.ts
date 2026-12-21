@@ -1,6 +1,7 @@
+import type { SynthesisInput } from '@gateway/contracts/speech.ts';
 import { apiInputs, speechInput } from '@gateway/contracts';
 import { speechCapabilities } from '@gateway/contracts/catalog.ts';
-import { audioMime, decodeAudio, isEncodedMp3, qwenDownload, recordingMime } from './audio.ts';
+import { audioProduct, decodeAudio, isEncodedMp3, qwenDownload, recordingMime } from './audio.ts';
 import { pipeAudio, type AudioSink } from './stream.ts';
 import {
   Fault,
@@ -43,41 +44,69 @@ function wave(pcm: Buffer, rate: number) {
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]);
 }
-type Synthesis = { targetRef?: string; verify?: boolean; signal?: AbortSignal; write?: AudioSink };
+type Synthesis = {
+  targetRef?: string;
+  verify?: boolean;
+  signal?: AbortSignal;
+  write?: AudioSink;
+};
 export async function speech(
   owner: string,
   request: string,
   raw: unknown,
   { signal, write, verify, targetRef }: Synthesis = {},
 ) {
-  const v =
+  const v: SynthesisInput & { model?: string } =
     owner === 'studio'
       ? speechInput.parse(raw)
       : { ...apiInputs.speech.parse(raw), model: undefined };
-  const { c, m, key, credentialVersion, accept } = await resolveModel(v.model, 'speech', verify, targetRef);
+  const { c, m, key, credentialVersion, accept } = await resolveModel(
+    v.model,
+    'speech',
+    verify,
+    targetRef,
+  );
   requireThat(targetRef === undefined || v.voice, '试听请指定音色');
   const req = speechPlan(c, m, key, { ...v, model: m.alias }, !!write);
   const stop = acquire(c);
   try {
     return await metered(
-      { owner, request, m, c, credentialVersion, source: 'speech' },
+      {
+        owner,
+        request,
+        m,
+        c,
+        credentialVersion,
+        source: 'speech',
+        beforeAccept: async () => requireThat(!signal?.aborted, '合成已取消', 499, 'CANCELLED'),
+      },
       async (units) => {
         try {
+          const report = (body: unknown) => {
+            Object.assign(units, reportedTokens(readTokenUsage(body)));
+          };
+          const pcm = v.format === 'pcm';
           if (write) {
             await synthesizeBinary(req, c.timeout, {
               signal,
+              report,
               stream: (res) =>
-                pipeAudio(res, m.protocol === 'Qwen TTS', units, write, v.sampleRate),
+                pipeAudio(res, m.protocol === 'Qwen TTS', units, write, v.sampleRate, pcm),
             });
             return;
           }
           let bytes: Buffer;
+          let wrapped = false;
           let expectedRate = v.sampleRate ?? req.body.audio_setting?.sample_rate;
           if (m.protocol === 'OpenAI Speech')
-            bytes = await synthesizeBinary(req, c.timeout, { signal });
+            bytes = await synthesizeBinary(req, c.timeout, { signal, report });
           else {
-            const response = await send(req, c.timeout, false, { signal });
-            Object.assign(units, reportedTokens(readTokenUsage(response)));
+            const response = await send(req, c.timeout, false, {
+              signal,
+              report,
+            });
+            report(response);
+            requireThat(!response?.code && !response?.error, '合成请求被拒绝', 502, 'REJECTED');
             const source = audioSource(m, response);
             if (source.kind === 'url') {
               const file = await downloadAudio(source.data, signal);
@@ -88,20 +117,23 @@ export async function speech(
               const riff = data.toString('latin1', 0, 4) === 'RIFF';
               requireThat(source.kind !== 'wav' || riff, '厂商未返回 WAV 音频', 502, 'FORMAT');
               if (source.kind === 'pcm') expectedRate = source.rate;
+              wrapped = source.kind === 'pcm' && !riff;
               bytes = source.kind === 'wav' || riff ? data : wave(data, source.rate);
             }
           }
-          const mime = audioMime(bytes, expectedRate);
-          const format = mime === 'audio/wav' ? 'wav' : 'mp3';
+          const product = audioProduct(bytes, expectedRate, pcm, wrapped);
+          const { format } = product.metadata;
           // OpenAI and MiniMax send an explicit wire default. Qwen can delegate to the provider.
           const requested = v.format ?? req.body.response_format ?? req.body.audio_setting?.format;
           requireThat(
-            requested ? format === requested : speechCapabilities(m).formats.includes(format),
+            requested
+              ? format === requested
+              : format !== 'pcm' && speechCapabilities(m).formats.includes(format),
             '厂商返回的音频格式与请求不一致',
             502,
             'FORMAT',
           );
-          return { bytes, mime };
+          return product;
         } catch (e) {
           if (signal?.aborted) throw new Fault('合成已取消', 499, 'CANCELLED');
           throw e;
@@ -109,14 +141,34 @@ export async function speech(
       },
       () => {
         if (!accept) return;
-        const common = { voice: selectVoice(m, v.voice, c.base), sampleRate: v.sampleRate ?? null };
+        const common = {
+          voice: selectVoice(m, v.voice, c.base),
+          sampleRate: v.sampleRate ?? null,
+        };
+        if (v.language || v.emotion || v.format === 'pcm')
+          return accept(
+            {
+              operation: write ? 'speech_stream' : 'speech',
+              conditions: {
+                ...common,
+                format: v.format ?? null,
+                language: v.language ?? null,
+                emotion: v.emotion ?? null,
+                instructions: !!v.instructions,
+              },
+            },
+            () => !!signal?.aborted,
+          );
         return accept(
           write
             ? {
                 operation: 'speech_stream',
                 conditions: { ...common, format: v.format ? 'mp3' : null },
               }
-            : { operation: 'speech', conditions: { ...common, format: v.format ?? null } },
+            : {
+                operation: 'speech',
+                conditions: { ...common, format: v.format ?? null },
+              },
           () => !!signal?.aborted,
         );
       },

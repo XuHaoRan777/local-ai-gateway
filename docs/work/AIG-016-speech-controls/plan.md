@@ -4,25 +4,27 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T03
 - 阻塞：无
-- 下一步：由批次编排会话启动本单，核对 AIG-004、008 产物及公共目录后做 T01。交接后复核并自动启动 AIG-017。
+- 下一步：已核对 ed45505、1ada25a 及依赖路径。完成隔离回归、硬线审查和原配置复验后交接给 AIG-017。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 按音色查组合并提交语言和情绪 | `pending` | AC-01、02、03、05–07，目录与实际请求对照、越权和拒绝零外发 |
-| T02 | 取得整段和流式成品、核对采样和取消 | `pending` | AC-03、04、08，独立解码、首段与中断、用量和下载 |
-| T03 | 显式验证、旧契约、SDK 与真实听样 | `pending` | AC-01、02、04、09，隔离对照与原配置复验 |
+| T01 | 按音色查组合并提交语言和情绪 | `done` | AC-01、02、03、05–07，目录与实际请求对照、越权和拒绝零外发 |
+| T02 | 取得整段和流式成品、核对采样和取消 | `done` | AC-03、04、08，独立解码、首段与中断、用量和下载 |
+| T03 | 显式验证、旧契约、SDK 与真实听样 | `in_progress` | AC-01、02、04、09，隔离对照与原配置复验 |
 | T04 | 最终代码审查 | `pending` | 按硬线独立审查或记录免审依据 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+
+| T01、T02 | passed | `python scripts/gate.py types lint unit` | `a58e4ce1d55f9f7e` | 108 项单测。四个 ID、全采样率选择、语言和情绪映射、同名 Flash 与自定义音色拒绝、WAV 元数据与逐字节分片、错频及截断。集成与最终门另记。 |
 
 ### 外部调用
 
@@ -40,6 +42,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 新视图只投影两种合成操作和扩展验证，按 `operations[].voices[].voice` 查 ID，`languages` 表示可传提示，资料仍查音色清单。验证条件的 `instructions` 只表示显式自由指令，预设由 `emotion` 记录。省略格式单列，流开始无时长。下载保持原占位修正规则，SSE 另校验精确布局、样本对齐和 stop，不给其他型号套用。
 
 - [规划 15（AUD-02）](../../context/multimodal.md#第四阶段--音频与实时交互)。2026-12-21 本机只读 `/v1/models?view=images` 与 `/v1/voices` 显示千问 Plus 两种合成可发起，四个 ID 与[系统音色](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)相符。别名不作型号依据，按已启用默认项的协议、上游 ID 和音色复核。
 - [百炼 HTTP](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)与[型号页](https://help.aliyun.com/zh/model-studio/qwen-audio-3-1-tts-plus)列北京和新加坡，合成按字符收费。文本和控制项发往原配置，厂商[可能存储调用数据](https://help.aliyun.com/zh/model-studio/faq-about-alibaba-cloud-model-studio)，整段下载地址有效 24 小时，不承诺到期即删或中断免单。沿用本机不留正文的规则。

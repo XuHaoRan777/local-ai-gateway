@@ -2,12 +2,14 @@ import { Controller, Post, Req, Res, HttpCode } from '@nestjs/common';
 import { once } from 'node:events';
 import { alias } from '@gateway/contracts';
 import { requireThat } from '@gateway/ai-core';
+import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import type { FastifyReply } from 'fastify';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { speech, transcribe } from './speech.service.ts';
 
 async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: boolean) {
   const verify = wantsVerification(req);
+  requireThat(req.admin || req.headers['x-studio-target'] === undefined, '不支持工作台试听标识');
   const ref = req.admin && !stream ? req.headers['x-studio-target'] : undefined;
   if (ref !== undefined)
     requireThat(
@@ -20,13 +22,26 @@ async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: bool
   const aborter = new AbortController();
   const cancel = () => aborter.abort();
   out.once('close', cancel);
-  const write = async (chunk: Buffer) => {
+  if (out.destroyed || req.raw.socket.destroyed) cancel();
+  const describe = (meta: AudioMetadata) => {
+    reply
+      .header('X-Audio-Format', meta.format)
+      .header('X-Audio-Codec', meta.codec)
+      .header('X-Audio-Sample-Rate', meta.sampleRate)
+      .header('X-Audio-Channels', meta.channels)
+      .header('X-Audio-Source', meta.source);
+    if (meta.durationMs !== undefined) reply.header('X-Audio-Duration-Ms', meta.durationMs);
+  };
+  const write = async (chunk: Buffer, meta: AudioMetadata) => {
     aborter.signal.throwIfAborted();
     if (!out.headersSent) {
+      describe(meta);
       reply.hijack();
       for (const [name, value] of Object.entries(reply.getHeaders()))
         if (value !== undefined) out.setHeader(name, value);
-      out.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+      out.writeHead(200, {
+        'Content-Type': meta.format === 'pcm' ? 'application/octet-stream' : 'audio/mpeg',
+      });
     }
     if (!out.write(chunk)) await once(out, 'drain', { signal: aborter.signal });
   };
@@ -37,10 +52,13 @@ async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: bool
       signal: aborter.signal,
       write: stream ? write : undefined,
     });
-    if (result) return reply.type(result.mime).send(result.bytes);
+    if (result) {
+      describe(result.metadata);
+      return reply.type(result.mime).send(result.bytes);
+    }
     out.end();
   } catch (e) {
-    // After the first MP3 frame a JSON error would corrupt the recording.
+    // After the first audio bytes a JSON error would corrupt the recording.
     if (out.headersSent || out.destroyed) out.destroy();
     else throw e;
   } finally {

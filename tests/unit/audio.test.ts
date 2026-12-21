@@ -11,6 +11,7 @@ import {
   transcriptionPlan,
 } from '../../packages/ai-core/src/index.ts';
 import {
+  audioProduct,
   audioMime,
   decodeAudio,
   isEncodedMp3,
@@ -18,6 +19,8 @@ import {
   qwenDownload,
   recordingMime,
 } from '../../apps/api/src/modules/speech/audio.ts';
+import { PcmStream } from '../../apps/api/src/modules/speech/pcm-stream.ts';
+import { synthesisOptions } from '../../packages/contracts/speech.ts';
 import { LiveTurns } from '../../apps/api/src/modules/realtime/turns.ts';
 
 const base = { enabled: true, primary: false, name: 'audio' };
@@ -356,4 +359,115 @@ test('manual mode still rejects malformed, out-of-order and overlong input', () 
   assert.throws(() => turns.control('commit'));
   for (let i = 0; i < 60; i++) turns.pcm(Buffer.alloc(48000));
   assert.throws(() => turns.pcm(Buffer.alloc(2)));
+});
+
+test('Plus options are scoped to the protocol, exact model and system voice for both operations', () => {
+  const upstream = 'qwen-audio-3.1-tts-plus';
+  const plus = { ...create('Qwen TTS', upstream), voices: ['kept-custom'] };
+  for (const stream of [true, false]) {
+    for (const voice of [
+      'longanlingxin_v3.1',
+      'xunanchuan_v3.1',
+      'longanhuan_v3.1',
+      'longanfengyue_v3.1',
+    ]) {
+      const options = synthesisOptions(plus, voice, stream);
+      assert.deepEqual(options.languages, ['zh', 'en']);
+      assert.deepEqual(options.emotions, ['happy', 'sad']);
+      for (const f of options.formats)
+        for (const sampleRate of f.sampleRates) {
+          const req = speechPlan(
+            conn,
+            plus,
+            '',
+            {
+              model: plus.alias,
+              input: 'test',
+              voice,
+              format: f.format ?? undefined,
+              language: 'en',
+              emotion: 'sad',
+              sampleRate,
+            },
+            stream,
+          );
+          assert.equal(
+            req.body.input.format,
+            f.format === 'pcm' ? 'wav' : (f.format ?? (stream ? 'mp3' : undefined)),
+          );
+          assert.equal(req.body.input.sample_rate, sampleRate);
+          assert.equal(req.body.input.instruction, '请用悲伤的语气朗读。');
+          assert.deepEqual(req.body.input.language_hints, ['en']);
+        }
+    }
+    for (const model of [
+      plus,
+      create('Qwen TTS', 'qwen-audio-3.1-tts-flash'),
+      create('OpenAI Speech', upstream),
+    ]) {
+      const voice =
+        model === plus
+          ? 'kept-custom'
+          : model.protocol === 'Qwen TTS'
+            ? 'xunanchuan_v3.1'
+            : 'alloy';
+      assert.deepEqual(synthesisOptions(model, voice, stream).languages, []);
+      for (const extra of [
+        { language: 'zh' },
+        { emotion: 'happy' },
+        { format: 'pcm', sampleRate: 24000 },
+      ] as const)
+        assert.throws(
+          () =>
+            speechPlan(
+              conn,
+              model,
+              '',
+              { model: model.alias, input: 'x', voice, ...extra },
+              stream,
+            ),
+          { status: 422 },
+        );
+    }
+  }
+});
+
+test('PCM excludes padded metadata on both sides and handles every split including half samples', () => {
+  const header = Buffer.from(
+    '524946460000000057415645666d74201000000001000100c05d000080bb000002001000',
+    'hex',
+  );
+  const junk = Buffer.from('4a554e4b03000000abcd1200', 'hex');
+  const samples = Buffer.from('0100feff0080ff7f', 'hex');
+  const wav = Buffer.concat([header, junk, Buffer.from('6461746108000000', 'hex'), samples, junk]);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  const product = audioProduct(wav, 24000, true);
+  assert.deepEqual(product.bytes, samples);
+  assert.equal(product.metadata.durationMs, 4000 / 24000);
+  for (let split = 0; split <= wav.length; split++) {
+    const parser = new PcmStream(24000);
+    const a = parser.feed(wav.subarray(0, split));
+    assert.equal(a.length % 2, 0);
+    assert.deepEqual(Buffer.concat([a, parser.feed(wav.subarray(split), true)]), samples);
+  }
+  const infinite = Buffer.concat([header, Buffer.from('646174619bffff7f', 'hex'), samples]);
+  infinite.writeUInt32LE(0x7fffffbf, 4);
+  for (const valid of [wav, infinite]) {
+    const parser = new PcmStream(24000);
+    const chunks = [...valid].map((x) => parser.feed(Buffer.of(x)));
+    assert.deepEqual(Buffer.concat(chunks), samples);
+    parser.feed(Buffer.alloc(0), true);
+    for (const index of [0, 4, 8, 16, 20, 22, 24, 28, 32, 34, valid === wav ? 52 : 40]) {
+      const invalid = Buffer.from(valid);
+      invalid[index]++;
+      assert.throws(() => new PcmStream(24000).feed(invalid, true), { code: 'FORMAT' });
+    }
+    assert.throws(() => new PcmStream(24000).feed(valid.subarray(0, -1), true), { code: 'FORMAT' });
+  }
+  const stereo = Buffer.from(wav);
+  stereo.writeUInt16LE(2, 22);
+  stereo.writeUInt16LE(4, 32);
+  stereo.writeUInt32LE(96000, 28);
+  assert.equal(audioProduct(stereo).metadata.channels, 2);
+  assert.throws(() => audioProduct(stereo, 24000, true), { code: 'FORMAT' });
 });

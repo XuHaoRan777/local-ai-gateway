@@ -28,6 +28,7 @@ import type {
   Options,
   Send,
   SpeechInput,
+  SpeechCatalog,
   StreamInput,
   Usage,
   VerificationCatalog,
@@ -77,6 +78,8 @@ export function createGateway(baseUrl: string) {
       textStream(origin, body, call(options)),
     transcribe: (file: File, options?: CallOptions) =>
       json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file),
+    speechCatalog: (options?: Options) =>
+      json<SpeechCatalog>(origin, '/v1/models?view=speech', read(options)),
     speech: (body: SpeechInput, options?: CallOptions) =>
       binary(origin, '/v1/audio/speech', call(options), body),
     speechStream: (body: StreamInput, options?: CallOptions) => stream(origin, body, call(options)),

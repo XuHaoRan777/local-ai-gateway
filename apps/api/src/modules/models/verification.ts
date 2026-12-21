@@ -1,3 +1,4 @@
+import type { AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
 import { randomUUID } from 'node:crypto';
 import { requireThat } from '@gateway/ai-core';
@@ -21,7 +22,11 @@ import { testOnly } from '@api/common/http.ts';
 
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
-type CatalogEntry = DetectionCatalog['verification'][number] | VerificationEntry | ImagesCatalog['verification'][number];
+type CatalogEntry =
+  | SpeechCatalog['verification'][number]
+  | DetectionCatalog['verification'][number]
+  | VerificationEntry
+  | ImagesCatalog['verification'][number];
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
 const scopes = new Map<string, Groups>();
@@ -46,6 +51,7 @@ export function checkStudioTarget(alias: string | undefined, ref: unknown) {
 }
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
 function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
+  if ('language' in conditions) return group(op + ':extended', conditions.format);
   if ('source' in conditions) return group(op, conditions.source);
   if ('output' in conditions) return group(op, 'output');
   return group(op, 'format' in conditions ? conditions.format : null);
@@ -88,7 +94,13 @@ function captureScope(alias: string, scope: Scope) {
   const groups = scopes.get(key) ?? new Map<string, Result | undefined>();
   scopes.set(key, groups);
   return (
-    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample | ConversationSample | OutputSample | DetectionSample,
+    sample:
+      | Exclude<VerificationSample, { operation: 'chat' }>
+      | TextSample
+      | ConversationSample
+      | OutputSample
+      | DetectionSample
+      | SpeechSample,
     cancelled?: () => boolean,
   ) => {
     const order = ++sequence;
@@ -105,6 +117,19 @@ function captureScope(alias: string, scope: Scope) {
       groups.set(id, { order, entry });
     };
   };
+}
+
+export function speechVerification(
+  alias: string,
+  operation: SpeechOperation,
+  format: AudioFormat | null,
+): SpeechCatalog['verification'][number] {
+  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const id = group(operation + ':extended', format);
+  const sample = groups?.get(id)?.entry;
+  if (sample?.operation === operation && 'language' in sample.conditions)
+    return { ...sample, operation, conditions: sample.conditions };
+  return { operation, conditions: { format }, status: groups?.has(id) ? 'stale' : 'unverified' };
 }
 
 function transcriptionEntries(groups?: Groups) {

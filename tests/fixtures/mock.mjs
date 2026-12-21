@@ -265,6 +265,10 @@ const server = http
         res.writeHead(503);
         return res.end();
       }
+      if (scenario === 'redirect-audio') {
+        res.writeHead(302, { location: '/voice.wav' });
+        return res.end();
+      }
       if (scenario === 'unavailable') {
         res.writeHead(503);
         return res.end();
@@ -452,6 +456,45 @@ const server = http
         usage: { image_count: 1 },
       });
     if (url === '/api/v1/services/audio/tts/SpeechSynthesizer') {
+      const test = b.input.text;
+      if (test === 'pcm-auth' || test === 'pcm-reject') {
+        res.statusCode = test === 'pcm-auth' ? 401 : 400;
+        return json({ message: raw + req.headers.authorization, usage: {total_tokens:7} });
+      }
+      if (test === 'pcm-timeout' || test === 'pcm-wait') {
+        res.once('close', () => { counts.pcmClosed = (counts.pcmClosed || 0) + 1; });
+        return;
+      }
+      if (test === 'pcm-controls' && (b.input.voice !== 'xunanchuan_v3.1' ||
+          b.input.format !== 'wav' || b.input.rate !== 1.2 || b.input.pitch !== 0.8 ||
+          b.input.volume !== 0 || b.input.instruction !== '请用开心的语气朗读。' ||
+          JSON.stringify(b.input.language_hints) !== '["zh"]')) {
+        res.statusCode = 400;
+        return res.end();
+      }
+      if (req.headers['x-dashscope-sse'] === 'enable' && b.input.format === 'wav') {
+        const bytes = voiceFile(test === 'pcm-mp3' ? 'mp3' : 'wav',
+          test === 'pcm-rate' ? 16000 : b.input.sample_rate, test);
+        res.setHeader('Content-Type', 'text/event-stream');
+        const event = (data, stop=false) => 'data:' + JSON.stringify({
+          output: {audio:{data:data.toString('base64')}, finish_reason:stop ? 'stop':'null'},
+          usage: {total_tokens:stop ? 11 : 4},
+        }) + '\r\n\r\n';
+        if (test === 'pcm-empty') return res.end(event(bytes.subarray(0,44),true));
+        res.write(event(bytes.subarray(0,3)));
+        res.write(event(bytes.subarray(3,45)));
+        res.write(event(bytes.subarray(45,57)));
+        const finish = () => res.end(event(bytes.subarray(57),true));
+        if (test === 'pcm-early' || test === 'pcm-cancel') {
+          releaseAudio = finish;
+          res.once('close', () => { if (!res.writableEnded) counts.pcmClosed = (counts.pcmClosed || 0)+1; });
+          return;
+        }
+        if (test === 'pcm-missing') return setTimeout(() => res.end(),100);
+        if (test === 'pcm-cut') return setTimeout(() => res.destroy(),100);
+        if (test === 'pcm-error') return setTimeout(() => res.end('data:{"code":"Error","usage":{"total_tokens":8}}\n\n'),100);
+        return finish();
+      }
       if (req.headers['x-dashscope-sse'] === 'enable') {
         if (
           b.input.format !== 'mp3' ||
@@ -504,7 +547,7 @@ const server = http
         res.writeHead(400);
         return res.end();
       }
-      const cases = ['read-again', 'metadata', 'unavailable', 'truncated', 'range', 'unaligned', 'short-transfer'];
+      const cases = ['redirect-audio', 'read-again', 'metadata', 'unavailable', 'truncated', 'range', 'unaligned', 'short-transfer'];
       const scenario = cases.includes(text) ? text : 'normal';
       return json({
         ...(text === 'read-again' ? { usage: { total_tokens: 9 } } : {}),

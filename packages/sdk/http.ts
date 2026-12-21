@@ -1,6 +1,6 @@
 import { request, type IncomingMessage } from 'node:http';
 import { fields, GatewayError } from './errors.ts';
-import type { ImageOptions, ResponseInfo, Result } from './types.ts';
+import type { AudioMetadata, ImageOptions, ResponseInfo, Result } from './types.ts';
 
 export function localOrigin(baseUrl: string) {
   const match =
@@ -125,26 +125,79 @@ export async function json<T>(
   }
 }
 
+function audioInfo(res: IncomingMessage, info: ResponseInfo, stream: boolean) {
+  const h = res.headers;
+  const format = h['x-audio-format'];
+  const codec = h['x-audio-codec'];
+  const sampleRate = Number(h['x-audio-sample-rate']);
+  const channels = Number(h['x-audio-channels']);
+  const source = h['x-audio-source'];
+  const durationMs = Number(h['x-audio-duration-ms']);
+  // 兼容老网关的 MP3/WAV。裸流没有容器，必须有完整的规格。
+  if (!format && info.contentType !== 'application/octet-stream') return;
+  if (
+    ((format === 'pcm' &&
+      info.contentType === 'application/octet-stream' &&
+      channels === 1 &&
+      codec === 'pcm_s16le' &&
+      source === 'unwrapped') ||
+      (format === 'mp3' &&
+        info.contentType === 'audio/mpeg' &&
+        codec === 'mp3' &&
+        source === 'native') ||
+      (format === 'wav' &&
+        info.contentType === 'audio/wav' &&
+        (source === 'native' || source === 'wrapped'))) &&
+    typeof codec === 'string' &&
+    Number.isSafeInteger(sampleRate) &&
+    sampleRate > 0 &&
+    Number.isSafeInteger(channels) &&
+    channels > 0 &&
+    (stream || (Number.isFinite(durationMs) && durationMs > 0))
+  ) {
+    const audio: AudioMetadata = {
+      format,
+      codec,
+      sampleRate,
+      channels,
+      source,
+      ...(stream ? {} : { durationMs }),
+    };
+    return audio;
+  }
+  res.destroy();
+  throw new GatewayError('protocol', info);
+}
+
 export async function binary(
   origin: string,
   path: string,
   options: ImageOptions,
   body?: Body,
-): Promise<Result<Buffer>> {
+): Promise<Result<Buffer> & { audio?: AudioMetadata }> {
   const { res, info } = await open(origin, path, options, body);
   expectType(
     res,
     info,
-    body ? ['audio/wav', 'audio/mpeg'] : ['image/png', 'image/jpeg', 'image/webp'],
+    body
+      ? 'format' in body && body.format === 'pcm'
+        ? ['application/octet-stream']
+        : ['audio/wav', 'audio/mpeg']
+      : ['image/png', 'image/jpeg', 'image/webp'],
   );
-  return { ...info, data: await collect(res, info, options.signal) };
+  const audio = body ? audioInfo(res, info, false) : undefined;
+  return {
+    ...info,
+    ...(audio ? { audio } : {}),
+    data: await collect(res, info, options.signal),
+  };
 }
 
 export async function stream(origin: string, body: Body, options: ImageOptions) {
   return openStream(
     origin,
     '/v1/audio/speech/stream',
-    'audio/mpeg',
+    'format' in body && body.format === 'pcm' ? 'application/octet-stream' : 'audio/mpeg',
     body,
     options,
     (parts) => parts,
@@ -174,6 +227,7 @@ export async function openStream<T>(
     res.destroy();
     throw new GatewayError('protocol', info);
   }
+  const audio = mime === 'text/event-stream' ? undefined : audioInfo(res, info, true);
   const source = decode(chunks(res, info, signal), info, signal);
   const cancel = () => ctrl.abort();
   const data = {
@@ -187,5 +241,5 @@ export async function openStream<T>(
       return source.return(value);
     },
   };
-  return { ...info, data, cancel };
+  return { ...info, ...(audio ? { audio } : {}), data, cancel };
 }
