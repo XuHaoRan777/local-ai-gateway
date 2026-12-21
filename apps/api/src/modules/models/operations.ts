@@ -1,3 +1,4 @@
+import { detectionLimits, type DetectionCatalog } from '@gateway/contracts/detection.ts';
 import { outputLimits } from '@gateway/contracts/image-output.ts';
 import type { ImageOperation } from '@gateway/contracts/operations.ts';
 import type { Model } from '@gateway/contracts';
@@ -136,4 +137,17 @@ export function imageOperations(rows: ModelRow[], ops: ConversationOperation[]):
       ? { ...op, limits: { ...op.limits, output: outputLimits(template, 'edit') } }
       : { ...op, limits: { output: outputLimits(template, 'generate') } };
   });
+}
+
+// 仅在图文和严格结构同时开放时提供估算。识图声明不代表专业检测能力。
+export function detectionOperations(ops: ConversationOperation[]): DetectionCatalog['operations'] {
+  const vision = ops.find(op => op.operation === 'vision')!;
+  const base = { operation: 'image_detect', adapted: true, providerSupport: null } as const;
+  if (vision.status === 'callable' && vision.operation === 'vision' &&
+      vision.limits.responseFormats.includes('json_schema'))
+    return [...ops, { ...base, alias: vision.alias, status: 'callable', limits: detectionLimits }];
+  return [...ops, {
+    ...base, status: vision.status === 'callable' ? 'unsupported' : vision.status,
+    ...(vision.alias ? { alias: vision.alias } : {}),
+  }];
 }

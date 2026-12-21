@@ -53,11 +53,12 @@ try {
 }
 ```
 
-HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是原 JSON、二进制 Buffer 或流式迭代器。参数按 [HTTP 指南](README.md)填写。最后可传 `{ signal }`，七个支持[最近验证](README.md#最近验证)的 POST 可再加 `verify: true`，只在该请求附带一次标记。默认关闭。客户端不探测、不轮询、不改选模型、不重试。
+HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是原 JSON、二进制 Buffer 或流式迭代器。参数按 [HTTP 指南](README.md)填写。最后可传 `{ signal }`，八个支持[最近验证](README.md#最近验证)的 POST 可再加 `verify: true`，只在该请求附带一次标记。默认关闭。客户端不探测、不轮询、不改选模型、不重试。
 
 | SDK 方法 | 行为与判断 |
 | --- | --- |
 | `health()`、`models()`、`capabilities()`、`verification()`、`multimodal()`、`conversation()`、`voices()`、`usage()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
+| `detection()`、`detect(body)` | 查询可选来源，显式提交一张公共素材 ID [定位目标和命名关键点](README.md#目标定位与坐标)。只有 POST 支持验证。 |
 | `chatTools(body)` | [声明函数和回填结果](#工具调用)，只用整段纯文字。调用与正文可能同时出现。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。流式只返回 MP3，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
@@ -156,3 +157,12 @@ node examples/sdk.ts http://127.0.0.1:8787 output $key
 ```
 
 另取**新键**，两条命令末尾均加同一参考素材 UUID，可改为图生图并核对尺寸。生产调用保留键、请求体和返回的任务号。已有任务号时直接用 `gateway.output(jobId, { signal })`。看[组合与报告含义](README.md#输出条件和报告)，勿因缺图自动重提。
+
+## 定位示例
+
+用同一空间的 `upload` 返回值或任务的合格结果 ID。以下命令各会向文本默认项发送一次请求。末尾可选目标名称，省略时找主体。成功时打印等比显示到 400 像素宽的框和中心点，未检出时打印「未检出」。错误按请求 ID 查记录，不自动重试。
+
+```powershell
+node examples/direct.ts $base detect $assetId 红色方块
+node examples/sdk.ts $base detect $assetId 红色方块
+```

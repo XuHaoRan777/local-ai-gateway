@@ -116,7 +116,7 @@ type ChatTransfer = {
   signal?: AbortSignal;
   stream?: (response: IncomingMessage) => Promise<void>;
   partial?: boolean;
-  tools?: boolean;
+  strictEnvelope?: boolean;
 };
 async function transfer(
   raw: string,
@@ -185,7 +185,7 @@ async function transfer(
         return;
       }
       const partial = code === 206 || res.headers['content-range'] !== undefined;
-      if (chat?.structured) chat.partial = partial || (chat.tools && code !== 200);
+      if (chat?.structured) chat.partial = partial || (chat.strictEnvelope && code !== 200);
       // No synthesis or audio download request asks for a byte range. A partial
       // response may still end on a valid MP3 frame boundary.
       if (audio && !audio.recording && (code === 206 || res.headers['content-range'])) {
@@ -271,7 +271,7 @@ export function send(
     let body;
     try {
       const text = chat?.structured ? new TextDecoder('utf-8', { fatal: true }).decode(b) : b.toString();
-      body = chat?.tools ? parseUniqueObject(text) : JSON.parse(text);
+      body = chat?.strictEnvelope ? parseUniqueObject(text) : JSON.parse(text);
     } catch {
       if (!chat?.partial) throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
     }

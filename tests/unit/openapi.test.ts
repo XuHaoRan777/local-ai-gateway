@@ -109,7 +109,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
       }
     }
   }
-  assert.equal(found.length, 15);
+  assert.equal(found.length, 16);
   assert.deepEqual(documented.sort(), found.sort());
 });
 
@@ -321,6 +321,7 @@ test('only public model calls accept the opt-in header, verification has a separ
     '/v1/audio/speech/stream',
     '/v1/audio/transcriptions',
     '/v1/chat/completions',
+    '/v1/images/detections',
     '/v1/images/edits',
     '/v1/images/generations',
     '/v1/realtime/sessions',

@@ -19,6 +19,10 @@ export type {
   VerificationEntry,
 } from '../contracts/operations.ts';
 export type { VoiceEntry };
+export type {
+  DetectionCatalog, DetectionOperation, DetectionSample, DetectionInput, DetectionResult,
+  DetectionFrame, PixelBox, Keypoint,
+} from '../contracts/detection.ts';
 export type { ResponseFormat, ObjectSchema, OutputSchema } from '../contracts/structured.ts';
 export type DefaultCatalog = Omit<CapabilityCatalog, 'operations'>;
 export type Usage = Totals & { month: string };

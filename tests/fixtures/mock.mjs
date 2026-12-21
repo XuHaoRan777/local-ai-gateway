@@ -578,11 +578,30 @@ const server = http
       const format = b.response_format ?? b.text?.format;
       if (format) {
         const schema = format.json_schema ?? format;
+        let detection;
+        if (schema.name === 'image_detect') {
+          const input = JSON.parse((b.input ?? b.messages).at(-1).content[1].text);
+          const name = input.keypoints?.[0];
+          const pt = { name, x: 80, y: 60 };
+          const bbox = { left: 40, top: 20, right: 120, bottom: 100 };
+          const item = { label: 'red', bbox, keypoints: name ? [pt] : [] };
+          if (raw.includes('bad-box')) bbox.left = 120;
+          if (raw.includes('out-box')) bbox.right = 9999;
+          if (raw.includes('out-point')) pt.y = -0.1;
+          if (raw.includes('bad-name')) pt.name = 'private-point';
+          if (raw.includes('dup-name')) item.keypoints.push(pt);
+          if (raw.includes('bad-key')) item.label = req.headers.authorization.slice(7);
+          const count = raw.includes('no-match') ? 0 : raw.includes('too-many') ? 33 :
+            raw.includes('two-items') ? 2 : 1;
+          detection = JSON.stringify({ objects: Array(count).fill(item) });
+          if (raw.includes('infinite')) detection = detection.replace('"x":80', '"x":1e400');
+          if (raw.includes('detect-pending')) res.statusCode = 202;
+        }
         const result = schema.name === 'compare_images'
           ? { images: [{ color: 'red' }, { color: 'blue' }], difference: 'mock' }
           : { city: '上海', count: 2 };
         const text = raw.includes('struct-invalid') ? '{"count":"2"}'
-          : raw.includes('struct-empty') ? '' : JSON.stringify(result);
+          : raw.includes('struct-empty') ? '' : detection ?? JSON.stringify(result);
         if (raw.includes('struct-partial')) res.statusCode = 206;
         if (raw.includes('struct-range')) res.setHeader('content-range', 'bytes 0-100/200');
         const truncated = raw.includes('struct-length');
@@ -812,6 +831,12 @@ const server = http
         data: [{ url: 'http://mock:9090/image' }],
       });
     if (url === '/async') return json({ id: Date.now() });
+    if (b.prompt === 'mirror-result') {
+      const red = await sharp({create:{width:80,height:80,channels:3,background:'red'}}).png().toBuffer();
+      const image = await sharp({create:{width:200,height:320,channels:3,background:'white'}})
+        .composite([{input:red,left:20,top:40}]).withMetadata({orientation:5}).png().toBuffer();
+      return json({data:[{b64_json:image.toString('base64')}]});
+    }
     if (b.prompt === 'output-reject') {
       res.statusCode = 422;
       return json({ usage: { total_tokens: 71 }, error: 'private' });

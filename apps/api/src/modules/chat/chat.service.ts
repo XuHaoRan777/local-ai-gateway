@@ -95,7 +95,7 @@ export async function chat(
         const raw = await send(plan, c.timeout, false, undefined, {
           report,
           structured: structured || !!tools,
-          tools: !!tools,
+          strictEnvelope: !!tools,
         });
         report(raw);
         const reply = {

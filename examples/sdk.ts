@@ -121,6 +121,26 @@ async function run() {
     const response_format = { type: 'json_object' } as const;
     const { data } = await gateway.chat({ messages, response_format }, { signal });
     console.log(data.choices[0].message.content);
+  } else if (action === 'detect') {
+    const view = (await gateway.detection({ signal })).data;
+    const op = view.operations.find(o => o.operation === 'image_detect');
+    const assetId = key;
+    if (!assetId || op?.status !== 'callable' || op.operation !== 'image_detect' ||
+        !op.limits.sources.includes('vision_estimate')) throw new Error();
+    const target = process.argv[5];
+    const body = {
+      assetId, source: 'vision_estimate' as const, keypoints: ['中心'],
+      ...(target ? { mode: 'target' as const, target } : { mode: 'subject' as const }),
+    };
+    const result = (await gateway.detect(body, { signal })).data;
+    // 框和点已经在浏览器转正后的原图上。给出等比显示到 400px 宽时的叠图坐标。
+    const scale = 400 / result.width;
+    if (!result.objects.length) console.log('未检出');
+    for (const { label, bbox, keypoints } of result.objects) {
+      const { x, y, width, height } = bbox;
+      console.log(label, x * scale, y * scale, width * scale, height * scale);
+      for (const point of keypoints) console.log(point.name, point.x * scale, point.y * scale);
+    }
   } else if (action === 'vision' || action === 'compare') {
     const compare = action === 'compare';
     const { data } = await gateway.multimodal({ signal });

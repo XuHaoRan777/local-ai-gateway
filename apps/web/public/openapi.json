@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.8.0",
+    "version": "4.9.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -76,6 +76,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ImagesCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetectionCatalog"
                     }
                   ]
                 },
@@ -357,7 +360,7 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation、images 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
@@ -1433,6 +1436,118 @@
             "$ref": "#/components/responses/Other"
           }
         }
+      }
+    },
+    "/v1/images/detections": {
+      "post": {
+        "summary": "从可见原图估算目标框与命名关键点",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetectionInput"
+              },
+              "example": {
+                "assetId": "11111111-1111-4111-8111-111111111111",
+                "source": "vision_estimate",
+                "mode": "target",
+                "target": "红色方块",
+                "keypoints": [
+                  "中心"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectionResult"
+                },
+                "example": {
+                  "width": 800,
+                  "height": 500,
+                  "orientation": 2,
+                  "coordinateSystem": "pixel",
+                  "source": "vision_estimate",
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 800,
+                    "height": 500
+                  },
+                  "inputWidth": 800,
+                  "inputHeight": 500,
+                  "objects": [
+                    {
+                      "id": "1",
+                      "label": "红色方块",
+                      "bbox": {
+                        "x": 80,
+                        "y": 40,
+                        "width": 120,
+                        "height": 120
+                      },
+                      "keypoints": [
+                        {
+                          "name": "中心",
+                          "x": 140,
+                          "y": 100
+                        }
+                      ]
+                    }
+                  ],
+                  "usage": {
+                    "total_tokens": 420
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Changed"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
+          }
+        ],
+        "description": "仅主动调用。detector 尚不可用，返回 422。subject 定位主体，target 必填目标，multiple 最多 32 个。只发一次。裁剪在 EXIF 转正后的完整原图内，像素左上为原点，右下开区间。结果已还原，无需再次转向。空数组为合法未检出，不代表调用失败。502 FORMAT 或 INCOMPLETE 表示格式错误或响应不完整。"
       }
     }
   },
@@ -5904,6 +6019,617 @@
           "elapsed",
           "output",
           "reports"
+        ],
+        "additionalProperties": false
+      },
+      "DetectionOperation": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "const": "image_detect"
+          },
+          "providerSupport": {
+            "const": null
+          },
+          "adapted": {
+            "const": true
+          },
+          "status": {
+            "enum": [
+              "unconfigured",
+              "disabled",
+              "unsupported",
+              "callable"
+            ],
+            "description": "依次区分无默认、模型或连接停用、未适配或无合法组合、至少一个组合可发起。"
+          },
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "limits": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation",
+          "providerSupport",
+          "adapted",
+          "status"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TextOperation/allOf/0"
+          },
+          {
+            "$ref": "#/components/schemas/TextOperation/allOf/1"
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "callable"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "alias",
+                "limits"
+              ],
+              "properties": {
+                "limits": {
+                  "type": "object",
+                  "properties": {
+                    "formats": {
+                      "const": [
+                        "png",
+                        "jpeg",
+                        "webp"
+                      ]
+                    },
+                    "maxBytes": {
+                      "const": 12582912
+                    },
+                    "maxPixels": {
+                      "const": 32000000
+                    },
+                    "maxImages": {
+                      "const": 1
+                    },
+                    "sources": {
+                      "const": [
+                        "vision_estimate"
+                      ]
+                    },
+                    "modes": {
+                      "const": [
+                        "subject",
+                        "target",
+                        "multiple"
+                      ]
+                    },
+                    "maxTargetLength": {
+                      "const": 256
+                    },
+                    "maxKeypoints": {
+                      "const": 32
+                    },
+                    "maxKeypointLength": {
+                      "const": 64
+                    },
+                    "maxObjects": {
+                      "const": 32
+                    },
+                    "crop": {
+                      "const": true
+                    },
+                    "coordinateSystem": {
+                      "const": "pixel"
+                    },
+                    "maxInputSide": {
+                      "const": 1600
+                    }
+                  },
+                  "required": [
+                    "formats",
+                    "maxBytes",
+                    "maxPixels",
+                    "maxImages",
+                    "sources",
+                    "modes",
+                    "maxTargetLength",
+                    "maxKeypoints",
+                    "maxKeypointLength",
+                    "maxObjects",
+                    "crop",
+                    "coordinateSystem",
+                    "maxInputSide"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "limits": false
+              }
+            }
+          }
+        ]
+      },
+      "DetectionVerification": {
+        "type": "object",
+        "description": "按 conditions.source 独立记录。外层 source 为样本来源。空结果也代表协议通过。",
+        "required": [
+          "operation",
+          "conditions",
+          "status"
+        ],
+        "properties": {
+          "operation": {
+            "const": "image_detect"
+          },
+          "conditions": {
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "unverified",
+              "stale",
+              "verified",
+              "failed"
+            ]
+          },
+          "source": {
+            "enum": [
+              "mock",
+              "upstream"
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "status": {
+              "enum": [
+                "unverified",
+                "stale"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": false,
+            "checkedAt": false,
+            "code": false,
+            "conditions": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "const": "vision_estimate"
+                }
+              },
+              "required": [
+                "source"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "source",
+            "checkedAt"
+          ],
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          },
+          "else": {
+            "properties": {
+              "code": false
+            }
+          },
+          "properties": {
+            "conditions": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "const": "vision_estimate"
+                },
+                "mode": {
+                  "enum": [
+                    "subject",
+                    "target",
+                    "multiple"
+                  ]
+                },
+                "keypointCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 32
+                }
+              },
+              "required": [
+                "source",
+                "mode",
+                "keypointCount"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "DetectionCatalog": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/models"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/CapabilityCatalog/properties/catalog"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 11,
+            "maxItems": 11,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MultimodalOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/ChatStreamOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/ChatToolsOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/DetectionOperation"
+                }
+              ]
+            },
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/0"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/1"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/2"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/3"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/4"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/5"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/6"
+              },
+              {
+                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/7"
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "chat_stream"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "chat_tools"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "operation": {
+                      "const": "image_detect"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "verification": {
+            "type": "array",
+            "maxItems": 19,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MultimodalVerification"
+                },
+                {
+                  "$ref": "#/components/schemas/ConversationVerification"
+                },
+                {
+                  "$ref": "#/components/schemas/DetectionVerification"
+                }
+              ]
+            },
+            "description": "只列 callable，按 operation 和 conditions.format 分组，按受理先后保留各组最近有结论的样本。省略合成格式用 null，采样率和音色仅描述样本。只在本进程保留。 定位按 conditions.source 分组。"
+          }
+        },
+        "required": [
+          "models",
+          "catalog",
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "DetectionCrop": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "DetectionInput": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "vision_estimate",
+              "detector"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "subject",
+              "target",
+              "multiple"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S",
+            "description": "上限按 UTF-16 码元计"
+          },
+          "keypoints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "\\S",
+              "description": "上限按 UTF-16 码元计"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "crop": {
+            "$ref": "#/components/schemas/DetectionCrop"
+          }
+        },
+        "required": [
+          "assetId",
+          "source",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "target"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "target"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "subject"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "target": false
+              }
+            }
+          }
+        ]
+      },
+      "DetectionResult": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "orientation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "coordinateSystem": {
+            "const": "pixel"
+          },
+          "source": {
+            "const": "vision_estimate"
+          },
+          "crop": {
+            "$ref": "#/components/schemas/DetectionCrop"
+          },
+          "inputWidth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1600
+          },
+          "inputHeight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1600
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "bbox": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "y": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "width": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "keypoints": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "\\S",
+                        "description": "上限按 UTF-16 码元计"
+                      },
+                      "x": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 32
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "bbox",
+                "keypoints"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 32
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ChatStreamUsage"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "orientation",
+          "coordinateSystem",
+          "source",
+          "crop",
+          "inputWidth",
+          "inputHeight",
+          "objects",
+          "usage"
         ],
         "additionalProperties": false
       }

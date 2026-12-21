@@ -7,7 +7,7 @@ export type GatewayRequest = FastifyRequest & {
   admin: boolean;
 };
 
-// 只由七个公共调用入口读取。Node 会将重复的自定义请求头合并为逗号分隔值。
+// 只由支持验证的公共调用入口读取。Node 会将重复的自定义请求头合并为逗号分隔值。
 export function wantsVerification(req: GatewayRequest) {
   const value = req.headers['x-verify-capability'];
   if (req.owner !== 'local' || value === undefined) return false;

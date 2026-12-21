@@ -596,7 +596,7 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 }
 ```
 
-要验证某次调用，在[文本对话](#文本对话)、文生图、图生图、整段或流式合成、录音转写、实时领票的 POST 上加一次 `X-Verify-Capability: 1`。重复或其他值返回 `400 INVALID`。请求体和返回不变，**仍会按正常调用产生费用**。例如确认文本可调用后，在 PowerShell 中执行一次，再读取该操作的结果。
+要验证某次调用，在[文本对话](#文本对话)、文生图、图生图、[目标定位](#目标定位与坐标)、整段或流式合成、录音转写、实时领票的 POST 上加一次 `X-Verify-Capability: 1`。重复或其他值返回 `400 INVALID`。请求体和返回不变，**仍会按正常调用产生费用**。例如确认文本可调用后，在 PowerShell 中执行一次，再读取该操作的结果。
 
 ```powershell
 $base = 'http://127.0.0.1:8787/v1'
@@ -651,3 +651,67 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 | 422 | 重新查[能力](#能力查询)。`UNAVAILABLE` 检查默认项和连接，`VOICE` 核对音色 ID，`STREAM`、`FORMAT`、`OPTIONS` 检查合成方式、格式和同一行的采样率，`SPEED`、`INPUT_LENGTH` 核对语速与长度 |
 | 429 | 连接并发或待连接票据已满，检查 `retryable` 并稍后再试 |
 | 5xx | 查看错误消息和网关状态。结果不明时先核实调用记录，只有生图支持幂等重试 |
+
+## 目标定位与坐标
+
+先查 [定位目录](http://127.0.0.1:8787/v1/models?view=detection)。仅当 `image_detect` 为 `callable` 且 `limits.sources` 包含 `vision_estimate`，才可向该文本默认项发送估算。别名见 `alias`。`providerSupport: null` 表示没有检测型号声明，`detector` 返回 422，不改投。原图来自同空间的上传或合格生图结果，读取报告不会自动定位。
+
+`POST http://127.0.0.1:8787/v1/images/detections`
+
+```json
+{
+  "assetId": "11111111-1111-4111-8111-111111111111",
+  "source": "vision_estimate",
+  "mode": "target",
+  "target": "红色方块",
+  "keypoints": [
+    "中心"
+  ]
+}
+```
+
+成功返回 `200`。以下数值仅演示坐标含义。
+
+```json
+{
+  "width": 800,
+  "height": 500,
+  "orientation": 2,
+  "coordinateSystem": "pixel",
+  "source": "vision_estimate",
+  "crop": {
+    "x": 0,
+    "y": 0,
+    "width": 800,
+    "height": 500
+  },
+  "inputWidth": 800,
+  "inputHeight": 500,
+  "objects": [
+    {
+      "id": "1",
+      "label": "红色方块",
+      "bbox": {
+        "x": 80,
+        "y": 40,
+        "width": 120,
+        "height": 120
+      },
+      "keypoints": [
+        {
+          "name": "中心",
+          "x": 140,
+          "y": 100
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "total_tokens": 420
+  }
+}
+```
+
+- `subject` 找主体且禁传 `target`，`target` 模式必须指定目标，两者最多一个结果。`multiple` 可选目标，最多 32 个结果。目标非空，最多 256 个 UTF-16 码元。可给 1 至 32 个不重复、非空的点名（各最多 64 码元），如鼻尖、左肩、右手食指尖。未检出点缺席，未检出对象返回 `objects: []`。ID 只在本次结果中唯一。没有置信度或精度保证。
+- 一张静态 PNG、JPEG 或 WebP，至多 12 MiB、3200 万像素。先按原文件 `orientation`（缺省 1）转正，再取可选整数像素 `crop`，省略取全图。长边超过 1600 时等比缩小。只发送处理后的图和定位要求。返回的点和框已分别按两轴的实际输入尺寸逆缩放并加裁剪偏移，左上原点，向右、下增加。框的右、下边界不含。浏览器按 EXIF 显示的原图直接用返回值，若显示尺寸变化再乘显示宽高与 `width,height` 的比值。不要再转向或加偏移。
+- 400 检查字段、裁剪和文件，404 不可见，410 文件缺失，409 目标变化，422 组合不可用。上游拒绝、超时、拒答、截断或坐标不合规按错误码处理，不用空数组兜底。受理后断开仅停止等待，可能计费。验证头仅用于此 POST，按操作与 `conditions.source` 分组，外层 `source` 区分模拟和上游。协议通过不评判定位精度。

@@ -38,6 +38,7 @@ import {
 import { checkTranscription } from './transcription-check.ts';
 import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voices.ts';
 import { checkSdk } from './sdk.ts';
+import { checkDetection } from './detection.ts';
 import { checkVision } from './vision.ts';
 import { checkStructured } from './structured.ts';
 import { checkVerification } from './verification.ts';
@@ -633,9 +634,8 @@ await expectResult('speech', 'failed', null, 'FORMAT');
 await expectResult('speech', 'verified', 'wav');
 await request(speech, { input: 'broken-audio' }, 502);
 assert.equal((await request(stream, example(stream))).mime, 'audio/mpeg');
-assert.deepEqual([...seen].sort(), Object.keys(api.paths).sort());
 console.log(
-  'PASS expired ticket, 429, model removal, ASR, complete WAV and all 15 HTTP responses against OpenAPI',
+  'PASS expired ticket, 429, model removal, ASR, complete WAV and OpenAPI responses',
 );
 
 async function settled() {
@@ -1007,6 +1007,8 @@ console.log(
 await checkSdk();
 await checkVerification();
 await checkVision(asset);
+await checkDetection();
+assert.deepEqual([...seen].sort(), Object.keys(api.paths).sort());
 await checkStructured();
 await checkChatStream();
 await checkChatTools();

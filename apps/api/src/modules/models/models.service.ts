@@ -22,6 +22,7 @@ import {
   enabled,
   operations,
   imageOperations,
+  detectionOperations,
   type ModelRow,
 } from './operations.ts';
 import {
@@ -34,10 +35,10 @@ import {
   withConfiguration,
 } from './verification.ts';
 
-type CatalogView = 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images';
+type CatalogView = 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection';
 
 export function listModels(admin: boolean, view?: CatalogView) {
-  return !admin && (view === 'verification' || view === 'multimodal' || view === 'conversation' || view === 'images')
+  return !admin && (view === 'verification' || view === 'multimodal' || view === 'conversation' || view === 'images' || view === 'detection')
     ? withConfiguration(() => catalogView(false, view))
     : catalogView(admin, view);
 }
@@ -77,6 +78,10 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
   const defaults = { catalog, models: models.filter(isImage).map(capabilities) };
+  if (!admin && view === 'detection') {
+    const ops = detectionOperations(operations(rows, 'conversation'));
+    return { ...defaults, operations: ops, verification: verification(ops, true, 'detection') };
+  }
   if (!admin && view === 'images') {
     const ops = operations(rows, 'conversation');
     return { ...defaults, operations: imageOperations(rows, ops), verification: verification(ops, true, true) };

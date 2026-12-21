@@ -1,3 +1,4 @@
+import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
 import { randomUUID } from 'node:crypto';
 import { requireThat } from '@gateway/ai-core';
 import limit from 'p-limit';
@@ -20,7 +21,7 @@ import { testOnly } from '@api/common/http.ts';
 
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
-type CatalogEntry = VerificationEntry | ImagesCatalog['verification'][number];
+type CatalogEntry = DetectionCatalog['verification'][number] | VerificationEntry | ImagesCatalog['verification'][number];
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
 const scopes = new Map<string, Groups>();
@@ -45,6 +46,7 @@ export function checkStudioTarget(alias: string | undefined, ref: unknown) {
 }
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
 function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
+  if ('source' in conditions) return group(op, conditions.source);
   if ('output' in conditions) return group(op, 'output');
   return group(op, 'format' in conditions ? conditions.format : null);
 }
@@ -86,7 +88,7 @@ function captureScope(alias: string, scope: Scope) {
   const groups = scopes.get(key) ?? new Map<string, Result | undefined>();
   scopes.set(key, groups);
   return (
-    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample | ConversationSample | OutputSample,
+    sample: Exclude<VerificationSample, { operation: 'chat' }> | TextSample | ConversationSample | OutputSample | DetectionSample,
     cancelled?: () => boolean,
   ) => {
     const order = ++sequence;
@@ -129,6 +131,9 @@ export function transcriptionChecks(alias: string): TranscriptionCheck[] {
 }
 
 export function verification(
+  operations: DetectionCatalog['operations'], multimodal: true, images: 'detection',
+): DetectionCatalog['verification'];
+export function verification(
   operations: ConversationOperation[], multimodal: true, images: true,
 ): ImagesCatalog['verification'];
 export function verification(operations: OperationEntry[]): VerificationEntry[];
@@ -141,9 +146,9 @@ export function verification(
   multimodal: true,
 ): ConversationCatalog['verification'];
 export function verification(
-  operations: (OperationEntry | ConversationOperation)[],
+  operations: (OperationEntry | ConversationOperation | DetectionOperation)[],
   multimodal = false,
-  images = false,
+  images: boolean | 'detection' = false,
 ) {
   const entries: CatalogEntry[] = [];
   for (const op of operations) {
@@ -161,7 +166,10 @@ export function verification(
         },
       );
     };
-    if (operation === 'speech' || operation === 'speech_stream') {
+    if (operation === 'image_detect') {
+      for (const source of op.limits.sources)
+        add({ operation, status: 'unverified', conditions: { source } });
+    } else if (operation === 'speech' || operation === 'speech_stream') {
       for (const { format } of op.limits.formats) {
         if (operation === 'speech')
           add({ operation, status: 'unverified', conditions: { format } });
@@ -187,7 +195,7 @@ export function verification(
     } else {
       if (operation === 'image_generate' || operation === 'image_edit') {
         add({ operation, status: 'unverified', conditions: {} });
-        if (images) add({ operation, status: 'unverified', conditions: { output: null } });
+        if (images === true) add({ operation, status: 'unverified', conditions: { output: null } });
       } else add({ operation, status: 'unverified', conditions: {} });
     }
   }

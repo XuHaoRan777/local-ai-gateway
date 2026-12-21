@@ -14,11 +14,18 @@ async function originals(ids: string[], db?: PoolClient): Promise<Asset[]> {
   return rows;
 }
 
-export async function chatImages(refs: string[]) {
+export function chatImages(refs: string[]) {
+  return prepareOriginals<Photo>(refs, async (data, mime) => ({ mime, data: data.toString('base64') }));
+}
+
+export async function prepareOriginals<T>(
+  refs: string[],
+  prepare: (data: Buffer, mime: string) => Promise<T>,
+) {
   requireThat(refs.length <= visionLimits.maxImages, '图片最多 4 张');
   const ids = [...new Set(refs)];
   const rows = await originals(ids);
-  const photos = new Map<string, Photo>();
+  const photos = new Map<string, T>();
   let total = 0;
   for (const { id, path, mime, bytes } of rows) {
     requireThat(
@@ -43,7 +50,7 @@ export async function chatImages(refs: string[]) {
         (await inspect(data, true)).mime === mime,
       '图片无效',
     );
-    photos.set(id, { mime, data: data.toString('base64') });
+    photos.set(id, await prepare(data, mime));
   }
   // 原图写入后不可变。受理时再次核对可见性，防止与清理并发。
   return {

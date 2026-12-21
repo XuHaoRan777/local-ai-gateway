@@ -109,16 +109,16 @@ export async function rejectChat(
     assert(!data.includes(value));
 }
 
-export async function guardCases(input: object) {
+export async function guardCases(input: object, path = chat) {
   for (const headers of [
     { Authorization: 'old-token' },
     { Origin: 'http://127.0.0.1:19090' },
     { 'Sec-Fetch-Site': 'cross-site' },
     { Host: 'invalid.test' },
   ] as Record<string, string>[])
-    await rejectChat(input, headers, 403);
+    await rejectChat(input, headers, 403, path);
   for (const value of ['0', ['1', '1']])
-    await rejectChat(input, { 'X-Verify-Capability': value }, 400);
+    await rejectChat(input, { 'X-Verify-Capability': value }, 400, path);
 }
 
 export async function upload(bytes: Buffer) {
@@ -209,12 +209,12 @@ export async function waitUntil(check: () => Promise<boolean>) {
   assert.fail('condition timed out');
 }
 
-export async function beforeAcceptance(input: object) {
+export async function beforeAcceptance(input: object, path = chat) {
   const lock = holdCalls();
   const control = new AbortController();
   try {
     await once(lock.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-    const response = fetch(baseURL + chat, {
+    const response = fetch(baseURL + path, {
       method: 'POST',
       body: JSON.stringify(input),
       signal: control.signal,

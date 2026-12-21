@@ -12,6 +12,9 @@ import type {
   ChatToolsResult,
   ConversationCatalog,
   DefaultCatalog,
+  DetectionCatalog,
+  DetectionInput,
+  DetectionResult,
   MultimodalCatalog,
   EditInput,
   GenerateInput,
@@ -57,6 +60,10 @@ export function createGateway(baseUrl: string) {
       json<MultimodalCatalog>(origin, '/v1/models?view=multimodal', read(options)),
     conversation: (options?: Options) =>
       json<ConversationCatalog>(origin, '/v1/models?view=conversation', read(options)),
+    detection: (options?: Options) =>
+      json<DetectionCatalog>(origin, '/v1/models?view=detection', read(options)),
+    detect: (body: DetectionInput, options?: CallOptions) =>
+      json<DetectionResult>(origin, '/v1/images/detections', call(options), body),
     images: (options?: Options) =>
       json<ImagesCatalog>(origin, '/v1/models?view=images', read(options)),
     voices: (options?: Options) =>
