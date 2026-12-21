@@ -70,11 +70,16 @@ export async function detect(
   raw: unknown,
   verify: boolean,
   cancelled: () => boolean,
+  test?: {
+    attempt: import('../capability-tests/batch.ts').Attempt;
+    selection: Awaited<ReturnType<typeof resolveModel>>;
+    sample: Awaited<ReturnType<typeof prepareFrame>>;
+  },
 ) {
   const input = detectionInput.parse(raw);
   requireThat(input.source === 'vision_estimate', '尚未接入专业检测', 422, 'UNAVAILABLE');
   const { m, c, key, credentialVersion, accept, route } =
-    await resolveModel(undefined, 'text', verify, undefined, 'image_detect');
+    test?.selection ?? await resolveModel(undefined, 'text', verify, undefined, 'image_detect');
   const caps = textCapabilities(m);
   requireThat(
     caps.vision && caps.responseFormats.includes('json_schema'),
@@ -83,15 +88,16 @@ export async function detect(
     'UNAVAILABLE',
   );
   const id = input.assetId.toLowerCase();
-  const images = await prepareOriginals([id], (data) => prepareFrame(data, input.crop));
-  const { frame, photo } = images.photos.get(id)!;
+  const images = test ? undefined : await prepareOriginals([id], (data) => prepareFrame(data, input.crop));
+  const { frame, photo } = test?.sample ?? images!.photos.get(id)!;
   const prompt = detectionPrompt(input, frame);
   const plan = textPlan(c, m, key, prompt, new Map([[id, photo]]));
   const stop = acquire(c);
   try {
     return await metered<DetectionResult>(
       {
-        owner: 'local',
+        owner: test ? 'studio' : 'local',
+        test: test?.attempt,
         request,
         m,
         c,
@@ -99,7 +105,7 @@ export async function detect(
         route,
         source: 'chat',
         async beforeAccept(db) {
-          await images.recheck(db);
+          await images?.recheck(db);
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
         },
       },

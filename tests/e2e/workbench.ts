@@ -1,3 +1,4 @@
+import { checkCapabilityTests } from './capability-tests.ts';
 import { checkVoicePicker } from './voices.ts';
 import { checkSettingsTranscription } from './transcription-check.ts';
 import { checkCancellations, checkDraftSafety, checkTextTrial } from './settings-checks.ts';
@@ -1148,6 +1149,7 @@ try {
   await detail.getByText('失败', { exact: true }).waitFor();
   assert.deepEqual(await detail.locator('.recordUsage dd').allTextContents(), ['—', '0', '—']);
   await page.keyboard.press('Escape');
+  await checkCapabilityTests(page);
   assert.deepEqual(errors, []);
   console.log(
     'PASS standalone model setup, key retention, copy, toggles, model previews, category navigation, independent text and speech, playable WAV download, fake microphone WebSocket, navigation cleanup and mobile',

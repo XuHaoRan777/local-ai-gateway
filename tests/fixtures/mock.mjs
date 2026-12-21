@@ -122,7 +122,7 @@ let releaseText;
 async function textStream(req, res, b, raw) {
   const responses = req.url === '/v1/responses';
   const usage = { prompt_tokens: 13, completion_tokens: 0, total_tokens: 13 };
-  const length = (b.max_completion_tokens ?? b.max_output_tokens) === 64;
+  const length = (b.max_completion_tokens ?? b.max_output_tokens) === 64 || raw.includes('qa-sse-length');
   const data = (value) => 'data: ' + JSON.stringify(value) + '\r\n\r\n';
   const chunk = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
   const text = (delta) => data(responses ? { type: 'response.output_text.delta', delta } : chunk({ content: delta }));
@@ -307,6 +307,11 @@ const server = http
     if (url === '/recheck-block') {
       counts.recheckBlocked = true;
       return;
+    }
+    if (url === '/check-download') {
+      counts.checkDownloads = (counts.checkDownloads ?? 0) + 1;
+      if (req.headers.authorization || counts.checkDownloads === 1) return res.destroy();
+      return res.end(pic);
     }
     if (url === '/image') {
       if (req.headers.authorization) {
@@ -505,7 +510,9 @@ const server = http
           expected.set('prompt', flag === 'HOTS'
             ? '请使用自然的中文标点符号。' : 'Please use natural English punctuation.');
         }
-        if (model === 'whisper-1' && flag !== 'BASE') {
+        const basicCheck = fields.get('response_format') === 'json' &&
+          ['FAIL','NONE','QERR','Q206','QHAL','QSPC'].includes(flag);
+        if (model === 'whisper-1' && flag !== 'BASE' && !basicCheck) {
           if (flag === 'LANG' || flag === 'BOTH') expected.set('language', 'zh');
           if (flag !== 'LANG') {
             expected.set('response_format', 'verbose_json');
@@ -526,6 +533,13 @@ const server = http
         }
         const usage = { input_tokens: 5, output_tokens: 2, total_tokens: 7 };
         if (flag === 'BASE') return json({ usage, text: '基础文字' });
+        if (flag === 'QERR') return json({usage, text:'半段',error:{}});
+        if (flag === 'QHAL') return json({usage, text:'半段',status:'queued'});
+        if (flag === 'QSPC') return json({usage, text:'   '});
+        if (flag === 'Q206') {
+          res.statusCode = 206;
+          return json({usage, text:'半段'});
+        }
         if (flag === 'HUGE') return json({ usage, text: '大'.repeat(400000) });
         if (flag === 'LONG') {
           if (data.length !== 24000000) return json({ error: 'size' });
@@ -771,7 +785,14 @@ const server = http
       return json({ output: { finish_reason: 'stop', audio: { url: 'http://mock:9090/voice.wav' } } });
     if (b.model === 'gpt-6.3-astra' && ['/v1/responses', '/v1/chat/completions'].includes(url)) {
       visionBody = b;
-      if (b.stream) return textStream(req, res, b, raw);
+      const test = req.headers.authorization?.slice(7) ?? '';
+      if (b.stream) return textStream(req, res, b, raw + (test.startsWith('qa-sse-') ? test : ''));
+      if (test === 'qa-chat-queued')
+        return json({status:'queued', choices:[{message:{content:'半段'}}], usage:{total_tokens:3}});
+      if (test === 'qa-sample-denied') {
+        res.statusCode = 403;
+        return json({error: {message: 'private-response'},usage: {total_tokens:7}});
+      }
       const usage = { prompt_tokens: 13, completion_tokens: 0, total_tokens: 13 };
       if (raw.includes('vision-reject')) {
         res.statusCode = 403;
@@ -880,7 +901,9 @@ const server = http
           usage,
         });
       }
-      const text = raw.includes('vision-empty') ? '' : 'image reply';
+      const text = raw.includes('vision-empty') ? '' :
+        raw.includes('只回答图中方块的颜色') ? 'red' :
+        raw.includes('按图片顺序给出') ? 'red, blue' : 'image reply';
       return json(url === '/v1/responses'
         ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage }
         : { choices: [{ finish_reason: 'stop', message: { content: text } }], usage });
@@ -1106,6 +1129,7 @@ const server = http
       res.statusCode = Number((b.prompt || url).slice(-3));
       return json({ error: { message: 'private-upstream?signature=hidden' } });
     }
+    if (url === '/poll/check') return json({ status: 'done', data: [{ url: 'http://mock:9090/check-download' }] });
     if (url.startsWith('/poll/'))
       return json({
         status: Date.now() - Number(url.slice(6)) > 7000 ? 'done' : 'waiting',
@@ -1125,7 +1149,10 @@ const server = http
     if (b.prompt === 'output-empty') return json({ data: [] });
     if (b.prompt === 'output-mixed')
       return json({ data: [{}, {b64_json:data}, {b64_json:''}, {b64_json:'corrupt'}],usage:{total_tokens:44} });
-    if (b.prompt === 'output-solid' || (multi && raw.includes('output-alpha'))) {
+    if (url === '/check-partial') return json({ data: [{ b64_json: data }, {}], usage: { total_tokens: 8 } });
+    if (url === '/check-submit') return json({id:counts[url]===1 ? 'check' : 'poll-403'});
+    if (b.prompt === 'output-solid' || b.prompt === '一只蓝色纸船，背景透明，主体不透明。' ||
+        (multi && raw.includes('output-alpha'))) {
       if (multi ? !raw.includes('name="image[]"') || raw.includes('preserve') :
         b.background !== 'transparent' || b.output_format !== 'png' || b.color || b.output) {
         res.writeHead(400);

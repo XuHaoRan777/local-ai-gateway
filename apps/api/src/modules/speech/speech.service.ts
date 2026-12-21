@@ -58,6 +58,11 @@ type Synthesis = {
   verify?: boolean;
   signal?: AbortSignal;
   write?: AudioSink;
+  test?: {
+    selection: Selection;
+    attempt: import('../capability-tests/batch.ts').Attempt;
+    validate: (product?: ReturnType<typeof audioProduct>) => Promise<void>;
+  };
 };
 function parseSpeech(owner: string, raw: unknown, stream: boolean):
   (SynthesisInput | AlignedInput) & { model?: string } {
@@ -75,10 +80,10 @@ export async function speech(
   owner: string,
   request: string,
   raw: unknown,
-  { signal, write, verify, targetRef }: Synthesis = {},
+  { signal, write, verify, targetRef, test }: Synthesis = {},
 ) {
-  const v = parseSpeech(owner, raw, !!write);
-  const { c, m, key, credentialVersion, accept, route } = await resolveModel(
+  const v = parseSpeech(test ? 'local' : owner, raw, !!write);
+  const { c, m, key, credentialVersion, accept, route } = test?.selection ?? await resolveModel(
     v.model,
     'speech',
     verify,
@@ -98,6 +103,7 @@ export async function speech(
         credentialVersion,
         route,
         source: 'speech',
+        test: test?.attempt,
         beforeAccept: async () => requireThat(!signal?.aborted, '合成已取消', 499, 'CANCELLED'),
       },
       async (units, progress) => {
@@ -125,6 +131,7 @@ export async function speech(
               stream: (res) =>
                 pipeAudio(res, m.protocol === 'Qwen TTS', units, write, v.sampleRate, pcm, progress),
             });
+            await test?.validate();
             return;
           }
           let bytes: Buffer;
@@ -141,7 +148,7 @@ export async function speech(
             requireThat(!response?.code && !response?.error, '合成请求被拒绝', 502, 'REJECTED');
             const source = progress.parse(() => audioSource(m, response));
             if (source.kind === 'url') {
-              const file = await downloadAudio(source.data, signal);
+              const file = await downloadAudio(source.data, signal, progress.count);
               bytes = qwenDownload(m.upstream, file.bytes, file.framed);
             } else if (source.kind === 'hex') bytes = Buffer.from(source.data, 'hex');
             else {
@@ -165,6 +172,7 @@ export async function speech(
             502,
             'FORMAT',
           );
+          await test?.validate(product);
           return product;
         } catch (e) {
           if (signal?.aborted) throw new Fault('合成已取消', 499, 'CANCELLED');
@@ -230,7 +238,7 @@ type Recording = ReturnType<typeof prepareRecording>;
 type Selection = Awaited<ReturnType<typeof resolveModel>>;
 
 export function planRecording(
-  { recording, options, info }: Recording, { m, c, key }: Selection, job = false,
+  { recording, options, info }: Recording, { m, c, key }: Selection, job = false, sample = false,
 ) {
   const qwen = qwenFileMode(m, c, testOnly) === 'native';
   if (qwen) {
@@ -254,14 +262,14 @@ export function planRecording(
     const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
     try {
       const response = await send(req, c.timeout, progress, {
-        recording, signal, strictRecording: qwen || job || !!applied, report,
+        recording, signal, strictRecording: qwen || job || sample || !!applied, report,
         reportOnInterruption: job ? report : undefined,
       });
       report(response);
       signal?.throwIfAborted();
       return progress.parse(() => applied
         ? detailedTranscript(response, applied, info, key)
-        : { text: qwen ? qwenFileText(response, key) : transcriptionText(response, key, job) });
+        : { text: qwen ? qwenFileText(response, key) : transcriptionText(response, key, job || sample) });
     } catch (error) {
       if (signal?.aborted) throw new Fault('转写已取消', 499, 'CANCELLED');
       throw error;

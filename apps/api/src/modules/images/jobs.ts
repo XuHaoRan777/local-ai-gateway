@@ -26,6 +26,8 @@ import { capture, withConfiguration } from '../models/verification.ts';
 
 // 只关联本进程首次受理、尚未结束的验证任务。任务号不进入样本。
 const pending = new Map<string, (code?: string) => void>();
+type Test = import('../capability-tests/batch.ts').Attempt;
+const testing = new Map<string, Test>();
 const projection =
   'id as "jobId",params,model->>\'name\' as name,status,results,error,usage,created,round(extract(epoch from (coalesce(ended,now())-created)))::int as elapsed';
 export async function getJob(id: string, owner: string, output = false) {
@@ -65,9 +67,11 @@ export async function create(
   idem?: string,
   operation: 'generate' | 'edit' = 'generate',
   verify = false,
+  test?: Test,
 ) {
   const schema = operation === 'edit' ? apiInputs.edit : apiInputs.image;
   const parsed =
+    test ? { ...schema.parse(raw), model: test.choice.alias } :
     owner === 'studio'
       ? { ...input.parse(raw), output: undefined }
       : { ...schema.parse(raw), model: undefined };
@@ -86,6 +90,7 @@ export async function create(
   const prev = idem && (await existing());
   if (prev) return prev;
   let committing = false;
+  let pendingTest: string | undefined;
   const enqueue = () =>
     transaction(async (db) => {
       const { m, c } = await readModel(v.model, 'image', db, operation);
@@ -126,6 +131,11 @@ export async function create(
       ).rows[0]?.id;
       if (job) {
         await recordCall(db, { owner, request, job, c, m, source: 'image' });
+        if (test) {
+          test.admitting();
+          testing.set(job, test);
+          pendingTest = job;
+        }
         // COMMIT 的回执丢失时，后台可能已领取任务，不能声称未发送。
         committing = true;
       }
@@ -134,6 +144,7 @@ export async function create(
   const acceptJob = async () => {
     const { job, alias, count, referenceCount } = await enqueue();
     if (!job) return existing();
+    if (test) test.queued();
     if (!verify) return { jobId: job, request };
     const edit = operation === 'edit';
     const accept = capture(alias, edit);
@@ -150,8 +161,9 @@ export async function create(
     return { jobId: job, request };
   };
   try {
-    return await (verify ? withConfiguration(acceptJob) : acceptJob());
+    return await (verify || test ? withConfiguration(acceptJob) : acceptJob());
   } catch (error) {
+    if (pendingTest) testing.delete(pendingTest);
     if (committing) attachFailure(error, diagnostic('gateway', 'possible'));
     throw error;
   }
@@ -166,7 +178,8 @@ async function execute(j: any) {
     m: Model = j.model,
     t = m.template,
     p = t.poll;
-  const progress = new CallProgress();
+  const test = testing.get(j.id);
+  const progress = new CallProgress(test?.count);
   if (j.upstream) {
     // 结果与逐张报告只能在上次轮询完成后写入。重启后的查询不能抹掉该证据。
     progress.state = j.results.length || j.output?.reports?.length ? 'received' : 'possible';
@@ -211,6 +224,20 @@ async function execute(j: any) {
         },
       );
     });
+    if (test) {
+      testing.delete(j.id);
+      const reports: OutputState['reports'] = j.output.reports;
+      const good = reports.filter(r => r.assetId);
+      const first = good[0];
+      const result = `合格 ${good.length} / ${Math.max(j.params.count, reports.length)} 张` +
+        (first ? ` · ${first.width} × ${first.height} · ${first.format} · 全透明 ${((first.transparentRatio ?? 0) * 100).toFixed(2)}%` : '');
+      const passed = status === 'succeeded' && !msg && good.length >= j.params.count;
+      const unconfirmed = status === 'needs_review' ||
+        (progress.stage === 'polling' && progress.state === 'possible' && code === 'REJECTED');
+      test.finish(passed ? 'passed' : unconfirmed ? 'unknown' : 'failed',
+        passed ? undefined : code ?? (msg && good.length ? 'INCOMPLETE' : 'RESULT'), result,
+        passed ? undefined : progress.failure());
+    }
     if (j.owner === 'local')
       await withConfiguration(() => {
         const finish = pending.get(j.id);
@@ -290,7 +317,7 @@ async function execute(j: any) {
       }
     }
     if (j.output) {
-      const result = await deliver(j, t, response);
+      const result = await deliver(j, t, response, progress.count);
       return await done(
         result.status,
         result.message,

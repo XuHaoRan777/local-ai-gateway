@@ -11,6 +11,7 @@ import { TranscriptionJobsController } from './modules/speech/transcription-jobs
 import { SpeechController, TranscriptionTestController } from './modules/speech/speech.controller.ts';
 import { RealtimeController } from './modules/realtime/realtime.controller.ts';
 import { BillingController } from './modules/billing/billing.controller.ts';
+import { CapabilityTestsController } from './modules/capability-tests/controller.ts';
 
 @Controller()
 class AppController {
@@ -39,6 +40,7 @@ class AppController {
     TranscriptionTestController,
     RealtimeController,
     BillingController,
+    CapabilityTestsController,
     AppController,
   ],
   providers: [{ provide: APP_GUARD, useClass: AccessGuard }],

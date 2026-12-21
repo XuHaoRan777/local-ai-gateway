@@ -42,9 +42,14 @@ export async function chat(
   raw: unknown,
   verify: boolean,
   cancelled: () => boolean,
+  test?: {
+    attempt: import('../capability-tests/batch.ts').Attempt;
+    selection: Awaited<ReturnType<typeof resolveModel>>;
+    photos: Map<string, Photo>;
+  },
 ) {
   const input =
-    owner === 'studio'
+    owner === 'studio' && !test
       ? { ...chatInput.parse(raw), response_format: undefined }
       : raw && typeof raw === 'object' && 'tools' in raw
         ? { tools: prepareTools(raw), model: undefined, stream: false, response_format: undefined }
@@ -59,7 +64,7 @@ export async function chat(
   const refs = blocks.flatMap((b) => (b.type === 'image_asset' ? [b.assetId.toLowerCase()] : []));
   const special = tools ? 'chat_tools' : refs.length ? 'vision' : structured ? 'structured' : undefined;
   const { m, c, key, accept, credentialVersion, route } =
-    await resolveModel(input.model, 'text', verify, undefined, special);
+    test?.selection ?? await resolveModel(input.model, 'text', verify, undefined, special);
   const capabilities = textCapabilities(m);
   requireThat(!tools || capabilities.tools, '默认模型不支持工具调用', 422, 'UNAVAILABLE');
   requireThat(
@@ -69,10 +74,10 @@ export async function chat(
     'UNAVAILABLE',
   );
   requireThat(!refs.length || capabilities.vision, '默认模型未开放图片输入', 422, 'UNAVAILABLE');
-  const images = refs.length ? await chatImages(refs) : undefined;
+  const images = !test && refs.length ? await chatImages(refs) : undefined;
   const plan = tools
     ? { ...requestBase(c, m, key), body: { model: m.upstream, ...tools.body } }
-    : textPlan(c, m, key, input, images?.photos);
+    : textPlan(c, m, key, input, test?.photos ?? images?.photos);
   let hasCalls = false;
   const stop = acquire(c);
   try {
@@ -83,6 +88,7 @@ export async function chat(
         m,
         c,
         source: 'chat',
+        test: test?.attempt,
         credentialVersion,
         route,
         ...(blocks.length || structured || tools
@@ -98,8 +104,8 @@ export async function chat(
         const report = (raw: unknown) => Object.assign(units, reportedTokens(readTokenUsage(raw)));
         const raw = await send(plan, c.timeout, progress, undefined, {
           report,
-          structured: structured || !!tools,
-          strictEnvelope: !!tools,
+          structured: structured || !!tools || !!test,
+          strictEnvelope: !!tools || !!test,
         });
         report(raw);
         const reply = {

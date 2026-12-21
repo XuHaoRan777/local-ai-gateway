@@ -13,7 +13,7 @@ const progress = {
   not_sent: '确定未发出', possible: '可能已受理', rejected: '明确拒绝', received: '已收到结果',
 };
 
-function diagnostics({ status, diagnostic: d }: Call) {
+export function diagnostics({ status, diagnostic: d }: Call) {
   if (!d) return status === 'failed' || status === 'interrupted' ? [['失败诊断', '无记录，重试风险未知']] : [];
   return [
     ['失败阶段', stages[d.stage]],

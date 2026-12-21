@@ -19,6 +19,8 @@ export function sessionTokens(previous: Units | undefined, turn: Units): Units {
 
 type Transport = {
   upstream: (msg: unknown) => void;
+  beforeTurn?: () => void;
+  automaticEnd?: () => void;
   notify: (msg: unknown) => void;
   play: (data: string) => void;
   reset: (ms?: number) => void;
@@ -107,6 +109,7 @@ export class LiveTurns {
   }
 
   private start() {
+    this.io.beforeTurn?.();
     if (this.auto && this.state === 'reply') this.interrupt();
     requireThat(this.state === 'ready', '请等待本轮结束');
     this.state = 'record';
@@ -158,6 +161,7 @@ export class LiveTurns {
       requireThat(type === 'commit', '未知控制事件');
       if (!this.auto) return this.commit();
       requireThat(this.detector, '尚未开始收音');
+      // 手动停止触发的尾段提交不能证明自动断句生效。
       this.detector.finish();
       this.detector = undefined;
       this.io.notify({ type: 'capture_stopped', waiting: this.state === 'reply' });
@@ -175,6 +179,7 @@ export class LiveTurns {
     if (!this.auto) return this.audio(data);
     requireThat(this.detector, '尚未开始收音');
     this.detector.feed(data);
+    if (this.state === 'reply') this.io.automaticEnd?.();
   }
 
   receive(event: LiveEvent) {

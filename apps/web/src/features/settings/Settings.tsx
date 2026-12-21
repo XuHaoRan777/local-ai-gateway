@@ -21,6 +21,7 @@ import { ModelDialog } from './SettingsDialog';
 import { ImageSetupDialog } from './ImageSetupDialog';
 import { enabled, modelUrl, protocolLabel, shownProtocol, snapshot, type SavedModel } from './modelConfig';
 import './settings.css';
+import { CapabilityTests } from './capability-tests/CapabilityTests';
 
 export function Settings({
   kind,
@@ -48,6 +49,7 @@ export function Settings({
     startAI?: boolean;
   }>();
   const [busy, working] = useState(false);
+  const [tests, showTests] = useState(false);
   const [error, setError] = useState('');
   async function load() {
     setError('');
@@ -169,6 +171,7 @@ export function Settings({
       <div className="pageHead">
         <h1>{labels[kind]}模型</h1>
         <i />
+        <button onClick={() => showTests(true)}><FlaskConical />能力测试</button>
         {kind === 'image' && (
           <button onClick={() => show({ startAI: true })}>
             <Sparkles />
@@ -391,6 +394,7 @@ export function Settings({
           </tbody>
         </table>
       </div>
+      {tests && <CapabilityTests kind={kind} close={() => showTests(false)} />}
       {testing && recognition && (
         <CheckDialog
           {...testing}

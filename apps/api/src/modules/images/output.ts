@@ -159,6 +159,7 @@ export async function deliver(
   },
   template: Template,
   response: unknown,
+  countTransfer?: import('@api/common/diagnostic.ts').TransferCounter,
 ) {
   const { request, reports } = job.output;
   const slots = resultSlots(template, response);
@@ -174,7 +175,7 @@ export async function deliver(
     if (raw != null && raw !== '') {
       report.violations = ['invalid'];
       if (typeof raw === 'string') {
-        const bytes = await download(raw).catch((e: Fault) => {
+        const bytes = await download(raw, countTransfer).catch((e: Fault) => {
           if (/^https?:/i.test(raw) && e.code !== 'LIMIT') report.violations = ['download'];
         });
         if (bytes) {

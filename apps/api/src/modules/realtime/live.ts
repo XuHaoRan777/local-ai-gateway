@@ -1,5 +1,7 @@
 import { pcm } from '@gateway/contracts/operations.ts';
 import { watchLive } from './watch.ts';
+import { LiveTest } from '../capability-tests/live-test.ts';
+import type { Attempt } from '../capability-tests/batch.ts';
 import { AsrTurns } from './asr-turns.ts';
 import { asrLimits } from '@gateway/contracts/realtime.ts';
 import { LiveTurns } from './turns.ts';
@@ -36,6 +38,7 @@ import { target, publicLookup } from '@api/common/http.ts';
 import { diagnostic } from '@api/common/diagnostic.ts';
 
 type Ticket = {
+  test?: LiveTest;
   details: boolean;
   asr?: boolean;
   accept?: ReturnType<typeof capture>;
@@ -60,6 +63,7 @@ function reserve(ticket: Omit<Ticket, 'expires'>) {
   const digest = hash(value);
   tickets.set(digest, { ...ticket, expires: Date.now() + ttl });
   setTimeout(() => tickets.delete(digest), ttl).unref();
+  ticket.test?.attempt.signal.addEventListener('abort', () => tickets.delete(digest), { once: true });
   return value;
 }
 
@@ -152,7 +156,28 @@ export async function issueTicket(
     ...(transcription ? { transcription } : {}),
   };
 }
+export function issueTestTicket(
+  attempt: Attempt, selection: Awaited<ReturnType<typeof resolveModel>>, raw: unknown,
+) {
+  const { m, c, route, credentialVersion } = selection;
+  const { model, mode, voice, instructions, transcription } = sessionInput.parse(raw);
+  const asr = attempt.choice.purpose === 'realtime_asr';
+  const plan = asr ? asrPlan(c, m, '') : livePlan(c, m, '', voice, instructions, transcription);
+  requireThat(model === m.alias && (!transcription || supportsTranscripts(m, c)), '测试目标失效', 409, 'UNAVAILABLE');
+  attempt.check();
+  const ticket = reserve({
+    test: new LiveTest(attempt), owner: 'studio', request: attempt.request, model,
+    details: true, asr, auto: mode === 'auto', voice, instructions, transcription, route,
+    binding: studioTarget(model), version: hash(JSON.stringify([m, c, credentialVersion])),
+  });
+  attempt.ticket();
+  return { ticket, path: asr ? asrPath : '/v1/realtime', expiresIn: ttl / 1000,
+    inputRate: plan.inputRate, ...('outputRate' in plan ? { outputRate: plan.outputRate } : {}),
+    transcription, ...pcm };
+}
+
 async function modelUnchanged(t: Ticket) {
+  if (t.test && !t.test.valid()) return false;
   if (t.binding && !currentTarget(t.model, t.binding)) return false;
   if (t.route && !(await routeCurrent(t.route))) return false;
   const row = await one(
@@ -194,7 +219,9 @@ export function attachLive(server: Server) {
       !!ticket.asr !== (req.url === asrPath) ||
       ticket.expires <= Date.now() ||
       (ticket.owner === 'studio' && !h.origin) ||
-      ((ticket.transcription || ticket.asr) &&
+      (ticket.test && (!ticket.test.valid() || 'x-transcription-key' in h || 'x-project' in h ||
+        'x-owner' in h || 'x-source' in h || 'x-result' in h || 'idempotency-key' in h)) ||
+      ((ticket.transcription || ticket.asr || ticket.test) &&
         ['x-verify-capability', 'x-studio', 'x-studio-target'].some((name) => name in h))
     ) {
       reject();
@@ -235,10 +262,13 @@ async function bridge(client: WebSocket, t: Ticket) {
   };
   let callId: string | undefined;
   let rejected = false;
+  let explicit = false;
+  const cancel = () => stop(undefined, 'CANCELLED');
   function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;
     timers.dispose();
+    t.test?.attempt.signal.removeEventListener('abort', cancel);
     release?.();
     const failure = code ?? (error || (!turns && !asr) ? 'SESSION' : undefined);
     const stage =
@@ -261,8 +291,11 @@ async function bridge(client: WebSocket, t: Ticket) {
         units: asr?.units ?? turns?.units,
         code: failure,
         diagnostic: failure ? detail : undefined,
-      }).catch(() => console.error('实时语音调用状态记录失败'));
-    }
+      }).then(() => t.test?.settle(failure, detail, explicit)).catch(() => {
+        t.test?.settle('DISCONNECTED', diagnostic('gateway', detail.upstreamState), false);
+        console.error('实时语音调用状态记录失败');
+      });
+    } else t.test?.settle(failure, detail, false);
     asr?.dispose();
     if (error)
       send({ type: 'error', message: error, code: code ?? 'SESSION', requestId: t.request,
@@ -272,6 +305,7 @@ async function bridge(client: WebSocket, t: Ticket) {
   }
   const timers = watchLive(() => modelUnchanged(t), stop);
   const reset = timers.reset;
+  t.test?.attempt.signal.addEventListener('abort', cancel, { once: true });
   client.on('close', (code) =>
     stop(undefined, !t.asr && (code === 1000 || code === 1005) ? undefined : 'DISCONNECTED'),
   );
@@ -289,6 +323,7 @@ async function bridge(client: WebSocket, t: Ticket) {
           '无效控制帧',
         );
         const { type } = frame;
+        if (type === 'close') explicit = true;
         if (t.asr) {
           requireThat(asr, '尚未就绪');
           return asr.control(type);
@@ -345,6 +380,7 @@ async function bridge(client: WebSocket, t: Ticket) {
         credentialVersion,
         route: t.route,
         source: t.asr ? 'transcription' : 'realtime',
+        test: t.test?.attempt,
         beforeAccept: async () => {
           requireThat(
             !closed && client.readyState === WebSocket.OPEN,
@@ -361,6 +397,7 @@ async function bridge(client: WebSocket, t: Ticket) {
         },
       });
     callId = await (t.binding ? withConfiguration(accept) : accept());
+    t.test?.attempt.commit();
     if (closed) {
       await endCall(t.owner, callId, { code: 'CANCELLED', diagnostic: diagnostic('gateway', 'not_sent') });
       return;
@@ -384,6 +421,8 @@ async function bridge(client: WebSocket, t: Ticket) {
           : { operation: 'realtime', conditions },
       );
     }
+    t.test?.attempt.check();
+    t.test?.attempt.count('calls');
     const upstream = (remote = new WebSocket(url, {
       headers: plan.headers,
       agent: false,
@@ -430,11 +469,13 @@ async function bridge(client: WebSocket, t: Ticket) {
           }
           const notify = (event: any) => {
             requireThat(!event.text || !key || !event.text.includes(key), '识别响应异常');
+            t.test?.observe(event);
             sendLiveFrame(client, 'client', JSON.stringify(event));
           };
           let sequence = 0;
           const eventId = () => 'asr_' + ++sequence;
           asr = new AsrTurns(t.auto, c.timeout * 1000, {
+            beforeTurn: t.test?.start,
             notify,
             reset,
             submit: (audio, sent) => {
@@ -494,6 +535,8 @@ async function bridge(client: WebSocket, t: Ticket) {
               c.timeout * 1000,
               {
                 upstream: push,
+                beforeTurn: t.test?.start,
+                automaticEnd: t.test?.automaticEnd,
                 reset,
                 notify: (msg) => {
                   if (msg && typeof msg === 'object' && 'text' in msg)
@@ -501,13 +544,15 @@ async function bridge(client: WebSocket, t: Ticket) {
                       typeof msg.text === 'string' && (!key || !msg.text.includes(key)),
                       '转录异常',
                     );
+                  t.test?.observe(msg);
                   sendLiveFrame(client, 'client', JSON.stringify(msg));
                 },
                 play: (data) => {
                   requireThat(typeof data === 'string', '无效音频');
                   const pcm = Buffer.from(data, 'base64');
-                  requireThat(!t.transcription || pcm.toString('base64') === data, '无效音频');
+                  requireThat((!t.transcription && !t.test) || pcm.toString('base64') === data, '无效音频');
                   requireThat(pcm.length > 0 && pcm.length % 2 === 0, '无效音频');
+                  t.test?.play(pcm.length);
                   sendLiveFrame(client, 'client', pcm);
                 },
               },

@@ -1,5 +1,6 @@
 import { isSpecial, specials, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
 import type { Bindings } from './purpose-routing.ts';
+import { expireTests } from './test-history.ts';
 import type { AsrCatalog, AsrSample, TranscriptCatalog, TranscriptSample, Transcription } from '@gateway/contracts/realtime.ts';
 import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
@@ -77,6 +78,7 @@ function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
 let sequence = 0;
 
 export function forget(alias: string) {
+  expireTests(alias, undefined, undefined, true);
   targets.delete(alias);
   for (const scope of allScopes) {
     const key = scopeKey(alias, scope);
@@ -86,6 +88,7 @@ export function forget(alias: string) {
 }
 
 export function invalidate(alias: string, role?: 'primary' | 'editPrimary' | SpecialPurpose, bindings?: Bindings) {
+  expireTests(alias, role, bindings);
   if (!role || role === 'primary') targets.delete(alias);
   for (const scope of allScopes) {
     // 仅切换基础默认时，显式绑定在相同模型上的专项保持原有结论。

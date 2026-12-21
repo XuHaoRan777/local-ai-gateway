@@ -18,6 +18,7 @@ type Intent = {
   credentialVersion?: string;
   route?: RouteSnapshot;
   beforeAccept?: (db: PoolClient) => Promise<void>;
+  test?: Pick<import('../capability-tests/batch.ts').Attempt, 'admitting' | 'commit' | 'count'>;
 };
 
 export function reportedTokens(usage: Record<string, number>) {
@@ -74,6 +75,7 @@ export const beginCall = (intent: Intent) =>
     // 提交前已观察到的断连或素材失效连同本次调用记录一起回滚。
     if (intent.route) await checkRoute(intent.route, db);
     await intent.beforeAccept?.(db);
+    intent.test?.admitting();
     return id;
   });
 
@@ -106,13 +108,16 @@ export async function metered<T>(
   accepted?: () => ((code?: string) => void) | undefined,
 ) {
   const id = await beginCall(intent);
-  const progress = new CallProgress();
+  intent.test?.commit();
+  const progress = new CallProgress(intent.test?.count);
   const units: Units = {};
   let complete: ReturnType<NonNullable<typeof accepted>>;
   let result: T;
   try {
     complete = accepted?.();
     result = await fn(units, progress);
+    // 一些兼容服务在非终态响应中也会附带正文。测试必须取得完整结果。
+    if (intent.test) requireThat(progress.state === 'received', '上游未返回完整结果', 502, 'INCOMPLETE');
   } catch (e) {
     const code = e instanceof Fault ? e.code : 'INTERNAL';
     const detail = progress.failure(e instanceof Fault && e.retryable);

@@ -6,6 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { input, preset } from '../../packages/contracts/index.ts';
 import { checkImageOutput } from './image-output.ts';
 import { beforeRestart } from './transcription-check.ts';
+import { queueTest, verifyBeforeRestart } from './test-batches.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { asyncImageDocument, previousImageConfig } from '../fixtures/image-config.ts';
@@ -687,6 +688,7 @@ const generation = async () => (await samples()).find((s: any) => s.operation ==
 await poll((await marked('before-restart')).jobId, 'v1');
 const verified = await generation();
 assert.equal(verified.status, 'verified');
+await verifyBeforeRestart(def.alias);
 const verifyReset = await beforeRestart();
 const num = (await stats())['/async'] || 0;
 const asyncJob = await gen('async', { model: asyncModel.alias });
@@ -696,6 +698,7 @@ await poll(slow.jobId, undefined, 'submitting');
 await update(def.alias, { timeout: 23 }, 409);
 await call('models/' + def.alias, undefined, undefined, undefined, 409, 'DELETE');
 const queued = await marked('after');
+const afterTestRestart = await queueTest(def.alias);
 const queuedOutput = await call('images/generations', { prompt: 'queue-output', output: {} }, 'v1', 'q-output', 202, 'POST', true);
 assert.deepEqual(await generation(), verified);
 assert.equal((await call('jobs/'+queued.jobId,undefined,'v1')).status,'queued');
@@ -717,6 +720,7 @@ for (let i = 0; i < 40; i++) {
   await wait(500);
 }
 await verifyReset();
+await afterTestRestart();
 await resumed(queuedOutput.jobId);
 await poll(slow.jobId, undefined, 'needs_review');
 await poll(queued.jobId,'v1');

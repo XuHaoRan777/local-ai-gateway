@@ -13,6 +13,40 @@ import { parsePublicChat } from './chat.service.ts';
 
 const frame = (event: object) => 'data: ' + JSON.stringify(event) + '\n\n';
 
+export async function consumeTextStream(
+  plan: Parameters<typeof streamChat>[0], timeout: number,
+  progress: Parameters<typeof streamChat>[2], signal: AbortSignal,
+  report: (raw: unknown) => void, write: (text: string) => Promise<void>,
+  responses: boolean, key: string,
+) {
+  let truncated = false;
+  await streamChat(plan, timeout, progress, signal, report, async (res) => {
+    requireThat(
+      res.statusCode === 200 && res.headers['content-range'] === undefined,
+      '上游只返回了部分响应',
+      502,
+      'INCOMPLETE',
+    );
+    requireThat(
+      res.headers['content-type']?.split(';')[0].trim().toLowerCase() ===
+        'text/event-stream',
+      '上游未返回事件流',
+      502,
+      'FORMAT',
+    );
+    const reason = await readTextStream(res, {
+      responses,
+      key,
+      maxBytes: maxJsonBytes,
+      write,
+      report,
+    });
+    requireThat(res.complete, '上游响应中断', 502, 'INCOMPLETE');
+    truncated = reason === 'length';
+  });
+  return truncated;
+}
+
 export async function streamReply(req: GatewayRequest, reply: FastifyReply, verify: boolean) {
   const details = wantsDetails(req);
   const input = parsePublicChat(req.body);
@@ -68,30 +102,8 @@ export async function streamReply(req: GatewayRequest, reply: FastifyReply, veri
         };
         try {
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
-          await streamChat(plan, c.timeout, progress, signal, report, async (res) => {
-            requireThat(
-              res.statusCode === 200 && res.headers['content-range'] === undefined,
-              '上游只返回了部分响应',
-              502,
-              'INCOMPLETE',
-            );
-            requireThat(
-              res.headers['content-type']?.split(';')[0].trim().toLowerCase() ===
-                'text/event-stream',
-              '上游未返回事件流',
-              502,
-              'FORMAT',
-            );
-            const reason = await readTextStream(res, {
-              responses: m.protocol === 'Responses',
-              key,
-              maxBytes: maxJsonBytes,
-              write,
-              report,
-            });
-            requireThat(res.complete, '上游响应中断', 502, 'INCOMPLETE');
-            truncated = reason === 'length';
-          });
+          truncated = await consumeTextStream(plan, c.timeout, progress, signal, report, write,
+            m.protocol === 'Responses', key);
           signal.throwIfAborted();
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
           out.end(frame({ type: 'done', finish_reason: truncated ? 'length' : 'stop', usage }));

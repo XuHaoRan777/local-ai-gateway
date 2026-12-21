@@ -54,7 +54,7 @@ export function qwenDownload(upstream: string, bytes: Buffer, framed: boolean) {
 
 // RIFF chunks have a size excluding the optional padding byte. Skip metadata, never
 // treat bytes beyond the declared container or a partial sample as synthesized audio.
-function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) {
+export function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) {
   valid(
     bytes.length >= 44 &&
       bytes.readUInt32LE(4) === bytes.length - 8 &&

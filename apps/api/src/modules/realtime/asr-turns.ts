@@ -19,6 +19,7 @@ type Turn = {
 
 type Transport = {
   notify: (message: unknown) => void;
+  beforeTurn?: () => void;
   submit: (audio: Buffer, sent: () => void) => void;
   finish: () => void;
   complete: () => void;
@@ -73,6 +74,7 @@ export class AsrTurns {
     );
   }
   private start() {
+    this.io.beforeTurn?.();
     requireThat(!this.input, '已经开始发言');
     requireThat(capacity - this.offset >= minBytes, '本次识别音频已达上限', 400, 'AUDIO_LIMIT');
     this.input = { turnId: ++this.turnId, start: this.offset };

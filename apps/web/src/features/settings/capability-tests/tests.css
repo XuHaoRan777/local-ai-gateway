@@ -1,0 +1,145 @@
+dialog.wide:has(.capTests) {
+  width: min(860px, 94vw);
+}
+.capTests {
+  height: min(670px, 90dvh - 108px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: var(--small);
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.testSelects {
+  display: grid;
+  grid-template-columns: 1fr 1.65fr 1.2fr 1.6fr;
+  gap: 10px;
+}
+.testList {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line);
+  scrollbar-gutter: stable;
+}
+.testList article {
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.testList .chosen {
+  background: color-mix(in srgb, var(--tint) 57%, transparent);
+  box-shadow: inset 3px 0 var(--ink);
+}
+.testList .row > span,
+.testFilters span,
+.testMic span {
+  color: var(--muted);
+  font-size: var(--small);
+}
+.testList .check,
+.testList .row b {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.testList .check {
+  cursor: pointer;
+  gap: 11px;
+}
+.testList .check:has(:disabled) {
+  cursor: default;
+  color: var(--muted);
+}
+.testList p {
+  margin-top: 1px;
+  line-height: 1.65;
+}
+.testList details {
+  display: inline-block;
+  vertical-align: top;
+  margin: 4px 24px 0 0;
+}
+.testList details[open] {
+  display: block;
+}
+.testList summary {
+  padding: 4px 0;
+  color: var(--sub);
+  font-weight: 400;
+}
+.testList summary:hover,
+.testList [data-state='passed'],
+.testLookup button {
+  color: var(--ink);
+}
+.testList [data-state='failed'],
+.testList [data-state='blocked'] {
+  color: var(--danger);
+}
+.capTests .testWarn,
+.testList [data-state='unknown'] {
+  color: var(--warn);
+}
+.testSample,
+.testOutput {
+  padding: 10px 14px;
+  background: var(--wash);
+  border-radius: var(--radius);
+  margin: 8px 0 3px;
+}
+.testList .testSample p:first-child,
+.testList .testOutput {
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.testSample img {
+  display: inline-block;
+  width: 96px;
+  margin: 6px 10px 0 0;
+  border-radius: 6px;
+}
+.testList .testParameters {
+  color: var(--sub);
+  font:
+    13px/1.5 Consolas,
+    monospace;
+  margin: 6px 0;
+}
+.testPlayer,
+.testFile,
+.capTests footer label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.testPlayer span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.testPlayer audio {
+  height: 34px;
+}
+.testFile input {
+  width: min(48%, 370px);
+  margin: 0;
+  padding: 6px;
+}
+.capTests footer {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+.capTests footer input {
+  width: 72px;
+  margin: 0;
+}
+.testLookup code {
+  user-select: all;
+}
+.testMic {
+  justify-content: center;
+}

@@ -17,7 +17,7 @@ function parseOptions(value: string) {
   }
 }
 
-export async function readRecording(req: GatewayRequest, maxBytes = uploadBytes) {
+export async function readRecording(req: GatewayRequest, maxBytes = uploadBytes, sampleOnly = false) {
   requireThat(req.admin || req.headers['x-studio-target'] === undefined, '不支持工作台目标标识');
   requireThat(req.isMultipart(), '请使用 multipart 上传录音');
   // multipart 解析器可能在最后一个字段截断时正常结束。保留一小段尾部核对闭合，
@@ -48,7 +48,7 @@ export async function readRecording(req: GatewayRequest, maxBytes = uploadBytes)
         bytes = await part.toBuffer();
         requireThat(!part.file.truncated, '录音超过大小限制', 413, 'TOO_LARGE');
       } else {
-        requireThat(!part.valueTruncated && typeof part.value === 'string', '录音参数无效');
+        requireThat(!sampleOnly && !part.valueTruncated && typeof part.value === 'string', '录音参数无效');
         if (req.admin && part.fieldname === 'model' && !model) model = alias.parse(part.value);
         else {
           requireThat(
@@ -71,6 +71,6 @@ export async function readRecording(req: GatewayRequest, maxBytes = uploadBytes)
   } finally {
     req.raw.off('data', track);
   }
-  requireThat(bytes && (!req.admin || model), '请提供录音并选择模型');
+  requireThat(bytes && (sampleOnly || !req.admin || model), '请提供录音并选择模型');
   return { model, input: prepareRecording(bytes, options) };
 }

@@ -47,10 +47,13 @@ import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voice
 import { checkSdk } from './sdk.ts';
 import { checkDetection } from './detection.ts';
 import { checkVision } from './vision.ts';
+import { checkCapabilities } from './capability-tests.ts';
 import { checkPurposes } from './purposes.ts';
 import { checkStructured } from './structured.ts';
 import { checkVerification } from './verification.ts';
 
+// 工作台历史测试先核对初始条数，随后再生成能力测试的调用记录。
+await checkCapabilities();
 // 先验证并清理独立的转录配置，再建立通用目录的默认项。
 await checkPurposes();
 await checkRealtimeTranscripts();
