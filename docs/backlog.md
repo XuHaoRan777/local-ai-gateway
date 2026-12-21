@@ -30,7 +30,7 @@
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
 | AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 已交接，待人工验收。下游 AIG-021 接手两单，同场验收、分别确认。 |
-| AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009、AIG-020 | 实现已提交 73269dc，完整机器门和独立审查中，按证据补测。 |
+| AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009、AIG-020 | 已交接，待人工验收。AIG-020 和 AIG-021 同场验收、分别确认。 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -65,6 +65,7 @@
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
 | AIG-020 | 在支持增强转录的百炼实时对话配置上，用麦克风核对双向字幕、打断后继续说话的播放与分轮归属，单独确认 AIG-020。 | [交接](work/AIG-020-realtime-transcripts/plan.md#交接) |
+| AIG-021 | 单独启用 Qwen ASR Realtime，在语音识别的实时字幕中分别试手动和自动断句，连续说两轮，打断后继续，核对只有本人字幕、没有回复音频，结束后字幕清空，单独确认 AIG-021。 | [交接](work/AIG-021-realtime-asr/plan.md#交接) |
 
 ## 已归档
 

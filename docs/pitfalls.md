@@ -31,7 +31,7 @@
 - 触发条件：Windows 的 Node.js 24.19.0 通过 Docker 映射端口 18787、19090 运行集成测试，交错执行同步子进程和 HTTP 请求。
 - 现象：`fetch failed`，读取模拟厂商 /stats 时出现 `UND_ERR_SOCKET`，恢复配置前读取 /studio/settings 时出现 `ECONNRESET`。
 - 根因：两次取证都在复用空闲连接后未收到响应，随后连接关闭。无法仅凭这两个错误判断哪一层断开，也不能推断业务请求未受理。
-- 规避方式：[模拟计数](../tests/fixtures/mock.mjs)返回后关闭连接，[图像检查](../tests/integration/images.ts)和[公共 HTTP 辅助函数](../tests/integration/public-helpers.ts)为每次检查使用独立连接。不重放业务请求或放宽计量断言。
+- 规避方式：[模拟计数](../tests/fixtures/mock.mjs)返回后关闭连接，[图像检查](../tests/integration/images.ts)、[计量检查](../tests/integration/billing.ts)和[公共 HTTP 辅助函数](../tests/integration/public-helpers.ts)为每次检查使用独立连接。不重放业务请求或放宽计量断言。
 - 验证方式：`python scripts/gate.py qa` 核对延迟拒绝后恢复配置、损坏图片、重启和异步转写外呼次数。诊断只记录端口、方法、用例行号和时序，勿打印请求头或正文。
 - 失效条件：改用不经过 Docker 映射端口的测试方式，或更换测试客户端并确认不再复用失效连接。
 - 首次记录：`AIG-019`
@@ -233,3 +233,8 @@
 
 - 各段不含完整凭据时，逐条校验仍可能在拼接后泄漏。若把说话人前缀与标点一起去掉，`ABC` 也可被误认成 `A: BC`。
 - [结果检查](../packages/ai-core/src/speech/transcript.ts)同时比对原始片段拼接值和含分隔符的标签。变更上游协议或字幕拼接时用 `python scripts/gate.py unit` 复验[跨段、标签冲突与时间边界](../tests/unit/transcription.test.ts)。首次记录于 AIG-018。
+
+### 拆分共享连接时，留在原连接上的模型也可能继承凭据
+
+- 旧数据中实时识别与文件识别共用连接时，只拦截对实时识别项的编辑仍有遗漏。编辑或删除另一项后，实时识别会变成原凭据的唯一使用者。
+- [模型管理](../apps/api/src/modules/models/models.service.ts)在锁内检查拆分后留下的模型。调整连接复用或删除逻辑时，用 `python scripts/gate.py qa` 复验[两侧编辑、反向删除与原配置不变](../tests/integration/realtime-asr.ts)。首次记录于 AIG-021。
