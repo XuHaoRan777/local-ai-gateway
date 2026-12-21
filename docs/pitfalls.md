@@ -238,3 +238,13 @@
 
 - 旧数据中实时识别与文件识别共用连接时，只拦截对实时识别项的编辑仍有遗漏。编辑或删除另一项后，实时识别会变成原凭据的唯一使用者。
 - [模型管理](../apps/api/src/modules/models/models.service.ts)在锁内检查拆分后留下的模型。调整连接复用或删除逻辑时，用 `python scripts/gate.py qa` 复验[两侧编辑、反向删除与原配置不变](../tests/integration/realtime-asr.ts)。首次记录于 AIG-021。
+
+### 百炼确认手动断句时可能省略空字段
+
+- 工作台点击连接后，领票为 201，WebSocket 在 ready 前就收到 UPSTREAM_RESPONSE 并以 1011 结束。空音频握手同样复现。[客户端事件](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-client-events)要求请求显式发送 `turn_detection: null`。实测 session.updated 可以省略该字段，模拟服务照抄请求会漏检。
+- [握手校验](../packages/ai-core/src/realtime/asr.ts)区分创建时默认值与配置确认，确认中仅允许省略或 null。用 `python scripts/gate.py unit qa` 对照[省略和显式空值](../tests/unit/realtime-asr.test.ts)与[上游仍开 VAD](../tests/integration/realtime-asr.ts)。改断句协议时复核。首次记录于 AIG-021。
+
+### 百炼接受音频后未必随确认返回识别项标识
+
+- 连接已经 ready，提交短句后立即失败。实测 `input_audio_buffer.committed` 与临时稿都可能没有可用的 `item_id`，按[服务端事件样例](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-server-events)总是回传标识的模拟服务覆盖不到。
+- [轮次关联](../apps/api/src/modules/realtime/asr-turns.ts)遇到无标识确认时保留唯一待绑定轮，不把下一轮发出去。后续识别项只能绑定一次，迟到的已知标识仍属于原轮。提交确认和创建通知都没有标识时，只允许唯一在途轮接收带独立事件标识的结果。保留去重，等终态再发下一轮。不能按最新录音覆盖上一轮的归属。用 `python scripts/gate.py unit qa` 对照[两种确认、打断和迟到](../tests/unit/realtime-asr.test.ts)及[连续两轮的验证与计量](../tests/integration/realtime-asr.ts)。首次记录于 AIG-021。
