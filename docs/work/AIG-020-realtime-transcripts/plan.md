@@ -24,9 +24,10 @@
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
 | T02 | passed | `python scripts/gate.py types lint unit` | `b4a790bfce545141` | 初验 136 项，含手动与自动两轮、晚到终稿、四个阶段连续打断、错配、已完成用量与工作台修订。最终以全量结果为准。 |
-
 | T03 | failed | `python scripts/gate.py` | `a38c4f97a92d8bed` | workflow 187 项及 types、lint、unit、build 通过。QA 首轮旧会话切历史未等到别名，隔离栈已清理。保留旧断开方式，补接口与渲染分步检查后重跑。 |
-| T02 | passed | `python scripts/gate.py types lint unit build` | `9e2ce636eaa0aeb1` | 138 项单测。仅精确事件可终验，混合错误帧拒绝，缺列不跨轮拼接，双向拥塞在入队前拦截。 |
+| T02 | passed | `python scripts/gate.py types lint unit build qa` | `9e2ce636eaa0aeb1` | 138 项单测。仅精确事件可终验，混合错误帧拒绝，缺列不跨轮拼接，双向拥塞在入队前拦截。 |
+| T03 | failed | `python scripts/gate.py types lint unit build qa` | `9e2ce636eaa0aeb1` | Chrome 历史和分轮通过。隔离改址用例使下一项换钥连接仍指向无效模拟路径，收到 UPSTREAM_CLOSED。补回用例间的地址还原，未改业务拒绝规则。测试栈已清理。 |
+| T04 | passed | `42c64de` | 独立 Subagent | 只读审查选模与绑定、票据握手、受理、失败路径、用量、协议与桌面。初审指出终态名与错误混合、跨轮缺列、失败样本断言和拥塞证据问题。已修复并补审，无新增阻塞。验证结果另列。 |
 
 ## 交接
 
@@ -39,6 +40,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 · 原本机网关镜像 `ec3263c872c8`，复查时 healthy、累计重启 33 次，近期多次通用启动失败。未查个人库及卷，原因不明。重部署后只以实际健康与检查时的重启次数为证。
 
 - 2026-12-21 · 复核 AC-05、08 与[现行用量](../../specs/billing.md#token-用量)。收到已完成回复即纳入统计，即使输入终稿仍未到。完成轮缺失的列按原规则保持缺失，禁止拿不同轮的输入和输出凑总数。使用 `turn_started` 标记轮次，工作台沿用 `X-Studio-Target`，增强与旧 SDK 票据分别绑定方法。未改变 AIG-021 的批准范围。
 

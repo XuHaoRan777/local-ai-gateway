@@ -480,6 +480,8 @@ async function invalidation() {
     assert.equal((await open(ticket).next('error')).code, 'CONFIG_CHANGED');
     assert.equal((await s.next('error')).code, 'CONFIG_CHANGED');
     assert.deepEqual(await stats(), before);
+    // 改址时故意指向模拟厂商不提供的路径，断开旧连接后恢复，避免波及下一项。
+    if (change === 'address') await edit(alias, { base: standard.base });
     if (change === 'default' || change === 'disable')
       await edit(alias, { enabled: true }, { enabled: true, primary: true });
   }
