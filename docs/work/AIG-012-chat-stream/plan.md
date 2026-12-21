@@ -6,18 +6,18 @@
 
 - 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：T02
+- 当前任务：T03
 - 阻塞：无
-- 下一步：核对隔离 QA 的逐请求计量、断开、验证与 SDK 消费，完成交接后自动启动 AIG-013 同场验收。
+- 下一步：用最终提交复验隔离 QA，通过后重部署并用真实默认项做限次复验，完成交接后自动启动 AIG-013 同场验收。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
 | T01 | 选择文本流并在生成中读到中文 | `done` | AC-01 至 04、08，双协议分片、终态和错误测试 |
-| T02 | 断开即停，逐请求核对用量与独立验证 | `in_progress` | AC-02 至 08、10 至 14，隔离 QA 验取消竞态、组合拒绝、越权、脱敏和配置失效 |
+| T02 | 断开即停，逐请求核对用量与独立验证 | `done` | AC-02 至 08、10 至 14，隔离 QA 验取消竞态、组合拒绝、越权、脱敏和配置失效 |
 | T03 | 用直连与 SDK 跑通示例并交付契约 | `in_progress` | AC-01 至 09，类型、OpenAPI、提前退出、真实条件及回归 |
-| T04 | 最终代码审查 | `in_progress` | 按[审查范围](../../howto/final-review.md)独立审查目录硬线路径及失败路径实现与测试 |
+| T04 | 最终代码审查 | `done` | 按[审查范围](../../howto/final-review.md)独立审查目录硬线路径及失败路径实现与测试 |
 
 ## 证据
 
@@ -27,8 +27,15 @@
 | T03 | failed | `python scripts/gate.py unit` | [SDK 测试](../../../tests/unit/sdk.test.ts) | EOF 异常实际同时有 HTTP 200 和响应头 ID，深比较预期漏列 status，补齐后重验。 |
 | T02 | failed | `python scripts/gate.py types` | [隔离回归](../../../tests/integration/chat-stream.ts) | 首段断言后数组类型被收窄成只有增量，显式声明事件联合后重验。 |
 | T03 | passed | `python scripts/gate.py` | `583d8f33337c7706` | workflow、types、lint、unit、build 通过。复验 SDK 的变量误用、EOF、非法事件、错误终态两个 ID 和已知用量，仓库外严格编译通过。QA 单列。 |
+| T02 | passed | `python scripts/gate.py qa` | `5641e68d2dca7e70` | QA 715c78ee189d 通过。事务锁内配置及仅凭据变更均 409、零外发。受理前断开回滚，受理后等待首段、停读、已知用量、迭代退出及超时均只结算一次。测试栈与卷、镜像清理完毕。 |
+| T03 | passed | `deploy/package.ps1 gateway`、Compose 重建、/health | `9416dc5` | 旧 ffabee6bc928 已清理，f17831d1b55f 健康，仍仅 127.0.0.1:8787。 |
+| T03 | passed | SDK chatStream、`node examples/sdk.ts http://127.0.0.1:8787 text-cancel` | `46b3d2fa`、`5f8ac4b5` | 第一批限 3 次。合成中文 78 段，首段 5463 ms，5711 ms stop，输出 104、总 3602。首段退出按 ID 核到 CANCELLED，未知用量留空。 |
+| T03 | failed | `node examples/direct.ts http://127.0.0.1:8787 text-length` | `a9201ac2` | 第一批第 2 个样本。上游持续输出明显超过 64 Token，30 秒客户端取消，核到 CANCELLED，无用量。三次共用 3/50。 |
 | T04 | failed | `git diff 717390e..986877a` | [审查范围](../../howto/final-review.md) | 独立 Subagent 复现三项问题。Responses 中间完成事件可能与最终快照冲突，SDK 重名键可掩盖错误，CRLF 归一化低估事件字节数。补反例后复核。 |
 | T04 | failed | `git diff 986877a..c9b5c4f` | [协议测试](../../../tests/unit/chat-stream.test.ts) | 独立 Subagent 补审。原三例已修正，发现结束 CRLF 超限 1 字节时正文提前交付，以及推理项标 incomplete 与最终明确 length 一致时误拒。按临界前瞻与最终快照核对修正。 |
+| T02 | passed | `python scripts/gate.py` | [隔离回归](../../../tests/integration/chat-stream.ts) | 先行全量 6 门通过，QA 项目 e74c33c65730 清除容器、网络、卷和镜像。审查修复与新增受理竞态用例另以最终版本跑 QA，不沿用本次 QA。 |
+| T03 | passed | `python scripts/gate.py types lint unit build` | `5641e68d2dca7e70` | 93 项单测全过。两协议分片与完成判据、SDK 终态覆盖及仓库外编译、OpenAPI 对照通过。 |
+| T04 | passed | `git diff c9b5c4f..9416dc5` | [协议测试](../../../tests/unit/chat-stream.test.ts) | 独立 Subagent 再补审通过。逐字节复验恰好 4 MiB 与超限 1、2 字节，超限零写入。推理完成状态与 ID 冲突均拒绝，仅一致的明确输出上限可截断。 |
 
 ## 交接
 
@@ -42,9 +49,10 @@
 
 ## 决策与偏差
 
+- 首批实测后核对 [Chat Completions 文档](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)，流式请求改用 max_completion_tokens 表达上限，Responses 保持 max_output_tokens。公共输入名和既有整段路径不变。不自动降级或重发。示例改用较短的计数任务，减少中转忽略上限时的额外输出。重新过门和部署后第二批最多 3 次，先检查上限。
 - 复用现有受理事务、连接并发与受理顺序。上游生成结束后仍读到 HTTP 正常收尾，避免部分传输冒充完成。有效 stop 和 length 都交付终态，后者仅验证失败。首段后错误可写才发一个错误事件。原有工作台和整段路径不使用流式取消。
 
-- TXT-03 外呼额度（2026-12-21）已用 0 次，剩余 50 次。先隔离 QA，再按项目协议第 14 节核余量、限次并逐批记账，失败、取消、重连和结果不明均计。仅用已配置厂商、非敏感合成样本。
+- TXT-03 外呼额度（2026-12-21）已用 3 次，剩余 47 次。先隔离 QA，再按项目协议第 14 节核余量、限次并逐批记账，失败、取消、重连和结果不明均计。仅用已配置厂商、非敏感合成样本。
 - 开单时本机公共目录 chat 可调用，上批记录为第三方 Chat Completions。依据[型号表](https://developers.openai.com/api/docs/models/gpt-6.3-astra)核对精确 ID 和协议。已有中转的地区、实际参数支持、[数据留存](https://developers.openai.com/api/docs/guides/your-data)、费用与取消结算不能由官方直连资料推定。只发到原默认目标，真实条件不足写明受阻，不用模拟冒充实测。
 - 现有 SDK chat 和工作台共用部分校验，保持非流式类型和旧入口不变。[Chat 流用量](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)与[Responses 事件](https://developers.openai.com/api/docs/guides/streaming-responses)分别适配。不能把上游 finish_reason 当作已收到全部用量。现有多模态视图有 16 组上限，新视图隔离扩展。
 - 按[同场验收](../../howto/relay.md#同场验收)写两行交接、登记 Backlog、提交并确认干净。跑文档校验 --impact AIG-012 和 --downstream AIG-012，复核下游契约与未 Promote 差异。仅此时在同项目主目录新开会话发送「执行 AIG-013，同场验收，按 docs/howto/relay.md「同场验收」。」确认接手后移交两单。批尾由后者分别归档，全部过门后自动编排下一批。

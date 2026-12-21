@@ -25,7 +25,7 @@ async function run() {
     const content =
       action === 'text-stream'
         ? '用三句话描写清晨的山谷，每句话单独一行。'
-        : '直接从一写到一千，数字之间用空格隔开，不要省略。';
+        : '直接从一写到一百五十，数字之间用空格隔开，不要省略。';
     const messages = [{ role: 'user' as const, content }];
     const max_tokens = action === 'text-length' ? 64 : 1024;
     const result = await gateway.chatStream({ messages, max_tokens }, { signal });

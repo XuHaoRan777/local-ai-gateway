@@ -54,7 +54,7 @@ let releaseText;
 async function textStream(req, res, b, raw) {
   const responses = req.url === '/v1/responses';
   const usage = { prompt_tokens: 13, completion_tokens: 0, total_tokens: 13 };
-  const length = (b.max_tokens ?? b.max_output_tokens) === 64;
+  const length = (b.max_completion_tokens ?? b.max_output_tokens) === 64;
   const data = (value) => 'data: ' + JSON.stringify(value) + '\r\n\r\n';
   const chunk = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
   const text = (delta) => data(responses ? { type: 'response.output_text.delta', delta } : chunk({ content: delta }));

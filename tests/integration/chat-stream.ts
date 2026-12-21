@@ -208,6 +208,10 @@ async function protocol(responses: boolean) {
   assert(done?.type === 'done' && done.finish_reason === 'length');
   await settled();
   rowFor(truncated.xRequestId!, null, plain);
+  const limited = await (await fetch(mock + '/vision-body')).json();
+  assert.equal(limited.max_tokens, undefined);
+  assert.equal(limited.max_completion_tokens, responses ? undefined : 64);
+  assert.equal(limited.max_output_tokens, responses ? 64 : undefined);
   const length = await sample();
   assert(length?.status === 'failed' && length.code === 'INCOMPLETE');
   for (const [label, code, units] of [

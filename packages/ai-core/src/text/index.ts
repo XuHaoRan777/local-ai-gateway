@@ -102,7 +102,9 @@ function buildText(
       ...(structured ? { response_format: format } : {}),
       ...(claude
         ? { system: instruction || undefined, max_tokens: max ?? 4096 }
-        : { max_tokens: max }),
+        : input.stream
+          ? { max_completion_tokens: max }
+          : { max_tokens: max }),
       messages: [
         ...(!claude && instruction ? [{ role: 'system', content: instruction }] : []),
         ...messages,

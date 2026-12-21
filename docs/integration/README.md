@@ -162,7 +162,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 
 在 `operations` 按名称找 `chat_stream`，跳过未知项。这个视图保留[多模态目录](#多轮图文)的操作与样本。仅默认 Chat Completions 或 Responses 且上游 ID 精确为 `gpt-6.3-astra` 时可调用。兼容中转的实际支持需单独验证。查询不会外发。工作台和旧目录不增加此模式。
 
-向上面的[对话入口](#文本对话)提交 `{"messages":[{"role":"user","content":"用三句话描写清晨"}],"stream":true}`。可用原有多轮字符串和纯文字块，长度沿用 `chat`。只可省略格式或指定 `text`。图片、工具、JSON 格式与流叠加返回 `400 INVALID`，默认配置不可用返回 `422 UNAVAILABLE`。可直接运行[直连或 SDK 示例](sdk.md#文本流)。
+向上面的[对话入口](#文本对话)提交 `{"messages":[{"role":"user","content":"用三句话描写清晨"}],"stream":true}`。可用原有多轮字符串和纯文字块，长度沿用 `chat`。只可省略格式或指定 `text`。图片、工具、JSON 格式与流叠加返回 `400 INVALID`，默认配置不可用返回 `422 UNAVAILABLE`。流式请求的 `max_tokens` 在 Chat Completions 映射为 [max_completion_tokens](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)，在 Responses 映射为 `max_output_tokens`。兼容中转可能忽略上限，不要用它保证最高花费。可直接运行[直连或 SDK 示例](sdk.md#文本流)。
 
 收到非空白正文才返回 `200 text/event-stream`，记录响应头 `X-Request-Id`。连续解码 UTF-8，按空行分隔事件，解析每行 `data:` 后的 JSON。顺序拼接所有 `delta.text`，保留空白。网络分片可能切开汉字或合并多条事件。
 
