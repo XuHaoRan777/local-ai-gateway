@@ -30,7 +30,7 @@
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
 | AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 已交接，待人工验收。下游 AIG-021 接手两单，同场验收、分别确认。 |
-| AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | `approved` | AIG-005、AIG-006、AIG-009、AIG-020 | 等 AIG-020 交接，核对实际字幕协议、票据与回修后再开始 T01。 |
+| AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009、AIG-020 | 前序 8323269 已交接，无回修。分开文件和实时识别默认项，复用字幕事件，独立处理收尾。 |
 
 ## 待开单元（未批准，按建议顺序）
 

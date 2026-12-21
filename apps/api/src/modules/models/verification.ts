@@ -1,4 +1,4 @@
-import type { TranscriptCatalog, TranscriptSample, Transcription } from '@gateway/contracts/realtime.ts';
+import type { AsrCatalog, AsrSample, TranscriptCatalog, TranscriptSample, Transcription } from '@gateway/contracts/realtime.ts';
 import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +25,7 @@ import { testOnly } from '@api/common/http.ts';
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
 type CatalogEntry =
+  | AsrCatalog['verification'][number]
   | TranscriptCatalog['verification'][number]
   | TranscriptionJobsCatalog['verification'][number]
   | TranscriptionCatalog['verification'][number]
@@ -61,6 +62,7 @@ export function checkStudioTarget(alias: string | undefined, ref: unknown) {
 }
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
 function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
+  if (op === 'realtime_asr' && 'mode' in conditions) return group(op, conditions.mode);
   if (op === 'realtime_transcript' && 'transcription' in conditions) return group(op, conditions.transcription);
   if (op === 'transcription_job' && 'mode' in conditions && 'format' in conditions)
     return group(op + ':' + conditions.mode, conditions.format);
@@ -113,6 +115,7 @@ function captureScope(alias: string, scope: Scope) {
       | ConversationSample
       | OutputSample
       | DetectionSample
+      | AsrSample
       | TranscriptSample
       | TranscriptionJobSample
       | TranscriptionSample
@@ -134,6 +137,17 @@ function captureScope(alias: string, scope: Scope) {
       groups.set(id, { order, entry });
     };
   };
+}
+
+export function asrVerification(
+  alias: string, mode: 'manual' | 'auto',
+): AsrCatalog['verification'][number] {
+  const operation = 'realtime_asr';
+  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const id = group(operation, mode);
+  const sample = groups?.get(id)?.entry;
+  if (sample?.operation === operation) return sample;
+  return { operation, conditions: { mode }, status: groups?.has(id) ? 'stale' : 'unverified' };
 }
 
 export function transcriptVerification(

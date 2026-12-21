@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/studio';
 import { isImage, type Model } from '@gateway/contracts';
-import { kindOf, labels, type Capability } from '@gateway/contracts/catalog';
+import { asrProtocol, kindOf, labels, type Capability } from '@gateway/contracts/catalog';
 import type { TranscriptionCheck } from '@gateway/contracts/operations';
 import { CheckResults, CheckDialog, recognitionGuide } from './TranscriptionChecks';
 import { ModelDialog } from './SettingsDialog';
@@ -178,7 +178,9 @@ export function Settings({
       </div>
       {recognition ? (
         <p className="recognitionGuide" role="status">
-          {recognitionGuide(rows)}
+          文件识别 · {recognitionGuide(rows.filter(m => m.protocol !== asrProtocol))}
+          <br />实时识别 · {rows.some(m => m.protocol === asrProtocol && m.primary && enabled(m))
+            ? '已有独立默认模型。' : '选择 Qwen ASR Realtime 单独配置，启用后可试用，公共调用需设为默认。'}
         </p>
       ) : (
         rows.length > 0 &&
@@ -223,6 +225,7 @@ export function Settings({
               </tr>
             )}
             {rows.map((m) => {
+              const asr = m.protocol === asrProtocol;
               const image = isImage(m);
               const url = modelUrl(m);
               const on = enabled(m);
@@ -250,7 +253,7 @@ export function Settings({
                   </td>
                   {recognition && (
                     <td>
-                      <CheckResults checks={checks} />
+                      {asr ? '实时字幕' : <CheckResults checks={checks} />}
                     </td>
                   )}
                   <td>
@@ -297,7 +300,7 @@ export function Settings({
                     ) : m.primary ? (
                       <span className="defaultMark">
                         <Star />
-                        {on ? '当前默认' : '默认已停用'}
+                        {on ? asr ? '实时默认' : '当前默认' : '默认已停用'}
                       </span>
                     ) : (
                       <button
@@ -312,7 +315,7 @@ export function Settings({
                   </td>
                   <td>
                     <div className="row modelButtons">
-                      {recognition && (
+                      {recognition && !asr && (
                         <button
                           className="tryModel"
                           disabled={busy || !on || !checks[0]?.targetRef}

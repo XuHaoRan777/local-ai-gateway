@@ -957,6 +957,69 @@ try {
   await click('断开');
   assert.equal(await captions.count(), 0);
   assert(await mic.evaluate(tracks => tracks.every(t => t.readyState === 'ended')));
+  await navigate(page, '语音识别', '设置');
+  await click('新增语音识别模型');
+  await label('协议预设').selectOption('Qwen ASR Realtime');
+  const asrDialog = page.getByRole('dialog');
+  assert(!await asrDialog.getByLabel('启用配置').isChecked());
+  assert(!await asrDialog.getByLabel('设为实时识别默认').isChecked());
+  await label('配置名称').fill('独立字幕');
+  await label('请求地址').fill('http://mock:9090');
+  await label('API Key').fill('test-browser');
+  await click('校验并预览');
+  await asrDialog.getByText(/本地校验通过/).waitFor();
+  assert(!((await page.locator('#preview').innerText()).includes('test-browser')));
+  await shot('asr-config');
+  await click('保存');
+  const asrRow = page.getByRole('row').filter({ hasText: '独立字幕' });
+  await asrRow.getByRole('switch').click();
+  await asrRow.getByText('已启用').waitFor();
+  assert.equal(await asrRow.getByText('试转写').count(), 0);
+  await asrRow.getByLabel('复制非敏感配置').click();
+  assert(!await asrDialog.getByLabel('启用配置').isChecked());
+  assert(!await asrDialog.getByLabel('设为实时识别默认').isChecked());
+  assert.equal(await asrDialog.getByLabel('API Key').inputValue(), '');
+  await page.keyboard.press('Escape');
+  await asrRow.getByRole('button', { name: '试用', exact: true }).click();
+  await page.getByText(/可能按音频时长收费/).waitFor();
+  await shot('asr-notice');
+  await click('确认并连接识别');
+  for (const first of [true, false]) {
+    await click('开始收音');
+    await btn('停止收音').waitFor();
+    await page.waitForTimeout(450);
+    await click('停止收音');
+    if (first) {
+      await captions.getByText(/修订乙/).waitFor();
+      await click('打断等待');
+      await captions.getByText(/第 1 轮 · 已打断/).waitFor();
+    }
+  }
+  await captions.getByText(/识别终稿2/).waitFor();
+  assert(await mic.evaluate(tracks => tracks.every(t => t.readyState === 'ended')));
+  await shot('asr-captions');
+  await click('结束会话');
+  await btn('确认并连接识别').waitFor();
+  assert.equal(await captions.count(), 0);
+  for (const hide of [true, false]) {
+    await click('确认并连接识别');
+    await click('开始收音');
+    await btn('停止收音').waitFor();
+    assert.equal(await mic.evaluate(tracks => tracks.at(-1)?.readyState), 'live');
+    if (hide) {
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Reflect.deleteProperty(document, 'hidden');
+      });
+      await page.getByText('页面已隐藏，实时识别已断开').waitFor();
+    } else await navigate(page, '语音识别', '设置');
+    assert.equal(await mic.evaluate(tracks => tracks.at(-1)?.readyState), 'ended');
+  }
+  await asrRow.getByLabel('删除').click();
+  await asrRow.waitFor({ state: 'hidden' });
+  await navigate(page, '语音识别', '工作台');
+  await label('识别方式').selectOption('file');
   await mic.dispose();
   await checkSettingsTranscription(browser);
   await checkVoicePicker(browser);

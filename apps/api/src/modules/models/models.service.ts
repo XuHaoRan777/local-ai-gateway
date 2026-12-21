@@ -1,11 +1,11 @@
 import { alignmentCatalog, speechCatalog, transcriptionCatalog, transcriptionJobsCatalog } from './speech-catalog.ts';
-import { transcriptCatalog } from './realtime-catalog.ts';
+import { asrCatalog, supportsAsr, transcriptCatalog } from './realtime-catalog.ts';
 import { voiceEntries } from './voices.ts';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
   requireThat,
-  livePlan,
+  livePlan, asrPlan,
   speechPlan,
   transcriptionPlan,
   textPlan,
@@ -14,7 +14,7 @@ import {
   assistant,
 } from '@gateway/ai-core';
 import { model, isImage, capabilities, type Connection, type Model } from '@gateway/contracts';
-import { kindOf, protocols, specs, describe, type Capability } from '@gateway/contracts/catalog.ts';
+import { purposeOf, asrProtocol, kindOf, protocols, describe, type Capability } from '@gateway/contracts/catalog.ts';
 import { q, transaction, decrypt, hash } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target } from '@api/common/http.ts';
@@ -39,7 +39,7 @@ import {
 
 type CatalogView =
   | 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection'
-  | 'speech' | 'alignment' | 'transcription' | 'transcription_jobs' | 'realtime_transcripts';
+  | 'speech' | 'alignment' | 'transcription' | 'transcription_jobs' | 'realtime_transcripts' | 'realtime_asr';
 
 export function listModels(admin: boolean, view?: CatalogView) {
   return !admin && view && view !== 'capabilities'
@@ -50,7 +50,8 @@ export function listModels(admin: boolean, view?: CatalogView) {
 async function catalogRows(admin: boolean): Promise<(ModelRow & { timeout: number; auth: Connection['auth'] })[]> {
   // 同一条查询内取得默认标记和启停状态。停用项仅用于判断状态，不参与目录投影。
   return q(
-    `select m.cfg, c.cfg->>'auth' as auth, c.cfg->>'base' as base, (c.cfg->>'timeout')::int as timeout, (c.cfg->>'enabled')::boolean as connected
+    `select m.cfg, c.cfg->>'auth' as auth, c.secret is not null as keyed,
+      exists(select 1 from models other where other.cid=m.cid and other.alias<>m.alias) as shared, c.cfg->>'base' as base, (c.cfg->>'timeout')::int as timeout, (c.cfg->>'enabled')::boolean as connected
      from models m join connections c on c.id=m.cid
      where $1 or (m.cfg->>'primary')::boolean or (m.cfg->>'editPrimary')::boolean order by m.alias`,
     [admin],
@@ -77,7 +78,9 @@ export function listVoices(admin: boolean) {
 }
 
 async function catalogView(admin: boolean, view?: CatalogView) {
-  const rows = await catalogRows(admin);
+  const all = await catalogRows(admin);
+  if (!admin && view === 'realtime_asr') return asrCatalog(all);
+  const rows = all.filter(({ cfg }) => cfg.protocol !== asrProtocol);
   if (!admin && view === 'realtime_transcripts') return transcriptCatalog(rows);
   if (!admin && view === 'speech') return speechCatalog(rows);
   if (!admin && view === 'alignment') return alignmentCatalog(rows);
@@ -114,12 +117,13 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   };
 }
 
-const protocolsFor = (kind: Capability) => protocols.filter((p) => specs[p].kind === kind);
+type Purpose = Capability | 'realtime_asr';
+const protocolsFor = (kind: Purpose) => protocols.filter((protocol) => purposeOf({ protocol }) === kind);
 
 // 工作台指定别名，本机 API 只读该类别的默认项。生图在受理事务中锁定快照。
 export async function readModel(
   alias: string | undefined,
-  kind: Capability,
+  kind: Purpose,
   db?: PoolClient,
   operation: 'generate' | 'edit' = 'generate',
 ) {
@@ -133,14 +137,17 @@ export async function readModel(
   const args = byDefault ? [protocolsFor(kind), field] : [alias];
   const rows = db
     ? (await db.query('select m.cfg model,c.cfg conn' + from + ' for share', args)).rows
-    : await q('select m.cfg model,c.cfg conn,c.secret' + from, args);
+    : await q('select m.cfg model,c.cfg conn,c.secret' + (kind === 'realtime_asr'
+      ? ',exists(select 1 from models other where other.cid=m.cid and other.alias<>m.alias) as shared'
+      : '') + from, args);
   const row = rows[0];
   const m: Model = row?.model,
     c: Connection = row?.conn;
   requireThat(
     rows.length === 1 &&
       enabled(m, c.enabled) &&
-      kindOf(m) === kind &&
+      purposeOf(m) === kind &&
+      (kind !== 'realtime_asr' || (!row.shared && row.secret && supportsAsr(m, c))) &&
       (operation !== 'edit' || acceptsReferences(m)),
     byDefault ? '请在设置中为该用途启用一个默认模型' : '未找到该用途的可用模型',
     422,
@@ -151,7 +158,7 @@ export async function readModel(
 
 export async function resolveModel(
   alias: string | undefined,
-  kind: Capability,
+  kind: Purpose,
   verify = false,
   targetRef?: string,
 ) {
@@ -199,6 +206,12 @@ export async function preview(raw: unknown, c: Connection) {
   const key = '••••••••',
     prompt = '[示例提示词]';
   const sample = { mime: 'image/png', data: '[图片]' };
+  if (m.protocol === asrProtocol) {
+    requireThat(supportsAsr(m, c), '请使用百炼北京或新加坡业务空间、实时识别型号、标准路径及 Bearer 认证');
+    const live = asrPlan(c, m, key);
+    return [{ url: target(live.url).href.replace(/^http/, 'ws'), auth: c.auth,
+      setup: live.setup, inputRate: live.inputRate }];
+  }
   if (kindOf(m) === 'realtime') {
     requireThat(c.auth !== 'custom', '实时语音请选择标准认证');
     const live = livePlan(c, { ...m, system: m.system ? '[系统提示词]' : '' }, key);
@@ -261,7 +274,7 @@ export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
     const replaced = await db.query(
       `update models set cfg=jsonb_set(cfg,array[$2::text],'false')
        where cfg->>'protocol'=any($1::text[]) and (cfg->>$2::text)::boolean and alias<>$3 returning alias`,
-      [protocolsFor(kindOf(m)), role, m.alias],
+      [protocolsFor(purposeOf(m)), role, m.alias],
     );
     for (const { alias } of replaced.rows) displaced.push({ alias, role });
   }

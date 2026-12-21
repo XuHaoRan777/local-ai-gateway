@@ -57,3 +57,13 @@
 - 使用完毕发送 `{"type":"close"}` 或主动关闭套接字。
 - 收到 `error` 时读取 `message` 、`code` 和 `requestId`，结束本次连接。握手被拒时检查主机、来源、子协议顺序和票据是否过期或已用过。
 - 每次重连先申请新票据。配置变更、空闲及会话时限见[实时语音规格](../specs/conversations.md#实时语音)。可对照[直连测试](../../tests/integration/modalities.ts)核查事件顺序。
+
+## 独立实时识别
+
+在「设置 → 语音识别」单独新增 Qwen ASR Realtime，使用 `qwen3-asr-flash-realtime`、北京或新加坡的[百炼业务空间地址](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-interaction-process)和独立密钥。新增和复制时默认关闭，启用后可在「语音识别 → 实时字幕」选择。另行设为默认后才可通过[本机 API 领票](README.md#独立实时识别)。工作台走 `/studio/realtime/transcription-sessions`，传 model，另用 X-Studio-Target 携带 settings 内同别名 realtime_asr 的 targetRef。
+
+- 使用上文两个子协议连接 `/v1/realtime/transcription`。收到 `{"type":"ready","inputRate":16000}` 再发 start。只有输入字幕，没有回复音频。PCM16LE 单声道，每帧最多 32000 字节，手动每轮至少 3200 字节，会话累计提交最多 60 秒。空闲 90 秒或就绪后 10 分钟断开。
+- 手动每次 start 后发录音和 commit。自动一次 start 可连续说多轮，断句在本机完成，commit 停止收音并提交有效尾音，静音不成轮。两者都可再次 start。未提交音频只缓存在本机。等待从提交开始按 replySeconds 计时，连续说话不延长前轮期限。
+- 按 turn_started 的 turnId 建行，caption 的 direction 只有 input。提交后才可能收到 partial，用 replace 整段替换。final 也用 replace，随后 done。可能直接收到终稿，前轮晚到时仍更新对应行。interrupt 只打断最早仍在等待的轮次，收到 interrupted 后冻结该行。已发送的录音不能撤回，可能按时长计费，厂商决定留存。
+- 发 close 丢弃未提交的录音，等未决轮与厂商结束确认后由网关正常关闭。不要立即断开套接字。收尾也受 replySeconds 限制。超时、异常、音频超限 AUDIO_LIMIT 或帧错误 FRAME 结束会话，错误含领票请求 ID。重新领票从头开始，不重播。
+- 只在明确请求验证、至少一轮完成且正常收尾时记成功。上游故障或等待超时记失败。查询 realtime_asr 的 verification，按 mode 查找。会话按一次 transcription 结算，未知 Token 留空。

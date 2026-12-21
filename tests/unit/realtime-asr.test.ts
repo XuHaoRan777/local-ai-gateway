@@ -1,0 +1,226 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { model, preset } from '../../packages/contracts/index.ts';
+import { asrModel, asrProtocol } from '../../packages/contracts/catalog.ts';
+import { supportsAsr } from '../../apps/api/src/modules/models/realtime-catalog.ts';
+import {
+  capture,
+  asrVerification,
+  invalidate,
+} from '../../apps/api/src/modules/models/verification.ts';
+import { watchLive } from '../../apps/api/src/modules/realtime/watch.ts';
+import { AsrTurns } from '../../apps/api/src/modules/realtime/asr-turns.ts';
+import { updateCaptions } from '../../apps/web/src/features/modalities/Captions.tsx';
+
+test('ASR accepts only exact regional workspaces, model, path and bearer authentication', () => {
+  const m = model.parse({
+    connection: randomUUID(),
+    alias: 'demo',
+    name: 'demo',
+    enabled: true,
+    primary: true,
+    protocol: asrProtocol,
+    upstream: asrModel,
+    template: preset(asrProtocol),
+    vision: false,
+    system: '',
+  });
+  const base = 'https://abc.cn-beijing.maas.aliyuncs.com';
+  const c = { base, auth: 'bearer' as const };
+  for (const host of [base, base.replace('cn-beijing', 'ap-southeast-1')])
+    assert(supportsAsr(m, { ...c, base: host }, false));
+  for (const host of [
+    base + '.example',
+    base + ':444',
+    base + '/bad',
+    base.replace('abc.', ''),
+    base.replace('cn-beijing', 'us-west-1'),
+    base.replace('https', 'http'),
+    'https://dashscope.aliyuncs.com',
+  ])
+    assert(!supportsAsr(m, { ...c, base: host }, false));
+  assert(!supportsAsr(m, { ...c, auth: 'custom' }, false));
+  assert(!supportsAsr({ ...m, protocol: 'Qwen Omni Realtime' }, c, false));
+  assert(!supportsAsr({ ...m, upstream: asrModel + '-test' }, c, false));
+  assert(!supportsAsr({ ...m, template: { ...m.template, headers: { X: '1' } } }, c, false));
+  assert(!supportsAsr({ ...m, template: { ...m.template, route: '/v1/realtime' } }, c, false));
+});
+
+function session(auto = false) {
+  const frames: any[] = [],
+    sent: number[] = [],
+    times: number[] = [];
+  const s = new AsrTurns(auto, 5000, {
+    notify: (event) => frames.push(event),
+    submit: (audio, ack) => {
+      sent.push(audio.length);
+      ack();
+    },
+    finish: () => frames.push('finish'),
+    complete: () => frames.push('complete'),
+    reset: (ms) => times.push(ms),
+  });
+  const ack = (item_id: string) => s.receive({ type: 'input_audio_buffer.committed', item_id });
+  const final = (item_id: string, transcript: string, usage = {}) =>
+    s.receive({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id,
+      transcript,
+      usage,
+    });
+  const say = () => {
+    s.control('start');
+    s.pcm(Buffer.alloc(3200, 7));
+    s.control('commit');
+  };
+  return { s, frames, sent, times, ack, final, say };
+}
+
+test('ASR local VAD ignores silence and restarts with a valid tail while an earlier turn waits', () => {
+  const { s, sent, ack, frames, final } = session(true);
+  s.control('start');
+  s.pcm(Buffer.alloc(32000));
+  s.control('commit');
+  assert.deepEqual(sent, []);
+  assert.deepEqual(frames, [{ type: 'capture_stopped', waiting: false }]);
+  s.control('start');
+  s.pcm(Buffer.alloc(3200, 8));
+  s.pcm(Buffer.alloc(19200));
+  s.pcm(Buffer.alloc(3202, 8));
+  s.control('commit');
+  assert.deepEqual(sent, [22400]);
+  s.control('interrupt');
+  ack('a');
+  ack('b');
+  assert.deepEqual(sent, [22400, 3202]);
+  final('b', 'second', { seconds: 17 });
+  final('a', 'late');
+  assert.deepEqual(s.units, {});
+  assert.deepEqual(
+    frames.filter((f) => f.type === 'caption').map((f) => f.text),
+    ['second'],
+  );
+  assert.deepEqual(
+    frames.filter((f) => f.type === 'done').map((f) => f.turnId),
+    [2],
+  );
+});
+
+test('ASR frame ordering, minimum, alignment, per-frame and cumulative budget fail explicitly', () => {
+  const { s, sent, ack, final } = session();
+  assert.throws(() => s.pcm(Buffer.alloc(2)), /先开始/);
+  assert.throws(() => s.control('commit'), /没有正在/);
+  assert.throws(() => s.control('other'), /未知/);
+  s.control('start');
+  assert.throws(() => s.control('start'), /已经/);
+  assert.throws(() => s.control('commit'), /空录音/);
+  assert.throws(() => s.pcm(Buffer.alloc(0)), /帧为空/);
+  assert.throws(() => s.pcm(Buffer.alloc(3)), /对齐/);
+  assert.throws(() => s.pcm(Buffer.alloc(32002)), /1 秒/);
+  s.pcm(Buffer.alloc(3000));
+  assert.throws(() => s.control('commit'), /不足/);
+  s.pcm(Buffer.alloc(200));
+  s.control('commit');
+  ack('a');
+  final('a', 'one');
+  s.control('start');
+  for (let i = 0; i < 59; i++) s.pcm(Buffer.alloc(32000));
+  s.pcm(Buffer.alloc(28800));
+  assert.throws(() => s.pcm(Buffer.alloc(2)), { code: 'AUDIO_LIMIT' });
+  s.control('commit');
+  assert.throws(() => s.control('start'), { code: 'AUDIO_LIMIT' });
+  assert.deepEqual(sent, [3200, 1916800]);
+});
+
+test('ASR pending deadline survives new input, close drops uncommitted data and requires exact finish', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100 });
+  const { s, say, times, frames, sent, ack, final } = session();
+  say();
+  t.mock.timers.tick(3100);
+  s.control('start');
+  s.pcm(Buffer.alloc(4000));
+  s.control('close');
+  assert.equal(times.at(-1), 1900);
+  assert.deepEqual(sent, [3200]);
+  assert.throws(() => s.receive({ type: 'session.finished' }));
+  assert.throws(() => final('unknown', 'too early'));
+  ack('a');
+  final('a', 'ok', { total_tokens: 5 });
+  final('a', 'late', { total_tokens: 50 });
+  assert.deepEqual(s.units, { total: 5 });
+  assert.equal(frames.at(-1), 'finish');
+  assert.throws(() => s.receive({ type: 'session.finished', error: {} }));
+  s.receive({ type: 'session.finished' });
+  assert.equal(frames.at(-1), 'complete');
+});
+
+test('ASR snapshot replacement updates the correct row even after a new turn starts', () => {
+  const { s, say, ack, final, frames } = session();
+  say();
+  say();
+  ack('a');
+  ack('b');
+  const partial = {
+    type: 'conversation.item.input_audio_transcription.text',
+    item_id: 'a',
+    event_id: 'p',
+    text: 'first',
+    stash: '?',
+  };
+  s.receive(partial);
+  s.receive({ ...partial, text: 'duplicate' });
+  final('b', 'second');
+  final('a', 'first!');
+  s.receive({ ...partial, event_id: 'late' });
+  assert.deepEqual(
+    frames.filter((x) => x.type === 'caption').map((x) => x.text),
+    ['first?', 'second', 'first!'],
+  );
+  const rows = frames.reduce(updateCaptions, []);
+  assert.deepEqual(
+    rows.map((row: any) => row.input.text),
+    ['first!', 'second'],
+  );
+});
+
+test('ASR samples are isolated by mode and alias, late or invalidated results cannot overwrite', () => {
+  const sample = { operation: 'realtime_asr', conditions: { mode: 'manual' } } as const;
+  const old = capture('first')(sample);
+  capture('first')(sample)('UPSTREAM');
+  old();
+  assert.equal(asrVerification('first', 'manual').status, 'failed');
+  assert.equal(asrVerification('first', 'auto').status, 'unverified');
+  assert.equal(asrVerification('other', 'manual').status, 'unverified');
+  const stale = capture('first')(sample);
+  invalidate('first');
+  stale();
+  assert.equal(asrVerification('first', 'manual').status, 'stale');
+});
+
+test('live timers distinguish handshake, configuration errors, idle and absolute expiry', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const outcomes: string[] = [];
+  const stop = (_: string, code: string) => outcomes.push(code);
+  let watch = watchLive(async () => true, stop);
+  t.mock.timers.tick(15000);
+  watch.dispose();
+  watch = watchLive(async () => {
+    throw new Error();
+  }, stop);
+  t.mock.timers.tick(3000);
+  await Promise.resolve();
+  watch.dispose();
+  watch = watchLive(async () => true, stop);
+  watch.ready();
+  t.mock.timers.tick(90000);
+  watch.dispose();
+  watch = watchLive(async () => true, stop);
+  watch.ready();
+  for (let i = 0; i < 10; i++) {
+    watch.reset();
+    t.mock.timers.tick(60000);
+  }
+  watch.dispose();
+  assert.deepEqual(outcomes, ['HANDSHAKE_TIMEOUT', 'CONFIG_CHECK', 'TIMEOUT', 'SESSION_LIMIT']);
+});

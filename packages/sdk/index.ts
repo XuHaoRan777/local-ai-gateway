@@ -4,6 +4,7 @@ import { binary, json, localOrigin, stream } from './http.ts';
 import { chatBody, textStream } from './chat.ts';
 import { connect } from './realtime.ts';
 import type {
+  AsrSession, AsrInput, AsrEvent, AsrCatalog,
   AlignedSpeech,
   AlignmentCatalog,
   CallOptions,
@@ -88,6 +89,7 @@ const jobs = '/v1/audio/transcription-jobs';
 
 export function createGateway(baseUrl: string) {
   const origin = localOrigin(baseUrl);
+  const asrTickets = new WeakSet<AsrSession>();
   const issued = new WeakSet<LiveSession>();
   const transcriptTickets = new WeakSet<TranscriptSession>();
   async function issue<T extends LiveSession>(
@@ -206,6 +208,22 @@ export function createGateway(baseUrl: string) {
     },
     ticket: (body: LiveInput, options?: CallOptions) =>
       issue<LiveSession>(body, false, issued, options),
+    asrCatalog: (options?: Options) =>
+      json<AsrCatalog>(origin, '/v1/models?view=realtime_asr', read(options)),
+    async asrTicket(input: AsrInput = {}, options?: CallOptions) {
+      const result = await json<AsrSession>(origin, '/v1/realtime/transcription-sessions', call(options), input);
+      const s = result.data;
+      if (s?.path !== '/v1/realtime/transcription' || s.inputRate !== 16000 ||
+          s.format !== 'pcm_s16le' || s.channels !== 1 || s.expiresIn !== 30 ||
+          typeof s.ticket !== 'string' || !/^[a-f0-9]{64}$/.test(s.ticket) ||
+          'outputRate' in s || 'transcription' in s) throw new GatewayError('protocol');
+      asrTickets.add(Object.freeze(s));
+      return result;
+    },
+    async connectAsr(session: AsrSession, receive: (event: AsrEvent, send: Send) => void, options?: Options) {
+      if (!asrTickets.delete(session)) throw new GatewayError('invalid');
+      return connect(origin, session, receive, options?.signal);
+    },
     transcriptTicket: (body: TranscriptInput, options?: CallOptions) =>
       issue<TranscriptSession>(body, true, transcriptTickets, options),
     async connectTranscript(

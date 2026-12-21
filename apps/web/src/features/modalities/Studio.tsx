@@ -3,6 +3,7 @@ import { ArrowUp, Copy, Feather, Plus, SlidersHorizontal } from 'lucide-react';
 import { api } from '../../api/studio';
 import { useVoicePicker, VoiceFilters, VoiceSelect } from './VoicePicker';
 import type { StudioVoice } from '@gateway/contracts/voices';
+import { Asr } from './Asr';
 import { Live } from './Live';
 import { Synthesizer } from './Synthesizer';
 import { Transcription } from './Transcription';
@@ -16,7 +17,7 @@ type Props = {
   refresh: () => void;
   mode: Mode;
   active: boolean;
-  preferred?: { alias: string };
+  preferred?: { alias: string; asr?: boolean };
   setup: () => void;
   notify: (s: string) => void;
 };
@@ -30,6 +31,7 @@ export function Studio({
   setup,
   notify,
 }: Props) {
+  const [asr, setAsr] = useState(false);
   const entries = catalog.filter((m) => m.kind === mode);
   const [model, setModel] = useState(''),
     [busy, lock] = useState(false);
@@ -59,6 +61,10 @@ export function Studio({
     if (busy) {
       notify('正在使用当前模型，请结束后再切换');
       return;
+    }
+    if (mode === 'transcription') {
+      setAsr(!!preferred.asr);
+      if (preferred.asr) return;
     }
     if (preferred.alias !== model) setError('');
     setModel(preferred.alias);
@@ -125,8 +131,15 @@ export function Studio({
       <div className="studioBody">
         <div className="studioTitle">
           <h1>{labels[mode]}</h1>
+          {mode === 'transcription' && (
+            <select aria-label="识别方式" disabled={busy} value={asr ? 'live' : 'file'}
+              onChange={e => setAsr(e.target.value === 'live')}>
+              <option value="file">文件转写</option>
+              <option value="live">实时字幕</option>
+            </select>
+          )}
           <i />
-          {entries.length > 0 ? (
+          {asr ? null : entries.length > 0 ? (
             <select
               aria-label={labels[mode] + '模型'}
               disabled={busy}
@@ -183,7 +196,7 @@ export function Studio({
             realtime={mode === 'realtime'}
           />
         )}
-        {!entry && (
+        {!asr && !entry && (
           <div className="notice">
             {entries.length ? (
               '原模型已不可用，请重新选择模型。'
@@ -205,6 +218,7 @@ export function Studio({
             active={active}
           />
         ) : mode === 'transcription' ? (
+          asr ? active && <Asr preferred={preferred?.asr ? preferred.alias : undefined} lock={lock} setup={setup} /> :
           <Transcription entry={entry} lock={lock} notify={notify} active={active} />
         ) : (
           <>

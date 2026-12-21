@@ -215,3 +215,14 @@ node examples/sdk.ts $base captions ./sample.pcm both
 ```
 
 末尾换成 `input` 或 `output` 可单看本人或模型。调用 `gateway.transcriptCatalog()` 查可用方向，`gateway.transcriptTicket({ transcription: 'both' }, { verify: true })` 仅在需要验证时传 verify，把返回的 data 原样交给同一客户端的 `connectTranscript(data, (event, send) => { ... }, { signal })`。回调收到 ready 才可 send，收到 done 后发送 close，正常关闭返回 1000。失败从 GatewayError.details 读取 code、requestId 和 closeCode。基础的 `ticket` 和 `connect` 保留原行为，两类方法不能混用。
+
+## 独立实时识别示例
+
+先核对[目标、费用和停止限制](realtime.md#独立实时识别)。示例发送同一段有权外发的 16 kHz 单声道裸 PCM16LE 两次，首次提交即打断，第二次等待终稿，可能两次计费。样本长 0.1 至 30 秒。示例仅输出事件和文字长度。
+
+```powershell
+node examples/direct.ts http://127.0.0.1:8787 asr sample.pcm
+node examples/sdk.ts http://127.0.0.1:8787 asr sample.pcm
+```
+
+同版本 SDK 用 `asrCatalog()` 查询，`asrTicket({ mode: 'manual' }, { verify: true })` 可显式验证。用同一实例的 `connectAsr(ticket.data, (event, send) => { ... })` 接收字幕，发送控制名或 PCM 字节。等待正常关闭后再读取验证。不要把独立识别票交给对话方法。

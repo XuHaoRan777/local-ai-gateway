@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireThat, plan, normalize } from '@gateway/ai-core';
+import { asrProtocol } from '@gateway/contracts/catalog.ts';
 import { alias, connection, isImage, type Model, type Connection } from '@gateway/contracts';
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
@@ -20,7 +21,10 @@ export async function settings() {
         ...model,
         endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },
       })),
-      realtimeTargets: rows.flatMap(({ model, endpoint }) => realtimeTargets(model, endpoint)),
+      realtimeTargets: rows.flatMap(({ model, endpoint, keyed }) =>
+        model.protocol === asrProtocol && (!keyed || rows.some(other =>
+          other.model.alias !== model.alias && other.endpoint.id === endpoint.id))
+          ? [] : realtimeTargets(model, endpoint)),
       transcriptionChecks: rows.flatMap(({ model, endpoint }) =>
         model.protocol === 'OpenAI Transcription' && enabled(model, endpoint.enabled)
           ? transcriptionChecks(model.alias)

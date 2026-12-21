@@ -1,17 +1,17 @@
 import WebSocket from 'ws';
 import { fields, GatewayError } from './errors.ts';
-import type { LiveEvent, LiveSession, Send, TranscriptSession, TranscriptEvent } from './types.ts';
+import type { AsrSession, AsrEvent, LiveEvent, LiveSession, Send, TranscriptSession, TranscriptEvent } from './types.ts';
 
-export function connect<E extends LiveEvent | TranscriptEvent>(
+export function connect<E extends LiveEvent | TranscriptEvent | AsrEvent>(
   origin: string,
-  session: LiveSession | TranscriptSession,
+  session: LiveSession | TranscriptSession | AsrSession,
   receive: (event: E, send: Send) => void,
   signal?: AbortSignal,
 ): Promise<1000> {
   if (signal?.aborted) throw new GatewayError('cancelled');
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(
-      origin.replace('http:', 'ws:') + '/v1/realtime',
+      origin.replace('http:', 'ws:') + session.path,
       ['gateway.v1', 'ticket.' + session.ticket],
       { agent: false, followRedirects: false, perMessageDeflate: false },
     );
@@ -54,20 +54,25 @@ export function connect<E extends LiveEvent | TranscriptEvent>(
             event.transcription !==
               ('transcription' in session ? session.transcription : undefined) ||
             event.inputRate !== session.inputRate ||
-            event.outputRate !== session.outputRate
+            event.outputRate !== ('outputRate' in session ? session.outputRate : undefined)
           )
             return stop(new GatewayError('protocol'));
           ready = true;
         }
         if (!ready) return stop(new GatewayError('protocol'));
-        if ('transcription' in session) {
+        const asr = session.path === '/v1/realtime/transcription';
+        if (asr && (!['ready','turn_started','speech_started','speech_stopped','capture_stopped',
+            'done','interrupted','caption'].includes(event.type) ||
+            (event.type === 'caption' && (event.direction !== 'input' || event.update !== 'replace'))))
+          return stop(new GatewayError('protocol'));
+        if (asr || 'transcription' in session) {
           if (
             event.type === 'transcript' ||
             (event.type === 'caption' &&
               (!Number.isSafeInteger(event.turnId) ||
                 event.turnId <= 0 ||
                 !['input', 'output'].includes(event.direction) ||
-                (session.transcription !== 'both' && session.transcription !== event.direction) ||
+                ('transcription' in session && session.transcription !== 'both' && session.transcription !== event.direction) ||
                 typeof event.text !== 'string' ||
                 !['partial', 'final'].includes(event.phase) ||
                 !['replace', 'append'].includes(event.update) ||

@@ -123,6 +123,16 @@ export type SpeechInput = Omit<SynthesisBody,'format'> & { alignment?: never } &
 ) & ControlChoice;
 export type StreamInput = SpeechInput & { format?: 'mp3' | 'pcm' };
 export type { Caption, CaptionControl, Transcription, TranscriptCatalog } from '../contracts/realtime.ts';
+export type { AsrCatalog } from '../contracts/realtime.ts';
+export type AsrInput = Pick<LiveInput, 'mode'>;
+export type AsrSession = Omit<LiveSession, 'outputRate' | 'path' | 'inputRate'> & {
+  readonly path: '/v1/realtime/transcription';
+  readonly inputRate: 16000;
+};
+export type AsrEvent =
+  | Exclude<TranscriptEvent, { type: 'audio' | 'ready' | 'caption' }>
+  | { type: 'ready'; inputRate: 16000 }
+  | (Extract<CaptionControl, { type: 'caption' }> & { direction: 'input'; update: 'replace' });
 export type LiveInput = Omit<z.input<typeof apiInputs.realtime>, 'transcription'>;
 export type TranscriptInput = LiveInput & { transcription: Transcription };
 export type TranscriptSession = LiveSession & { readonly transcription: Transcription };

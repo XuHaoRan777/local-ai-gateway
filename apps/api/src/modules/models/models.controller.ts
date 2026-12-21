@@ -55,6 +55,7 @@ export class ModelsController {
         view === 'transcription' ||
         view === 'transcription_jobs' ||
         view === 'realtime_transcripts' ||
+        view === 'realtime_asr' ||
         view === 'speech'
         ? view
         : undefined,

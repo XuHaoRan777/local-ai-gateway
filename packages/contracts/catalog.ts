@@ -29,6 +29,7 @@ export const protocols = [
   'Gemini Live',
   'Qwen Omni Realtime',
   'OpenAI Transcription',
+  'Qwen ASR Realtime',
 ] as const;
 export type Protocol = (typeof protocols)[number];
 const gemRoute = '/v1beta/models/{{model}}:generateContent';
@@ -57,6 +58,7 @@ export const specs: Record<Protocol, Spec> = {
     voices: ['Cherry'],
   },
   'MiniMax T2A': { kind: 'speech', route: '/v1/t2a_v2', voices: ['male-qn-qingse'], speed: true },
+  'Qwen ASR Realtime': { kind: 'transcription', route: omniRoute },
   'OpenAI Transcription': { kind: 'transcription', route: '/v1/audio/transcriptions' },
   'OpenAI Realtime': {
     kind: 'realtime',
@@ -78,6 +80,11 @@ export const specs: Record<Protocol, Spec> = {
   },
 };
 export const kindOf = (m: { protocol: Protocol }) => specs[m.protocol].kind;
+export const asrProtocol = 'Qwen ASR Realtime';
+export const asrModel = 'qwen3-asr-flash-realtime';
+// 导航与账本仍按五类展示，只有选模与默认项按用途分开。
+export const purposeOf = (m: { protocol: Protocol }) =>
+  m.protocol === asrProtocol ? 'realtime_asr' : kindOf(m);
 type VoiceModel = { protocol: Protocol; upstream?: string; voices?: string[] };
 export function speechCapabilities(m: VoiceModel) {
   const id = m.upstream ?? '';
@@ -175,7 +182,7 @@ export const providers: Record<Vendor, VendorConfig> = {
   阿里百炼: {
     base: 'https://dashscope.aliyuncs.com',
     auth: 'bearer',
-    protocols: ['Chat Completions', 'Qwen Image', 'Qwen TTS', 'Qwen Omni Realtime'],
+    protocols: ['Chat Completions', 'Qwen Image', 'Qwen TTS', 'Qwen Omni Realtime', 'Qwen ASR Realtime'],
     chat: '/compatible-mode/v1/chat/completions',
   },
   火山方舟: {

@@ -1,4 +1,7 @@
 import { pcm } from '@gateway/contracts/operations.ts';
+import { watchLive } from './watch.ts';
+import { AsrTurns } from './asr-turns.ts';
+import { asrLimits } from '@gateway/contracts/realtime.ts';
 import { LiveTurns } from './turns.ts';
 export { sessionTokens } from './turns.ts';
 import { beginCall, endCall } from '../billing/billing.ts';
@@ -11,6 +14,7 @@ import {
   incoming,
   parseUniqueObject,
   livePlan,
+  asrPlan,
   requireThat,
   selectVoice,
 } from '@gateway/ai-core';
@@ -29,6 +33,7 @@ import { hash, one } from '@api/database/db.ts';
 import { target, publicLookup } from '@api/common/http.ts';
 
 type Ticket = {
+  asr?: boolean;
   accept?: ReturnType<typeof capture>;
   request: string;
   owner: string;
@@ -43,6 +48,44 @@ type Ticket = {
 };
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
+const asrPath = '/v1/realtime/transcription';
+function reserve(ticket: Omit<Ticket, 'expires'>) {
+  requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
+  const value = randomBytes(32).toString('hex');
+  const digest = hash(value);
+  tickets.set(digest, { ...ticket, expires: Date.now() + ttl });
+  setTimeout(() => tickets.delete(digest), ttl).unref();
+  return value;
+}
+
+export async function issueAsrTicket(
+  owner: string,
+  request: string,
+  raw: unknown,
+  verify: boolean,
+  ref?: string,
+) {
+  const input =
+    owner === 'studio'
+      ? sessionInput.pick({ model: true, mode: true }).parse(raw)
+      : { ...sessionInput.pick({ mode: true }).parse(raw), model: undefined };
+  return withConfiguration(async () => {
+    if (owner === 'studio') checkStudioTarget(input.model, ref);
+    const { m, c, secret } = await readModel(input.model, 'realtime_asr');
+    const ticket = reserve({
+      owner,
+      request,
+      model: m.alias,
+      asr: true,
+      auto: input.mode === 'auto',
+      version: hash(JSON.stringify([m, c, hash(secret ?? '')])),
+      accept: verify ? capture(m.alias) : undefined,
+      binding: studioTarget(m.alias),
+    });
+    return { ticket, path: asrPath, expiresIn: ttl / 1000, inputRate: asrLimits.inputRate, ...pcm };
+  });
+}
+
 export async function issueTicket(
   owner: string,
   request: string,
@@ -74,10 +117,7 @@ export async function issueTicket(
       })
     : { ...(await resolveModel(input.model, 'realtime', verify)), binding: undefined };
   const { inputRate, outputRate } = livePlan(c, m, '', input.voice, undefined, transcription);
-  requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
-  const ticket = randomBytes(32).toString('hex'),
-    digest = hash(ticket);
-  tickets.set(digest, {
+  const ticket = reserve({
     accept,
     transcription,
     binding,
@@ -87,10 +127,8 @@ export async function issueTicket(
     voice: input.voice,
     instructions: input.instructions,
     auto: input.mode === 'auto',
-    expires: Date.now() + ttl,
     version: hash(JSON.stringify([m, c, credentialVersion])),
   });
-  setTimeout(() => tickets.delete(digest), ttl).unref();
   return {
     ticket,
     path: '/v1/realtime',
@@ -122,7 +160,7 @@ export function attachLive(server: Server) {
       offered = h['sec-websocket-protocol']?.split(',').map((x) => x.trim()) ?? [];
     const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     if (
-      req.url !== '/v1/realtime' ||
+      (req.url !== '/v1/realtime' && req.url !== asrPath) ||
       h.authorization !== undefined ||
       (h['sec-fetch-site'] !== undefined &&
         !['same-origin', 'none'].includes(String(h['sec-fetch-site']))) ||
@@ -139,9 +177,10 @@ export function attachLive(server: Server) {
       ticket = tickets.get(digest);
     if (
       !ticket ||
+      !!ticket.asr !== (req.url === asrPath) ||
       ticket.expires <= Date.now() ||
       (ticket.owner === 'studio' && !h.origin) ||
-      (ticket.transcription &&
+      ((ticket.transcription || ticket.asr) &&
         ['x-verify-capability', 'x-studio', 'x-studio-target'].some((name) => name in h))
     ) {
       reject();
@@ -158,6 +197,7 @@ export function sendLiveFrame(
   socket: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send'>,
   side: 'upstream' | 'client',
   frame: string | Buffer,
+  sent?: (error?: Error) => void,
 ) {
   const max = side === 'upstream' ? 512000 : 1048576;
   requireThat(
@@ -166,7 +206,7 @@ export function sendLiveFrame(
     502,
     'CONGESTION',
   );
-  socket.send(frame);
+  socket.send(frame, sent);
 }
 
 async function bridge(client: WebSocket, t: Ticket) {
@@ -174,50 +214,39 @@ async function bridge(client: WebSocket, t: Ticket) {
     release: (() => void) | undefined,
     closed = false;
   let turns: LiveTurns | undefined;
+  let asr: AsrTurns | undefined;
   let finish: ((code?: string) => void) | undefined;
   const send = (msg: unknown) => {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(msg));
   };
-  let callId: string | undefined, limit: NodeJS.Timeout | undefined;
+  let callId: string | undefined;
   function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;
-    clearInterval(watch);
-    clearTimeout(idle);
-    clearTimeout(limit);
+    timers.dispose();
     release?.();
     if (callId) {
       if (
         code &&
         (['UPSTREAM', 'UPSTREAM_CLOSED', 'UPSTREAM_RESPONSE', 'HANDSHAKE_TIMEOUT'].includes(code) ||
-          (code === 'TIMEOUT' && turns?.waitingForReply))
+          (code === 'TIMEOUT' && (turns?.waitingForReply || asr?.waitingForReply)))
       )
         finish?.(code);
       void endCall(t.owner, callId, {
-        units: turns?.units,
-        code: code ?? (error || !turns ? 'SESSION' : undefined),
+        units: asr?.units ?? turns?.units,
+        code: code ?? (error || (!turns && !asr) ? 'SESSION' : undefined),
       }).catch(() => console.error('实时语音调用状态记录失败'));
     }
+    asr?.dispose();
     if (error)
       send({ type: 'error', message: error, code: code ?? 'SESSION', requestId: t.request });
     client.close(error ? 1011 : 1000);
     remote?.terminate();
   }
-  let idle = setTimeout(() => stop('上游握手超时', 'HANDSHAKE_TIMEOUT'), 15000);
-  function reset(ms = 90000) {
-    clearTimeout(idle);
-    idle = setTimeout(() => stop('会话等待超时', 'TIMEOUT'), ms);
-  }
-
-  const watch = setInterval(async () => {
-    try {
-      if (!(await modelUnchanged(t))) stop('模型配置已变更', 'CONFIG_CHANGED');
-    } catch {
-      stop('无法检查模型配置', 'CONFIG_CHECK');
-    }
-  }, 3000);
+  const timers = watchLive(() => modelUnchanged(t), stop);
+  const reset = timers.reset;
   client.on('close', (code) =>
-    stop(undefined, code === 1000 || code === 1005 ? undefined : 'DISCONNECTED'),
+    stop(undefined, !t.asr && (code === 1000 || code === 1005) ? undefined : 'DISCONNECTED'),
   );
   client.on('error', () => stop(undefined, 'DISCONNECTED'));
   client.on('message', (data, binary) => {
@@ -233,6 +262,10 @@ async function bridge(client: WebSocket, t: Ticket) {
           '无效控制帧',
         );
         const { type } = frame;
+        if (t.asr) {
+          requireThat(asr, '尚未就绪');
+          return asr.control(type);
+        }
         if (type === 'close') {
           // 主动断开套接字和明确结束会话沿用各自计量规则，只有后者确认本次验证。
           if (t.transcription && turns?.waitingForReply) return stop(undefined, 'CANCELLED');
@@ -242,18 +275,24 @@ async function bridge(client: WebSocket, t: Ticket) {
         requireThat(turns, '尚未就绪');
         turns.control(type);
       } else {
-        requireThat(turns && Buffer.isBuffer(data), '无效音频');
-        turns.pcm(data);
+        const session = asr ?? turns;
+        requireThat(session && Buffer.isBuffer(data), '尚未就绪');
+        session.pcm(data);
       }
     } catch (e) {
       if (e instanceof Fault && e.code === 'CONGESTION') stop('实时音频发送拥塞', 'CONGESTION');
+      else if (t.asr)
+        stop(
+          e instanceof Fault ? e.message : '无效控制帧',
+          e instanceof Fault && e.code === 'AUDIO_LIMIT' ? 'AUDIO_LIMIT' : 'FRAME',
+        );
       else stop('请在就绪后按协议发送 0.1 到 60 秒单声道 PCM', 'FRAME');
     }
   });
   try {
     const { c, m, key, credentialVersion } = await resolveModel(
-      t.owner === 'local' && t.transcription ? undefined : t.model,
-      'realtime',
+      t.owner === 'local' && t.binding ? undefined : t.model,
+      t.asr ? 'realtime_asr' : 'realtime',
     );
     requireThat(
       hash(JSON.stringify([m, c, credentialVersion])) === t.version,
@@ -262,8 +301,11 @@ async function bridge(client: WebSocket, t: Ticket) {
       'UNAVAILABLE',
     );
     if (closed) return;
+    requireThat(!t.binding || currentTarget(t.model, t.binding), '模型已变更', 409, 'UNAVAILABLE');
     release = acquire(c);
-    const plan = livePlan(c, m, key, t.voice, t.instructions, t.transcription);
+    const plan = t.asr
+      ? asrPlan(c, m, key)
+      : livePlan(c, m, key, t.voice, t.instructions, t.transcription);
     const url = target(plan.url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     const accept = () =>
@@ -273,7 +315,7 @@ async function bridge(client: WebSocket, t: Ticket) {
         m,
         c,
         credentialVersion,
-        source: 'realtime',
+        source: t.asr ? 'transcription' : 'realtime',
         beforeAccept: async () => {
           requireThat(
             !closed && client.readyState === WebSocket.OPEN,
@@ -289,23 +331,30 @@ async function bridge(client: WebSocket, t: Ticket) {
           );
         },
       });
-    callId = await (t.transcription ? withConfiguration(accept) : accept());
+    callId = await (t.binding ? withConfiguration(accept) : accept());
     if (closed) {
       await endCall(t.owner, callId, { code: 'CANCELLED' });
       return;
     }
-    const conditions = {
-      mode: t.auto ? ('auto' as const) : ('manual' as const),
-      voice: selectVoice(m, t.voice, c.base),
-    };
-    finish = t.accept?.(
-      t.transcription
-        ? {
-            operation: 'realtime_transcript',
-            conditions: { ...conditions, transcription: t.transcription },
-          }
-        : { operation: 'realtime', conditions },
-    );
+    if (t.asr)
+      finish = t.accept?.({
+        operation: 'realtime_asr',
+        conditions: { mode: t.auto ? 'auto' : 'manual' },
+      });
+    else {
+      const conditions = {
+        mode: t.auto ? ('auto' as const) : ('manual' as const),
+        voice: selectVoice(m, t.voice, c.base),
+      };
+      finish = t.accept?.(
+        t.transcription
+          ? {
+              operation: 'realtime_transcript',
+              conditions: { ...conditions, transcription: t.transcription },
+            }
+          : { operation: 'realtime', conditions },
+      );
+    }
     const upstream = (remote = new WebSocket(url, {
       headers: plan.headers,
       agent: false,
@@ -320,7 +369,7 @@ async function bridge(client: WebSocket, t: Ticket) {
     upstream.on('error', () => stop('无法连接实时模型，请检查地址、凭据和协议', 'UPSTREAM'));
     upstream.on('close', () => stop('上游已结束会话', 'UPSTREAM_CLOSED'));
     upstream.on('open', () => {
-      if (plan.gem && !closed) {
+      if ('gem' in plan && plan.gem && !closed) {
         try {
           push(plan.setup);
         } catch {
@@ -332,9 +381,73 @@ async function bridge(client: WebSocket, t: Ticket) {
     upstream.on('message', (data, binary) => {
       if (closed) return;
       try {
-        const msg = t.transcription
-          ? parseUniqueObject(data.toString())
-          : JSON.parse(data.toString());
+        const msg =
+          t.transcription || t.asr
+            ? parseUniqueObject(data.toString())
+            : JSON.parse(data.toString());
+        if (!('gem' in plan)) {
+          requireThat(!binary && msg && typeof msg.type === 'string', '识别帧异常');
+          if (asr) return asr.receive(msg);
+          requireThat(
+            !msg.error && msg.type === (configured ? 'session.updated' : 'session.created'),
+            '识别握手异常',
+          );
+          if (!configured) {
+            configured = true;
+            return push({ ...plan.setup, event_id: 'setup' });
+          }
+          requireThat(
+            msg.session?.turn_detection == null &&
+              (!msg.session?.sample_rate || msg.session.sample_rate === plan.inputRate),
+            '断句或采样率不匹配',
+          );
+          const notify = (event: any) => {
+            requireThat(!event.text || !key || !event.text.includes(key), '识别响应异常');
+            sendLiveFrame(client, 'client', JSON.stringify(event));
+          };
+          let sequence = 0;
+          const eventId = () => 'asr_' + ++sequence;
+          asr = new AsrTurns(t.auto, c.timeout * 1000, {
+            notify,
+            reset,
+            submit: (audio, sent) => {
+              // 分块写完才继续，避免一次提交长语音挤满发送队列。
+              let offset = 0;
+              function next(error?: Error) {
+                if (closed) return;
+                if (error) return stop('识别音频发送失败', 'UPSTREAM');
+                try {
+                  if (offset >= audio.length) {
+                    push({ type: 'input_audio_buffer.commit', event_id: eventId() });
+                    return sent();
+                  }
+                  const chunk = audio.subarray(offset, offset + 32000);
+                  offset += chunk.length;
+                  sendLiveFrame(
+                    upstream,
+                    'upstream',
+                    JSON.stringify({
+                      type: 'input_audio_buffer.append',
+                      event_id: eventId(),
+                      audio: chunk.toString('base64'),
+                    }),
+                    next,
+                  );
+                } catch {
+                  stop('识别音频发送拥塞', 'CONGESTION');
+                }
+              }
+              next();
+            },
+            finish: () => push({ type: 'session.finish', event_id: eventId() }),
+            complete: () => {
+              if (asr?.completed && client.readyState === WebSocket.OPEN) finish?.();
+              stop();
+            },
+          });
+          timers.ready();
+          return notify({ type: 'ready', inputRate: plan.inputRate });
+        }
         if (t.transcription) {
           requireThat(!binary && msg && typeof msg.type === 'string', '上游帧异常');
           if (turns?.captions) return turns.captions.receive(msg);
@@ -373,8 +486,7 @@ async function bridge(client: WebSocket, t: Ticket) {
               },
               t.transcription,
             );
-            limit = setTimeout(() => stop('本次会话已达 10 分钟', 'SESSION_LIMIT'), 600000);
-            reset();
+            timers.ready();
             send({
               type: 'ready',
               inputRate: plan.inputRate,
@@ -393,6 +505,7 @@ async function bridge(client: WebSocket, t: Ticket) {
       } catch (e) {
         if (e instanceof Fault && e.code === 'CONGESTION')
           return stop('实时音频发送拥塞', 'CONGESTION');
+        if (t.asr) return stop('实时识别响应异常，请检查识别服务', 'UPSTREAM_RESPONSE');
         stop('实时模型响应异常，请核对模型 ID、音色和协议', 'UPSTREAM_RESPONSE');
       }
     });

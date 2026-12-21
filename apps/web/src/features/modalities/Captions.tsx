@@ -13,17 +13,18 @@ export function updateCaptions(rows: CaptionRow[], event: CaptionControl): Capti
   const last = rows.at(-1);
   if (event.type === 'turn_started' && (!last || event.turnId > last.turnId))
     return [...rows, { turnId: event.turnId, status: 'active' }];
-  if (!last || event.turnId !== last.turnId || last.status !== 'active') return rows;
-  const next = { ...last };
+  const index = rows.findIndex(row => row.turnId === event.turnId);
+  if (index < 0 || rows[index].status !== 'active') return rows;
+  const next = { ...rows[index] };
   if (event.type === 'caption') {
-    const old = last[event.direction];
+    const old = next[event.direction];
     if (old?.final) return rows;
     next[event.direction] = {
       text: (event.update === 'append' ? (old?.text ?? '') : '') + event.text,
       final: event.phase === 'final',
     };
   } else if (event.type !== 'turn_started') next.status = event.type;
-  return [...rows.slice(0, -1), next];
+  return rows.with(index, next);
 }
 
 export function Captions({ rows }: { rows: CaptionRow[] }) {

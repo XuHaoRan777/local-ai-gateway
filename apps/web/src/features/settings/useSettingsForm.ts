@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { preset, type Connection } from '@gateway/contracts';
 import { protocolAuth, modelAuth } from '@gateway/contracts/presets';
-import { specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
+import { asrProtocol, asrModel, specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
 import { qwenAudio } from '@gateway/contracts/qwen-audio';
 import { api } from '../../api/studio';
 import {
@@ -125,7 +125,12 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       if (URL.canParse(url) && new URL(url).hostname.endsWith('.maas.aliyuncs.com')) next.url = url;
       else if (previousQwenUrl.current) next.url = previousQwenUrl.current;
     }
-    update({ ...next, key: '', clear: false, primary: firstModel(models, protocol) });
+    if (protocol === asrProtocol) {
+      update({ ...next, upstream: asrModel, url: '', key: '', clear: false, enabled: false, primary: false });
+      return;
+    }
+    update({ ...next, key: '', clear: false, primary: firstModel(models, protocol),
+      ...(draft.protocol === asrProtocol ? { upstream: '' } : {}) });
   }
   async function submit(check: boolean) {
     working(true);
@@ -152,7 +157,8 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       let headers: Record<string, string> = {};
       let auth: Connection['auth'] = protocolAuth(draft.protocol);
       const enteredKey = !!draft.key.trim();
-      if (kind === 'realtime') {
+      if (draft.protocol === asrProtocol) auth = 'bearer';
+      else if (kind === 'realtime') {
         if (current?.auth === 'none' && !enteredKey) auth = 'none';
         else if (row && row.protocol === draft.protocol && row.endpoint.auth !== 'none')
           auth = modelAuth(row.endpoint.auth, row);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { protocols, specs, type Protocol } from '@gateway/contracts/catalog';
+import { asrProtocol, protocols, specs, type Protocol } from '@gateway/contracts/catalog';
 import { omni38 } from '@gateway/contracts/qwen-omni';
 import { protocolLabel } from './modelConfig';
 import type { useSettingsForm } from './useSettingsForm';
@@ -12,6 +12,7 @@ export function ModelFields({
   hasKey: boolean;
 }) {
   const { draft, editing, kind, update, applyProtocol, qwenVoices, requestUrl } = form;
+  const asr = draft.protocol === asrProtocol;
   const live = kind === 'realtime';
   const needsWorkspace =
     live &&
@@ -37,7 +38,7 @@ export function ModelFields({
           onChange={(e) => applyProtocol(e.target.value as Protocol)}
         >
           {protocols
-            .filter((x) => specs[x].kind === kind)
+            .filter((x) => specs[x].kind === kind && (!editing || (x === asrProtocol) === asr))
             .map((x) => (
               <option key={x} value={x}>
                 {protocolLabel(x)}
@@ -50,9 +51,9 @@ export function ModelFields({
         <input
           spellCheck={false}
           value={draft.url}
-          placeholder={qwenVoices ? '粘贴工作空间域名或完整地址' : '完整的 HTTPS 接口地址'}
+          placeholder={asr || qwenVoices ? '粘贴工作空间域名或完整地址' : '完整的 HTTPS 接口地址'}
           onBlur={() => {
-            if (qwenVoices && draft.url !== requestUrl) update({ url: requestUrl });
+            if ((asr || qwenVoices) && draft.url !== requestUrl) update({ url: requestUrl });
           }}
           onChange={(e) => update({ url: e.target.value })}
         />
@@ -60,6 +61,7 @@ export function ModelFields({
       <label>
         上游模型 ID
         <input
+          readOnly={asr}
           value={draft.upstream}
           list={qwenVoices ? 'qwenAudioModels' : undefined}
           placeholder={
@@ -89,6 +91,7 @@ export function ModelFields({
           onChange={(e) => update({ key: e.target.value })}
         />
       </label>
+      {asr && <p className="full">仅支持百炼北京或新加坡业务空间。请单独填写密钥。启用后可在工作台使用，设为默认后本机程序可调用，可能按音频时长收费。</p>}
       {qwenVoices ? (
         <>
           <datalist id="qwenAudioModels">
@@ -163,7 +166,7 @@ export function ModelFields({
             checked={draft.primary}
             onChange={(e) => update({ primary: e.target.checked })}
           />
-          设为默认
+          {asr ? '设为实时识别默认' : '设为默认'}
         </label>
         {kind === 'text' && (
           <label className="check">
@@ -208,7 +211,7 @@ export function ModelFields({
               onChange={(e) => update({ parallel: Number(e.target.value) })}
             />
           </label>
-          {kind !== 'realtime' && (
+          {kind !== 'realtime' && !asr && (
             <label className="full">
               请求头（JSON）
               <textarea

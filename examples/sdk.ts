@@ -329,6 +329,25 @@ async function run() {
       if (action === 'cancel') audio.cancel();
     }
     console.log(audio.contentType, bytes);
+  } else if (action === 'asr') {
+    const [op] = (await gateway.asrCatalog({ signal })).data.operations;
+    if (op.status !== 'callable' || !key) throw new Error();
+    console.log(op.limits.notice);
+    const pcm = await readFile(key);
+    if (pcm.length < 3200 || pcm.length > 960000 || pcm.length % 2) throw new Error();
+    const ticket = await gateway.asrTicket({}, { signal });
+    const code = await gateway.connectAsr(ticket.data, (event, send) => {
+      if (event.type === 'ready' || event.type === 'interrupted') {
+        if (event.type === 'interrupted') console.log('interrupted', event.turnId);
+        send('start');
+        for (let i = 0; i < pcm.length; i += 1280) send(pcm.subarray(i, i+1280));
+        send('commit');
+        if (event.type === 'ready') send('interrupt');
+      } else if (event.type === 'caption')
+        console.log(event.turnId, event.direction, event.phase, event.update, event.text.length);
+      else if (event.type === 'done') send('close');
+    }, { signal });
+    console.log(code);
   } else if (action === 'captions') {
     const transcription = process.argv[5] ?? 'both';
     const [op] = (await gateway.transcriptCatalog({signal})).data.operations;

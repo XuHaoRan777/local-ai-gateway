@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { connection, isImage, model } from '@gateway/contracts';
+import { asrProtocol } from '@gateway/contracts/catalog.ts';
 import { modelAuth } from '@gateway/contracts/presets.ts';
 import { requireThat } from '@gateway/ai-core';
 import { transaction } from '@api/database/db.ts';
@@ -26,6 +27,11 @@ export async function modelSetup(
   const c = connection.strip().parse(parsed);
   const key = parsed.key;
   const m = model.parse({ ...input.model, connection: c.id ?? randomUUID() });
+  if (m.protocol === asrProtocol) {
+    requireThat(c.auth === 'bearer' && !m.system && !m.voices?.length && !m.vision,
+      '实时识别仅允许标准认证与语音输入');
+    requireThat(!input.model.connection || input.model.connection === c.id, '请单独配置实时识别连接');
+  }
   c.auth = modelAuth(c.auth, m);
   requireThat((!imagesOnly || isImage(m)) && m.enabled === c.enabled, '请检查模型配置');
   requireThat(!key || !JSON.stringify(m).includes(key), '密钥只可填在密钥栏');
@@ -40,6 +46,8 @@ export async function modelSetup(
       if (edit) {
         const before = input.previous;
         requireThat(before, '请刷新后重新编辑模型', 409, 'CONFLICT');
+        requireThat((before.model.protocol === asrProtocol) === (m.protocol === asrProtocol),
+          '实时识别须单独新增，不能与其他用途互转');
         const saved = await db.query(
           `select 1 from models m join connections c on c.id=m.cid
          where m.alias=$1 and m.cid=$2 and m.cfg=$3::jsonb and c.cfg=$4::jsonb for update`,
@@ -57,6 +65,10 @@ export async function modelSetup(
           409,
           'CONFLICT',
         );
+      }
+      if (edit && m.protocol === asrProtocol) {
+        const other = await db.query('select 1 from models where cid=$1 and alias<>$2', [c.id, m.alias]);
+        requireThat(!other.rowCount, '共享连接不能用于实时识别，请单独新增');
       }
       const saved = await writeConnection(db, { ...parsed, auth: c.auth });
       const displaced = await writeModel(db, { ...m, connection: saved.id }, edit);

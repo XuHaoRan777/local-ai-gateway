@@ -109,7 +109,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
       }
     }
   }
-  assert.equal(found.length, 19);
+  assert.equal(found.length, 20);
   assert.deepEqual(documented.sort(), found.sort());
 });
 
@@ -195,6 +195,13 @@ test('OpenAPI request examples and boundary values agree with the project valida
         { format: 'ogg' },
         { instructions: ' ' },
       ],
+    ],
+    [
+      'realtime/transcription-sessions',
+      sessionInput.pick({ mode: true }),
+      sessionInput.pick({ mode: true, model: true }),
+      { mode: 'auto' },
+      [{ mode: 'unknown' }, { voice: 'x' }, { instructions: 'x' }, { transcription: 'input' }],
     ],
     [
       'realtime/sessions',
@@ -347,6 +354,7 @@ test('only public model calls accept the opt-in header, verification has a separ
     '/v1/images/edits',
     '/v1/images/generations',
     '/v1/realtime/sessions',
+    '/v1/realtime/transcription-sessions',
   ]);
   const media = api.paths['/v1/models'].get.responses[200].content[json];
   const { response, section } = guideExample('get', '/v1/models?view=verification');

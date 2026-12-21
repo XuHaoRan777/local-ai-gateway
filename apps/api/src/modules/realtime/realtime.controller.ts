@@ -1,10 +1,29 @@
 import { Controller, Post, Req } from '@nestjs/common';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { requireThat } from '@gateway/ai-core';
-import { issueTicket } from './live.ts';
+import { issueAsrTicket, issueTicket } from './live.ts';
 
 @Controller(['studio', 'v1'])
 export class RealtimeController {
+  @Post('realtime/transcription-sessions')
+  recognition(@Req() req: GatewayRequest) {
+    const ref = req.headers['x-studio-target'];
+    requireThat(
+      !req.url.includes('?') &&
+        (req.admin
+          ? typeof ref === 'string' && req.headers['x-verify-capability'] === undefined
+          : ref === undefined && req.headers['x-studio'] === undefined),
+      '请核对识别目标与调用空间',
+    );
+    return issueAsrTicket(
+      req.owner,
+      req.id,
+      req.body,
+      wantsVerification(req),
+      ref as string | undefined,
+    );
+  }
+
   @Post('realtime/sessions')
   session(@Req() req: GatewayRequest) {
     const ref = req.headers['x-studio-target'];

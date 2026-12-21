@@ -32,20 +32,21 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
 }
 
 async function live(captions = false) {
-  const direction = process.argv[5] ?? 'both';
+  const asr = action === 'asr';
+  const direction = asr ? 'input' : process.argv[5] ?? 'both';
   let pcm: Buffer | undefined;
   if (captions) {
-    const [op] = (await json('/v1/models?view=realtime_transcripts')).operations;
+    const [op] = (await json(asr ? '/v1/models?view=realtime_asr' : '/v1/models?view=realtime_transcripts')).operations;
     if (op.status !== 'callable' || !op.limits.directions.includes(direction)) throw new Error();
     console.log(op.limits.notice);
     pcm = await readFile(process.argv[4]);
-    if (pcm.length < 3200 || pcm.length > 1920000 || pcm.length % 2) throw new Error();
+    if (pcm.length < 3200 || pcm.length > (asr ? 960000 : 1920000) || pcm.length % 2) throw new Error();
   }
-  const session = await json('/v1/realtime/sessions', {
-    mode: 'manual', ...(captions ? { transcription: direction } : {}),
+  const session = await json(asr ? '/v1/realtime/transcription-sessions' : '/v1/realtime/sessions', {
+    mode: 'manual', ...(captions && !asr ? { transcription: direction } : {}),
   });
-  if (captions && session.transcription !== direction) throw new Error();
-  if (session.path !== '/v1/realtime' || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
+  if (captions && !asr && session.transcription !== direction) throw new Error();
+  if (session.path !== (asr ? '/v1/realtime/transcription' : '/v1/realtime') || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
   await new Promise<void>((resolve, reject) => {
     const socket = new WebSocket(base.replace('http:', 'ws:') + session.path, [
       'gateway.v1',
@@ -67,13 +68,14 @@ async function live(captions = false) {
     signal.addEventListener('abort', stop, { once: true });
     socket.onmessage = ({ data }) => {
       if (data instanceof ArrayBuffer) {
+        if (asr) { stop(); reject(); return; }
         bytes += data.byteLength;
         return;
       }
       try {
         const event = JSON.parse(data);
         if (event.type === 'ready') {
-          if (captions && event.transcription !== direction) throw new Error();
+          if (captions && !asr && event.transcription !== direction) throw new Error();
           say(event.inputRate);
         } else if (event.type === 'caption') {
           console.log(event.turnId, event.direction, event.phase, event.update, event.text.length);
@@ -450,7 +452,7 @@ try {
     }
     if (!bytes || bytes % 2) throw new Error();
     console.log(id,res.headers.get('x-audio-source'),bytes/2,'samples',bytes*500/24000,'ms');
-  } else if (action === 'captions') await live(true);
+  } else if (action === 'captions' || action === 'asr') await live(true);
   else if (action === 'live') await live();
   else throw new Error();
 } catch {

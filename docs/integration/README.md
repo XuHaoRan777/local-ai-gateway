@@ -572,6 +572,24 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 
 结果仅在进程内从终态起保留 600 秒，读取和重放不续期。凭据格式无效返回 400，未知、过期和重启前的凭据统一返回 404。网关不保存录音或选项原文，不恢复未完成任务。重启时活动调用按中断清算。真实外发前核实厂商留存和费用。
 
+## 独立实时识别
+
+先查 `GET http://127.0.0.1:8787/v1/models?view=realtime_asr`，仅当 `realtime_asr` 为 `callable` 时继续。核对别名和费用提示。语音送往百炼，可能按时长收费，留存由厂商决定。打断无法撤销已发录音。
+
+`POST http://127.0.0.1:8787/v1/realtime/transcription-sessions`
+
+```json
+{"mode":"manual"}
+```
+
+成功返回 `201`。仅可传 mode，省略为 manual，也可用 auto。显式验证用 `X-Verify-Capability: 1`，两种模式独立记录。
+
+```json
+{"ticket": "0000000000000000000000000000000000000000000000000000000000000000", "path": "/v1/realtime/transcription", "expiresIn": 30, "inputRate": 16000, "format": "pcm_s16le", "channels": 1}
+```
+
+用同源主机和返回路径连接[独立识别通道](realtime.md#独立实时识别)，不接受对话票。领票不产生模型调用。
+
 ## 实时语音
 
 `POST http://127.0.0.1:8787/v1/realtime/sessions`

@@ -3,7 +3,7 @@ import { outputLimits } from '@gateway/contracts/image-output.ts';
 import type { ImageOperation } from '@gateway/contracts/operations.ts';
 import type { Model } from '@gateway/contracts';
 import type { ResponseFormat } from '@gateway/contracts/structured.ts';
-import { kindOf, speechCapabilities, type Capability } from '@gateway/contracts/catalog.ts';
+import { purposeOf, speechCapabilities, type Capability } from '@gateway/contracts/catalog.ts';
 import { qwenAudio } from '@gateway/contracts/qwen-audio.ts';
 import {
   chatLimits,
@@ -60,7 +60,7 @@ function describeOperation(
   const defaults = rows.filter(
     ({ cfg }) =>
       cfg[field] &&
-      kindOf(cfg) ===
+      purposeOf(cfg) ===
         (operation === 'chat_stream' || operation === 'chat_tools' ? 'text' : kinds[operation]),
   );
   const hidden = { operation, adapted, providerSupport: null };

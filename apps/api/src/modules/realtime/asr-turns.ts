@@ -1,0 +1,225 @@
+import { asrEvent, readTokenUsage, requireThat } from '@gateway/ai-core';
+import { asrLimits } from '@gateway/contracts/realtime.ts';
+import type { Units } from '@gateway/contracts/billing.ts';
+import { reportedTokens } from '../billing/billing.ts';
+import { sessionTokens } from './turns.ts';
+import { VoiceActivity } from './voice-activity.ts';
+
+const frameBytes = asrLimits.inputRate * 2;
+const capacity = frameBytes * asrLimits.maxAudioSeconds;
+const minBytes = (frameBytes * asrLimits.minTurnMs) / 1000;
+type Turn = { turnId: number; interrupted?: boolean; deadline: number };
+
+type Transport = {
+  notify: (message: unknown) => void;
+  submit: (audio: Buffer, sent: () => void) => void;
+  finish: () => void;
+  complete: () => void;
+  reset: (ms: number) => void;
+};
+
+// 未提交录音只在本机。提交按确认串行，收到 item_id 后允许下一轮上送，终稿可乱序。
+export class AsrTurns {
+  private input?: { turnId: number; start: number };
+  private detector?: VoiceActivity;
+  private turnId = 0;
+  private audio = Buffer.alloc(capacity);
+  private offset = 0;
+  private pending = new Set<Turn>();
+  private queue: { turn: Turn; audio: Buffer }[] = [];
+  private awaiting?: Turn;
+  private sent = false;
+  private items = new Map<string, Turn>();
+  private closing = false;
+  private finishing = false;
+  private seen = new Set<string>();
+  units?: Units;
+  completed = false;
+
+  constructor(
+    private readonly auto: boolean,
+    private readonly timeout: number,
+    private readonly io: Transport,
+  ) {}
+
+  get waitingForReply() {
+    return this.pending.size > 0 || this.finishing;
+  }
+
+  dispose() {
+    this.detector = undefined;
+    this.audio = Buffer.alloc(0);
+    this.queue = [];
+    this.pending.clear();
+    this.items.clear();
+    this.seen.clear();
+  }
+
+  private reset() {
+    const first = this.pending.values().next().value;
+    this.io.reset(
+      first
+        ? Math.max(1, first.deadline - Date.now())
+        : this.finishing
+          ? this.timeout
+          : asrLimits.idleSeconds * 1000,
+    );
+  }
+  private start() {
+    requireThat(!this.input, '已经开始发言');
+    requireThat(capacity - this.offset >= minBytes, '本次识别音频已达上限', 400, 'AUDIO_LIMIT');
+    this.input = { turnId: ++this.turnId, start: this.offset };
+    this.io.notify({ type: 'turn_started', turnId: this.turnId });
+    if (this.auto) this.io.notify({ type: 'speech_started' });
+  }
+  private append(data: Buffer) {
+    requireThat(this.input, '请先开始发言');
+    requireThat(this.offset + data.length <= capacity, '累计音频超过 60 秒', 400, 'AUDIO_LIMIT');
+    this.offset += data.copy(this.audio, this.offset);
+  }
+  private commit() {
+    requireThat(this.input, '没有正在录制的轮次');
+    const { turnId, start } = this.input;
+    requireThat(this.offset > start, '不能提交空录音');
+    requireThat(this.offset - start >= minBytes, '录音不足 0.1 秒');
+    this.input = undefined;
+    const turn = { turnId, deadline: Date.now() + this.timeout };
+    this.pending.add(turn);
+    this.queue.push({ turn, audio: this.audio.subarray(start, this.offset) });
+    if (this.auto) this.io.notify({ type: 'speech_stopped' });
+    this.pump();
+  }
+
+  private pump() {
+    if (!this.awaiting && this.queue.length) {
+      const next = this.queue.shift()!;
+      this.awaiting = next.turn;
+      this.sent = false;
+      this.io.submit(next.audio, () => {
+        this.sent = true;
+      });
+    }
+    if (this.closing && !this.pending.size && !this.finishing) {
+      this.finishing = true;
+      this.io.finish();
+    }
+    this.reset();
+  }
+
+  control(type: string) {
+    requireThat(!this.closing, '会话正在结束');
+    if (type === 'close') {
+      this.closing = true;
+      this.input = undefined;
+      this.detector = undefined;
+      return this.pump();
+    }
+    if (type === 'interrupt') {
+      for (const turn of this.pending) {
+        if (turn.interrupted) continue;
+        turn.interrupted = true;
+        this.io.notify({ type: 'interrupted', turnId: turn.turnId });
+        break;
+      }
+      return;
+    }
+    if (type === 'start') {
+      requireThat(!this.detector && !this.input, '已经开始收音');
+      if (this.auto) {
+        this.detector = new VoiceActivity(asrLimits.inputRate, {
+          start: () => this.start(),
+          audio: (data) => this.append(data),
+          commit: () => this.commit(),
+        });
+      } else this.start();
+    } else {
+      requireThat(type === 'commit', '未知控制事件');
+      if (!this.auto) return this.commit();
+      requireThat(this.detector, '尚未开始收音');
+      this.detector.finish();
+      this.detector = undefined;
+      this.io.notify({
+        type: 'capture_stopped',
+        waiting: [...this.pending].some((t) => !t.interrupted),
+      });
+    }
+    this.reset();
+  }
+
+  pcm(data: Buffer) {
+    requireThat(!this.closing, '会话正在结束');
+    requireThat(data.length, '音频帧为空');
+    requireThat(data.length % 2 === 0, 'PCM 音频须按双字节对齐');
+    requireThat(data.length <= frameBytes, '音频帧超过 1 秒');
+    if (this.auto) {
+      requireThat(this.detector, '尚未开始收音');
+      this.detector.feed(data);
+    } else this.append(data);
+    this.reset();
+  }
+
+  receive(msg: any) {
+    const id = msg?.item_id;
+    const known = this.items.get(id);
+    if (known && !this.pending.has(known) && msg.type !== 'error') return;
+    if (msg?.event_id !== undefined) {
+      requireThat(
+        typeof msg.event_id === 'string' && msg.event_id.length > 0 && msg.event_id.length <= 256,
+        '事件标识无效',
+      );
+      if (this.seen.has(msg.event_id)) return;
+      requireThat(this.seen.size < 16384, '识别事件过多');
+      this.seen.add(msg.event_id);
+    }
+    // 只在匹配的终态取一次用量，终稿异常也保留已知数字，不能用秒数推算。
+    if (
+      known &&
+      [
+        'conversation.item.input_audio_transcription.completed',
+        'conversation.item.input_audio_transcription.failed',
+      ].includes(msg.type)
+    ) {
+      const units = reportedTokens(readTokenUsage(msg));
+      if (Object.keys(units).length || (msg.type.endsWith('.completed') && !known.interrupted))
+        this.units = sessionTokens(this.units, units);
+    }
+    const event = asrEvent(msg);
+    if (event.type === 'finished') {
+      requireThat(this.finishing, '上游提前结束');
+      return this.io.complete();
+    }
+    if (event.type === 'created') return;
+    if (event.type === 'committed') {
+      if (known) return;
+      requireThat(this.awaiting && this.sent, '没有待确认轮次');
+      this.items.set(event.id, this.awaiting);
+      this.awaiting = undefined;
+      return this.pump();
+    }
+    if (event.type === 'failure') {
+      if (!known?.interrupted) {
+        const units = reportedTokens(readTokenUsage(msg));
+        if (!known && Object.keys(units).length) this.units = sessionTokens(this.units, units);
+        requireThat(false, '上游识别失败');
+      }
+    }
+    requireThat(known, '识别结果未关联已确认轮次');
+    if (!known.interrupted && event.type !== 'failure') {
+      this.io.notify({
+        type: 'caption',
+        direction: 'input',
+        turnId: known.turnId,
+        phase: event.type,
+        text: event.text,
+        update: 'replace',
+      });
+    }
+    if (event.type === 'partial') return;
+    this.pending.delete(known);
+    if (!known.interrupted) {
+      this.completed = true;
+      this.io.notify({ type: 'done', turnId: known.turnId });
+    }
+    this.pump();
+  }
+}
