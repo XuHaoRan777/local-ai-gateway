@@ -98,6 +98,26 @@ test('text stream validates the actual mode before send, event sequence and both
       },
     },
   ];
+  for (const fields of [
+    { tool_calls: [] },
+    { tool_call_id: 'a' },
+    { function_call: {} },
+    { functions: [] },
+  ]) {
+    const misplaced = { ...input, ...fields };
+    // @ts-expect-error misplaced fields are invalid even through a variable
+    await assert.rejects(api.chat(misplaced), { kind: 'invalid' });
+    // @ts-expect-error misplaced fields cannot stream
+    await assert.rejects(api.chatStream(misplaced), { kind: 'invalid' });
+    // @ts-expect-error tool history belongs in messages
+    await assert.rejects(api.chatTools({ ...misplaced, tools }), { kind: 'invalid' });
+  }
+  const badUser = { ...input.messages[0], tool_calls: [] };
+  const badAssistant = { role: 'assistant' as const, content: 'ok', tool_call_id: 'x' };
+  // @ts-expect-error only assistant messages can declare tool_calls
+  await assert.rejects(api.chatTools({ messages: [badUser], tools }), { kind: 'invalid' });
+  // @ts-expect-error only tool results can contain a tool_call_id
+  await assert.rejects(api.chatTools({ messages: [badAssistant], tools }), { kind: 'invalid' });
   // @ts-expect-error tool mode does not accept images
   await assert.rejects(api.chatTools({ ...image, tools }), { kind: 'invalid' });
   // @ts-expect-error tool mode cannot stream

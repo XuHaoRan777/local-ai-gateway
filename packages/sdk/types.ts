@@ -27,7 +27,22 @@ export type ResponseInfo = { status: number; contentType: string; xRequestId?: s
 export type Result<T> = ResponseInfo & { data: T };
 
 export type { ToolCall };
-export type ChatToolsInput = z.input<typeof apiInputs.tools>;
+type ToolBody = z.input<typeof apiInputs.tools>;
+type ToolMessage = ToolBody['messages'][number];
+type NoTools = { tools?: never; tool_choice?: never };
+type NoCalls = {
+  functions?: never;
+  tool_calls?: never;
+  tool_call_id?: never;
+  function_call?: never;
+};
+type ToolTurn = NoTools &
+  (
+    | (Extract<ToolMessage, { tool_calls: ToolCall[] }> & Omit<NoCalls, 'tool_calls'>)
+    | (Extract<ToolMessage, { role: 'tool' }> & Omit<NoCalls, 'tool_call_id'>)
+    | (Exclude<ToolMessage, { tool_calls: ToolCall[] } | { role: 'tool' }> & NoCalls)
+  );
+export type ChatToolsInput = Omit<ToolBody, 'messages'> & NoCalls & { messages: ToolTurn[] };
 export type ToolDefinition = ChatToolsInput['tools'][number];
 export type ToolChoice = NonNullable<ChatToolsInput['tool_choice']>;
 export type ChatToolsResult = Omit<ChatResult, 'choices'> & {
@@ -42,19 +57,20 @@ export type ChatToolsResult = Omit<ChatResult, 'choices'> & {
   ))[];
 };
 type Plain = z.input<typeof apiInputs.text>;
-type NoCalls = { tool_calls?: never; tool_call_id?: never; function_call?: never };
-export type ChatInput = Omit<Plain, 'messages'> & {
-  messages: (Plain['messages'][number] & NoCalls)[];
-  stream?: false;
-  tools?: never;
-  tool_choice?: never;
-};
+export type ChatInput = Omit<Plain, 'messages'> &
+  NoCalls & {
+    messages: (Plain['messages'][number] & NoCalls & NoTools)[];
+    stream?: false;
+    tools?: never;
+    tool_choice?: never;
+  };
 export type ChatStreamInput = Omit<ChatInput, 'messages' | 'stream' | 'response_format'> & {
   messages: ((
     | { role: 'system' | 'assistant' | 'user'; content: string }
     | { role: 'user'; content: { type: 'text'; text: string }[] }
   ) &
-    NoCalls)[];
+    NoCalls &
+    NoTools)[];
   stream?: never;
   response_format?: { type: 'text' };
 };

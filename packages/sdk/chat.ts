@@ -3,25 +3,34 @@ import { openStream } from './http.ts';
 import type { ChatStreamInput, ChatStreamEvent, CallOptions, ResponseInfo } from './types.ts';
 
 // 检查实际会序列化的请求，避免变量、getter 或 toJSON 把整段方法切成流。
-export function chatBody(input: object, mode: boolean | 'tools') {
+export function chatBody(input: object, mode: 'chat' | 'stream' | 'tools') {
   try {
     const body = JSON.parse(JSON.stringify(input));
     if (
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
-      ('stream' in body && (mode === true || body.stream !== false)) ||
+      'functions' in body ||
+      'function_call' in body ||
+      'tool_calls' in body ||
+      'tool_call_id' in body ||
+      ('stream' in body && (mode === 'stream' || body.stream !== false)) ||
       (mode === 'tools'
         ? !Array.isArray(body.tools) || !body.tools.length
-        : 'tools' in body ||
-          'tool_choice' in body ||
-          body.messages?.some(
-            (m: Record<string, unknown>) =>
-              m.role === 'tool' || 'tool_calls' in m || 'tool_call_id' in m || 'function_call' in m,
-          ))
+        : 'tools' in body || 'tool_choice' in body) ||
+      body.messages?.some(
+        (m: Record<string, unknown>) =>
+          'tools' in m ||
+          'tool_choice' in m ||
+          'function_call' in m ||
+          'functions' in m ||
+          (m.role === 'tool' && mode !== 'tools') ||
+          ('tool_calls' in m && (mode !== 'tools' || m.role !== 'assistant')) ||
+          ('tool_call_id' in m && (mode !== 'tools' || m.role !== 'tool')),
+      )
     )
       throw new GatewayError('invalid');
-    if (mode) {
+    if (mode !== 'chat') {
       if (
         ('response_format' in body && body.response_format?.type !== 'text') ||
         !Array.isArray(body.messages) ||
@@ -31,7 +40,7 @@ export function chatBody(input: object, mode: boolean | 'tools') {
         )
       )
         throw new GatewayError('invalid');
-      if (mode === true) body.stream = true;
+      if (mode === 'stream') body.stream = true;
     }
     return body;
   } catch {
@@ -133,7 +142,7 @@ export async function textStream(origin: string, body: ChatStreamInput, options:
     origin,
     '/v1/chat/completions',
     'text/event-stream',
-    chatBody(body, true),
+    chatBody(body, 'stream'),
     options,
     decode,
   );

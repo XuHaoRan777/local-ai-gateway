@@ -122,10 +122,16 @@ function complete(ok: unknown): asserts ok {
 function clean(item: any) {
   valid(
     item &&
+      typeof item === 'object' &&
+      !Array.isArray(item) &&
+      item.type !== 'error' &&
+      item.type !== 'refusal' &&
+      item.type !== 'content_filter' &&
       item.error == null &&
       item.refusal == null &&
       item.function_call == null &&
       item.tool_call == null &&
+      item.tool_call_id == null &&
       item.delta == null &&
       item.incomplete_details?.reason !== 'content_filter',
   );
@@ -134,7 +140,12 @@ function clean(item: any) {
 
 function readChoice(raw: any) {
   clean(raw);
-  valid(raw.tool_calls == null && raw.output == null && raw.object !== 'chat.completion.chunk');
+  valid(
+    (raw.object === undefined || raw.object === 'chat.completion') &&
+      raw.tool_calls == null &&
+      raw.output == null &&
+      raw.finish_reason == null,
+  );
   complete(Array.isArray(raw.choices) && raw.choices.length === 1);
   const choice = raw.choices[0];
   clean(choice);
@@ -144,7 +155,7 @@ function readChoice(raw: any) {
   complete(reason === 'stop' || reason === 'tool_calls');
   const m = choice.message;
   clean(m);
-  valid(m.role === 'assistant');
+  valid(m.role === 'assistant' && m.finish_reason == null);
   const content: string | null = m.content;
   valid(
     content === null ||

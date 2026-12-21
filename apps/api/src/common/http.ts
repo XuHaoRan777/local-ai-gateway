@@ -185,7 +185,7 @@ async function transfer(
         return;
       }
       const partial = code === 206 || res.headers['content-range'] !== undefined;
-      if (chat?.structured) chat.partial = partial;
+      if (chat?.structured) chat.partial = partial || (chat.tools && code !== 200);
       // No synthesis or audio download request asks for a byte range. A partial
       // response may still end on a valid MP3 frame boundary.
       if (audio && !audio.recording && (code === 206 || res.headers['content-range'])) {

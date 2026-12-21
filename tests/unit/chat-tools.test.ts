@@ -134,7 +134,7 @@ test('all calls pass original JSON validation atomically, in history and new out
     ['{}{}', /有效 JSON/],
     ['{"n":1,"\\u006e":2}', /重名/],
     ['{"n":"1"}', /类型/],
-    ['{"n":2.0000000000000001}', /边界/],
+    ['{"n":2.0000000000000001}', /类型/],
     ['{"n":0}', /边界/],
     ['{}', /类型/],
     ['[]', /类型/],
@@ -181,11 +181,21 @@ test('the unique, complete assistant candidate must honor the selected mode', ()
   }
   const prepared = prepareTools({ ...base, tool_choice: choose });
   const choice = good.choices[0];
+  const envelope = { id: 'one', created: 1, object: 'chat.completion', model: 'writer', usage: {} };
+  const result = api.components.schemas.ChatResult;
+  assert(matches(result, { ...envelope, ...good }));
+  assert(!matches(result, { ...envelope, choices: [choice, choice] }));
+  assert(!matches(result, { ...envelope, choices: [...plain.choices, choice] }));
   for (const raw of [
     { ...good, error: {} },
     { ...good, status: 'incomplete' },
     { ...good, incomplete_details: {} },
     { ...good, object: 'chat.completion.chunk' },
+    { ...good, object: 'error' },
+    { ...good, type: 'error' },
+    { ...good, finish_reason: 'length' },
+    reply({ ...message, finish_reason: 'content_filter' }),
+    reply({ ...message, tool_call_id: 'a' }),
     { choices: [choice, choice] },
     { choices: [] },
     ...[

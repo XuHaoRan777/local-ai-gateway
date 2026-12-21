@@ -543,11 +543,17 @@ const server = http
         const calls = ['A','B'].map((slot) => ({
           id: 'round_' + round + '_' + slot,
           type: 'function',
-          function: { name, arguments: JSON.stringify({ slot }) },
+          function: {
+            name,
+            arguments: JSON.stringify({
+              slot: name === 'fetch' && slot === 'A' ? 'http://mock:9090/tool-sentinel' : slot,
+            }),
+          },
         }));
         if (raw.includes('tool-bad')) calls[1].function.arguments = '{"slot":"private-bad"}';
         if (raw.includes('tool-secret')) calls[0].id = secret;
         if (raw.includes('tool-unknown')) calls[1].function.name = 'not_declared';
+        if (raw.includes('tool-pending')) res.statusCode = 202;
         if (raw.includes('tool-partial')) res.statusCode = 206;
         if (raw.includes('tool-range')) res.setHeader('content-range', 'bytes 0-9/10');
         if (raw.includes('tool-duplicate')) return res.end('{"error":{},"error":null,"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"private"}}]}');

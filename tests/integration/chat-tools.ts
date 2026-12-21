@@ -38,7 +38,7 @@ const tool = (name: string): ToolDefinition => ({
       type: 'object',
       additionalProperties: false,
       required: ['slot'],
-      properties: { slot: { type: 'string', enum: ['A', 'B'] } },
+      properties: { slot: { type: 'string', enum: ['A', 'B', sentinel] } },
     },
   },
 });
@@ -129,7 +129,7 @@ async function preflight() {
     [{ upstream: 'gpt-6.3-astra', primary: false }, 'unconfigured'],
     [{ primary: true, enabled: false }, 'disabled'],
   ] as const) {
-    await configure(change);
+    await configure(change, 'enabled' in change ? { enabled: change.enabled } : {});
     await unchanged(async () => {
       assert.equal(
         (await sdk.conversation()).data.operations.find((o) => o.operation === 'chat_tools')
@@ -174,6 +174,7 @@ async function rounds() {
   const initial = first.choices[0];
   assert.equal(initial.message.content, 'private-explanation');
   assert.equal(initial.finish_reason, 'tool_calls');
+  assert.equal(JSON.parse(initial.message.tool_calls[0].function.arguments).slot, sentinel);
   assert.deepEqual(
     initial.message.tool_calls.map((c: { id: string }) => c.id),
     ['round_0_A', 'round_0_B'],
@@ -205,14 +206,14 @@ async function rounds() {
     await rejectChat({ tools: [tools[1]], messages: [...history, a, b] }, {}, 400);
     await rejectChat({ messages: [...history, a, b, user] }, {}, 400);
     const errors = new Set<string>();
-    for (const args of ['invalid', '{"slot":"A","slot":"B"}', '{"slot":1}']) {
+    for (const args of ['invalid', '{"slot":"A","slot":"B"}', '{"slot":1}', '{"slot":"Z"}']) {
       const m = structuredClone(initial.message);
       m.tool_calls[1].function.arguments = args;
       const err = await marked(chat, { tools, messages: [user, m, a, b] }, 400);
       safe(err);
       errors.add(err.message);
     }
-    assert.equal(errors.size, 3);
+    assert.equal(errors.size, 4);
   });
   const secondBody = {
     tools,
@@ -257,6 +258,7 @@ async function failures() {
     ['vision-disconnect', 'TRANSPORT', false],
     ['vision-timeout', 'TRANSPORT', false],
     ['tool-length', 'INCOMPLETE', true],
+    ['tool-pending', 'INCOMPLETE', true],
     ['tool-partial', 'INCOMPLETE', true],
     ['tool-range', 'INCOMPLETE', true],
     ['tool-secret', 'FORMAT', true],

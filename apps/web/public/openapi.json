@@ -1875,7 +1875,19 @@
                 }
               ]
             },
-            "minItems": 1
+            "minItems": 1,
+            "if": {
+              "contains": {
+                "properties": {
+                  "finish_reason": {
+                    "const": "tool_calls"
+                  }
+                }
+              }
+            },
+            "then": {
+              "maxItems": 1
+            }
           },
           "usage": {
             "type": "object",

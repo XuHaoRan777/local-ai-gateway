@@ -51,7 +51,7 @@ function allowed(
   return choices.has(value);
 }
 
-function matches(value: unknown, schema: OutputSchema, enums: Enums): boolean {
+function matches(value: unknown, schema: OutputSchema, enums: Enums, shapeOnly = false): boolean {
   switch (schema.type) {
     case 'object':
       return (
@@ -63,27 +63,29 @@ function matches(value: unknown, schema: OutputSchema, enums: Enums): boolean {
         schema.required.every(
           (k) =>
             Object.hasOwn(value, k) &&
-            matches((value as Record<string, unknown>)[k], schema.properties[k], enums),
+            matches((value as Record<string, unknown>)[k], schema.properties[k], enums, shapeOnly),
         )
       );
     case 'array':
       return (
         Array.isArray(value) &&
-        value.length >= (schema.minItems ?? 0) &&
-        value.length <= (schema.maxItems ?? Infinity) &&
-        value.every((v) => matches(v, schema.items, enums))
+        (shapeOnly ||
+          (value.length >= (schema.minItems ?? 0) &&
+            value.length <= (schema.maxItems ?? Infinity))) &&
+        value.every((v) => matches(v, schema.items, enums, shapeOnly))
       );
     case 'boolean':
     case 'string':
-      return typeof value === schema.type && allowed(enums, schema, value);
+      return typeof value === schema.type && (shapeOnly || allowed(enums, schema, value));
     case 'integer':
     case 'number':
       return (
         value instanceof OutputNumber &&
         (schema.type === 'number' || value.value.position >= value.value.digits.length) &&
-        (schema.minimum === undefined || value.compare(schema.minimum) >= 0) &&
-        (schema.maximum === undefined || value.compare(schema.maximum) <= 0) &&
-        allowed(enums, schema, value)
+        (shapeOnly ||
+          ((schema.minimum === undefined || value.compare(schema.minimum) >= 0) &&
+            (schema.maximum === undefined || value.compare(schema.maximum) <= 0) &&
+            allowed(enums, schema, value)))
       );
   }
 }
@@ -120,7 +122,10 @@ export function argumentProblem(text: string, schema: ObjectSchema) {
     return '工具参数不是有效 JSON';
   }
   if (!value && text.trimStart().startsWith('{')) return '工具参数含重名属性';
-  if (!value || !matches(value, schema, new Map())) return '工具参数不符合声明的类型或边界';
+  if (value && matches(value, schema, new Map())) return;
+  return value && matches(value, schema, new Map(), true)
+    ? '工具参数超出声明的边界或枚举范围'
+    : '工具参数的字段或类型不符合声明';
 }
 
 export function matchesJson(text: string, schema?: ObjectSchema) {

@@ -59,7 +59,7 @@ export function createGateway(baseUrl: string) {
       json<{ voices: VoiceEntry[] }>(origin, '/v1/voices', read(options)),
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
     chat: async (body: ChatInput, options?: CallOptions) =>
-      json<ChatResult>(origin, '/v1/chat/completions', call(options), chatBody(body, false)),
+      json<ChatResult>(origin, '/v1/chat/completions', call(options), chatBody(body, 'chat')),
     chatTools: async (body: ChatToolsInput, options?: CallOptions) =>
       json<ChatToolsResult>(origin, '/v1/chat/completions', call(options), chatBody(body, 'tools')),
     chatStream: (body: ChatStreamInput, options?: CallOptions) =>
