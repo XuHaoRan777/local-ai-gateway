@@ -1,7 +1,9 @@
 import { detectionLimits, type DetectionCatalog } from '@gateway/contracts/detection.ts';
 import { outputLimits } from '@gateway/contracts/image-output.ts';
 import type { ImageOperation } from '@gateway/contracts/operations.ts';
-import type { Model } from '@gateway/contracts';
+import type { Connection, Model } from '@gateway/contracts';
+import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
+import { testOnly } from '@api/common/http.ts';
 import type { ResponseFormat } from '@gateway/contracts/structured.ts';
 import { purposeOf, speechCapabilities, type Capability } from '@gateway/contracts/catalog.ts';
 import { qwenAudio } from '@gateway/contracts/qwen-audio.ts';
@@ -20,7 +22,14 @@ import {
   type OperationEntry,
 } from '@gateway/contracts/operations.ts';
 
-export type ModelRow = { cfg: Model; base: string; connected: boolean };
+export type ModelRow = {
+  cfg: Model; base: string; connected: boolean; auth?: Connection['auth']; keyed?: boolean;
+};
+
+export function fileAvailable(m: Model, c: Pick<Connection, 'base' | 'auth'>, keyed: boolean) {
+  const mode = qwenFileMode(m, c, testOnly);
+  return !mode || (mode === 'native' && keyed);
+}
 export const enabled = (m: Model, connected: boolean) => m.enabled && connected;
 export const defaultField = (edit: boolean) => (edit ? 'editPrimary' : 'primary');
 export const acceptsReferences = (m: Model) => m.template.refs.max > 0;
@@ -108,8 +117,11 @@ function describeOperation(
         ? { ...callable, operation, limits }
         : { ...visible, operation, status: 'unsupported', providerSupport: null };
     }
-    case 'transcription':
+    case 'transcription': {
+      const { base, auth = 'none', keyed } = defaults[0];
+      if (!fileAvailable(cfg, { base, auth }, !!keyed)) return { ...hidden, status: 'unsupported' };
       return { ...callable, operation, limits: transcriptionLimits };
+    }
     case 'realtime':
       return { ...callable, operation, limits: realtimeLimits };
   }

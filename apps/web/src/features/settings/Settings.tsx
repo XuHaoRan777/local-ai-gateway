@@ -17,7 +17,7 @@ import type { TranscriptionCheck } from '@gateway/contracts/operations';
 import { CheckResults, CheckDialog, recognitionGuide } from './TranscriptionChecks';
 import { ModelDialog } from './SettingsDialog';
 import { ImageSetupDialog } from './ImageSetupDialog';
-import { enabled, modelUrl, protocolLabel, snapshot, type SavedModel } from './modelConfig';
+import { enabled, modelUrl, protocolLabel, shownProtocol, snapshot, type SavedModel } from './modelConfig';
 import './settings.css';
 
 export function Settings({
@@ -244,9 +244,9 @@ export function Settings({
                   <td>
                     <div
                       className="modelProtocol"
-                      title={protocolLabel(m.protocol) + ' · ' + m.upstream}
+                      title={protocolLabel(shownProtocol(m)) + ' · ' + m.upstream}
                     >
-                      {protocolLabel(m.protocol)}
+                      {protocolLabel(shownProtocol(m))}
                       {image && (m.template.poll ? ' · 轮询' : ' · 同步')}
                     </div>
                     <small title={url}>{url}</small>

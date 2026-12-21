@@ -41,7 +41,7 @@ import {
   speech,
   sessions,
 } from './public-helpers.ts';
-import { checkTranscription } from './transcription-check.ts';
+import { checkTranscription, checkQwenFile } from './transcription-check.ts';
 import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voices.ts';
 import { checkSdk } from './sdk.ts';
 import { checkDetection } from './detection.ts';
@@ -680,6 +680,7 @@ await expectResult('transcription', 'stale', 'wav');
 await checkTranscription(wav.bytes, voice.bytes);
 await checkDetailedTranscription(wav.bytes, voice.bytes);
 await checkTranscriptionJobs(wav.bytes, voice.bytes, first.jobId, issued.ticket);
+await checkQwenFile(wav.bytes, voice.bytes);
 await setTranscriber(true);
 function streaming(body: object) {
   return fetch(baseURL + stream, {

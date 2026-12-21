@@ -1,3 +1,4 @@
+import { qwenFileProtocol, qwenFileRoute } from './qwen-file.ts';
 import { classicTtsRoute, ttsModels } from './qwen-tts.ts';
 import { omniRoute } from './qwen-omni.ts';
 import { qwenAudio } from './qwen-audio.ts';
@@ -29,6 +30,7 @@ export const protocols = [
   'Gemini Live',
   'Qwen Omni Realtime',
   'OpenAI Transcription',
+  qwenFileProtocol,
   'Qwen ASR Realtime',
 ] as const;
 export type Protocol = (typeof protocols)[number];
@@ -58,6 +60,7 @@ export const specs: Record<Protocol, Spec> = {
     voices: ['Cherry'],
   },
   'MiniMax T2A': { kind: 'speech', route: '/v1/t2a_v2', voices: ['male-qn-qingse'], speed: true },
+  [qwenFileProtocol]: { kind: 'transcription', route: qwenFileRoute },
   'Qwen ASR Realtime': { kind: 'transcription', route: omniRoute },
   'OpenAI Transcription': { kind: 'transcription', route: '/v1/audio/transcriptions' },
   'OpenAI Realtime': {
@@ -182,7 +185,7 @@ export const providers: Record<Vendor, VendorConfig> = {
   阿里百炼: {
     base: 'https://dashscope.aliyuncs.com',
     auth: 'bearer',
-    protocols: ['Chat Completions', 'Qwen Image', 'Qwen TTS', 'Qwen Omni Realtime', 'Qwen ASR Realtime'],
+    protocols: ['Chat Completions', 'Qwen Image', 'Qwen TTS', 'Qwen Omni Realtime', qwenFileProtocol, 'Qwen ASR Realtime'],
     chat: '/compatible-mode/v1/chat/completions',
   },
   火山方舟: {

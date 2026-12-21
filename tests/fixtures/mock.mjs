@@ -364,6 +364,34 @@ const server = http
     counts[url] = (counts[url] || 0) + 1;
     const multi = req.headers['content-type']?.includes('multipart');
     const b = multi || !raw ? {} : JSON.parse(raw);
+    if (url === '/api/v1/services/aigc/multimodal-generation/generation' &&
+        b.model === 'qwen-audio-3.1-asr-flash') {
+      const message = b.input?.messages?.[0];
+      const content = message?.content?.[0];
+      const format = b.parameters?.format;
+      const uri = content?.input_audio?.data ?? '';
+      const prefix = 'data:audio/' + (format === 'wav' ? 'wav' : 'mpeg') + ';base64,';
+      const bytes = Buffer.from(uri.slice(prefix.length), 'base64');
+      if (req.method !== 'POST' || !req.headers.authorization?.startsWith('Bearer ') ||
+          req.headers['x-dashscope-sse'] !== 'disable' ||
+          !req.headers['content-type']?.startsWith('application/json') ||
+          Object.keys(b).sort().join(',') !== 'input,model,parameters' ||
+          Object.keys(b.parameters ?? {}).join(',') !== 'format' ||
+          b.input?.messages?.length !== 1 || message?.role !== 'user' ||
+          message?.content?.length !== 1 || content?.type !== 'input_audio' ||
+          raw.includes('secret-name') || uri !== prefix + bytes.toString('base64') ||
+          !(format === 'wav' ? bytes.toString('ascii', 0, 4) === 'RIFF'
+            : format === 'mp3' && bytes.equals(fakeMP3))) {
+        res.writeHead(422);
+        return res.end();
+      }
+      const flag = bytes.subarray(-4).toString();
+      const output = { text: '第一句。后一句。', sentence: { text: '后一句。', sentence_end: flag !== 'PART' } };
+      if (flag === 'FAIL') return json({ code: 'BadRequest', message: 'should-not-escape', output });
+      if (flag === 'MISS') return json({ text: 'should-not-escape' });
+      if (flag === 'RANG') res.statusCode = 206;
+      return json({ output, usage: { input_tokens: 4, output_tokens: 3, total_tokens: 7, duration: 1 } });
+    }
     if (
       url === '/v1/images/generations' &&
       b.model === 'gpt-image-2' &&

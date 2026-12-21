@@ -117,7 +117,7 @@ export function Transcription({ entry, lock, notify, active, test }: Props) {
           <small>
             {recording
               ? (recording.file.size / 1024 / 1024).toFixed(2) + ' MiB'
-              : 'MP3 / WAV · 最大 12 MiB'}
+              : 'MP3 / WAV · 最大 12 MiB · 百炼最长 5 分钟'}
           </small>
           <i />
           <button disabled={busy || expired} onClick={() => picker.current?.click()}>

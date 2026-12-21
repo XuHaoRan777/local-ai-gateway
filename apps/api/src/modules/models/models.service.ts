@@ -17,9 +17,10 @@ import { model, isImage, capabilities, type Connection, type Model } from '@gate
 import { purposeOf, asrProtocol, kindOf, protocols, describe, type Capability } from '@gateway/contracts/catalog.ts';
 import { q, transaction, decrypt, hash } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
-import { target } from '@api/common/http.ts';
+import { target, testOnly } from '@api/common/http.ts';
 import {
   acceptsReferences,
+  fileAvailable,
   defaultField,
   enabled,
   operations,
@@ -147,6 +148,7 @@ export async function readModel(
     rows.length === 1 &&
       enabled(m, c.enabled) &&
       purposeOf(m) === kind &&
+      (kind !== 'transcription' || fileAvailable(m, c, !!row.secret)) &&
       (kind !== 'realtime_asr' || (!row.shared && row.secret && supportsAsr(m, c))) &&
       (operation !== 'edit' || acceptsReferences(m)),
     byDefault ? '请在设置中为该用途启用一个默认模型' : '未找到该用途的可用模型',
@@ -251,7 +253,7 @@ export async function preview(raw: unknown, c: Connection) {
         ...(m.template.poll ? [plan(c, m, key, undefined, [], 'TASK_ID')] : []),
       ]
     : kindOf(m) === 'transcription'
-      ? [transcriptionPlan(c, m, key)]
+      ? [transcriptionPlan(c, m, key, { mock: testOnly })]
       : kindOf(m) === 'speech'
         ? [speechPlan(c, m, key, { model: m.alias, input: '[示例文本]' })]
         : [

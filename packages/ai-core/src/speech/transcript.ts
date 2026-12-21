@@ -17,31 +17,42 @@ function safeText(value: unknown, key: string): value is string {
   );
 }
 
-export function transcriptionText(raw: any, key: string, strict: boolean): string {
-  if (strict) {
-    valid(raw && typeof raw === 'object' && !Array.isArray(raw));
-    const status = typeof raw.status === 'string' ? raw.status.trim().toLowerCase() : raw.status;
-    requireThat(
-      raw.error == null &&
-        !raw.code &&
-        !raw.errors &&
-        raw.success !== false &&
-        !['failed', 'error', 'rejected', 'cancelled', 'canceled'].includes(status),
-      '厂商拒绝转写或返回错误',
-      502,
-      'REJECTED',
-    );
-    requireThat(
-      !['partial', 'incomplete', 'in_progress', 'queued'].includes(status) &&
-        raw.completed !== false,
-      '厂商转写尚未完成',
-      502,
-      'INCOMPLETE',
-    );
+function checkTranscriptEnvelope(raw: any) {
+  valid(raw && typeof raw === 'object' && !Array.isArray(raw));
+  const status = typeof raw.status === 'string' ? raw.status.trim().toLowerCase() : raw.status;
+  requireThat(
+    raw.error == null &&
+      !raw.code &&
+      !raw.errors &&
+      raw.success !== false &&
+      !['failed', 'error', 'rejected', 'cancelled', 'canceled'].includes(status),
+    '厂商拒绝转写或返回错误',
+    502,
+    'REJECTED',
+  );
+  requireThat(
+    !['partial', 'incomplete', 'in_progress', 'queued'].includes(status) &&
+      raw.completed !== false,
+    '厂商转写尚未完成',
+    502,
+    'INCOMPLETE',
+  );
+}
+
+export function transcriptionText(raw: any, key: string, strict: boolean, qwen = false): string {
+  if (strict || qwen) checkTranscriptEnvelope(raw);
+  if (qwen) {
+    // sentence.text 只包含最后一句。非流式 output.text 是本次录音的完整文本。
+    raw = raw.output;
+    checkTranscriptEnvelope(raw);
+    if (raw.sentence != null) {
+      checkTranscriptEnvelope(raw.sentence);
+      requireThat(raw.sentence.sentence_end !== false, '厂商转写尚未完成', 502, 'INCOMPLETE');
+    }
   }
   const text = raw?.text;
   requireThat(
-    strict ? safeText(text, key) : typeof text === 'string' && (!key || !text.includes(key)),
+    strict || qwen ? safeText(text, key) : typeof text === 'string' && (!key || !text.includes(key)),
     '厂商未返回有效的识别文本',
     502,
     'FORMAT',

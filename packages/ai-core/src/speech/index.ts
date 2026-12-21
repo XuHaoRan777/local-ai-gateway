@@ -2,6 +2,7 @@ import type { Connection, Model } from '../../../contracts/index.ts';
 import { voiceCapabilities } from '../../../contracts/voices.ts';
 import { voiceList } from '../../../contracts/catalog.ts';
 import { alignmentOptions, synthesisOptions, type AlignedInput, type SynthesisInput } from '../../../contracts/speech.ts';
+import { qwenFileMode } from '../../../contracts/qwen-file.ts';
 import { qwenTts } from '../../../contracts/qwen-audio.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
 
@@ -188,7 +189,27 @@ export function audioSource(m: Model, raw: any) {
   return { kind: 'hex', data } as const;
 }
 
-export function transcriptionPlan(c: Connection, m: Model, key: string) {
+export function transcriptionPlan(
+  c: Connection,
+  m: Model,
+  key: string,
+  options: { mock?: boolean; audio?: { ext: 'mp3' | 'wav'; base64: string } } = {},
+) {
+  const mode = qwenFileMode(m, c, options.mock);
+  requireThat(mode !== 'invalid', '百炼文件转写须使用指定型号、北京或新加坡业务空间、标准路径和 Bearer 认证，不附带额外请求头');
+  if (mode === 'native') {
+    const req = requestBase(c, m, key);
+    const format = options.audio?.ext ?? 'wav';
+    const mime = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
+    const data = 'data:' + mime + ';base64,' + (options.audio?.base64 ?? '[录音内容]');
+    req.headers['X-DashScope-SSE'] = 'disable';
+    req.body = {
+      model: m.upstream,
+      input: { messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data } }] }] },
+      parameters: { format },
+    };
+    return req;
+  }
   requireThat(m.protocol === 'OpenAI Transcription', '非语音识别模型');
   const req = requestBase(c, m, key);
   req.format = 'multipart';

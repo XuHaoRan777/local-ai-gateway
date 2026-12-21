@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { preset, type Connection } from '@gateway/contracts';
 import { protocolAuth, modelAuth } from '@gateway/contracts/presets';
 import { asrProtocol, asrModel, specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
+import { qwenFileModel, qwenFileProtocol } from '@gateway/contracts/qwen-file';
 import { qwenAudio } from '@gateway/contracts/qwen-audio';
 import { api } from '../../api/studio';
 import {
@@ -10,6 +11,7 @@ import {
   providerLabel,
   firstModel,
   modelUrl,
+  shownProtocol,
   qwenFormUrl,
   modelHeaders,
   extractAuth,
@@ -48,7 +50,7 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
   const currentAnonymous = editing && row.endpoint.auth === 'none';
   const [draft, set] = useState(() => {
     const protocol =
-      row?.protocol ??
+      row ? shownProtocol(row) :
       (category === 'transcription'
         ? 'OpenAI Transcription'
         : category === 'speech'
@@ -125,12 +127,17 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       if (URL.canParse(url) && new URL(url).hostname.endsWith('.maas.aliyuncs.com')) next.url = url;
       else if (previousQwenUrl.current) next.url = previousQwenUrl.current;
     }
+    if (protocol === qwenFileProtocol) {
+      update({ ...next, upstream: qwenFileModel, url: '', key: '', clear: false,
+        primary: editing ? draft.primary : false });
+      return;
+    }
     if (protocol === asrProtocol) {
       update({ ...next, upstream: asrModel, url: '', key: '', clear: false, enabled: false, primary: false });
       return;
     }
     update({ ...next, key: '', clear: false, primary: firstModel(models, protocol),
-      ...(draft.protocol === asrProtocol ? { upstream: '' } : {}) });
+      ...(draft.protocol === asrProtocol || draft.protocol === qwenFileProtocol ? { upstream: '' } : {}) });
   }
   async function submit(check: boolean) {
     working(true);
@@ -157,7 +164,7 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       let headers: Record<string, string> = {};
       let auth: Connection['auth'] = protocolAuth(draft.protocol);
       const enteredKey = !!draft.key.trim();
-      if (draft.protocol === asrProtocol) auth = 'bearer';
+      if (draft.protocol === asrProtocol || draft.protocol === qwenFileProtocol) auth = 'bearer';
       else if (kind === 'realtime') {
         if (current?.auth === 'none' && !enteredKey) auth = 'none';
         else if (row && row.protocol === draft.protocol && row.endpoint.auth !== 'none')

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { request as http } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
+import { preset } from '../../packages/contracts/index.ts';
+import { qwenFileModel, qwenFileProtocol, qwenFileRoute } from '../../packages/contracts/qwen-file.ts';
 import type { TranscriptionCheck } from '../../packages/contracts/operations.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { jobsBeforeRestart } from './transcription-jobs.ts';
@@ -16,6 +18,7 @@ import {
   verifiedView,
   usage,
   marked,
+  request,
 } from './public-helpers.ts';
 
 const workspace = { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1' };
@@ -330,4 +333,99 @@ export async function checkTranscription(wav: Buffer, mp3: Buffer) {
   console.log(
     'PASS studio ASR access matrix, target, multipart, timing, history, rollback and scope isolation',
   );
+}
+
+export async function checkQwenFile(wav: Buffer, mp3: Buffer) {
+  const name = 'stored-bailian-file';
+  const expected = { text: '第一句。后一句。' };
+  const legacy = {
+    name, alias: name, upstream: qwenFileModel, enabled: true, primary: false,
+    protocol: 'OpenAI Transcription', system: '', vision: false,
+    template: { ...preset('OpenAI Transcription'), route: qwenFileRoute },
+  };
+  const sent = async () => (await stats())[qwenFileRoute] ?? 0;
+  const start = await sent();
+  const before = await usage();
+  await studio('models', { model: legacy, connection: standard });
+  const ref = (await checks(name))[0].targetRef;
+  const preview = await studio('preview', { model: legacy, connection: standard });
+  assert.equal(preview[0].format, 'json');
+  assert.match(JSON.stringify(preview), /input_audio/);
+  assert(!JSON.stringify(preview).includes(standard.key));
+  for (const [auth, field] of [
+    ['custom', {}], ['none', {}], ['x-api-key', {}],
+    ['bearer', { upstream: 'other' }],
+    ['bearer', { template: { ...legacy.template, route: '/other' } }],
+    ['bearer', { template: { ...legacy.template, headers: { 'x-extra': 'another' } } }],
+  ] as const) {
+    const res = await fetch(baseURL + '/studio/preview', {
+      method: 'POST', headers: { ...workspace, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: { ...legacy, protocol: qwenFileProtocol, ...field },
+        connection: { ...standard, key: undefined, auth } }),
+    });
+    assert.equal(res.status, 400);
+  }
+  const workbench = (headers = workspace) => fetch(baseURL + '/studio/audio/transcriptions', {
+    method: 'POST', headers, body: form(wav, name),
+  });
+  assert.equal((await workbench({ ...workspace, 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  await post(form(wav, name), randomUUID(), 409);
+  await request(publicPath, form(wav, ''), 422);
+  assert.equal(await sent(), start);
+  assert.deepEqual(await usage(), before);
+  const stored = (await settings()).models.find((m: SavedModel) => m.alias === name);
+  const res = await workbench();
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), expected);
+  assert((await checks(name)).every(c => c.status === 'unverified'));
+  for (const data of [mp3, wav]) assert.deepEqual(await post(form(data, name), ref), expected);
+  assert((await checks(name)).every(c => c.status === 'verified'));
+  assert.deepEqual((await settings()).models.find((m: SavedModel) => m.alias === name), stored);
+  assert.equal(await sent(), start + 3);
+  assert.deepEqual(await usage(), before);
+  const history = await studio('billing?source=transcription&alias=' + name, undefined, 'GET');
+  assert.equal(history.totals.calls, 3);
+  assert.equal(Number(history.totals.tokens), 21);
+  assert.doesNotMatch(JSON.stringify(history), /第一句|后一句|secret-name|RIFF|base64/);
+
+  await model(qwenFileModel, qwenFileProtocol);
+  const op = (await verifiedView()).operations.find(o => o.operation === 'transcription')!;
+  assert.equal(op.alias, qwenFileModel);
+  assert.equal(op.status, 'callable');
+  for (const view of ['transcription', 'transcription_jobs'])
+    assert.equal((await request('/v1/models?view=' + view)).operations[0].status, 'unsupported');
+  const options = form(mp3, '');
+  options.set('options', '{"language":"auto"}');
+  await request(publicPath, options, 422);
+  const timed = (seconds: number) => {
+    const bytes = Buffer.alloc(44 + 16000 * seconds);
+    wav.copy(bytes, 0, 0, 44);
+    bytes.writeUInt32LE(bytes.length - 8, 4);
+    bytes.writeUInt32LE(8000, 24);
+    bytes.writeUInt32LE(16000, 28);
+    bytes.writeUInt32LE(bytes.length - 44, 40);
+    return form(bytes, '');
+  };
+  await request(publicPath, timed(301), 422);
+  await request(publicPath, form(wav.subarray(0, -1), ''), 400);
+  await request(publicPath, form(Buffer.alloc(12 * 1024 * 1024 + 1), ''), 413);
+  assert.equal(await sent(), start + 3);
+  assert.deepEqual(await usage(), before);
+  assert.deepEqual(await marked(publicPath, form(mp3, '')), expected);
+  assert.deepEqual(await request(publicPath, timed(300)), expected);
+  assert.equal((await usage()).calls, before.calls + 2);
+  assert.equal(Number((await usage()).tokens), Number(before.tokens) + 14);
+  assert((await checks(qwenFileModel)).every(c => c.status === 'unverified'));
+  const codes = { PART: 'INCOMPLETE', RANG: 'INCOMPLETE', FAIL: 'REJECTED', MISS: 'FORMAT' };
+  for (const [flag, code] of Object.entries(codes)) {
+    const bytes = Buffer.from(wav);
+    bytes.write(flag, bytes.length - 4);
+    const error = await marked(publicPath, form(bytes, ''), 502);
+    assert.equal(error.code, code);
+    assert.doesNotMatch(JSON.stringify(error), /should-not-escape|第一句|secret-name|base64/);
+  }
+  assert.equal(await sent(), start + 9);
+  assert(!(await stats()).leaked);
+  for (const target of [name, qwenFileModel]) await studio('models/' + target, undefined, 'DELETE');
+  console.log('PASS Bailian file: native JSON, stored model, studio trial, base API, limits and billing');
 }

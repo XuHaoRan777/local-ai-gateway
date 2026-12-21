@@ -18,7 +18,8 @@ import {
   detailedPlan,
   detailedTranscript,
 } from '@gateway/ai-core';
-import { send, downloadAudio, synthesizeBinary } from '@api/common/http.ts';
+import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
+import { send, downloadAudio, synthesizeBinary, testOnly } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { metered, reportedTokens } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
@@ -228,9 +229,19 @@ type Selection = Awaited<ReturnType<typeof resolveModel>>;
 export function planRecording(
   { recording, options, info }: Recording, { m, c, key }: Selection, job = false,
 ) {
+  const qwen = qwenFileMode(m, c, testOnly) === 'native';
+  if (qwen) {
+    requireThat(!options && !job, '百炼文件识别仅支持基础同步转写', 422, 'UNAVAILABLE');
+    const { durationMs } = recordingInfo(recording.bytes, recording.ext);
+    requireThat(durationMs && durationMs <= 300_000,
+      '百炼文件识别需要可确定时长且不超过 5 分钟的 MP3 或 WAV', 422, 'UNAVAILABLE');
+  }
   const { req, applied } = options
     ? detailedPlan(c, m, key, options)
-    : { req: transcriptionPlan(c, m, key), applied: undefined };
+    : { req: transcriptionPlan(c, m, key, {
+        mock: testOnly,
+        audio: qwen ? { ext: recording.ext, base64: recording.bytes.toString('base64') } : undefined,
+      }), applied: undefined };
   if (job && !options) {
     const limits = detailedLimits(m);
     requireThat(limits, '默认识别模型不支持异步转写', 422, 'UNAVAILABLE');
@@ -240,14 +251,14 @@ export function planRecording(
     const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
     try {
       const response = await send(req, c.timeout, false, {
-        recording, signal, strictRecording: job || !!applied, report,
+        recording, signal, strictRecording: qwen || job || !!applied, report,
         reportOnInterruption: job ? report : undefined,
       });
       report(response);
       signal?.throwIfAborted();
       return applied
         ? detailedTranscript(response, applied, info, key)
-        : { text: transcriptionText(response, key, job) };
+        : { text: transcriptionText(response, key, job || qwen, qwen) };
     } catch (error) {
       if (signal?.aborted) throw new Fault('转写已取消', 499, 'CANCELLED');
       throw error;

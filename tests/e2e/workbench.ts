@@ -1018,6 +1018,34 @@ try {
   }
   await asrRow.getByLabel('删除').click();
   await asrRow.waitFor({ state: 'hidden' });
+  await click('新增语音识别模型');
+  await label('协议预设').selectOption('Qwen Audio ASR');
+  assert.equal(await asrDialog.getByLabel('上游模型 ID').inputValue(), 'qwen-audio-3.1-asr-flash');
+  assert(!await asrDialog.getByLabel('设为默认').isChecked());
+  await label('配置名称').fill('百炼录音示例');
+  await label('请求地址').fill('http://mock:9090');
+  await label('API Key').fill('test-browser');
+  await click('校验并预览');
+  await asrDialog.getByText(/本地校验通过/).waitFor();
+  const filePreview = await page.locator('#preview').innerText();
+  assert.match(filePreview, /input_audio/);
+  assert.doesNotMatch(filePreview, /test-browser|multipart/);
+  await shot('qwen-file-preset');
+  await click('保存');
+  const fileRow = page.getByRole('row').filter({ hasText: '百炼录音示例' });
+  await fileRow.getByText('阿里百炼 · 文件转写').waitFor();
+  await fileRow.getByRole('button', { name: '试转写' }).click();
+  const fileTrial = page.getByRole('dialog', { name: '试转写' });
+  await fileTrial.locator('input[type=file]').setInputFiles({
+    name: 'demo.wav', mimeType: 'audio/wav',
+    buffer: Buffer.from(await (await fetch('http://127.0.0.1:19090/voice.wav')).arrayBuffer()),
+  });
+  await click('确认发送并试转写');
+  await fileTrial.getByText('第一句。后一句。').waitFor();
+  await shot('qwen-file-trial');
+  await page.keyboard.press('Escape');
+  await fileRow.getByLabel('删除').click();
+  await fileRow.waitFor({ state: 'hidden' });
   await navigate(page, '语音识别', '工作台');
   await label('识别方式').selectOption('file');
   await mic.dispose();

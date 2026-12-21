@@ -1,10 +1,14 @@
 import { connection, type Connection, type Model } from '@gateway/contracts';
+import { qwenFileMode, qwenFileProtocol, qwenFileRoute } from '@gateway/contracts/qwen-file';
 import { qwenAudio } from '@gateway/contracts/qwen-audio';
 import { modelAuth } from '@gateway/contracts/presets';
 import { asrProtocol, purposeOf, specs, providers, vendors, type Protocol } from '@gateway/contracts/catalog';
 
 export type SavedModel = Model & { endpoint: Connection & { mask: string } };
+export const shownProtocol = (m: SavedModel) =>
+  qwenFileMode(m, m.endpoint) === 'native' ? qwenFileProtocol : m.protocol;
 export const protocolLabel = (p: Protocol) =>
+  p === qwenFileProtocol ? '阿里百炼 · 文件转写' :
   p === 'Gemini' ? 'Gemini · Nano Banana' : p === 'Seedream' ? '豆包 Seedream' : p;
 
 export function snapshot({ endpoint, ...model }: SavedModel) {
@@ -33,6 +37,13 @@ export function fullUrl(base: string, route: string) {
 }
 
 export function qwenFormUrl(protocol: Protocol, upstream: string, raw: string) {
+  if (protocol === qwenFileProtocol) {
+    const url = raw.trim();
+    if (!url) return '';
+    const full = url.includes('://') ? url : 'https://' + url;
+    return /^https?:\/\/[^/?#\s\\]+(?:\/api\/v1)?\/?$/.test(full)
+      ? full.replace(/(?:\/api\/v1)?\/?$/, '') + qwenFileRoute : full;
+  }
   if (protocol === asrProtocol) {
     const url = raw.trim().replace(/^https:/, 'wss:');
     const full = url.includes('://') ? url : 'wss://' + url;

@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { connection, isImage, model } from '@gateway/contracts';
+import { testOnly } from '@api/common/http.ts';
+import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
 import { asrProtocol } from '@gateway/contracts/catalog.ts';
 import { modelAuth } from '@gateway/contracts/presets.ts';
 import { requireThat } from '@gateway/ai-core';
@@ -32,6 +34,8 @@ export async function modelSetup(
       '实时识别仅允许标准认证与语音输入');
     requireThat(!input.model.connection || input.model.connection === c.id, '请单独配置实时识别连接');
   }
+  if (qwenFileMode(m, c, testOnly))
+    requireThat(c.auth === 'bearer', '百炼文件转写仅支持 Bearer 认证');
   c.auth = modelAuth(c.auth, m);
   requireThat((!imagesOnly || isImage(m)) && m.enabled === c.enabled, '请检查模型配置');
   requireThat(!key || !JSON.stringify(m).includes(key), '密钥只可填在密钥栏');

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
+import { qwenFileModel, qwenFileProtocol } from '../../packages/contracts/qwen-file.ts';
 import { preset } from '../../packages/contracts/index.ts';
 import {
   asrModel, asrProtocol, protocols,
@@ -66,10 +67,10 @@ async function add(protocol: Protocol, vendor: Vendor = '自定义') {
   const omni = protocol === 'Qwen Omni Realtime';
   const cfg = {
     ...enabled,
-    primary: true,
+    primary: protocol !== qwenFileProtocol,
     name: protocol + ' ' + uid,
     alias,
-    upstream: protocol === asrProtocol ? asrModel : omni ? 'qwen3.5-omni-plus-realtime' : 'sample',
+    upstream: protocol === qwenFileProtocol ? qwenFileModel : protocol === asrProtocol ? asrModel : omni ? 'qwen3.5-omni-plus-realtime' : 'sample',
     protocol,
     system: '',
     template: omni
@@ -95,6 +96,7 @@ async function add(protocol: Protocol, vendor: Vendor = '自定义') {
 }
 for (const p of protocols)
   if (kindOf({ protocol: p }) !== 'image' || p === 'Seedream' || p === 'Qwen Image') await add(p);
+await call('models/' + aliases.get(qwenFileProtocol), undefined, 'studio', 200, 'DELETE');
 const recognition = aliases.get(asrProtocol)!;
 assert.equal((await call('models?view=realtime_asr', undefined, 'v1')).operations[0].alias, recognition);
 assert(!(await call('models', undefined, 'v1')).catalog.some((m: SavedModel) => m.alias === recognition));
