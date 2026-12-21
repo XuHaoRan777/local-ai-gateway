@@ -180,6 +180,7 @@ async function failures() {
   for (const [input, code, tokens] of [
     ['pcm-half-stop', 'INCOMPLETE', 4],
     ['pcm-conflict', 'REJECTED', 12],
+    ['pcm-error-done', 'REJECTED', 11],
     ['pcm-cut', 'TRANSPORT', 4],
     ['pcm-missing', 'INCOMPLETE', 4],
     ['pcm-error', 'REJECTED', 8],

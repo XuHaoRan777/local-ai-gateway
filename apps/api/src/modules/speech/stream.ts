@@ -13,6 +13,7 @@ async function* dashScope(response: IncomingMessage, units: Units) {
     done = false;
   for await (const frame of sseEvents(response, 64 * 1024 * 1024)) {
     if (frame.data.trim() === '[DONE]') {
+      requireThat(frame.event !== 'error', '合成事件异常', 502, 'REJECTED');
       requireThat(stopped && !done, '合成结束信号异常', 502, 'INCOMPLETE');
       done = true;
       continue;

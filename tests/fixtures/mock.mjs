@@ -497,6 +497,8 @@ const server = http
         }
         if (test === 'pcm-half-stop')
           return setTimeout(() => res.end(event(Buffer.alloc(0),true).trimEnd()+'\n'),100);
+        if (test === 'pcm-error-done')
+          return setTimeout(() => res.end(event(Buffer.alloc(0),true)+'event:error\ndata:[DONE]\n\n'),100);
         if (test === 'pcm-conflict')
           return setTimeout(() => res.end(event(Buffer.alloc(0),true)+'data:{"code":"Error","usage":{"total_tokens":12}}\n\n'),100);
         if (test === 'pcm-missing') return setTimeout(() => res.end(),100);

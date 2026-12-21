@@ -23,12 +23,12 @@
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
-
 | T01、T02 | passed | `python scripts/gate.py types lint unit` | `a58e4ce1d55f9f7e` | 108 项单测。四个 ID、全采样率选择、语言和情绪映射、同名 Flash 与自定义音色拒绝、WAV 元数据与逐字节分片、错频及截断。集成与最终门另记。 |
-
 | T04 | failed | `7b2b69c..20843da` | 独立 Subagent | 审查目录、权限、失败、计量及相关测试，复现嵌套音频分片漏检、SSE 结束事件不完整或冲突误成功、HTTP 200 JSON 拒绝丢 Token。三项均修正并补测。 |
 | T02 | failed | `python scripts/gate.py unit` | `56b3e8c7b5894500` | 修正前新增用例证实首个样本拆开 RIFF 时提前交付。 |
 | T02、T03 | passed | `python scripts/gate.py types lint unit build` | `d61c508fe50d894d` | 109 项单测通过。保留可疑前缀到判明格式，分片不能改变嵌套 RIFF、ID3 与 MP3 结果，合法短样本完整。复用核心 SSE 事件解析，等正常收尾，JSON 拒绝按有界正文取已知用量。 |
+
+| T04 | failed | `20843da..11ac265` | 独立 Subagent 补审 | 原三例修复。补测发现 error 事件携带 [DONE] 仍可越过错误判定，改为拒绝并新增终态冲突回归。 |
 
 ### 外部调用
 
