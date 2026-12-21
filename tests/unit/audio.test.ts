@@ -471,3 +471,47 @@ test('PCM excludes padded metadata on both sides and handles every split includi
   assert.equal(audioProduct(stereo).metadata.channels, 2);
   assert.throws(() => audioProduct(stereo, 24000, true), { code: 'FORMAT' });
 });
+
+test('PCM stream rejects split nested WAV, ID3 and MP3 before emitting, retaining short real samples', () => {
+  const header = Buffer.from(
+    '52494646bfffff7f57415645666d74201000000001000100c05d000080bb000002001000646174619bffff7f',
+    'hex',
+  );
+  const frame = Buffer.alloc(192);
+  frame.set([0xff, 0xf3, 0x84, 0xc0]);
+  const inner = qwenDownload(
+    'qwen-audio-3.1-tts-plus',
+    Buffer.concat([header, Buffer.of(0, 0)]),
+    true,
+  );
+  for (const invalid of [
+    inner,
+    Buffer.from('49443304000000000000', 'hex'),
+    frame,
+    Buffer.concat([frame, frame]),
+  ]) {
+    for (let split = 0; split <= invalid.length; split++) {
+      const parser = new PcmStream(24000);
+      parser.feed(header);
+      assert.throws(
+        () => {
+          assert.equal(parser.feed(invalid.subarray(0, split)).length, 0);
+          parser.feed(invalid.subarray(split), true);
+        },
+        { code: 'FORMAT' },
+      );
+    }
+  }
+  for (const valid of [
+    Buffer.from('RI'),
+    Buffer.from('ID'),
+    Buffer.of(255, 255),
+    frame.subarray(0, 6),
+  ]) {
+    const parser = new PcmStream(24000);
+    parser.feed(header);
+    const chunks = Array.from(valid, (byte) => parser.feed(Buffer.of(byte)));
+    chunks.push(parser.feed(Buffer.alloc(0), true));
+    assert.deepEqual(Buffer.concat(chunks), valid);
+  }
+});

@@ -149,7 +149,9 @@ async function failures() {
       );
     else
       cases.push(
+        ['pcm-json', 'REJECTED', 7, 0],
         ['pcm-empty', 'FORMAT', 11, 0],
+        ['pcm-nested', 'FORMAT', 11, 0],
         ['pcm-rate', 'FORMAT', 4, 0],
         ['pcm-mp3', 'FORMAT', 4, 0],
       );
@@ -176,6 +178,8 @@ async function failures() {
     }
   }
   for (const [input, code, tokens] of [
+    ['pcm-half-stop', 'INCOMPLETE', 4],
+    ['pcm-conflict', 'REJECTED', 12],
     ['pcm-cut', 'TRANSPORT', 4],
     ['pcm-missing', 'INCOMPLETE', 4],
     ['pcm-error', 'REJECTED', 8],

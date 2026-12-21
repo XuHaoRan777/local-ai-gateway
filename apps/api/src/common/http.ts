@@ -195,6 +195,26 @@ async function transfer(
         reject(new Fault('上游只返回了部分音频', 502, 'INCOMPLETE'));
         return;
       }
+      // 有些厂商以 200 JSON 拒绝流式合成。只提取已知用量，绝不把正文当音频写出。
+      if (
+        audio?.stream &&
+        res.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json'
+      ) {
+        resolve(
+          readBody(res, maxJsonBytes, audioDeadline).then((body) => {
+            let value;
+            try {
+              value = JSON.parse(body.toString());
+            } catch {
+              throw new Fault('合成响应格式错误', 502, 'FORMAT');
+            }
+            audio.report?.(value);
+            if (value?.code || value?.error) throw new Fault('合成请求被拒绝', 502, 'REJECTED');
+            throw new Fault('厂商未返回音频流', 502, 'FORMAT');
+          }),
+        );
+        return;
+      }
       const stream = chat?.stream ?? audio?.stream;
       if (stream) {
         resolve(
@@ -294,22 +314,28 @@ export function send(
   audio?: AudioTransfer,
   chat?: ChatTransfer,
 ) {
-  return queued(poll ? pollLimit : submitLimit, audio?.recording ? undefined : audio?.signal, async () => {
-    const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat);
-    const b = await (poll ? retryRead(read) : read());
-    let body;
-    try {
-      const text = chat?.structured ? new TextDecoder('utf-8', { fatal: true }).decode(b) : b.toString();
-      body = chat?.strictEnvelope ? parseUniqueObject(text) : JSON.parse(text);
-    } catch {
-      if (!chat?.partial) throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
-    }
-    if (chat?.partial) {
-      chat.report(body);
-      throw new Fault('上游只返回了部分响应', 502, 'INCOMPLETE');
-    }
-    return body;
-  });
+  return queued(
+    poll ? pollLimit : submitLimit,
+    audio?.recording ? undefined : audio?.signal,
+    async () => {
+      const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat);
+      const b = await (poll ? retryRead(read) : read());
+      let body;
+      try {
+        const text = chat?.structured
+          ? new TextDecoder('utf-8', { fatal: true }).decode(b)
+          : b.toString();
+        body = chat?.strictEnvelope ? parseUniqueObject(text) : JSON.parse(text);
+      } catch {
+        if (!chat?.partial) throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
+      }
+      if (chat?.partial) {
+        chat.report(body);
+        throw new Fault('上游只返回了部分响应', 502, 'INCOMPLETE');
+      }
+      return body;
+    },
+  );
 }
 export function download(raw: string) {
   return downloadLimit(async () => {

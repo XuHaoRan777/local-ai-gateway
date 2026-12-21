@@ -457,6 +457,7 @@ const server = http
       });
     if (url === '/api/v1/services/audio/tts/SpeechSynthesizer') {
       const test = b.input.text;
+      if (test === 'pcm-json') return json({ code: 'reject', message: raw, usage: { total_tokens: 7 } });
       if (test === 'pcm-auth' || test === 'pcm-reject') {
         res.statusCode = test === 'pcm-auth' ? 401 : 400;
         return json({ message: raw + req.headers.authorization, usage: {total_tokens:7} });
@@ -481,6 +482,10 @@ const server = http
           usage: {total_tokens:stop ? 11 : 4},
         }) + '\r\n\r\n';
         if (test === 'pcm-empty') return res.end(event(bytes.subarray(0,44),true));
+        if (test === 'pcm-nested') {
+          res.write(event(Buffer.concat([bytes.subarray(0,44),wav.subarray(0,2)])));
+          return res.end(event(wav.subarray(2), true));
+        }
         res.write(event(bytes.subarray(0,3)));
         res.write(event(bytes.subarray(3,45)));
         res.write(event(bytes.subarray(45,57)));
@@ -490,6 +495,10 @@ const server = http
           res.once('close', () => { if (!res.writableEnded) counts.pcmClosed = (counts.pcmClosed || 0)+1; });
           return;
         }
+        if (test === 'pcm-half-stop')
+          return setTimeout(() => res.end(event(Buffer.alloc(0),true).trimEnd()+'\n'),100);
+        if (test === 'pcm-conflict')
+          return setTimeout(() => res.end(event(Buffer.alloc(0),true)+'data:{"code":"Error","usage":{"total_tokens":12}}\n\n'),100);
         if (test === 'pcm-missing') return setTimeout(() => res.end(),100);
         if (test === 'pcm-cut') return setTimeout(() => res.destroy(),100);
         if (test === 'pcm-error') return setTimeout(() => res.end('data:{"code":"Error","usage":{"total_tokens":8}}\n\n'),100);

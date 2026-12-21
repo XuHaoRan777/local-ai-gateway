@@ -248,6 +248,20 @@ export function audioMime(bytes: Buffer, expectedRate?: number) {
   return inspectAudio(bytes, true, expectedRate);
 }
 
+// RIFF/ID3 需要四字节。疑似 MP3 等到下一帧头或流结束再判定，
+// 否则分片恰巧在第一帧末尾结束时会把一次网络读取误当作文件边界。
+export function pendingPcmPrefix(bytes: Buffer) {
+  if (bytes.length < 4)
+    return bytes[0] === 255 || ['RI', 'ID'].includes(bytes.toString('latin1', 0, 2));
+  if (bytes[0] !== 255) return false;
+  try {
+    return bytes.length < frameInfo(bytes, 0).length + 4;
+  } catch (error) {
+    if (error instanceof Fault && error.code === 'FORMAT') return false;
+    throw error;
+  }
+}
+
 // A sync prefix can be a PCM sample. Check frame boundaries without requiring
 // the tail to be intact: a truncated MP3 is still not raw PCM.
 export function isEncodedMp3(bytes: Buffer) {

@@ -1,7 +1,7 @@
 import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import { PcmStream } from './pcm-stream.ts';
 import type { IncomingMessage } from 'node:http';
-import { Fault, readTokenUsage, requireThat } from '@gateway/ai-core';
+import { Fault, parseUniqueObject, readTokenUsage, requireThat, sseEvents } from '@gateway/ai-core';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reportedTokens } from '../billing/billing.ts';
 import { decodeAudio, Mp3Frames } from './audio.ts';
@@ -9,40 +9,50 @@ import { decodeAudio, Mp3Frames } from './audio.ts';
 export type AudioSink = (chunk: Buffer, metadata: AudioMetadata) => Promise<void>;
 
 async function* dashScope(response: IncomingMessage, units: Units) {
-  const decoder = new TextDecoder();
-  let tail = '',
-    received = 0;
-  for await (const part of response) {
-    received += part.length;
-    requireThat(received <= 64 * 1024 * 1024, '流式响应过大', 502, 'LIMIT');
-    tail += decoder.decode(part, { stream: true });
-    const lines = tail.split(/\r?\n/);
-    tail = lines.pop()!;
-    requireThat(tail.length <= 4 * 1024 * 1024, '音频事件过大', 502, 'LIMIT');
-    for (const line of lines) {
-      if (!line.startsWith('data:')) continue;
-      const value = line.slice(5).trim();
-      requireThat(value !== '[DONE]', '缺少合成结束信号', 502, 'INCOMPLETE');
-      let event;
-      try {
-        event = JSON.parse(value);
-      } catch {
-        throw new Fault('流式音频事件格式错误', 502, 'FORMAT');
-      }
-      Object.assign(units, reportedTokens(readTokenUsage(event)));
-      requireThat(event?.output && !event.code && !event.error, '合成事件异常', 502, 'REJECTED');
-      const { audio, finish_reason: reason } = event.output;
-      requireThat(
-        reason == null || reason === 'null' || reason === 'stop',
-        '合成提前结束',
-        502,
-        'INCOMPLETE',
-      );
-      if (audio?.data != null && audio.data !== '') yield decodeAudio(audio.data);
-      if (reason === 'stop') return;
+  let stopped = false,
+    done = false;
+  for await (const frame of sseEvents(response, 64 * 1024 * 1024)) {
+    if (frame.data.trim() === '[DONE]') {
+      requireThat(stopped && !done, '合成结束信号异常', 502, 'INCOMPLETE');
+      done = true;
+      continue;
     }
+    let event;
+    try {
+      event = parseUniqueObject(frame.data);
+    } catch {
+      throw new Fault('流式音频事件格式错误', 502, 'FORMAT');
+    }
+    requireThat(event, '流式音频事件格式错误', 502, 'FORMAT');
+    Object.assign(units, reportedTokens(readTokenUsage(event)));
+    requireThat(
+      frame.event !== 'error' &&
+        !('code' in event && event.code) &&
+        !('error' in event && event.error),
+      '合成事件异常',
+      502,
+      'REJECTED',
+    );
+    requireThat(
+      !stopped && 'output' in event && event.output && typeof event.output === 'object',
+      '合成事件顺序或内容异常',
+      502,
+      'FORMAT',
+    );
+    const { audio, finish_reason: reason } = event.output as {
+      audio?: { data?: string };
+      finish_reason?: unknown;
+    };
+    requireThat(
+      reason == null || reason === 'null' || reason === 'stop',
+      '合成提前结束',
+      502,
+      'INCOMPLETE',
+    );
+    if (audio?.data != null && audio.data !== '') yield decodeAudio(audio.data);
+    stopped = reason === 'stop';
   }
-  throw new Fault('流式合成提前结束', 502, 'INCOMPLETE');
+  requireThat(stopped, '流式合成提前结束', 502, 'INCOMPLETE');
 }
 
 export async function pipeAudio(

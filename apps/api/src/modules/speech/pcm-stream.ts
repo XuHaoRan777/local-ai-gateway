@@ -1,6 +1,6 @@
 import { requireThat } from '@gateway/ai-core';
 import type { AudioMetadata } from '@gateway/contracts/speech.ts';
-import { audioLimit, isEncodedMp3 } from './audio.ts';
+import { audioLimit, isEncodedMp3, pendingPcmPrefix } from './audio.ts';
 
 function valid(value: unknown): asserts value {
   requireThat(value, '流式 WAV 布局或样本无效', 502, 'FORMAT');
@@ -18,6 +18,7 @@ export class PcmStream {
   private formatted = false;
   private data = false;
   private odd?: number;
+  private prefix?: Buffer;
   private count = 0;
   constructor(private readonly rate: number) {}
 
@@ -94,8 +95,6 @@ export class PcmStream {
         const data = this.odd === undefined ? part : Buffer.concat([Buffer.of(this.odd), part]);
         this.odd = data.length % 2 ? data.at(-1) : undefined;
         output = data.subarray(0, data.length & ~1);
-        if (!this.count) valid(!isEncodedMp3(output) && output.toString('latin1', 0, 4) !== 'RIFF');
-        this.count += output.length;
       } else if (this.state !== 'skip') {
         bytes.copy(this.header, this.used, offset, offset + n);
         this.used += n;
@@ -106,6 +105,16 @@ export class PcmStream {
       if (!this.left) this.nextHeader();
       valid(this.size <= this.end || !this.end);
     }
+    if (!this.count) {
+      if (this.prefix) output = Buffer.concat([this.prefix, output]);
+      if (!final && pendingPcmPrefix(output)) {
+        this.prefix = Buffer.from(output);
+        return Buffer.alloc(0);
+      }
+      this.prefix = undefined;
+      valid(!isEncodedMp3(output) && output.toString('latin1', 0, 4) !== 'RIFF');
+    }
+    this.count += output.length;
     if (final)
       valid(
         this.count &&
