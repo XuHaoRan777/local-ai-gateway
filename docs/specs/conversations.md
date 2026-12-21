@@ -10,6 +10,11 @@
 
 [素材检查](../../apps/api/src/modules/chat/images.ts)只读取本机 API 空间的可见上传或生成原图，不解析文本中的链接，不接受外部地址、路径和内联图片。每次最多 4 张静态 PNG、JPEG 或 WebP，单张不超过 12 MiB、3200 万像素，合计不超过 24 MiB。任一张不可见、已删除或跨空间均返回 404，缺文件返回 410，损坏、格式不符或超限返回 400。整单不外发、不计量。含块的请求在受理事务提交前复查素材可见性、凭据版本与断连。受理后取消只停止客户端等待，按实际结果计量一次，不写验证结论。
 
+公共文本和图文对话均可请求[结构化输出](../integration/README.md#结构化输出)。普通文本有有效正文时允许因长度结束。JSON 模式发送一次原生约束，网关独立[终验](../../packages/ai-core/src/text/structured.ts)。`json_object` 会在系统指令末尾补充只输出一个完整 JSON 对象的要求。`json_schema` 还要求对象符合指定的严格结构。兼容中转是否执行约束须另验，合规不保证语义正确。
+
+- HTTP 206 或含 `Content-Range` 的部分响应不能通过。Chat Completions 须有唯一正常 `stop` 候选，Responses 须为 `completed` 且只有一条完成的结果消息，允许推理元数据。无正常完成信号、截断或部分响应返回 `502 INCOMPLETE`。拒答、内容过滤、混合工具输出、空正文或格式不符均不放行。
+- [正文检查](../../packages/ai-core/src/text/output.ts)覆盖整个字符串，拒绝代码围栏、尾随内容、重名字段及多份结果。严格结构按十进制原文核对数值，不转型、不增删字段。拒答或终验不合格返回 `502 FORMAT`。不修复、不降级、不自动重试。
+
 图像提示词助手使用模型设置中的独立系统指令，支持写作、优化和按所选图片识别。一键优化用默认或首个可用文本助手，直接回填提示词并可撤销。采用助手建议后仍需手动创建任务。助手的[Token 用量](billing.md#token-用量)归属工作台，按 `assistant` 来源单独记录。
 
 [生图配置草稿](gateway.md#生图配置与验证)只接收文本，最多 32000 字。可选择连接和模型均已启用的文本助手，优先选默认项，没有可用助手时不能生成。发送前替换已知密钥、常见认证信息、签名参数和内嵌图片。原文仍需自行检查个人信息。每次生成只调用一次助手，不自动重试、保存或生图。
@@ -80,6 +85,12 @@
 
 仅 `POST /v1/chat/completions` 的 `user` 消息允许 `content` 为非空数组。每块为 `{type:"text",text}` 或 `{type:"image_asset",assetId}`，素材 ID 为 UUID。文字不得为空白，按 UTF-16 码元合计，每条最多 48000，全请求最多 96000。`system` 和 `assistant` 仍使用字符串。详见[公共校验](../../packages/contracts/index.ts)与[协议适配](../../packages/ai-core/src/text/index.ts)。
 
+公共对话可省略 `response_format`，或传 `{type:"text"}`、`{type:"json_object"}`、`{type:"json_schema",json_schema:{name,strict:true,schema}}`。名称只用 1 至 64 位 ASCII 字母、数字、下划线或连字符。`choices[0].message.content` 保留原始字符串，`usage` 沿用原格式。[结构子集](../../packages/contracts/structured.ts)校验失败返回 `400 INVALID`。
+
+- 根为 `object`，每层只声明一个 `type`。根计一层，最多 8 层、共 100 个属性，紧凑序列化的 `schema` 不超过 32768 个 UTF-8 字节。未列出的关键字一律拒绝，不解析远程引用。
+- 对象须有 `properties`、无重复且恰列出所有属性的 `required` 和 `additionalProperties:false`。数组须有单个 `items` 子结构，可设非负整数 `minItems`、`maxItems`。
+- 标量限 `string`、`boolean`、`number`、`integer`，可设同类型非空去重 `enum`。数值可设同类型 `minimum`、`maximum`，与枚举须有交集。数组和数值边界均含端点，下限不得大于上限。
+
 以上 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，流式仅支持 MP3。领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
 
 [试转写](../../apps/api/src/modules/speech/speech.controller.ts)仅开放 `POST /studio/audio/transcriptions/test`。multipart 必须各带一份 `model` 和 `file`，成功返回 `200 { text }`。唯一的 `X-Studio-Target` 请求头须带回[设置响应](gateway.md#数据契约归档时再生成)中的 `targetRef`。服务端在选模时核对该别名和目标，受理时复核配置与凭据。标识缺失、重复、错配或失效返回 `409 UNAVAILABLE`，不外发、不计量、不改结论。关闭弹窗刷新后重新确认。标识只在当前进程有效，不授予权限，不含密钥或版本，不进历史、验证样本、公共接口或上游请求。
@@ -98,3 +109,4 @@
 - 2026-12-21 · AIG-007 支持从设置页确认发送目标后独立试转写，按实际录音格式展示结果，拒绝向已变更的目标发送。
 - 2026-12-21 · AIG-008 合成与实时语音可按用途筛选音色。合成支持用自选文本整段试听、停止和本地重播，发送前核对目标与音色限制。
 - 2026-12-21 · AIG-010 公共对话支持按轮引用同空间图片，保留图文块顺序并在受理前检查整单素材。
+- 2026-12-21 · AIG-011 公共文本和图文对话可指定 JSON 对象或严格结构，返回前检查完整性和正文。

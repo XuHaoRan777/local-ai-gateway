@@ -64,7 +64,8 @@
 - [公共能力查询](../integration/README.md#能力查询)按操作区分型号声明、公共输入是否开放和当前默认项可调用性。只按已有精确型号表提供声明，未匹配或没有依据时为未知。兼容协议、助手的 `vision` 开关和一次调用结果均不能代替型号声明。旧能力和验证视图仍将 `vision` 列为未适配。公共[多轮图文](conversations.md#对话与助手)查 `view=multimodal`，仅 Chat Completions、Responses 的精确上游 ID `gpt-6.3-astra` 且识图开启时可用。缺少唯一启用的默认项或组合不支持时返回 422，不切换模型。
 - 可发起只说明至少一种组合通过本机预检。目录查询与健康检查不调用上游，不创建票据、任务、验证样本或计量。新请求重新核对默认配置和参数，已受理的图像任务、幂等恢复和实时票据仍按各自规则处理。
 - 本机调用方可用[一次正常请求](../integration/README.md#最近验证)验证所选条件。验证不改变协议、计量、幂等和选模，不额外探测或重试。未标记、工作台、预览、测连通、本机预检未过、未受理或主动取消均不覆盖。标记不发给厂商，调用方不能自报结果。
-- 文本返回有效正文即通过，允许因长度限制结束。整段合成须通过音频检查，流式须正常收尾。转写按实际文件格式，返回字符串（含空串）算协议通过。上游拒绝、响应异常、超时、断流记失败。通过只说明该样本通过现行协议检查，不推断质量、其他参数或账号持续可用。
+- [结构化输出](conversations.md#对话与助手)只对 Chat Completions、Responses 的精确上游 ID `gpt-6.3-astra` 开放，含图还须开启识图并通过素材预检。网关按当前默认项复核整个组合，不支持时返回 `422 UNAVAILABLE`。前者发送 `response_format`，后者发送 `text.format`。HTTP 和 [SDK](../integration/sdk.md#结构化输出) 使用相同的公共请求结构。
+- 普通文本返回有效正文即通过，允许因长度限制结束。结构化输出仅在正常完成且终验通过后记验证成功。整段合成须通过音频检查，流式须正常收尾。转写按实际文件格式，返回字符串（含空串）算协议通过。上游拒绝、响应异常、超时、断流记失败。通过只说明该样本通过现行协议检查，不推断质量、其他参数或账号持续可用。
 - [图像任务](images.md#任务与幂等)只在首次受理时绑定意图，不纳入幂等摘要。完整交付才通过，明确失败或缺图均记验证失败，即使部分成功的任务状态仍为成功。排队、轮询、待核实和幂等恢复不写结论。
 - [实时会话](conversations.md#实时语音)从一次性票据继承验证意图，握手不可更改。至少一轮有效音频回复正常完成且发送 `close` 控制帧正常结束才通过，打断轮的迟到事件不计。受理后上游拒绝、异常、握手或回复超时记失败。空会话、仅打断、客户端帧错误、直接断开或本机空闲超时不更新。
 - [验证样本](../../apps/api/src/modules/models/verification.ts)由本机 API 调用方共享。每组按受理顺序保留最近一条已有结论的样本。模型、连接或密钥的已提交变更使受影响的组过期，改回不恢复，旧请求不能回填。未修改、同值重填、保存失败或回滚不影响。拆分旧共享连接时，新分配的内部 ID 和同值重加密不影响其他用途。实时票据仍按密钥版本复核。停用或取消默认时隐藏，恢复时旧样本过期，两类图像默认单独切换。删除清除样本，同名新建及进程重启均未验证，恢复的旧任务不补记。
@@ -103,7 +104,7 @@
 
 [扩展响应](../../packages/contracts/operations.ts)按 `operation` 各列一项。先看 `status`，无默认为 `unconfigured`，模型或连接停用为 `disabled`，两者均省略身份。可见默认项由 `alias` 关联。入口未开放或无合法组合为 `unsupported`，存在可发起的组合为 `callable`。`providerSupport` 取布尔值或未知 `null`，`adapted` 表示公共入口是否开放。仅可调用项按需提供 `limits`。
 
-- `chat` 与 `vision` 共用文本默认项。网关限制消息条数、单条和总长度（UTF-16 码元）及输出 Token，厂商上下文未知时 `contextTokens` 为 `null`。多模态视图对可调用项列出 `limits.responseFormats`。`vision` 另列 `maxImages`、`formats`、`maxBytes`、`maxPixels`、`maxTotalBytes`，规则见[素材预检](conversations.md#对话与助手)。
+- `chat` 与 `vision` 共用文本默认项。网关限制消息条数、单条和总长度（UTF-16 码元）及输出 Token，厂商上下文未知时 `contextTokens` 为 `null`。多模态视图对可调用项分别在 `limits.responseFormats` 中列出 `text` 和支持的 `json_object`、`json_schema`。`vision` 另列 `maxImages`、`formats`、`maxBytes`、`maxPixels`、`maxTotalBytes`，规则见[素材预检](conversations.md#对话与助手)。
 - `image_generate` 和 `image_edit` 分别关联图像参数及默认值。图生图另列静态格式、单张字节与像素上限、合计字节上限。
 - `speech` 和 `speech_stream` 共用合成默认项，按各自 `limits.formats` 的同一行选择格式和可指定采样率。`format: null` 代表请求省略格式，空采样率列表代表必须省略采样率。音量、音调和指令限制按支持情况提供。
 - `transcription` 列文件格式及大小，`realtime` 列编码、声道、断句、打断和回复转录方向。音色与实时采样率按别名查 `catalog`。
@@ -111,7 +112,7 @@
 七个公共 POST（文本对话、文生图、图生图、整段和流式合成、转写、实时领票）接受可选请求头 `X-Verify-Capability: 1`。非法或重复返回 `400 INVALID`。[验证视图](../../packages/contracts/operations.ts)按 `operation` 分组，合成按各入口的请求 `format`（省略为 `null`）分列，转写按文件内容的 `format` 分列。
 
 - `verification[]` 含 `operation`、`status` 和 `conditions`。未验证 `unverified` 与过期 `stale` 只列分组条件。通过 `verified` 与失败 `failed` 另有 UTC 完成时间 `checkedAt` 和来源 `source`（隔离模拟 `mock`，配置的上游路径 `upstream`），失败另列网关分类 `code`。
-- 有效样本仅记录公开条件。旧验证视图中文本为空对象，沿用 `chat` 普通文本的结果。多模态视图分别按 `chat` 和 `vision` 的 `conditions.format` 分组，普通输出为 `text`，有结论的图文样本另有 `imageCount`。图像为请求数量 `count` 与参考图数量 `referenceCount`，合成除格式外有音色 `voice` 和请求采样率 `sampleRate`（省略为 `null`），实时为 `mode` 和 `voice`。不保留请求正文、媒体、文件名、素材或任务 ID、错误原文、模板、地址、票据和凭据信息。
+- 有效样本仅记录公开条件。旧验证视图中文本为空对象，沿用 `chat` 普通文本的结果。多模态视图分别按 `chat` 和 `vision` 的 `conditions.format` 分组，省略格式和显式 `text` 共用样本，`json_object`、`json_schema` 各自独立。有结论的图文样本另有 `imageCount`，不记录 Schema 或名称。多模态视图合计最多 16 组，旧验证视图仍最多 11 组。图像为请求数量 `count` 与参考图数量 `referenceCount`，合成除格式外有音色 `voice` 和请求采样率 `sampleRate`（省略为 `null`），实时为 `mode` 和 `voice`。不保留请求正文、媒体、文件名、素材或任务 ID、错误原文、模板、地址、票据和凭据信息。
 
 目录的 `kind` 为 `image`、`text`、`speech`、`realtime` 或 `transcription`。合成模型的 `capabilities` 包含 `maxInputLength`、`streaming`、`formats`、`sampleRates`、`speed` 范围及 `volume`、`pitch`、`instructions` 支持标记。目录项原有的布尔字段 `speed` 仍可用于判断能否调速。
 
@@ -139,3 +140,4 @@
 - 2026-12-21 · AIG-008 新增公共与工作台只读音色目录，分用途提供原始 ID、语言、风格与实际可用参数。
 - 2026-12-21 · AIG-009 提供同提交的 Node.js 24 TypeScript SDK，保留独立 HTTP、WebSocket 接入及原计量方式。
 - 2026-12-21 · AIG-010 新增多模态目录，按操作列出图文限制和验证样本，保留原有目录响应。
+- 2026-12-21 · AIG-011 多模态目录按文本和图文分别列出支持的输出格式，验证按操作和格式独立记录。

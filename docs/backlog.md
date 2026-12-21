@@ -16,7 +16,7 @@
 | 按厂商和模型查看 Token 用量与调用日志 | 有 | [Token 用量](specs/billing.md#token-用量) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
-| 公共图文对话、严格结构、文本流和工具调用 | 部分 | 已支持[多轮图文](specs/conversations.md#对话与助手)，其余见[公共对话扩展](context/multimodal.md#第二阶段--文本与多模态理解) |
+| 公共图文对话、严格结构、文本流和工具调用 | 部分 | 已支持[多轮图文与严格结构](specs/conversations.md#对话与助手)，文本流和工具调用见[公共对话扩展](context/multimodal.md#第二阶段--文本与多模态理解) |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 复用[素材和图生图任务](specs/images.md#任务与幂等)，缺[几何处理和像素保护](context/multimodal.md#第三阶段--图像与几何) |
 | 音频控制、对齐和连续识别 | 部分 | [音色筛选与试听](specs/conversations.md#语音合成)、[转写](specs/conversations.md#语音识别)与[实时对话](specs/conversations.md#实时语音)已有，见[音频扩展](context/multimodal.md#第四阶段--音频与实时交互) |
 | 用途选择、多项目隔离、限额、追踪和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
@@ -29,11 +29,10 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | `in_progress` | AIG-010 | 本会话按同场实测结果分别接收 AIG-010 和 AIG-011 的反馈和确认。实现 `8273a0d` 已部署。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 07 对应已归档的 AIG-004 至 AIG-010。08 对应 AIG-011。09 至 31 按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 08 对应已归档的 AIG-004 至 AIG-011。09 至 31 按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 | 顺序 | 目标 | 前置 | 类型 |
 | --- | --- | --- | --- |
@@ -67,7 +66,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-011 / T03 | 用真实默认模型核对文本 JSON 的城市和数量，以及双图嵌套结果中的颜色顺序和差异描述。 | [交接](work/AIG-011-structured-chat/plan.md#交接) |
 
 ## 已归档
 
@@ -83,3 +81,4 @@
 | AIG-008 | [按用途和参数筛选音色并用自选文本试听](work/AIG-008-voice-catalog/spec.md) | 2026-12-21 | `4b29c99`、`6f48c22`、`394f701`（[验收与审查](work/AIG-008-voice-catalog/plan.md#证据)） |
 | AIG-009 | [通过 HTTP 或可选 TypeScript SDK 独立接入本机网关](work/AIG-009-typescript-sdk/spec.md) | 2026-12-21 | `edb77be`、`ea4287f`（[验收与审查](work/AIG-009-typescript-sdk/plan.md#证据)） |
 | AIG-010 | [在多轮公共对话中按顺序引用图片素材](work/AIG-010-vision-chat/spec.md) | 2026-12-21 | `48b68d0`（[验收与审查](work/AIG-010-vision-chat/plan.md#证据)） |
+| AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | 2026-12-21 | `8273a0d`（[验收与审查](work/AIG-011-structured-chat/plan.md#证据)） |
