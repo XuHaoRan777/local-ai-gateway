@@ -155,6 +155,29 @@ test('no fabricated stop on missing finish, mixed candidate, refusal, errors, ba
   assert.equal((await run(exact + first + stop + end)).reason, 'stop');
   const overByOne = ':' + 'x'.repeat(4194304 - 4) + '\r\n\r\n';
   await assert.rejects(run(overByOne + first + stop + end), { code: 'LIMIT' });
+  const limit = 4194304;
+  const padded = Buffer.from(
+    ':' + 'x'.repeat(limit - Buffer.byteLength(first) - 2) + '\r\n' + first,
+  );
+  assert.equal(padded.length, limit + 1);
+  const writes: string[] = [];
+  async function* splitLast() {
+    yield padded.subarray(0, limit);
+    yield padded.subarray(limit);
+  }
+  await assert.rejects(
+    readTextStream(splitLast(), {
+      key: '',
+      maxBytes: 64 * limit,
+      responses: false,
+      report() {},
+      async write(s) {
+        writes.push(s);
+      },
+    }),
+    { code: 'LIMIT' },
+  );
+  assert.deepEqual(writes, []);
   const oversized = (':' + 'c'.repeat(4192) + '\r\n').repeat(1000) + first + stop + end;
   await assert.rejects(run(oversized), { code: 'LIMIT' });
   await assert.rejects(
@@ -174,6 +197,33 @@ test('Responses requires matching final text, single message and explicit length
       },
     });
   assert.equal((await run(responseDelta + incomplete('max_output_tokens'), true)).reason, 'length');
+  const reasoning = { type: 'reasoning', id: 'reasoning-id', status: 'incomplete' };
+  const reasoningEnd = data({
+    type: 'response.output_item.done',
+    output_index: 1,
+    item: reasoning,
+  });
+  const partial = data({
+    type: 'response.incomplete',
+    response: {
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+      output: [msg, reasoning],
+    },
+  });
+  assert.equal((await run(responseDelta + reasoningEnd + partial, true)).reason, 'length');
+  await assert.rejects(
+    run(
+      responseDelta +
+        reasoningEnd +
+        completed({ output: [msg, { ...reasoning, status: 'completed' }] }),
+      true,
+    ),
+    { code: 'INCOMPLETE' },
+  );
+  await assert.rejects(run(responseDelta + reasoningEnd + completed({}), true), {
+    code: 'INCOMPLETE',
+  });
   const stream = [
     {
       type: 'response.output_item.added',

@@ -10,6 +10,7 @@ export async function* events(source: AsyncIterable<Uint8Array>, maxBytes: numbe
     wireBytes = 0,
     line = 0,
     cr = false;
+  let pending: { event: string; data: string } | undefined;
   const decoder = new TextDecoder('utf-8', { fatal: true });
   for await (const chunk of source) {
     for (const byte of chunk) {
@@ -20,6 +21,10 @@ export async function* events(source: AsyncIterable<Uint8Array>, maxBytes: numbe
       if (!paired && !length) wireBytes = 0;
       if (++wireBytes > maxEvent) throw new Fault('上游事件超过大小限制', 502, 'LIMIT');
       if (paired) continue;
+      if (pending) {
+        yield pending;
+        pending = undefined;
+      }
       const newline = byte === 10 || cr;
       if (!newline || line < length) {
         if (length === buffer.length) {
@@ -50,9 +55,14 @@ export async function* events(source: AsyncIterable<Uint8Array>, maxBytes: numbe
         else if (name === 'event') event = value;
         else requireThat(name === 'id' || name === 'retry', '上游事件字段异常', 502, 'FORMAT');
       }
-      if (data.length) yield { event, data: data.join('\n') };
-      else requireThat(!event || event === 'ping', '上游事件为空', 502, 'FORMAT');
+      if (data.length) {
+        const frame = { event, data: data.join('\n') };
+        // 恰好到上限且以 CR 结束时，下一字节若为 LF 应先拒绝，不能先发首段。
+        if (cr && wireBytes === maxEvent) pending = frame;
+        else yield frame;
+      } else requireThat(!event || event === 'ping', '上游事件为空', 502, 'FORMAT');
     }
   }
+  if (pending) yield pending;
   requireThat(!length, '上游事件中断', 502, 'INCOMPLETE');
 }

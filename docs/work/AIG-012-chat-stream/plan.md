@@ -28,6 +28,7 @@
 | T02 | failed | `python scripts/gate.py types` | [隔离回归](../../../tests/integration/chat-stream.ts) | 首段断言后数组类型被收窄成只有增量，显式声明事件联合后重验。 |
 | T03 | passed | `python scripts/gate.py` | `583d8f33337c7706` | workflow、types、lint、unit、build 通过。复验 SDK 的变量误用、EOF、非法事件、错误终态两个 ID 和已知用量，仓库外严格编译通过。QA 单列。 |
 | T04 | failed | `git diff 717390e..986877a` | [审查范围](../../howto/final-review.md) | 独立 Subagent 复现三项问题。Responses 中间完成事件可能与最终快照冲突，SDK 重名键可掩盖错误，CRLF 归一化低估事件字节数。补反例后复核。 |
+| T04 | failed | `git diff 986877a..c9b5c4f` | [协议测试](../../../tests/unit/chat-stream.test.ts) | 独立 Subagent 补审。原三例已修正，发现结束 CRLF 超限 1 字节时正文提前交付，以及推理项标 incomplete 与最终明确 length 一致时误拒。按临界前瞻与最终快照核对修正。 |
 
 ## 交接
 

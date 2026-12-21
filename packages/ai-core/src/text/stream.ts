@@ -50,6 +50,7 @@ function partText(part: any) {
 // 允许多段正文。逐段核对完成事件和最终快照，绝不把汇总内容再发一遍。
 class ResponseText {
   private readonly parts: string[] = [];
+  private readonly reasoningDone: { index?: number; id?: string; status?: string }[] = [];
   private itemId?: string;
   private outputIndex?: number;
   private itemStatus?: string;
@@ -89,9 +90,19 @@ class ResponseText {
     else complete(raw.status === 'completed' && raw.incomplete_details == null);
     valid(Array.isArray(raw.output));
     let message;
+    let reasoning = 0;
     for (const [index, item] of raw.output.entries()) {
       textOnly(item);
       if (item.type === 'reasoning') {
+        const done = this.reasoningDone[reasoning];
+        if (
+          done &&
+          (done.index === undefined || done.index === index) &&
+          (done.id === undefined || done.id === item.id)
+        ) {
+          complete(!done.status || item.status === done.status);
+          reasoning++;
+        }
         complete(
           item.status == null ||
             item.status === 'completed' ||
@@ -104,6 +115,7 @@ class ResponseText {
       this.message(item);
       message = item;
     }
+    complete(reasoning === this.reasoningDone.length);
     complete(
       message &&
         (message.status === 'completed' || (truncated && message.status === 'incomplete')) &&
@@ -125,9 +137,12 @@ class ResponseText {
         const item = raw.item;
         textOnly(item);
         if (item.type === 'reasoning') {
-          valid(
-            item.status == null || item.status === 'completed' || item.status === 'in_progress',
-          );
+          if (raw.type === 'response.output_item.done') {
+            complete(
+              item.status == null || item.status === 'completed' || item.status === 'incomplete',
+            );
+            this.reasoningDone.push({ index: raw.output_index, id: item.id, status: item.status });
+          } else valid(item.status == null || item.status === 'in_progress');
           return;
         }
         valid(!this.itemStatus);
