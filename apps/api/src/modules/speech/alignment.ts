@@ -31,7 +31,16 @@ export async function alignedProduct(
     file.writeUInt32LE(file.length - 8, 4);
     file.writeUInt32LE(file.length - 44, 40);
   }
-  const { bytes, metadata } = audioProduct(file, sampleRate, format === 'pcm');
+  const { bytes: samples, metadata } = audioProduct(file, sampleRate, true);
+  // 第二个文件头可以跨任意数量的 SSE 块，不能把它当作静音或采样数据。
+  for (let pos = samples.indexOf('RIFF'); pos >= 0; pos = samples.indexOf('RIFF', pos + 4)) {
+    requireThat(
+      samples.toString('latin1', pos + 8, pos + 12) !== 'WAVE',
+      '合成结果包含多个 WAV 文件',
+      502,
+      'FORMAT',
+    );
+  }
   const durationMs = metadata.durationMs!;
   const alignment = timeline.finish(durationMs);
   requireThat(
@@ -46,7 +55,7 @@ export async function alignedProduct(
   );
   return {
     audio: {
-      base64: bytes.toString('base64'),
+      base64: (format === 'pcm' ? samples : file).toString('base64'),
       sampleRate,
       channels: 1,
       codec: 'pcm_s16le',

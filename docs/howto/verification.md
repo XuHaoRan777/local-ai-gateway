@@ -27,4 +27,6 @@ QA 运行前先核对[端口与测试栈归属](../context/dev-environment.md#�
 4. [HTTP 直连回归](../../tests/integration/public-api.ts)提交[接入指南](../integration/README.md)中的文生图、图生图、文本、合成、流式合成、识别和实时领票请求，按 OpenAPI 检查全部 16 个 HTTP 接口。核对[音色目录和工作台试听](../../tests/integration/voices.ts)的访问限制、目标失效与匿名下载重读，核对两种图像默认项、入口误用、停用和拒绝指定模型、只读查询和领票不记调用、切换默认后的幂等恢复、图片与音频字节、首帧到达、流中断和取消、识别文件限制、票据过期、密钥切换、自动断句、迟到结束帧和分帧用量。[合成控制回归](../../tests/integration/speech-controls.ts)检查音色组合、PCM 首段与终验、受理前后断开、错误与扩展验证隔离。[验证样本回归](../../tests/integration/verification.ts)检查已提交变更、共享连接、逆序完成和实时超时。[定位回归](../../tests/integration/detection.ts)检查镜像成品复位、两协议终验、受理竞态和验证隔离。空闲超时按实际 90 秒等待。
 5. [SDK 回归](../../tests/integration/sdk.ts)在同一隔离栈运行。复制公开包和两份示例到仓库外，在 Node.js 24 对照直连与 SDK 的上游次数、用量和响应。另测图像幂等与空间隔离、音频中断、实时握手和关闭。[SDK 单测](../../tests/unit/sdk.test.ts)独立检查类型、取消和重定向拒绝。改动示例或消费目录准备逻辑后应主动重跑 unit 与 qa。
 
+[合成时间轴回归](../../tests/integration/speech-alignment.ts)在直连回归中同时跑 HTTP 与 SDK。对照同次成品内的实际样本位置、厂商事件和两种返回格式，逐项核对外呼、用量、验证分组、断开与失败。真实音频的发音同步仍需独立听标。
+
 运行结束后按[开发环境说明](../context/dev-environment.md#验证命令)定位门日志、截图和下载样本。自动化检查的限制见[验证边界](../context/dev-environment.md#验证边界)。旧版模拟数据升级的结果另见[历史兼容性检查](../context/migration.md#结构调整后的兼容性检查)。

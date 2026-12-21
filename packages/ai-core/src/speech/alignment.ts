@@ -20,6 +20,7 @@ export class SpeechTimeline {
   private hasAudio = false;
   private characters: AlignedSpeech['alignment']['characters'] = [];
   private size = 2;
+  private encoder = new TextEncoder();
 
   observe(output: { type?: unknown; sentence?: unknown; finish_reason?: unknown }, audio: boolean) {
     if (output.finish_reason === 'stop') {
@@ -27,6 +28,7 @@ export class SpeechTimeline {
       return;
     }
     const { type } = output;
+    valid((type === 'sentence-synthesis') === audio, '合成音频块缺失或事件类型冲突');
     const sentence = output.sentence as { index?: unknown; words?: unknown } | undefined;
     valid(
       sentence?.index === this.next && Array.isArray(sentence.words),
@@ -76,7 +78,8 @@ export class SpeechTimeline {
       valid(begin >= (this.current.at(-1)?.end_index ?? 0), '字级文本位置倒序或重叠');
       valid(startMs >= (this.characters.at(-1)?.endMs ?? 0), '字级时间倒序或重叠');
       const item = { text, startMs, endMs };
-      this.size += new TextEncoder().encode(JSON.stringify(item)).length + 1;
+      this.size +=
+        this.encoder.encode(JSON.stringify(item)).length + Number(this.characters.length > 0);
       requireThat(this.size <= 4 * 1024 * 1024, '字级时间轴过大', 502, 'LIMIT');
       this.characters.push(item);
       this.current.push(word);

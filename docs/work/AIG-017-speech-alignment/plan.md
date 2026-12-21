@@ -24,6 +24,9 @@
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
 | T01、T02 | passed | `python scripts/gate.py types lint unit` | `5c8220f2723d473e` | 首轮 111 项单测通过，覆盖两种 SDK 模式错用与序列化替换零发送、OpenAPI 和 HTTP 示例。新增集成与音色组合测试后全量重验。 |
+| T04 | failed | `512cc1e..92068c0` | 独立 Subagent | 复现不同请求或音频 ID 混入、事件类型与音频块不符、后续完整 WAV 头被当作 PCM 样本。补测后限制在对齐模式修复。 |
+| T02 | failed | `python scripts/gate.py unit` | `672a078136be3486` | 新增两项行为测试，修复前均错误交付。 |
+| T02 | passed | `python scripts/gate.py types lint unit build` | `7dc435c3c329d5ba` | 114 项单测通过。跨事件标识冲突、错位和缺失音频、分片嵌套 WAV 两种交付均拒绝，保留已知用量。单纯 RIFF 样本不误拒。 |
 
 ### 外部调用
 

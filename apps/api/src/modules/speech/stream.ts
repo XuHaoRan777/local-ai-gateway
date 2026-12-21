@@ -1,14 +1,37 @@
 import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import { PcmStream } from './pcm-stream.ts';
 import type { IncomingMessage } from 'node:http';
-import { Fault, parseUniqueObject, readTokenUsage, requireThat, sseEvents, type SpeechTimeline } from '@gateway/ai-core';
+import {
+  Fault,
+  parseUniqueObject,
+  readTokenUsage,
+  requireThat,
+  sseEvents,
+  type SpeechTimeline,
+} from '@gateway/ai-core';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reportedTokens } from '../billing/billing.ts';
 import { decodeAudio, Mp3Frames } from './audio.ts';
 
 export type AudioSink = (chunk: Buffer, metadata: AudioMetadata) => Promise<void>;
 
-export async function* dashScope(response: IncomingMessage, units: Units, timeline?: SpeechTimeline) {
+function sameId(previous: string | undefined, value: unknown) {
+  if (value === undefined) return previous;
+  requireThat(
+    typeof value === 'string' && value.trim() && (previous === undefined || previous === value),
+    '合成事件标识冲突',
+    502,
+    'FORMAT',
+  );
+  return value;
+}
+
+export async function* dashScope(
+  response: IncomingMessage,
+  units: Units,
+  timeline?: SpeechTimeline,
+) {
+  let requestId: string | undefined, audioId: string | undefined;
   let stopped = false,
     done = false;
   for await (const frame of sseEvents(response, 64 * 1024 * 1024)) {
@@ -41,7 +64,7 @@ export async function* dashScope(response: IncomingMessage, units: Units, timeli
       'FORMAT',
     );
     const output = event.output as {
-      audio?: { data?: string };
+      audio?: { data?: string; id?: unknown };
       finish_reason?: unknown;
       sentence?: unknown;
       type?: unknown;
@@ -55,7 +78,15 @@ export async function* dashScope(response: IncomingMessage, units: Units, timeli
     );
     const chunk = audio?.data != null && audio.data !== '' ? decodeAudio(audio.data) : undefined;
     if (timeline) {
-      requireThat(!Array.isArray(event.output), '合成事件内容异常', 502, 'FORMAT');
+      requireThat(
+        !Array.isArray(output) &&
+          (audio === undefined || (audio && typeof audio === 'object' && !Array.isArray(audio))),
+        '合成事件内容异常',
+        502,
+        'FORMAT',
+      );
+      requestId = sameId(requestId, 'request_id' in event ? event.request_id : undefined);
+      audioId = sameId(audioId, audio?.id);
       timeline.observe(output, !!chunk);
     }
     if (chunk) yield chunk;

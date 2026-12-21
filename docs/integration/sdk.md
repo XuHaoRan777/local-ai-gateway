@@ -4,7 +4,7 @@
 
 ## 合成控制示例
 
-按下方步骤准备好文件与依赖后运行。每条命令都先查[音色与输出组合](README.md#合成参数与音频规格)，再以许南川、中文提示、开心预设和 24000 Hz 提交一次合成，可能计费。无对应组合则停止。示例只输出请求 ID、来源、样本数与时长，流式另报首块字节数。
+按下方步骤准备好文件与依赖后运行。每条命令都先查[音色与输出组合](README.md#合成参数与音频规格)或[字级时间轴](README.md#合成与字级时间轴)，再以许南川、中文提示、开心预设和 24000 Hz 提交一次合成，可能计费。无对应组合则停止。示例输出请求 ID、来源、样本数与时长，流式另报首块字节数，对齐另列文本片段与起止毫秒。
 
 ```powershell
 node examples/direct.ts $base pcm
@@ -13,7 +13,7 @@ node examples/direct.ts $base alignment
 node examples/sdk.ts $base alignment
 ```
 
-两份示例均支持 `pcm` 与 `pcm-stream`。比对真实请求时请分别核对解码和采样率，同文再次合成的语速与字节可能不同。SDK 的 `data` 仍为 Buffer 或异步字节流，`audio` 提供 format、codec、sampleRate、channels、source 和整段的 durationMs。中途报错要丢弃已收片段。
+两份示例均支持 `pcm`、`pcm-stream` 和 `alignment`。比对真实请求时请分别核对解码和采样率，同文再次合成的语速与字节可能不同。二进制调用的 `data` 为 Buffer 或异步字节流，`audio` 提供 format、codec、sampleRate、channels、source 和整段的 durationMs。中途报错要丢弃已收片段。对齐调用的 `data` 为 JSON 对象，包含 audio、durationMs 和 alignment。
 
 ## 取得相同版本
 
