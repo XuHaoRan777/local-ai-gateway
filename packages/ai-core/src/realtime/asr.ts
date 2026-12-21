@@ -61,28 +61,51 @@ export function checkAsrHandshake(msg: any, configured: boolean) {
 
 const prefix = 'conversation.item.input_audio_transcription.';
 export function asrEvent(msg: any) {
-  requireThat(typeof msg?.type === 'string', '识别事件异常');
-  const type = msg.type;
+  const type = msg?.type;
   if (type === 'error' || type === prefix + 'failed') return { type: 'failure' } as const;
   requireThat(
-    !msg.error && !['failed', 'cancelled', 'incomplete'].includes(msg.status),
-    '识别事件异常',
+    typeof type === 'string' && !msg.error && !['failed', 'cancelled', 'incomplete'].includes(msg.status),
+    '百炼识别事件状态异常',
+    502,
+    'ASR_EVENT',
   );
   if (type === 'session.finished') return { type: 'finished' } as const;
   if (type === 'conversation.item.created') return { type: 'created' } as const;
   const id: unknown = msg.item_id;
-  requireThat(typeof id === 'string' && id.trim() && id.length <= 256, '缺少识别项标识');
-  if (type === 'input_audio_buffer.committed') return { type: 'committed', id } as const;
-  if (type === prefix + 'text') {
+  const ack = type === 'input_audio_buffer.committed';
+  const partial = type === prefix + 'text';
+  requireThat(
+    ack || partial || type === prefix + 'completed',
+    type === 'input_audio_buffer.speech_started' || type === 'input_audio_buffer.speech_stopped'
+      ? '百炼返回了上游自动断句事件'
+      : '百炼返回了不支持的识别事件',
+    502,
+    'ASR_EVENT',
+  );
+  const stage = ack ? '提交确认' : partial ? '临时稿' : '终稿';
+  requireThat(
+    typeof id === 'string' && id.trim() && id.length <= 256,
+    '百炼' + stage + '缺少识别项标识',
+    502,
+    'ASR_EVENT',
+  );
+  if (ack) return { type: 'committed', id } as const;
+  if (partial) {
     requireThat(
       typeof msg.text === 'string' && (msg.stash === undefined || typeof msg.stash === 'string'),
-      '临时稿格式异常',
+      msg.text === undefined && typeof msg.stash === 'string'
+        ? '百炼临时稿仅返回了待定文本'
+        : '百炼临时稿的文本格式异常',
+      502,
+      'ASR_EVENT',
     );
     return { type: 'partial', id, text: msg.text + (msg.stash ?? '') } as const;
   }
   requireThat(
-    type === prefix + 'completed' && typeof msg.transcript === 'string' && msg.transcript.trim(),
-    '未取得有效终稿',
+    typeof msg.transcript === 'string' && msg.transcript.trim(),
+    '百炼未返回有效终稿',
+    502,
+    'ASR_EVENT',
   );
   return { type: 'final', id, text: msg.transcript as string } as const;
 }

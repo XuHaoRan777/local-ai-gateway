@@ -366,6 +366,8 @@ async function failures() {
     } while (event.type !== 'error');
     assert.equal(event.code, code, fixture);
     if (handshake) assert.equal((await stats()).asrAppend, before.asrAppend);
+    if (fixture === 'error') assert.equal(event.message, '百炼拒绝了识别请求');
+    if (fixture === 'no-item') assert.equal(event.message, '百炼终稿与已提交的轮次不匹配');
     if (fixture === 'vad') assert.equal(event.message, '百炼未关闭上游自动断句');
     if (fixture === 'opus') assert.equal(event.message, '百炼未确认 PCM 音频格式');
     if (fixture === 'status') assert.equal(event.message, '百炼拒绝了识别参数');

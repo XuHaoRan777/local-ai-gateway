@@ -198,6 +198,22 @@ test('ASR pending deadline survives new input, close drops uncommitted data and 
   assert.equal(frames.at(-1), 'complete');
 });
 
+test('ASR protocol faults identify the failed stage without exposing transcripts or IDs', () => {
+  const { s, say, ack } = session();
+  const prefix = 'conversation.item.input_audio_transcription.';
+  say();
+  const partial = { type: prefix + 'text', item_id: 'private-id', text: 'private-text' };
+  const fault = (msg: object, message: string) =>
+    assert.throws(() => s.receive(msg), { code: 'ASR_EVENT', message });
+  fault(partial, '百炼在提交确认前返回了临时稿');
+  fault({ type: 'input_audio_buffer.committed' }, '百炼提交确认缺少识别项标识');
+  ack('current');
+  fault(partial, '百炼临时稿与已提交的轮次不匹配');
+  fault({ ...partial, item_id: 'current', text: 7 }, '百炼临时稿的文本格式异常');
+  fault({ type: prefix + 'completed', item_id: 'current', transcript: ' ' }, '百炼未返回有效终稿');
+  fault({ type: 'error', error: { message: 'private' } }, '百炼拒绝了识别请求');
+});
+
 test('ASR snapshot replacement updates the correct row even after a new turn starts', () => {
   const { s, say, ack, final, frames } = session();
   say();

@@ -165,7 +165,9 @@ export class AsrTurns {
     if (msg?.event_id !== undefined) {
       requireThat(
         typeof msg.event_id === 'string' && msg.event_id.length > 0 && msg.event_id.length <= 256,
-        '事件标识无效',
+        '百炼识别事件标识无效',
+        502,
+        'ASR_EVENT',
       );
       if (this.seen.has(msg.event_id)) return;
       requireThat(this.seen.size < 16384, '识别事件过多');
@@ -186,20 +188,33 @@ export class AsrTurns {
     }
     const event = asrEvent(msg);
     if (event.type === 'finished') {
-      requireThat(this.finishing, '上游提前结束');
+      requireThat(this.finishing, '百炼提前结束了识别会话', 502, 'ASR_EVENT');
       return this.io.complete();
     }
     if (event.type === 'created') return;
     if (event.type === 'committed') {
       if (known) return;
-      requireThat(this.awaiting && this.sent, '没有待确认轮次');
+      requireThat(this.awaiting && this.sent, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');
       this.items.set(event.id, this.awaiting);
       this.awaiting = undefined;
       return this.pump();
     }
     if (event.type === 'failure')
-      requireThat(msg.type !== 'error' && known?.interrupted, '上游识别失败');
-    requireThat(known, '识别结果未关联已确认轮次');
+      requireThat(
+        msg.type !== 'error' && known?.interrupted,
+        msg.type === 'error' ? '百炼拒绝了识别请求' : '百炼未能识别本轮录音',
+        502,
+        'ASR_EVENT',
+      );
+    const stage = event.type === 'partial' ? '临时稿' : '终稿';
+    requireThat(
+      known,
+      this.awaiting
+        ? '百炼在提交确认前返回了' + stage
+        : '百炼' + stage + '与已提交的轮次不匹配',
+      502,
+      'ASR_EVENT',
+    );
     if (!known.interrupted && event.type !== 'failure') {
       this.io.notify({
         type: 'caption',

@@ -498,16 +498,17 @@ async function bridge(client: WebSocket, t: Ticket) {
       } catch (e) {
         if (e instanceof Fault && e.code === 'CONGESTION')
           return stop('实时音频发送拥塞', 'CONGESTION');
-        if (t.asr && !asr) {
-          const reason =
-            e instanceof Fault && e.code === 'ASR_HANDSHAKE'
-              ? e.message
-              : configured
-                ? '百炼识别配置确认帧异常'
-                : '百炼识别会话创建帧异常';
+        if (t.asr) {
+          // 仅传递协议层的固定分类，绝不转发解析异常或厂商返回的原文。
+          if (e instanceof Fault && e.code === (asr ? 'ASR_EVENT' : 'ASR_HANDSHAKE'))
+            return stop(e.message, 'UPSTREAM_RESPONSE');
+          const reason = asr
+            ? '百炼识别响应帧异常'
+            : configured
+              ? '百炼识别配置确认帧异常'
+              : '百炼识别会话创建帧异常';
           return stop(reason, 'UPSTREAM_RESPONSE');
         }
-        if (t.asr) return stop('实时识别响应异常，请检查识别服务', 'UPSTREAM_RESPONSE');
         stop('实时模型响应异常，请核对模型 ID、音色和协议', 'UPSTREAM_RESPONSE');
       }
     });
