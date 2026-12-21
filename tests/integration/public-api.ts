@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { checkSpeechControls, unsupportedSpeech } from './speech-controls.ts';
 import { checkAlignment, unsupportedAlignment } from './speech-alignment.ts';
 import { checkChatTools } from './chat-tools.ts';
+import { checkDetailedTranscription } from './transcription-options.ts';
 import { checkChatStream } from './chat-stream.ts';
 import { randomUUID } from 'node:crypto';
 import { on, once } from 'node:events';
@@ -671,6 +672,8 @@ assert.equal((await marked(recognize, spoken)).text, '早上好');
 await expectResult('transcription', 'verified', 'mp3');
 await expectResult('transcription', 'stale', 'wav');
 await checkTranscription(wav.bytes, voice.bytes);
+await checkDetailedTranscription(wav.bytes, voice.bytes);
+await setTranscriber(true);
 function streaming(body: object) {
   return fetch(baseURL + stream, {
     method: 'POST',

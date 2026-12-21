@@ -246,6 +246,15 @@ async function run() {
       }
       await wait(500, undefined, { signal });
     }
+  } else if (action === 'transcribe') {
+    const [op] = (await gateway.transcriptionCatalog({ signal })).data.operations;
+    if (op?.status !== 'callable' || !key) throw new Error();
+    const file = new File([new Uint8Array(await readFile(key))], 'voice');
+    const { data, xRequestId } = await gateway.transcribeDetailed(file,
+      op.limits.diarization === 'required' ? { diarization: true, subtitle: 'srt' }
+        : op.limits.subtitles.includes('srt') ? { subtitle: 'srt' } : { language: 'auto' },
+      { signal });
+    console.log(xRequestId, data.outcome, data.segments?.length ?? 0, 'segments', data.subtitle?.length ?? 0, 'SRT');
   } else if (action === 'alignment') {
     const { operations } = (await gateway.alignmentCatalog({ signal })).data;
     const choice = operations.find(op => op.operation === 'speech_alignment' && op.status === 'callable')

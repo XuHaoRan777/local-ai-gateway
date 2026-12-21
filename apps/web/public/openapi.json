@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.10.0",
+    "version": "4.11.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -85,6 +85,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AlignmentCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TranscriptionCatalog"
                     }
                   ]
                 },
@@ -366,14 +369,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment、transcription 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。"
       }
     },
     "/v1/assets": {
@@ -1406,6 +1409,14 @@
                     "type": "string",
                     "format": "binary",
                     "description": "一份 MP3 或 WAV，最大 12 MiB"
+                  },
+                  "options": {
+                    "type": "string",
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/TranscriptionOptions"
+                    },
+                    "example": "{\"language\":\"zh\",\"punctuation\":true}"
                   }
                 },
                 "required": [
@@ -1422,16 +1433,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "text": {
-                      "type": "string"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BasicTranscription"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DetailedTranscription"
                     }
-                  },
-                  "required": [
-                    "text"
-                  ],
-                  "additionalProperties": false
+                  ]
                 },
                 "example": {
                   "text": "早上好"
@@ -1471,7 +1480,8 @@
           {
             "$ref": "#/components/parameters/VerifyCapability"
           }
-        ]
+        ],
+        "description": "只传 file 返回基础文字。可加唯一文本字段 options 使用精确型号支持的增强组合，见 view=transcription。热词和标点为提示，无命中保证。同步录音和结果不留存，取消不能保证免计费。"
       }
     },
     "/v1/voices": {
@@ -7770,6 +7780,608 @@
           "alignment"
         ],
         "additionalProperties": false
+      },
+      "TranscriptionOptions": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "enum": [
+              "auto",
+              "zh",
+              "en"
+            ]
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?=.*\\S)[^<>\\p{Cc}\\p{Cs}\\u2028\\u2029]+$"
+            },
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "punctuation": {
+            "type": "boolean"
+          },
+          "timestamps": {
+            "enum": [
+              "segment",
+              "word",
+              "both"
+            ]
+          },
+          "diarization": {
+            "const": true
+          },
+          "subtitle": {
+            "const": "srt"
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "minProperties": 1,
+        "not": {
+          "properties": {
+            "timestamps": {
+              "const": "word"
+            }
+          },
+          "required": [
+            "timestamps"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "diarization"
+              ]
+            },
+            {
+              "required": [
+                "subtitle"
+              ]
+            }
+          ]
+        },
+        "description": "单个 JSON 对象，禁止重名键。分人或字幕默认请求分段。合规组合仍须按转写目录核对，关闭标点不支持。"
+      },
+      "AppliedTranscription": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "enum": [
+              "auto",
+              "zh",
+              "en"
+            ]
+          },
+          "languageField": {
+            "enum": [
+              "language",
+              "languages[]",
+              null
+            ]
+          },
+          "keywordCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32
+          },
+          "keywordField": {
+            "enum": [
+              "keywords[]",
+              null
+            ]
+          },
+          "punctuation": {
+            "enum": [
+              "prompt",
+              null
+            ]
+          },
+          "timestamps": {
+            "enum": [
+              "segment",
+              "word",
+              "both",
+              null
+            ]
+          },
+          "diarization": {
+            "type": "boolean"
+          },
+          "subtitle": {
+            "enum": [
+              "srt",
+              null
+            ]
+          }
+        },
+        "required": [
+          "language",
+          "languageField",
+          "keywordCount",
+          "keywordField",
+          "punctuation",
+          "timestamps",
+          "diarization",
+          "subtitle"
+        ],
+        "additionalProperties": false
+      },
+      "TranscriptionSpan": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "text",
+          "startMs",
+          "endMs"
+        ],
+        "additionalProperties": false
+      },
+      "TranscriptionSegment": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "speaker": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "text",
+          "startMs",
+          "endMs"
+        ],
+        "additionalProperties": false
+      },
+      "DetailedTranscription": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "recognized",
+              "silence",
+              "unrecognized"
+            ]
+          },
+          "applied": {
+            "$ref": "#/components/schemas/AppliedTranscription"
+          },
+          "detectedLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "durationMs": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionSegment"
+            }
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionSpan"
+            }
+          },
+          "subtitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "outcome",
+          "applied"
+        ],
+        "additionalProperties": false,
+        "dependentRequired": {
+          "segments": [
+            "durationMs"
+          ],
+          "words": [
+            "durationMs"
+          ],
+          "subtitle": [
+            "segments"
+          ]
+        },
+        "description": "检测语言仅取厂商上报值。时标为相对于录音起点的毫秒左闭右开区间，SRT 由原生分段生成。"
+      },
+      "DetailedLimits": {
+        "type": "object",
+        "properties": {
+          "formats": {
+            "const": [
+              "mp3",
+              "wav"
+            ]
+          },
+          "maxBytes": {
+            "const": 12582912
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "auto",
+                "zh",
+                "en"
+              ]
+            }
+          },
+          "keywords": {
+            "enum": [
+              null,
+              {
+                "maxCount": 32,
+                "maxLength": 64,
+                "unit": "codePoint"
+              }
+            ]
+          },
+          "punctuation": {
+            "enum": [
+              null,
+              {
+                "source": "prompt",
+                "languages": [
+                  "zh",
+                  "en"
+                ]
+              }
+            ]
+          },
+          "timestamps": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "segment",
+                "word",
+                "both"
+              ]
+            }
+          },
+          "diarization": {
+            "enum": [
+              "required",
+              "unsupported"
+            ]
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "const": "srt"
+            }
+          }
+        },
+        "required": [
+          "formats",
+          "maxBytes",
+          "languages",
+          "keywords",
+          "punctuation",
+          "timestamps",
+          "diarization",
+          "subtitles"
+        ],
+        "additionalProperties": false
+      },
+      "DetailedOperation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_detailed"
+              },
+              "adapted": {
+                "const": true
+              },
+              "providerSupport": {
+                "const": true
+              },
+              "alias": {
+                "type": "string",
+                "minLength": 1
+              },
+              "status": {
+                "const": "callable"
+              },
+              "limits": {
+                "$ref": "#/components/schemas/DetailedLimits"
+              }
+            },
+            "required": [
+              "operation",
+              "adapted",
+              "providerSupport",
+              "alias",
+              "status",
+              "limits"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_detailed"
+              },
+              "adapted": {
+                "const": true
+              },
+              "providerSupport": {
+                "type": "null"
+              },
+              "status": {
+                "enum": [
+                  "unsupported",
+                  "disabled",
+                  "unconfigured"
+                ]
+              },
+              "alias": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "operation",
+              "status",
+              "providerSupport",
+              "adapted"
+            ],
+            "additionalProperties": false,
+            "if": {
+              "required": [
+                "alias"
+              ]
+            },
+            "then": {
+              "properties": {
+                "status": {
+                  "const": "unsupported"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "DetailedVerification": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_detailed"
+              },
+              "status": {
+                "enum": [
+                  "unverified",
+                  "stale"
+                ]
+              },
+              "conditions": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "mp3",
+                      "wav"
+                    ]
+                  }
+                },
+                "required": [
+                  "format"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "operation",
+              "status",
+              "conditions"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_detailed"
+              },
+              "conditions": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "mp3",
+                      "wav"
+                    ]
+                  },
+                  "language": {
+                    "enum": [
+                      "auto",
+                      "zh",
+                      "en"
+                    ]
+                  },
+                  "languageField": {
+                    "enum": [
+                      "language",
+                      "languages[]",
+                      null
+                    ]
+                  },
+                  "keywordCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32
+                  },
+                  "keywordField": {
+                    "enum": [
+                      "keywords[]",
+                      null
+                    ]
+                  },
+                  "punctuation": {
+                    "enum": [
+                      "prompt",
+                      null
+                    ]
+                  },
+                  "timestamps": {
+                    "enum": [
+                      "segment",
+                      "word",
+                      "both",
+                      null
+                    ]
+                  },
+                  "diarization": {
+                    "type": "boolean"
+                  },
+                  "subtitle": {
+                    "enum": [
+                      "srt",
+                      null
+                    ]
+                  }
+                },
+                "required": [
+                  "format",
+                  "language",
+                  "languageField",
+                  "keywordCount",
+                  "keywordField",
+                  "punctuation",
+                  "timestamps",
+                  "diarization",
+                  "subtitle"
+                ],
+                "additionalProperties": false
+              },
+              "status": {
+                "enum": [
+                  "verified",
+                  "failed"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "mock",
+                  "upstream"
+                ]
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "conditions",
+              "status",
+              "source",
+              "checkedAt"
+            ],
+            "additionalProperties": false,
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "failed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "code"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TranscriptionCatalog": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetailedOperation"
+            },
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "verification": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetailedVerification"
+            },
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "BasicTranscription": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -8017,7 +8629,7 @@
           "type": "string",
           "const": "1"
         },
-        "description": "只允许单个值 1。非法或重复返回 400 INVALID。将这一次正常调用作为样本，可能计费，无额外请求。未受理或取消不更新。图像只在首次受理时绑定，完整交付才通过，缺图记失败，待核实不更新。合成按请求格式区分，流必须正常结束。转写按实际文件格式，空字符串也通过。实时只在领票时指定，至少一轮有效音频完成且发出 close 控制帧正常结束才通过，直接断开不更新。用 GET /v1/models?view=verification 读取。"
+        "description": "只允许单个值 1。非法或重复返回 400 INVALID。将这一次正常调用作为样本，可能计费，无额外请求。未受理或取消不更新。图像只在首次受理时绑定，完整交付才通过，缺图记失败，待核实不更新。合成按请求格式区分，流必须正常结束。转写按实际文件格式，空字符串也通过。实时只在领票时指定，至少一轮有效音频完成且发出 close 控制帧正常结束才通过，直接断开不更新。用 GET /v1/models?view=verification 读取。 增强转写按实际文件格式在 view=transcription 中独立验证，终验完整才通过。"
       }
     }
   }

@@ -1,4 +1,4 @@
-import { alignmentCatalog, speechCatalog } from './speech-catalog.ts';
+import { alignmentCatalog, speechCatalog, transcriptionCatalog } from './speech-catalog.ts';
 import { voiceEntries } from './voices.ts';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -37,7 +37,8 @@ import {
 } from './verification.ts';
 
 type CatalogView =
-  | 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection' | 'speech' | 'alignment';
+  | 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection'
+  | 'speech' | 'alignment' | 'transcription';
 
 export function listModels(admin: boolean, view?: CatalogView) {
   return !admin && view && view !== 'capabilities'
@@ -78,6 +79,7 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   const rows = await catalogRows(admin);
   if (!admin && view === 'speech') return speechCatalog(rows);
   if (!admin && view === 'alignment') return alignmentCatalog(rows);
+  if (!admin && view === 'transcription') return transcriptionCatalog(rows);
   const visible = rows.filter(({ cfg, connected }) => enabled(cfg, connected));
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));

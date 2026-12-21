@@ -106,6 +106,8 @@ export async function checkConnection(base: string) {
   return { status: Number(raw.toString()) };
 }
 type AudioTransfer = {
+  strictRecording?: boolean;
+  partial?: boolean;
   report?: (body: unknown) => void;
   signal?: AbortSignal;
   recording?: { bytes: Buffer; mime: string; ext: string };
@@ -152,8 +154,11 @@ async function transfer(
         const { bytes, mime, ext } = audio.recording;
         form.append('file', new Blob([Buffer.from(bytes)], { type: mime }), 'voice.' + ext);
       }
-      for (const [k, v] of Object.entries(req.body))
-        form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      for (const [k, v] of Object.entries(req.body)) {
+        if (audio?.recording && k.endsWith('[]') && Array.isArray(v)) {
+          for (const item of v) form.append(k, item);
+        } else form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      }
       for (const { key, photo } of req.files)
         form.append(
           key,
@@ -170,7 +175,7 @@ async function transfer(
   }
   if (payload) headers['content-length'] = String(payload.length);
   return new Promise<Buffer>((resolve, reject) => {
-    const audioDeadline = audio && !audio.recording ? deadline : undefined;
+    const audioDeadline = audio ? deadline : undefined;
     const fail = () => reject(transportFailure(audioDeadline));
     const client = request(u, { ...direct, method, signal, headers }, (res) => {
       const code = res.statusCode ?? 500;
@@ -188,6 +193,7 @@ async function transfer(
       }
       const partial = code === 206 || res.headers['content-range'] !== undefined;
       if (chat?.structured) chat.partial = partial || (chat.strictEnvelope && code !== 200);
+      if (audio?.strictRecording) audio.partial = partial || code !== 200;
       // No synthesis or audio download request asks for a byte range. A partial
       // response may still end on a valid MP3 frame boundary.
       if (audio && !audio.recording && (code === 206 || res.headers['content-range'])) {
@@ -316,21 +322,22 @@ export function send(
 ) {
   return queued(
     poll ? pollLimit : submitLimit,
-    audio?.recording ? undefined : audio?.signal,
+    audio?.signal,
     async () => {
       const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat);
       const b = await (poll ? retryRead(read) : read());
       let body;
       try {
-        const text = chat?.structured
+        const text = chat?.structured || audio?.strictRecording
           ? new TextDecoder('utf-8', { fatal: true }).decode(b)
           : b.toString();
-        body = chat?.strictEnvelope ? parseUniqueObject(text) : JSON.parse(text);
+        body = chat?.strictEnvelope || audio?.strictRecording ? parseUniqueObject(text) : JSON.parse(text);
       } catch {
-        if (!chat?.partial) throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
+        if (!chat?.partial && !audio?.partial)
+          throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
       }
-      if (chat?.partial) {
-        chat.report(body);
+      if (chat?.partial || audio?.partial) {
+        (chat?.report ?? audio?.report)?.(body);
         throw new Fault('上游只返回了部分响应', 502, 'INCOMPLETE');
       }
       return body;

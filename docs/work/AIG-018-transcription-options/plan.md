@@ -4,25 +4,28 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T03
 - 阻塞：无
-- 下一步：核对上游提交与识别目录，执行 T01。交接后由 AIG-019 接手并安排同场验收。
+- 下一步：完成隔离 QA 和独立硬线审查，核对 AIG-019 消费路径并交接。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 查询可选组合，兼容旧入口并在本机拒绝非法请求 | `pending` | AC-01 至 04、07 至 09，目录、严格选项、工作台回归与零外发 |
-| T02 | 按型号取回文字、时间和字幕并终验 | `pending` | AC-03 至 07，固定样本、实际 multipart、脱敏及异常响应 |
-| T03 | 对账断连、验证、用量与客户端 | `pending` | AC-01、08 至 12，隔离上游次数、失败、目录失效、HTTP 与 SDK 对照和真实条件 |
+| T01 | 查询可选组合，兼容旧入口并在本机拒绝非法请求 | `in_progress` | AC-01 至 04、07 至 09，目录、严格选项、工作台回归与零外发 |
+| T02 | 按型号取回文字、时间和字幕并终验 | `in_progress` | AC-03 至 07，固定样本、实际 multipart、脱敏及异常响应 |
+| T03 | 对账断连、验证、用量与客户端 | `in_progress` | AC-01、08 至 12，隔离上游次数、失败、目录失效、HTTP 与 SDK 对照和真实条件 |
 | T04 | 最终代码审查 | `pending` | 全部 AC，核对硬线及修复复验 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+| T01 | passed | `git log`、依赖文件检查、`python scripts/validate_docs.py`、`git status --short` | `776a0ee` | 四组上游提交与路径齐，初始工作树干净，QA 槽位空闲。 |
+| T03 | blocked | `GET /v1/models?view=capabilities` | 本机只读 | 识别仍为 unconfigured，无法复验真实文字和字幕。本单未外呼，剩余 50 次。 |
+| T01、T02、T03 | passed | `python scripts/gate.py` 中 workflow、types、lint、unit、build | [选项与时间轴](../../../tests/unit/transcription.test.ts)、[客户端](../../../tests/unit/sdk.test.ts) | 187 项流程和 119 项单测通过。核对热词码点、严格组合、静音、变采样率和多 data、终验失败、字幕与独立消费编译。QA 另记。 |
 
 ## 交接
 

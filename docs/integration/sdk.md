@@ -74,6 +74,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 | `detection()`、`detect(body)` | 查询可选来源，显式提交一张公共素材 ID [定位目标和命名关键点](README.md#目标定位与坐标)。只有 POST 支持验证。 |
 | `chatTools(body)` | [声明函数和回填结果](#工具调用)，只用整段纯文字。调用与正文可能同时出现。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
+| `transcriptionCatalog()`、`transcribeDetailed(file, options, callOptions?)` | 从 `TranscriptionCatalog` 读取[增强组合](README.md#增强文件转写)。传非空 `TranscriptionOptions`，从 `data` 取 `DetailedTranscription`。可选第三参数 `{signal,verify:true}`。按实际文件格式独立验证，断开会尝试中止传输，可能已计费。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。整段和流均可通过 `speechCatalog()` 选择 PCM，返回值的 `audio` 含实际规格。流式支持 MP3 或 PCM，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
 | `alignmentCatalog()`、`speechAligned(body)` | 按[字级时间轴](README.md#合成与字级时间轴)从 `AlignmentCatalog` 选音色与组合。传 `SpeechAlignedInput`，含 `alignment: { granularity: 'character' }`。从 `data` 取 `AlignedSpeech`，用 `Buffer.from(data.audio.base64, 'base64')` 解码，逐项核对 `data.alignment.characters` 与 `data.durationMs`。两份 `alignment` 示例各合成一次。普通方法拒绝对齐。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
@@ -89,7 +90,16 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 ## 尚未开放
 
-图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。音频时间轴仅支持同次合成，未开放既有音频独立对齐、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。音频时间轴支持同次合成和指定型号的文件转写，未开放既有音频独立对齐、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+
+## 文件转写示例
+
+准备一份获准发送的非敏感录音。两条命令各发一次，任选其一。示例先查增强目录。有分段能力时请求 SRT，分人型号同时请求说话人，其余可用型号用自动语言。示例只输出请求 ID、识别结论、分段数与字幕长度。正文见 `data.text`，时间和标签见 `data.segments`，字幕见 `data.subtitle`。请按[型号限制与退役时间](README.md#增强文件转写)核对服务可用性。
+
+```powershell
+node examples/direct.ts $base transcribe speech.wav
+node examples/sdk.ts $base transcribe speech.wav
+```
 
 ## 文本流
 

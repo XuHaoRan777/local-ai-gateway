@@ -33,6 +33,9 @@ import type {
   SpeechAlignedInput,
   SpeechCatalog,
   StreamInput,
+  DetailedTranscription,
+  TranscriptionCatalog,
+  TranscriptionOptions,
   Usage,
   VerificationCatalog,
   VoiceEntry,
@@ -49,6 +52,19 @@ function id(value: string) {
 
 const read = ({ signal }: Options = {}) => ({ signal });
 const call = ({ signal, verify }: CallOptions = {}) => ({ signal, verify });
+
+function detailedForm(file: File, options: TranscriptionOptions) {
+  try {
+    const value = JSON.stringify(options);
+    if (!(file instanceof File) || !value) throw new GatewayError('invalid');
+    const form = new FormData();
+    form.set('file', file);
+    form.set('options', value);
+    return form;
+  } catch {
+    throw new GatewayError('invalid');
+  }
+}
 
 // 固定实际发送的 JSON，避免变量、getter 或 toJSON 让调用进入另一种付费模式。
 function synthesisBody(input: object, aligned = false) {
@@ -92,8 +108,15 @@ export function createGateway(baseUrl: string) {
       json<ChatToolsResult>(origin, '/v1/chat/completions', call(options), chatBody(body, 'tools')),
     chatStream: (body: ChatStreamInput, options?: CallOptions) =>
       textStream(origin, body, call(options)),
-    transcribe: (file: File, options?: CallOptions) =>
-      json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file),
+    transcribe: async (file: File, options?: CallOptions) => {
+      if (!(file instanceof File)) throw new GatewayError('invalid');
+      return json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file);
+    },
+    transcriptionCatalog: (options?: Options) =>
+      json<TranscriptionCatalog>(origin, '/v1/models?view=transcription', read(options)),
+    transcribeDetailed: async (file: File, options: TranscriptionOptions, callOptions?: CallOptions) =>
+      json<DetailedTranscription>(origin, '/v1/audio/transcriptions', call(callOptions),
+        detailedForm(file, options)),
     speechCatalog: (options?: Options) =>
       json<SpeechCatalog>(origin, '/v1/models?view=speech', read(options)),
     alignmentCatalog: (options?: Options) =>

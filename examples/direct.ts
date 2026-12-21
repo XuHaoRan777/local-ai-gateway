@@ -16,7 +16,7 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
     },
     body: form ? body : JSON.stringify(body),
   });
-  if ((action === 'tools' || action === 'alignment') && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
+  if (['tools', 'alignment', 'transcribe'].includes(action) && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
   const data = await response.json();
   if (!response.ok) {
     console.error(
@@ -325,6 +325,16 @@ try {
       }
       await wait(500, undefined, { signal });
     }
+  } else if (action === 'transcribe') {
+    const { operations: [op] } = await json('/v1/models?view=transcription');
+    if (op?.status !== 'callable' || !process.argv[4]) throw new Error();
+    const options = op.limits.diarization === 'required' ? { diarization: true, subtitle: 'srt' }
+      : op.limits.subtitles.includes('srt') ? { subtitle: 'srt' } : { language: 'auto' };
+    const form = new FormData();
+    form.set('file', new Blob([new Uint8Array(await readFile(process.argv[4]))]), 'voice');
+    form.set('options', JSON.stringify(options));
+    const result = await json('/v1/audio/transcriptions', form);
+    console.log(result.outcome, result.segments?.length ?? 0, 'segments', result.subtitle?.length ?? 0, 'SRT');
   } else if (action === 'alignment') {
     const { operations } = await json('/v1/models?view=alignment');
     const op = operations.find((item: {operation:string}) => item.operation === 'speech_alignment');

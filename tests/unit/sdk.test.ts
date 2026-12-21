@@ -41,6 +41,18 @@ async function listen(t: TestContext, handle: RequestListener) {
   assert(addr && typeof addr !== 'string');
   return 'http://127.0.0.1:' + addr.port;
 }
+test('enhanced transcription cannot silently fall back to a file-only upload', async (t) => {
+  let hits = 0;
+  const api = createGateway(await listen(t, (_req, res) => { hits++; res.end(); }));
+  const file = new File(['sample'], 'sample.wav');
+  // @ts-expect-error enhanced mode requires an options object
+  await assert.rejects(api.transcribeDetailed(file), {kind:'invalid'});
+  const invalid = { language: 'en', toJSON: () => undefined } as const;
+  await assert.rejects(api.transcribeDetailed(file,invalid), {kind:'invalid'});
+  // @ts-expect-error basic mode only accepts File, never a form with options
+  await assert.rejects(api.transcribe(new FormData()), {kind:'invalid'});
+  assert.equal(hits,0);
+});
 test('speech methods reject a different serialized mode without sending', async (t) => {
   let hits = 0;
   const api = createGateway(await listen(t, (_req, res) => { hits++; res.end(); }));

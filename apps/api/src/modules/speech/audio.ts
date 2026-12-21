@@ -287,3 +287,21 @@ export function recordingMime(bytes: Buffer) {
     throw new Fault('请上传完整的 MP3 或 WAV 录音', 400, 'FORMAT');
   }
 }
+
+// 在基础内容检查之后再判可计时性。兼容上传的压缩 WAV、多 data、变采样率
+// MP3 不可用末段样本数或末帧采样率推算全长。未解码的 MP3 不能证明静音。
+export function recordingInfo(bytes: Buffer, format: 'wav' | 'mp3') {
+  try {
+    if (format === 'mp3') {
+      const frames = new Mp3Frames();
+      frames.feed(bytes, true);
+      return { durationMs: frames.metadata(true).durationMs, silent: false };
+    }
+    const { samples, codec, durationMs } = validateWave(bytes, true);
+    const zero = codec === 'pcm_u8' ? 128 : 0;
+    return { durationMs, silent: samples.every((byte) => byte === zero) };
+  } catch (error) {
+    if (error instanceof Fault && error.code === 'FORMAT') return { silent: false };
+    throw error;
+  }
+}

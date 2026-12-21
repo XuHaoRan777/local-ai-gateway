@@ -63,7 +63,17 @@ export async function beforeRestart() {
   const ref = (await checks(name))[0].targetRef;
   await post(form(bytes, name), ref);
   assert.equal((await checks(name))[1].status, 'verified');
+  const enhanced = 'gpt-transcribe';
+  const view = '/v1/models?view=transcription';
+  await model(enhanced, 'OpenAI Transcription');
+  const upload = form(bytes, '');
+  upload.set('options', '{"language":"auto"}');
+  await marked(publicPath, upload);
+  const verification = async () => (await (await fetch(baseURL + view)).json()).verification[1].status;
+  assert.equal(await verification(), 'verified');
   return async () => {
+    assert.equal(await verification(), 'unverified');
+    await studio('models/' + enhanced, undefined, 'DELETE');
     const reset = await checks(name);
     assert.equal(reset[1].status, 'unverified');
     assert.notEqual(reset[1].targetRef, ref);
@@ -74,6 +84,12 @@ export async function beforeRestart() {
 
 async function rejectedRequests(wav: Buffer, ref: string) {
   const valid = { ...workspace, 'X-Studio-Target': ref };
+  for (const path of [testPath, '/studio/audio/transcriptions']) {
+    const body = form(wav);
+    body.set('options', '{"language":"auto"}');
+    for (const [headers, status] of [[valid, 400], [{}, 403]] as const)
+      assert.equal((await fetch(baseURL + path, { method: 'POST', headers, body })).status, status);
+  }
   const otherOrigin = { Origin: 'http://127.0.0.1:5173' };
   for (const path of ['/studio/settings', testPath, publicPath, '/v1/models?view=verification']) {
     const method = path.includes('/audio/') ? 'POST' : 'GET';

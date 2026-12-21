@@ -1,11 +1,11 @@
 import { Controller, Post, Req, Res, HttpCode } from '@nestjs/common';
 import { once } from 'node:events';
-import { alias } from '@gateway/contracts';
 import { requireThat } from '@gateway/ai-core';
 import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import type { FastifyReply } from 'fastify';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { speech, transcribe } from './speech.service.ts';
+import { readRecording } from './recording.ts';
 
 async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: boolean) {
   const verify = wantsVerification(req);
@@ -83,8 +83,8 @@ export class SpeechController {
 
   @Post('audio/transcriptions')
   @HttpCode(200)
-  async recognize(@Req() req: GatewayRequest) {
-    return recognize(req);
+  async recognize(@Req() req: GatewayRequest, @Res({ passthrough: true }) reply: FastifyReply) {
+    return recognize(req, reply);
   }
 }
 
@@ -100,38 +100,25 @@ export class TranscriptionTestController {
       409,
       'UNAVAILABLE',
     );
-    const aborter = new AbortController();
-    const cancel = () => aborter.abort();
-    reply.raw.once('close', cancel);
-    try {
-      return await recognize(req, { targetRef: ref, signal: aborter.signal });
-    } finally {
-      reply.raw.off('close', cancel);
-    }
+    return recognize(req, reply, ref);
   }
 }
 
-async function recognize(req: GatewayRequest, test?: { targetRef: string; signal: AbortSignal }) {
-  const verify = wantsVerification(req);
-  requireThat(req.isMultipart(), '请使用 multipart 上传录音');
-  let bytes: Buffer | undefined, model: string | undefined;
-  for await (const part of req.parts()) {
-    if (part.type === 'file') {
-      requireThat(part.fieldname === 'file' && !bytes, '只允许上传一份录音');
-      bytes = await part.toBuffer();
-      requireThat(!part.file.truncated, '录音超过 12 MiB', 413, 'TOO_LARGE');
-    } else {
-      requireThat(
-        req.owner === 'studio' && part.fieldname === 'model' && !model && !part.valueTruncated,
-        '不支持的录音参数',
-      );
-      model = alias.parse(part.value);
-    }
+async function recognize(req: GatewayRequest, reply: FastifyReply, targetRef?: string) {
+  const verify = wantsVerification(req) || !!targetRef;
+  const aborter = new AbortController();
+  const cancel = () => aborter.abort();
+  reply.raw.once('close', cancel);
+  if (reply.raw.destroyed || req.raw.socket.destroyed) cancel();
+  try {
+    const { model, input } = await readRecording(req);
+    return await transcribe(req.owner, req.id, model, input, {
+      verify, targetRef,
+      // 基础转写保留原有语义，断连只阻止更新验证样本。
+      signal: input.options || targetRef ? aborter.signal : undefined,
+      cancelled: () => aborter.signal.aborted,
+    });
+  } finally {
+    reply.raw.off('close', cancel);
   }
-  requireThat(bytes && (req.owner !== 'studio' || model), '请提供录音并选择模型');
-  return transcribe(req.owner, req.id, model, bytes, {
-    ...test,
-    cancelled:
-      test || verify ? () => !!test?.signal.aborted || req.raw.socket.destroyed : undefined,
-  });
 }

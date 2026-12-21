@@ -80,16 +80,17 @@ export async function rejectChat(
   status: number,
   path = chat,
 ) {
+  const encoded = input instanceof FormData ? new Response(input) : undefined;
   const req = http(baseURL + path, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': encoded?.headers.get('content-type') ?? 'application/json',
       'X-Verify-Capability': '1',
       ...headers,
     },
   });
   const result = once(req, 'response');
-  req.end(JSON.stringify(input));
+  req.end(encoded ? Buffer.from(await encoded.arrayBuffer()) : JSON.stringify(input));
   const [res] = await result;
   let data = '';
   for await (const chunk of res) data += chunk;
@@ -216,9 +217,9 @@ export async function beforeAcceptance(input: object, path = chat) {
     await once(lock.stdout, 'data', { signal: AbortSignal.timeout(5000) });
     const response = fetch(baseURL + path, {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: input instanceof FormData ? input : JSON.stringify(input),
       signal: control.signal,
-      headers: { 'Content-Type': 'application/json', 'X-Verify-Capability': '1' },
+      headers: { ...(!(input instanceof FormData) && { 'Content-Type': 'application/json' }), 'X-Verify-Capability': '1' },
     });
     await waitUntil(
       async () =>

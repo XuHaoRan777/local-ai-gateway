@@ -6,7 +6,25 @@ import {
   type SpeechCatalog,
 } from '@gateway/contracts/speech.ts';
 import { operations, type ModelRow } from './operations.ts';
-import { alignmentVerification, speechVerification } from './verification.ts';
+import { alignmentVerification, speechVerification, detailedVerification } from './verification.ts';
+import { detailedLimits, type TranscriptionCatalog } from '@gateway/contracts/transcription.ts';
+
+export function transcriptionCatalog(rows: ModelRow[]): TranscriptionCatalog {
+  const { alias, status } = operations(rows).find((op) => op.operation === 'transcription')!;
+  const base = { operation: 'transcription_detailed', adapted: true } as const;
+  const cfg = alias && rows.find((row) => row.cfg.alias === alias)?.cfg;
+  const limits = cfg && detailedLimits(cfg);
+  if (status !== 'callable' || !alias || !limits)
+    return {
+      operations: [{ ...base, providerSupport: null, ...(alias ? { alias } : {}),
+        status: status === 'callable' ? 'unsupported' : status }],
+      verification: [],
+    };
+  return {
+    operations: [{ ...base, alias, status, providerSupport: true, limits }],
+    verification: limits.formats.map((format) => detailedVerification(alias, format)),
+  };
+}
 
 export function alignmentCatalog(rows: ModelRow[]): AlignmentCatalog {
   const { alias, status } = operations(rows).find((op) => op.operation === 'speech')!;

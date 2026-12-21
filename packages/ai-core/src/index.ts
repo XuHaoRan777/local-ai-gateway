@@ -8,4 +8,6 @@ export * from './text/stream.ts';
 export { events as sseEvents } from './text/sse.ts';
 export * from './speech/index.ts';
 export * from './speech/alignment.ts';
+export * from './speech/transcription.ts';
+export * from './speech/transcript.ts';
 export * from './realtime/index.ts';

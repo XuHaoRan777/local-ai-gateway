@@ -29,4 +29,6 @@ QA 运行前先核对[端口与测试栈归属](../context/dev-environment.md#�
 
 [合成时间轴回归](../../tests/integration/speech-alignment.ts)在直连回归中同时跑 HTTP 与 SDK。对照同次成品内的实际样本位置、厂商事件和两种返回格式，逐项核对外呼、用量、验证分组、断开与失败。真实音频的发音同步仍需独立听标。
 
+[增强转写回归](../../tests/integration/transcription-options.ts)对照 HTTP、SDK 和独立示例。用固定录音和模拟标注核对重复表单字段、时间、说话人、字幕、空文与静音、已知用量、排队取消和受理事务中的配置变化。重启前后的样本检查随[试转写回归](../../tests/integration/transcription-check.ts)执行。真实精度、停顿和分人效果须另用有权外发的录音复验。
+
 运行结束后按[开发环境说明](../context/dev-environment.md#验证命令)定位门日志、截图和下载样本。自动化检查的限制见[验证边界](../context/dev-environment.md#验证边界)。旧版模拟数据升级的结果另见[历史兼容性检查](../context/migration.md#结构调整后的兼容性检查)。

@@ -2,7 +2,9 @@ import type { AlignedInput, AlignedSpeech, SynthesisInput } from '@gateway/contr
 import { alignedProduct } from './alignment.ts';
 import { apiInputs, speechInput } from '@gateway/contracts';
 import { speechCapabilities } from '@gateway/contracts/catalog.ts';
-import { audioProduct, decodeAudio, isEncodedMp3, qwenDownload, recordingMime } from './audio.ts';
+import { audioProduct, decodeAudio, isEncodedMp3, qwenDownload, recordingMime, recordingInfo } from './audio.ts';
+import type { TranscriptionOptions } from '@gateway/contracts/transcription.ts';
+import type { Units } from '@gateway/contracts/billing.ts';
 import { pipeAudio, type AudioSink } from './stream.ts';
 import {
   Fault,
@@ -12,6 +14,9 @@ import {
   selectVoice,
   speechPlan,
   transcriptionPlan,
+  transcriptionText,
+  detailedPlan,
+  detailedTranscript,
 } from '@gateway/ai-core';
 import { send, downloadAudio, synthesizeBinary } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
@@ -207,54 +212,65 @@ export async function speech(
   }
 }
 
-export async function transcribe(
-  owner: string,
-  request: string,
-  alias: string | undefined,
-  bytes: Buffer,
-  {
-    cancelled,
-    targetRef,
-    signal,
-  }: {
-    cancelled?: () => boolean;
-    targetRef?: string;
-    signal?: AbortSignal;
-  } = {},
-) {
+export function prepareRecording(bytes: Buffer, options?: TranscriptionOptions) {
   const recording = { ...recordingMime(bytes), bytes };
-  const { m, c, key, credentialVersion, accept } = await resolveModel(
-    alias,
-    'transcription',
-    !!cancelled,
-    targetRef,
+  const info = options ? recordingInfo(bytes, recording.ext) : { silent: false };
+  requireThat(
+    !(options?.timestamps || options?.diarization || options?.subtitle) || info.durationMs,
+    '该录音布局无法可靠计时', 422, 'UNAVAILABLE',
   );
-  requireThat(!signal?.aborted, '试转写已取消', 499, 'CANCELLED');
-  const req = transcriptionPlan(c, m, key);
+  return { recording, options, info };
+}
+
+type Recording = ReturnType<typeof prepareRecording>;
+type Selection = Awaited<ReturnType<typeof resolveModel>>;
+
+export function planRecording({ recording, options, info }: Recording, { m, c, key }: Selection) {
+  const { req, applied } = options
+    ? detailedPlan(c, m, key, options)
+    : { req: transcriptionPlan(c, m, key), applied: undefined };
+  const run = async (units: Units, signal?: AbortSignal) => {
+    const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
+    try {
+      const response = await send(req, c.timeout, false, {
+        recording, signal, strictRecording: !!applied, report,
+      });
+      report(response);
+      signal?.throwIfAborted();
+      return applied
+        ? detailedTranscript(response, applied, info, key)
+        : { text: transcriptionText(response, key, false) };
+    } catch (error) {
+      if (signal?.aborted) throw new Fault('转写已取消', 499, 'CANCELLED');
+      throw error;
+    }
+  };
+  return { run, applied };
+}
+
+export async function transcribe(
+  owner: string, request: string, alias: string | undefined, input: Recording,
+  { verify, signal, targetRef, cancelled }: {
+    verify: boolean; signal?: AbortSignal; targetRef?: string; cancelled: () => boolean;
+  },
+) {
+  const selection = await resolveModel(alias, 'transcription', verify, targetRef);
+  const { m, c, credentialVersion, accept } = selection;
+  const check = () => requireThat(!signal?.aborted, '转写已取消', 499, 'CANCELLED');
+  check();
+  const { run, applied } = planRecording(input, selection);
+  const format = input.recording.ext;
   const stop = acquire(c);
   try {
     return await metered(
-      { owner, request, m, c, credentialVersion, source: 'transcription' },
-      async (units) => {
-        const response = await send(req, c.timeout, false, {
-          recording,
-          signal,
-        }).catch((error) => {
-          if (signal?.aborted) throw new Fault('试转写已取消', 499, 'CANCELLED');
-          throw error;
-        });
-        Object.assign(units, reportedTokens(readTokenUsage(response)));
-        const text = response?.text;
-        requireThat(
-          typeof text === 'string' && (!key || !text.includes(key)),
-          '厂商未返回有效的识别文本',
-          502,
-          'FORMAT',
-        );
-        return { text };
+      {
+        owner, request, m, c, credentialVersion, source: 'transcription',
+        beforeAccept: async () => check(),
       },
-      () =>
-        accept?.({ operation: 'transcription', conditions: { format: recording.ext } }, cancelled),
+      (units) => run(units, signal),
+      () => accept?.(applied
+        ? { operation: 'transcription_detailed', conditions: { format, ...applied } }
+        : { operation: 'transcription', conditions: { format } }, cancelled),
     );
   } finally {
     stop();

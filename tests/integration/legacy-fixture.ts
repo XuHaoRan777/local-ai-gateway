@@ -60,7 +60,7 @@ export function replaceQaOriginal(id: string, bytes: Buffer) {
   sql(`update assets set bytes=${bytes.length} where id='${id}'`);
 }
 
-export function holdCalls() {
+export function holdCalls(change?: string) {
   const psql = spawn('docker', [
     'compose',
     '-p',
@@ -80,7 +80,8 @@ export function holdCalls() {
     'studio_qa',
   ]);
   psql.stdin.write(
-    "begin; set local idle_in_transaction_session_timeout='15s'; lock calls in share mode; select 'locked';\n",
+    "begin; set local idle_in_transaction_session_timeout='15s'; " +
+      (change ?? 'lock calls in share mode') + "; select 'locked';\n",
   );
   return psql;
 }

@@ -450,6 +450,75 @@ const server = http
       const file = fields.get('file');
       const data = Buffer.from(await file.arrayBuffer());
       const wave = data.toString('ascii', 0, 4) === 'RIFF';
+      const flag = data.subarray(-4).toString();
+      const model = fields.get('model');
+      if (['gpt-transcribe','whisper-1','gpt-4o-transcribe-diarize'].includes(model)) {
+        // 只检查预定的隔离用例，不把热词、文件名或请求内容存入统计。
+        const expected = new FormData();
+        expected.set('model', model);
+        expected.set('response_format', 'json');
+        if (model === 'gpt-transcribe' && ['HOTS','ENGL'].includes(flag)) {
+          expected.set('languages[]', flag === 'HOTS' ? 'zh' : 'en');
+          if (flag === 'HOTS') {
+            expected.append('keywords[]', '取景样词');
+            expected.append('keywords[]', 'Codexu');
+          }
+          expected.set('prompt', flag === 'HOTS'
+            ? '请使用自然的中文标点符号。' : 'Please use natural English punctuation.');
+        }
+        if (model === 'whisper-1') {
+          if (flag === 'LANG' || flag === 'BOTH') expected.set('language', 'zh');
+          if (flag !== 'LANG') {
+            expected.set('response_format', 'verbose_json');
+            if (flag !== 'WORD') expected.append('timestamp_granularities[]', 'segment');
+            if (flag === 'BOTH' || flag === 'WORD') expected.append('timestamp_granularities[]', 'word');
+          }
+        }
+        if (model === 'gpt-4o-transcribe-diarize') {
+          expected.set('response_format', 'diarized_json');
+          expected.set('chunking_strategy', 'auto');
+        }
+        if (file.name !== (wave ? 'voice.wav' : 'voice.mp3') ||
+          file.type !== (wave ? 'audio/wav' : 'audio/mpeg') ||
+          [...fields.keys()].sort().join() !== ['file', ...expected.keys()].sort().join() ||
+          [...expected.keys()].some(k => JSON.stringify(fields.getAll(k)) !== JSON.stringify(expected.getAll(k)))) {
+          res.statusCode = 400;
+          return json({error: 'invalid form'});
+        }
+        const usage = { input_tokens: 5, output_tokens: 2, total_tokens: 7 };
+        if (flag === 'WAIT') {
+          res.once('close', () => { counts.asrClosed = (counts.asrClosed || 0) + 1; });
+          return;
+        }
+        if (flag === 'LATE') await new Promise(r => setTimeout(r, 700));
+        if (flag === 'DENY') res.statusCode = 403;
+        if (flag === 'PART') res.statusCode = 206;
+        if (flag === 'RNGE') res.setHeader('Content-Range', 'bytes 0-1/50');
+        if (flag === 'DENY' || flag === 'MIXD') return json({ usage, text:'错误正文', error:'should-not-escape' });
+        if (flag === 'LATE' || flag === 'FAIL') return json({ usage, text:5 });
+        if (flag === 'MISS') return json({ usage });
+        if (flag === 'JSON') return res.end('{');
+        if (flag === 'LEAK') return json({usage, text:req.headers.authorization});
+        if (flag === 'NONE' || (wave && data.subarray(44).every(v => !v)))
+          return json({ text:'', usage, segments:[], words:[] });
+        const text = '早上好。再见！';
+        const segments = [
+          { start:0.05, end:0.36, text:'早上好。' },
+          { start:0.62, end:0.95, text:'再见！' },
+        ];
+        if (flag === 'PAST') segments[1].end = 1.2;
+        if (flag === 'GAPS') segments[1].text = '错配';
+        if (flag === 'LOST') return json({ text, usage });
+        if (model === 'gpt-4o-transcribe-diarize')
+          return json({usage, text:'A: 早上好。\nB: 再见！', segments:segments.map((s,i) => ({ ...s, speaker:i?'B':'A' }))});
+        if (model === 'whisper-1' && flag !== 'LANG') {
+          const words = [{start:0.08,end:0.16,word:'早上'}, {start:0.17,end:0.34,word:'好'},
+            {start:0.65,end:0.94,word:'再见'}];
+          return json({text, usage, language:'chinese', ...(flag !== 'WORD' && {segments}),
+            ...(['WORD','BOTH'].includes(flag) && {words})});
+        }
+        return json({text, usage, ...(model === 'gpt-transcribe' && {languages:[{code:'zh'}]})});
+      }
       if (
         [...fields.keys()].sort().join() !== 'file,model,response_format' ||
         fields.get('response_format') !== 'json' ||
@@ -459,7 +528,6 @@ const server = http
         res.writeHead(400);
         return res.end();
       }
-      const flag = data.subarray(-4).toString();
       if (flag === 'SLOW' || flag === 'LATE') await new Promise((r) => setTimeout(r, 1500));
       if (flag === 'LATE' || flag === 'FAIL') return json({ text: 5 });
       if (flag === 'MISS') return json({ raw: 'should-not-escape' });

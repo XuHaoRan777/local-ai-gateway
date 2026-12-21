@@ -480,7 +480,7 @@ Content-Type: audio/mpeg
 
 `POST http://127.0.0.1:8787/v1/audio/transcriptions`
 
-使用 `multipart/form-data`，只上传一个 `file` 字段，支持 MP3 或 WAV，最多 12 MiB。使用 `transcription` 的独立默认模型，录音发送给所选厂商。不要附带模型、密钥或自定义字段。
+使用 `multipart/form-data`，基础转写只上传一个 `file` 字段，支持 MP3 或 WAV，最多 12 MiB。使用 `transcription` 的独立默认模型，录音发送给所选厂商。不要附带模型、密钥或自定义字段。
 
 ```powershell
 curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/transcriptions
@@ -492,9 +492,32 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 {"text":"早上好"}
 ```
 
+### 增强文件转写
+
+`GET http://127.0.0.1:8787/v1/models?view=transcription`
+
+只读返回 `operations` 和 `verification`。查找 `transcription_detailed`，仅在 `callable` 时按同一项的 `limits` 选组合。无默认为 `unconfigured`，停用为 `disabled`，多默认或未匹配为 `unsupported`。兼容站点能否执行须另验。目录不外发，提交时复核默认配置，不切模、不追加请求。
+
+在同一个 POST 中附加唯一的文本字段 `options`，值为非空 JSON 对象。例如默认项是 `gpt-transcribe` 且录音获准外发时，可发一次中文识别。以下 PowerShell 示例使用 Node.js 24，实际请求可能收费。
+
+```powershell
+node --input-type=module -e 'import { readFile } from "node:fs/promises"; const data = new FormData(); data.set("file", new Blob([await readFile("speech.wav")]), "voice"); data.set("options", JSON.stringify({language:"zh",keywords:["取景","Codexu"],punctuation:true})); const r = await fetch("http://127.0.0.1:8787/v1/audio/transcriptions",{method:"POST",body:data,redirect:"error"}); const result = await r.json(); console.log(r.status,r.headers.get("x-request-id"),result.outcome ?? result.code);'
+```
+
+| 精确上游型号 | 可用组合 |
+| --- | --- |
+| `gpt-transcribe` | `language` 省略或 `auto` 不发语言，`zh` 或 `en` 通过 `languages[]` 提示。可加 `keywords`，按顺序逐个发 `keywords[]`。仅显式指定中英文时可传 `punctuation:true`，用同语言 `prompt` 提示恢复标点。返回 json。 |
+| `whisper-1` | 可选相同的语言，用 `language` 单值提示。仅语言时取 json。要时间可传 `timestamps` 为 `segment`、`word` 或 `both`，按原生粒度取 verbose_json。分段可加 `subtitle:"srt"`。 |
+| `gpt-4o-transcribe-diarize` | 必须显式传 `diarization:true`，仅自动语言和分段，可加字幕。用 diarized_json 与自动分块，无参考声音。说话人标签只在本次录音内有意义。 |
+
+- 热词限 1 至 32 个互异、非空白的单行字符串，每个最多 64 个 Unicode 码点，禁止尖括号及控制字符。热词和标点只是提示。关闭标点不支持。字幕或分人省略粒度时取分段，和仅词级冲突返回 400。未知字段、重名键、重复或截断表单也返回 400。合法选项超出当前组合或录音无法可靠计时却要求时间时返回 422，不外发、不计量。
+- 增强成功返回 `text`、`outcome` 和 `applied`。有文字为 `recognized`。无文字且样本可证实静音为 `silence`，其余空文为 `unrecognized`，包括没有解码判定音量的 MP3。`applied` 列出语言及字段、热词数量及字段、标点提示方式和实际请求的时间、分人、字幕选项。仅上游提供时有 `detectedLanguages`，与请求的语言提示分开。
+- 时间输出以录音起点为零，`durationMs` 由实际样本或完整 MP3 帧计算，含编码延迟和填充。按需返回 `segments`、`words`，每项为 `text` 与毫秒区间 `[startMs,endMs)`。分人段另带 `speaker`。`subtitle` 为按原始分段生成的 SRT，保留间隔和说话人。自然分段未必是完整语句。缺请求标注、越界、文本错配、错误与正文混入或部分响应整单失败。协议检查无法证明识别准确。
+- 仅显式标记验证的增强请求在新视图按 MP3、WAV 分组记录，工作台和基础样本独立。受理一次最多转发一次。取消会中止本机传输，厂商可能已处理和计费。失败仍计已知 Token，未知不填零。网关不留同步录音、热词、文字或字幕，外发前核实服务商、费用及留存。参见[文件协议](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create/)和[退役公告](https://developers.openai.com/api/docs/deprecations/)，两种时间标注型号计划于 2027-02-26 关闭。后续需重新核实替代型号的分段、词和分人能力。
+
 ### 配置和试转写
 
-1. 打开「设置 → 语音识别 → 新增语音识别模型」。以兼容服务为例，协议选 `OpenAI Transcription`，请求地址填完整路径，如 `https://speech.example.com/v1/audio/transcriptions`，上游模型 ID 示例为 `whisper-1`。将示例域名和 ID 换成服务商实际提供的值，凭据只填在工作台的「API Key」栏。启用并保存。首次新增可能已勾选「设为默认」，仅做私下测试时请先取消勾选。
+1. 打开「设置 → 语音识别 → 新增语音识别模型」。以兼容服务为例，协议选 `OpenAI Transcription`，请求地址填完整路径，如 `https://speech.example.com/v1/audio/transcriptions`，上游模型 ID 示例为 `gpt-transcribe`。将示例域名和 ID 换成服务商实际提供的值，凭据只填在工作台的「API Key」栏。启用并保存。首次新增可能已勾选「设为默认」，仅做私下测试时请先取消勾选。
 2. 在模型行点击「试转写」，选择一份有权发送的录音。选择、试听和关闭窗口都不会发起新调用。确认文件、完整地址和上游模型后点击「确认发送并试转写」。网关按内容检查格式，用 `voice.mp3` 或 `voice.wav`、指定上游模型和 `response_format=json` 发出一次请求。模型行的「试用」只切回日常工作台。
 3. 关闭窗口可看 MP3 和 WAV 各自的最近结论、来源、时间和失败类别。字符串 `text` 表示响应符合协议，空串表示没有识别出文字。模拟结果只验证流程，识别质量须对照原录音。配置或密钥变化后重验，重启后结论清空。日常识别、主动取消、未受理的请求和[公共显式验证](#最近验证)均不覆盖工作台结论。
 4. 需开放给本机调用方时，将已启用的模型设为默认。在[能力查询](#能力查询)中确认 `transcription` 为 `callable`，再执行上面的 curl 命令。两类入口各按一次受理记一次调用，可能产生费用。工作台可在「历史 → 语音识别」核对调用，公共调用查[用量](#用量)。只统计厂商上报的 Token。取消不能撤回厂商已收到的录音，也不能保证免计费。

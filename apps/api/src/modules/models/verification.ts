@@ -1,6 +1,7 @@
 import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
 import { randomUUID } from 'node:crypto';
+import type { TranscriptionSample, TranscriptionCatalog } from '@gateway/contracts/transcription.ts';
 import { requireThat } from '@gateway/ai-core';
 import limit from 'p-limit';
 import {
@@ -23,6 +24,7 @@ import { testOnly } from '@api/common/http.ts';
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
 type CatalogEntry =
+  | TranscriptionCatalog['verification'][number]
   | AlignmentCatalog['verification'][number]
   | SpeechCatalog['verification'][number]
   | DetectionCatalog['verification'][number]
@@ -52,7 +54,7 @@ export function checkStudioTarget(alias: string | undefined, ref: unknown) {
 }
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
 function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
-  if ('language' in conditions) return group(op + ':extended', conditions.format);
+  if ('emotion' in conditions) return group(op + ':extended', conditions.format);
   if ('source' in conditions) return group(op, conditions.source);
   if ('output' in conditions) return group(op, 'output');
   return group(op, 'format' in conditions ? conditions.format : null);
@@ -101,6 +103,7 @@ function captureScope(alias: string, scope: Scope) {
       | ConversationSample
       | OutputSample
       | DetectionSample
+      | TranscriptionSample
       | AlignmentSample
       | SpeechSample,
     cancelled?: () => boolean,
@@ -119,6 +122,18 @@ function captureScope(alias: string, scope: Scope) {
       groups.set(id, { order, entry });
     };
   };
+}
+
+export function detailedVerification(
+  alias: string,
+  format: TranscriptionSample['conditions']['format'],
+): TranscriptionCatalog['verification'][number] {
+  const operation = 'transcription_detailed';
+  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const id = group(operation, format);
+  const sample = groups?.get(id)?.entry;
+  if (sample?.operation === operation) return sample;
+  return { operation, conditions: { format }, status: groups?.has(id) ? 'stale' : 'unverified' };
 }
 
 export function alignmentVerification(

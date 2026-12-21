@@ -20,6 +20,10 @@ export type {
 } from '../contracts/operations.ts';
 export type { VoiceEntry };
 export type {
+  TranscriptionCatalog, TranscriptionOptions, TranscriptionSample, TranscriptionSpan,
+  AppliedTranscription, DetailedLimits, DetailedTranscription,
+} from '../contracts/transcription.ts';
+export type {
   AlignmentCatalog, AlignmentSample, AlignedSpeech, SpeechCatalog, SpeechSample, AudioMetadata, AudioFormat,
 } from '../contracts/speech.ts';
 export type {

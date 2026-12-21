@@ -25,9 +25,9 @@ async function open(origin: string, path: string, options: ImageOptions, body?: 
   if (verify === true) headers['X-Verify-Capability'] = '1';
   let payload: Buffer | undefined;
   try {
-    if (body instanceof File) {
-      const form = new FormData();
-      form.set('file', body);
+    if (body instanceof File || body instanceof FormData) {
+      const form = body instanceof FormData ? body : new FormData();
+      if (body instanceof File) form.set('file', body);
       const encoded = new Response(form);
       headers['Content-Type'] = encoded.headers.get('content-type')!;
       payload = Buffer.from(await encoded.arrayBuffer());
