@@ -8,7 +8,7 @@ import { VoiceActivity } from './voice-activity.ts';
 const frameBytes = asrLimits.inputRate * 2;
 const capacity = frameBytes * asrLimits.maxAudioSeconds;
 const minBytes = (frameBytes * asrLimits.minTurnMs) / 1000;
-type Turn = { turnId: number; interrupted?: boolean; deadline: number };
+type Turn = { turnId: number; interrupted?: boolean; deadline: number; deferredId?: boolean; id?: string };
 
 type Transport = {
   notify: (message: unknown) => void;
@@ -159,8 +159,9 @@ export class AsrTurns {
   }
 
   receive(msg: any) {
-    const id = msg?.item_id;
-    const known = this.items.get(id);
+    const created = msg?.type === 'conversation.item.created';
+    const id = created ? msg.item?.id : msg?.item_id;
+    let known = this.items.get(id);
     if (known && !this.pending.has(known) && msg.type !== 'error') return;
     if (msg?.event_id !== undefined) {
       requireThat(
@@ -172,6 +173,22 @@ export class AsrTurns {
       if (this.seen.has(msg.event_id)) return;
       requireThat(this.seen.size < 16384, '识别事件过多');
       this.seen.add(msg.event_id);
+    }
+    // 无标识的提交确认不放行下一次上送。只允许这一轮认领一个后续标识，
+    // 直到终态再取排队音频。已知标识始终回到原轮，打断或迟到也不改绑。
+    const waiting = this.awaiting;
+    if (
+      !known && waiting?.deferredId && !waiting.id &&
+      typeof id === 'string' && id.trim() && id.length <= 256 &&
+      (created || [
+        'conversation.item.input_audio_transcription.text',
+        'conversation.item.input_audio_transcription.completed',
+        'conversation.item.input_audio_transcription.failed',
+      ].includes(msg.type))
+    ) {
+      waiting.id = id;
+      this.items.set(id, waiting);
+      known = waiting;
     }
     // 只在匹配的终态取一次用量，终稿异常也保留已知数字，不能用秒数推算。
     if (
@@ -195,6 +212,11 @@ export class AsrTurns {
     if (event.type === 'committed') {
       if (known) return;
       requireThat(this.awaiting && this.sent, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');
+      if (event.id === undefined) {
+        this.awaiting.deferredId = true;
+        return;
+      }
+      requireThat(!this.awaiting.id, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');
       this.items.set(event.id, this.awaiting);
       this.awaiting = undefined;
       return this.pump();
@@ -209,7 +231,7 @@ export class AsrTurns {
     const stage = event.type === 'partial' ? '临时稿' : '终稿';
     requireThat(
       known,
-      this.awaiting
+      this.awaiting && !this.awaiting.deferredId
         ? '百炼在提交确认前返回了' + stage
         : '百炼' + stage + '与已提交的轮次不匹配',
       502,
@@ -227,6 +249,7 @@ export class AsrTurns {
     }
     if (event.type === 'partial') return;
     this.pending.delete(known);
+    if (this.awaiting === known) this.awaiting = undefined;
     if (!known.interrupted) {
       this.completed = true;
       this.io.notify({ type: 'done', turnId: known.turnId });

@@ -196,7 +196,7 @@ async function preflight() {
   return ticket;
 }
 
-async function rounds(mode: 'manual' | 'auto') {
+async function rounds(mode: 'manual' | 'auto', deferredId = false) {
   const before = await stats();
   const ticket = await sdk.asrTicket({ mode }, { verify: true });
   const finals: string[] = [],
@@ -221,8 +221,8 @@ async function rounds(mode: 'manual' | 'auto') {
     1000,
   );
   assert.deepEqual(partials, ['临时甲', '修订乙']);
-  assert.deepEqual(finals, ['识别终稿2', '识别终稿1']);
-  assert.deepEqual(done, [2, 1]);
+  assert.deepEqual(finals, deferredId ? ['识别终稿1', '识别终稿2'] : ['识别终稿2', '识别终稿1']);
+  assert.deepEqual(done, deferredId ? [1, 2] : [2, 1]);
   const after = await stats();
   for (const [field, delta] of [
     [route, 1],
@@ -337,6 +337,7 @@ async function failures() {
     ['timeout', 'TIMEOUT'],
     ['no-finish', 'TIMEOUT'],
     ['bad-finish', 'UPSTREAM_RESPONSE'],
+    ['error-finish', 'UPSTREAM_RESPONSE'],
     ['congestion', 'CONGESTION'],
     ['handshake', 'HANDSHAKE_TIMEOUT'],
   ]) {
@@ -504,6 +505,10 @@ export async function checkRealtimeAsr() {
   await edit(alias, { key: randomUUID() });
   await rounds('manual');
   await rounds('auto');
+  await edit(alias, { key: 'test-unlabelled' });
+  await rounds('manual', true);
+  await rounds('auto', true);
+  await edit(alias, { key: randomUUID() });
   await localFailures();
   await isolation();
   const { cwd, dispose } = consumer();

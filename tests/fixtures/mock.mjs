@@ -1165,6 +1165,7 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       if (x.type === 'session.finish') {
         count('asrFinish');
         if (fixture === 'test-no-finish') return;
+        if (fixture === 'test-error-finish') return send({ type: 'session.finished', status: 'error' });
         if (fixture === 'test-bad-finish') return send({ type: 'session.finished', error: {} });
         return send({ type: 'session.finished' });
       }
@@ -1183,8 +1184,13 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       const ack = { type: 'input_audio_buffer.committed', item_id };
       const partial = { type: prefix + 'text', item_id };
       const final = { type: prefix + 'completed', item_id, transcript: '识别终稿' + turn, usage };
-      send(ack);
-      send(ack);
+      if (fixture === 'test-unlabelled' || fixture === 'test-browser') {
+        send({ type: 'input_audio_buffer.committed' });
+        if (turn === 2) send({ type: 'conversation.item.created', item: {id:item_id} });
+      } else {
+        send(ack);
+        send(ack);
+      }
       if (fixture === 'test-error') return send({ type:'error', item_id, usage, error: { message:'private' } });
       if (fixture === 'test-failed') return send({ type: prefix + 'failed', item_id, error: { message: 'private' }, usage });
       if (fixture === 'test-empty') return send({ ...final, transcript: ' ' });

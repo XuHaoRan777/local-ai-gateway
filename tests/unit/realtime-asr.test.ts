@@ -206,12 +206,60 @@ test('ASR protocol faults identify the failed stage without exposing transcripts
   const fault = (msg: object, message: string) =>
     assert.throws(() => s.receive(msg), { code: 'ASR_EVENT', message });
   fault(partial, '百炼在提交确认前返回了临时稿');
-  fault({ type: 'input_audio_buffer.committed' }, '百炼提交确认缺少识别项标识');
+  fault({ type: 'input_audio_buffer.committed', item_id: 7 }, '百炼提交确认缺少识别项标识');
   ack('current');
   fault(partial, '百炼临时稿与已提交的轮次不匹配');
   fault({ ...partial, item_id: 'current', text: 7 }, '百炼临时稿的文本格式异常');
   fault({ type: prefix + 'completed', item_id: 'current', transcript: ' ' }, '百炼未返回有效终稿');
   fault({ type: 'error', error: { message: 'private' } }, '百炼拒绝了识别请求');
+});
+
+test('ASR ack without an item waits for the matching result and never reassigns late text', () => {
+  const { s, say, frames, final, sent } = session();
+  const ack = { type: 'input_audio_buffer.committed' };
+  const partial = { type: 'conversation.item.input_audio_transcription.text', item_id: 'a', text: 'A' };
+  say();
+  say();
+  s.receive(ack);
+  s.receive(ack);
+  s.receive({ type: 'conversation.item.created', item: { id: 'a' } });
+  s.receive(partial);
+  assert.deepEqual(sent, [3200]);
+  assert.throws(() => final('wrong', 'unrelated'));
+  s.control('interrupt');
+  s.control('close');
+  final('a', 'ignored', { total_tokens: 2 });
+  assert.deepEqual(sent, [3200, 3200]);
+  s.receive(ack);
+  s.receive({ ...partial, text: 'late' });
+  final('a', 'late', { total_tokens: 100 });
+  final('b', 'second', { total_tokens: 3 });
+  assert.deepEqual(s.units, { total: 5 });
+  assert.deepEqual(frames.filter((x) => x.type === 'caption').map((x) => [x.turnId, x.text]), [
+    [1, 'A'],
+    [2, 'second'],
+  ]);
+  assert.equal(frames.at(-1), 'finish');
+});
+
+test('ASR anonymous commit requires identified results and a successful terminal status', () => {
+  const { s, say, frames, final } = session();
+  const completed = { type: 'conversation.item.input_audio_transcription.completed', transcript: 'ok' };
+  say();
+  s.receive({ type: 'input_audio_buffer.committed' });
+  assert.throws(() => s.receive(completed), /标识/);
+  for (const status of ['canceled', 'error']) {
+    assert.throws(() => s.receive({ ...completed, status, item_id: 'a' }));
+    assert(!s.completed);
+  }
+  final('a', 'ok');
+  s.control('close');
+  for (const status of ['canceled', 'error']) {
+    assert.throws(() => s.receive({ type: 'session.finished', status }));
+    assert.equal(frames.at(-1), 'finish');
+  }
+  s.receive({ type: 'session.finished' });
+  assert.equal(frames.at(-1), 'complete');
 });
 
 test('ASR snapshot replacement updates the correct row even after a new turn starts', () => {

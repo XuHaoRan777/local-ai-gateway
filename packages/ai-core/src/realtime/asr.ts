@@ -23,11 +23,13 @@ export function asrPlan(c: Connection, m: Model, key: string) {
   };
 }
 
+function failed(x: any) {
+  return x?.error != null ||
+    ['failed', 'cancelled', 'canceled', 'incomplete', 'error'].includes(x?.status);
+}
+
 export function checkAsrHandshake(msg: any, configured: boolean) {
   const s = msg?.session;
-  const failed = (x: any) =>
-    x?.error != null ||
-    ['failed', 'cancelled', 'canceled', 'incomplete', 'error'].includes(x?.status);
   // 只允许固定文案经过桥接层。上游错误、事件名和 session 字段均不回显。
   const confirm = (ok: unknown, reason: string) =>
     requireThat(ok, reason, 502, 'ASR_HANDSHAKE');
@@ -64,12 +66,15 @@ export function asrEvent(msg: any) {
   const type = msg?.type;
   if (type === 'error' || type === prefix + 'failed') return { type: 'failure' } as const;
   requireThat(
-    typeof type === 'string' && !msg.error && !['failed', 'cancelled', 'incomplete'].includes(msg.status),
+    typeof type === 'string' && !failed(msg),
     '百炼识别事件状态异常',
     502,
     'ASR_EVENT',
   );
-  if (type === 'session.finished') return { type: 'finished' } as const;
+  if (type === 'session.finished') {
+    requireThat(!failed(msg.session), '百炼识别会话结束异常', 502, 'ASR_EVENT');
+    return { type: 'finished' } as const;
+  }
   if (type === 'conversation.item.created') return { type: 'created' } as const;
   const id: unknown = msg.item_id;
   const ack = type === 'input_audio_buffer.committed';
@@ -82,6 +87,8 @@ export function asrEvent(msg: any) {
     502,
     'ASR_EVENT',
   );
+  if (ack && (id === undefined || id === null || id === ''))
+    return { type: 'committed', id: undefined } as const;
   const stage = ack ? '提交确认' : partial ? '临时稿' : '终稿';
   requireThat(
     typeof id === 'string' && id.trim() && id.length <= 256,
