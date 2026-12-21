@@ -150,5 +150,18 @@ export async function stream(origin: string, body: Body, options: ImageOptions) 
     body,
   );
   expectType(res, info, ['audio/mpeg']);
-  return { ...info, data: chunks(res, info, signal), cancel: () => ctrl.abort() };
+  const source = chunks(res, info, signal);
+  const cancel = () => ctrl.abort();
+  const data = {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    next: () => source.next(),
+    return(value?: undefined) {
+      // Before the first next(), returning a generator skips its finally block entirely.
+      cancel();
+      return source.return(value);
+    },
+  };
+  return { ...info, data, cancel };
 }

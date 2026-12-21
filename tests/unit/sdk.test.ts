@@ -179,6 +179,15 @@ test('cancellation before send, awaiting headers, while streaming and on early i
       await assert.rejects(audio.data.next(), { kind: 'cancelled' });
     }
   }
-  await Promise.all(closed);
-  assert.equal(hits, 4);
+  // No signal here. A timeout on the caller would otherwise mask a leaked response.
+  const unread = await api.speechStream({ input: 'x' });
+  await unread.data.return(undefined);
+  const waiting = await api.speechStream({ input: 'x' });
+  await waiting.data.next();
+  const pendingRead = assert.rejects(waiting.data.next(), { kind: 'cancelled' });
+  await Promise.race([
+    Promise.all([...closed, pendingRead, waiting.data.return()]),
+    once(AbortSignal.timeout(1500), 'abort').then(() => assert.fail('stream was not closed')),
+  ]);
+  assert.equal(hits, 6);
 });
