@@ -494,9 +494,12 @@ const server = http
           return json({ usage, text: '长录音完整' });
         }
         if (flag === 'STAT') return json({usage, text:'错误正文', status:'failed'});
-        if (flag === 'BILL') {
-          res.writeHead(403, {'Content-Type':'application/json'});
-          res.write(JSON.stringify({ usage, error:'should-not-escape' }), () => {
+        if (flag === 'CASE') return json({usage, text:'错误正文', status:' FAILED '});
+        if (['BILL', 'PAID', 'CUTS'].includes(flag)) {
+          res.writeHead(flag === 'BILL' ? 403 : 200, {'Content-Type':'application/json'});
+          const body = JSON.stringify(flag === 'BILL' ? { usage, error:'should-not-escape' }
+            : { usage, text: '尚未结束' });
+          res.write(flag === 'CUTS' ? body.slice(0, -1) : body, () => {
             counts.asrUsage = (counts.asrUsage || 0) + 1;
           });
           return;

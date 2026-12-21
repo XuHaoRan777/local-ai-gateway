@@ -241,6 +241,7 @@ export function planRecording(
     try {
       const response = await send(req, c.timeout, false, {
         recording, signal, strictRecording: job || !!applied, report,
+        reportOnInterruption: job ? report : undefined,
       });
       report(response);
       signal?.throwIfAborted();

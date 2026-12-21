@@ -55,11 +55,23 @@ function transportFailure(deadline?: AbortSignal) {
   );
 }
 
-function readBody(res: IncomingMessage, limit: number, audioDeadline?: AbortSignal) {
+function readBody(
+  res: IncomingMessage, limit: number, audioDeadline?: AbortSignal,
+  reportOnInterruption?: (body: unknown) => void,
+) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    res.on('error', () => reject(transportFailure(audioDeadline)));
+    res.on('error', () => {
+      // 转写可能已收到完整 JSON，但在最后一个 HTTP 分块前取消。只提取有效用量。
+      if (reportOnInterruption && size > 0 && size <= limit) {
+        try {
+          const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+          reportOnInterruption(parseUniqueObject(text));
+        } catch { /* 不从残缺或含歧义的正文推算用量。 */ }
+      }
+      reject(transportFailure(audioDeadline));
+    });
     res.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > limit) {
@@ -107,6 +119,7 @@ export async function checkConnection(base: string) {
 }
 type AudioTransfer = {
   strictRecording?: boolean;
+  reportOnInterruption?: (body: unknown) => void;
   partial?: boolean;
   report?: (body: unknown) => void;
   signal?: AbortSignal;
@@ -240,7 +253,7 @@ async function transfer(
             return body;
           }),
         );
-      } else resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline));
+      } else resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline, audio?.reportOnInterruption));
     });
     client.on('error', fail);
     client.end(payload);

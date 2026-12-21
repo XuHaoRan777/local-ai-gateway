@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Fault, requireThat } from '@gateway/ai-core';
 import {
   transcriptionJobLimits,
@@ -18,6 +19,7 @@ type Accepted = {
   run: (units: Units, signal: AbortSignal) => Promise<Success['result']>;
   release: () => void;
   settle: (units: Units, code?: string) => Promise<void>;
+  complete?: (code?: string) => void;
 };
 type Running = {
   aborter?: AbortController;
@@ -39,14 +41,16 @@ type Entry = {
 
 export function recordingDigest(bytes: Buffer, options?: TranscriptionOptions) {
   // 按实际发送的默认值比较，保留热词及其顺序。基础请求和显式 auto 不等价。
-  const normalized = options ? [
-    options.language ?? 'auto',
-    options.keywords,
-    options.punctuation,
-    options.timestamps ?? (options.diarization || options.subtitle ? 'segment' : null),
-    options.diarization,
-    options.subtitle,
-  ] : null;
+  const normalized = options
+    ? [
+        options.language ?? 'auto',
+        options.keywords,
+        options.punctuation,
+        options.timestamps ?? (options.diarization || options.subtitle ? 'segment' : null),
+        options.diarization,
+        options.subtitle,
+      ]
+    : null;
   return createHash('sha256').update(JSON.stringify(normalized)).update(bytes).digest('hex');
 }
 
@@ -62,7 +66,10 @@ function summary({ requestId, state }: Entry): TranscriptionJobSummary {
 
 export class TranscriptionJobs {
   private readonly entries = new Map<string, Entry>();
-  private readonly pending = new Map<string, { input: string; ready: Promise<TranscriptionJobSummary> }>();
+  private readonly pending = new Map<
+    string,
+    { input: string; ready: Promise<TranscriptionJobSummary> }
+  >();
   private active = 0;
 
   private remove(key: string, entry: Entry) {
@@ -105,7 +112,10 @@ export class TranscriptionJobs {
   }
 
   async submit(
-    key: string, input: string, requestId: string, prepare: () => Promise<Accepted>,
+    key: string,
+    input: string,
+    requestId: string,
+    prepare: () => Promise<Accepted>,
   ): Promise<TranscriptionJobSummary> {
     const existing = this.lookup(key) ?? this.pending.get(key);
     if (existing) {
@@ -119,12 +129,14 @@ export class TranscriptionJobs {
 
     // 首次选模之前同步占位。受理事务未提交时不能查到任务，同体重放共享受理结果。
     this.active++;
-    const ready = Promise.resolve().then(prepare).then((work) => {
-      const aborter = new AbortController();
-      const done = Promise.resolve().then(() => this.execute(key, requestId, aborter, work));
-      this.entries.set(key, { input, requestId, state: { aborter, done } });
-      return { requestId, status: 'running' } as const;
-    });
+    const ready = Promise.resolve()
+      .then(prepare)
+      .then((work) => {
+        const aborter = new AbortController();
+        const done = Promise.resolve().then(() => this.execute(key, requestId, aborter, work));
+        this.entries.set(key, { input, requestId, state: { aborter, done } });
+        return { requestId, status: 'running' } as const;
+      });
     this.pending.set(key, { input, ready });
     try {
       return await ready;
@@ -137,7 +149,10 @@ export class TranscriptionJobs {
   }
 
   private async execute(
-    key: string, requestId: string, aborter: AbortController, work: Accepted,
+    key: string,
+    requestId: string,
+    aborter: AbortController,
+    work: Accepted,
   ): Promise<TranscriptionJobSummary> {
     const units: Units = {};
     let outcome: Finished['outcome'];
@@ -155,12 +170,24 @@ export class TranscriptionJobs {
     if (aborter.signal.aborted) outcome = { status: 'cancelled' };
     work.release();
     try {
-      const code = outcome.status === 'failed' ? outcome.error.code :
-        outcome.status === 'cancelled' ? 'CANCELLED' : undefined;
-      await work.settle(units, code);
+      const code =
+        outcome.status === 'failed'
+          ? outcome.error.code
+          : outcome.status === 'cancelled'
+            ? 'CANCELLED'
+            : undefined;
+      try {
+        await work.settle(units, code);
+      } catch {
+        // 仅重试原 ID 的本地记账。finishCall 限定 active，即使前次已提交也不会二次结算。
+        await delay(100);
+        await work.settle(units, code);
+      }
+      if (code !== 'CANCELLED') work.complete?.(code);
     } catch {
       outcome = {
-        status: 'failed', error: { code: 'INTERNAL', message: '调用结算异常，请核对用量记录' },
+        status: 'failed',
+        error: { code: 'INTERNAL', message: '调用结算异常，请核对用量记录' },
       };
     }
     this.active--;

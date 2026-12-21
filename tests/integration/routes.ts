@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { get, request } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { api, checkResponse } from '../unit/public-contract.ts';
 
 const base = 'http://127.0.0.1:18787';
@@ -46,15 +46,20 @@ for (const path of ['/v1/models', extended, view]) {
   checkResponse(api.paths['/v1/models'].get, 403, 'application/json', JSON.parse(raw));
 }
 for (const path of posts) {
+  const params = api.paths[path].post.parameters ?? [];
+  const verifies = params.some((p: { $ref?: string }) => p.$ref === '#/components/parameters/VerifyCapability');
+  const credential = path.startsWith('/v1/audio/transcription-jobs')
+    ? { 'X-Transcription-Key': randomBytes(32).toString('base64url') } : {};
   for (const invalid of [
     { Host: 'example.invalid' },
     { 'X-Verify-Capability': ['1', '1'] },
     { 'X-Verify-Capability': '0' },
   ]) {
+    if (!invalid.Host && !verifies) continue;
     const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
       request(
         base + path,
-        { method: 'POST', headers: { ...mark, ...invalid, 'Content-Type': 'application/json' } },
+        { method: 'POST', headers: { ...credential, ...mark, ...invalid, 'Content-Type': 'application/json' } },
         resolve,
       )
         .on('error', reject)

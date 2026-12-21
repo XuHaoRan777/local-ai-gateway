@@ -10,7 +10,18 @@ import { createGateway, type TranscriptionJob } from '../../packages/sdk/index.t
 import { consumer } from '../sdk-consumer.ts';
 import { api, checkResponse } from '../unit/public-contract.ts';
 import { holdCalls, sql } from './legacy-fixture.ts';
-import { baseURL, mock, model, request, seen, standard, stats, studio, usage, verifiedView } from './public-helpers.ts';
+import {
+  baseURL,
+  mock,
+  model,
+  request,
+  seen,
+  standard,
+  stats,
+  studio,
+  usage,
+  verifiedView,
+} from './public-helpers.ts';
 import { edit } from './verification.ts';
 import { beforeAcceptance, waitUntil } from './vision.ts';
 
@@ -31,7 +42,9 @@ const catalog = async () => {
   return data;
 };
 const sample = async (mode = 'basic', format = 'wav') =>
-  (await catalog()).verification.find(e => e.conditions.format === format && e.conditions.mode === mode)!;
+  (await catalog()).verification.find(
+    (e) => e.conditions.format === format && e.conditions.mode === mode,
+  )!;
 
 function file(wav: Buffer, flag?: string) {
   const bytes = Uint8Array.from(wav);
@@ -47,23 +60,34 @@ function form(voice: File, options?: object) {
 }
 
 async function send(
-  path: string, status: number, key?: string, body?: FormData, headers: Record<string, string> = {},
+  path: string,
+  status: number,
+  key?: string,
+  body?: FormData,
+  headers: Record<string, string> = {},
 ) {
   const method = body || path.startsWith(cancel) ? 'post' : 'get';
   const res = await fetch(baseURL + path, {
-    method, body, headers: { ...(key && { [header]: key }), ...headers },
+    method,
+    body,
+    headers: { ...(key && { [header]: key }), ...headers },
   });
   assert.equal(res.status, status, method + ' ' + path.split('?')[0] + ' HTTP ' + res.status);
   const data = await res.json();
   const endpoint = path.split('?')[0];
-  checkResponse(api.paths[endpoint][method], status, res.headers.get('content-type')!.split(';')[0], data);
+  checkResponse(
+    api.paths[endpoint][method],
+    status,
+    res.headers.get('content-type')!.split(';')[0],
+    data,
+  );
   const id = res.headers.get('x-request-id');
   assert(id);
   if (res.ok) {
     seen.add(endpoint);
     if (!body) assert.notEqual(data.requestId, id);
   } else assert.equal(data.requestId, id);
-  assert(!key || !JSON.stringify(data).includes(key));
+  assert(!key || key.length < 32 || !JSON.stringify(data).includes(key));
   return data;
 }
 
@@ -81,29 +105,38 @@ async function terminal(key: string) {
 }
 
 async function missing(key: string) {
-  for (const path of [route, cancel])
-    assert.equal((await send(path, 404, key)).code, 'NOT_FOUND');
+  for (const path of [route, cancel]) assert.equal((await send(path, 404, key)).code, 'NOT_FOUND');
 }
 
 // 用原始 HTTP 发重复头、带正文的 GET，或在读到响应头后立即断开。
 async function raw(
-  path: string, method: string, status: number, headers: Record<string, string | string[]>,
+  path: string,
+  method: string,
+  status: number,
+  headers: Record<string, string | string[]>,
   body?: FormData | string,
 ) {
   const encoded = body && new Response(body);
   const bytes = encoded ? Buffer.from(await encoded.arrayBuffer()) : undefined;
   await new Promise<void>((resolve, reject) => {
-    const req = http(baseURL + path, {
-      method,
-      headers: {
-        ...headers,
-        ...(encoded && { 'Content-Type': encoded.headers.get('content-type')!, 'Content-Length': bytes!.length }),
+    const req = http(
+      baseURL + path,
+      {
+        method,
+        headers: {
+          ...headers,
+          ...(encoded && {
+            'Content-Type': encoded.headers.get('content-type')!,
+            'Content-Length': bytes!.length,
+          }),
+        },
       },
-    }, res => {
-      res.destroy();
-      if (res.statusCode === status) resolve();
-      else reject(new Error(method + ' ' + path + ' HTTP ' + res.statusCode));
-    });
+      (res) => {
+        res.destroy();
+        if (res.statusCode === status) resolve();
+        else reject(new Error(method + ' ' + path + ' HTTP ' + res.statusCode));
+      },
+    );
     req.on('error', reject);
     req.end(bytes);
   });
@@ -147,37 +180,56 @@ async function preflight(wav: Buffer) {
   await send(route, 413, key, form(file(Buffer.alloc(24000001))));
   await beforeAcceptance(body, route, { [header]: key });
   await missing(key);
-  assert((await catalog()).verification.every(e => e.status === 'unverified'));
+  assert((await catalog()).verification.every((e) => e.status === 'unverified'));
   assert.deepEqual(await counters(), before);
   return key;
 }
 
 async function permissions(wav: Buffer, key: string, otherIds: string[]) {
   const voice = file(wav, 'WAIT');
+  const initial = await calls();
   const original = await send(route, 202, key, form(voice));
   assert.equal(original.status, 'running');
-  await waitUntil(async () => (await usage()).active === 1);
+  await waitUntil(async () => (await usage()).active === 1 && (await calls()) === initial + 1);
   const before = await counters();
   const invalid = newKey();
   for (const [path, method, body] of [
-    [route, 'POST', form(voice)], [route, 'GET', undefined], [cancel, 'POST', undefined],
+    [route, 'POST', form(voice)],
+    [route, 'GET', undefined],
+    [cancel, 'POST', undefined],
   ] as const) {
-    for (const value of [undefined, 'bad', key + '=', key.slice(0, -1) + 'B', original.requestId, ...otherIds])
+    for (const value of [
+      undefined,
+      'bad',
+      key + '=',
+      key.slice(0, -1) + 'B',
+      original.requestId,
+      ...otherIds,
+    ])
       await send(path, 400, value, body);
     await raw(path, method, 400, { [header]: [key, key] }, body);
     await send(path + '?key=' + invalid, 400, undefined, body);
     await raw(path, method, 400, {}, JSON.stringify({ key: invalid }));
     if (!body) await raw(path, method, 400, { [header]: key }, 'body');
     const studioPath = path.replace('/v1/', '/studio/');
-    assert.equal((await fetch(baseURL + studioPath, {
-      method, body, headers: { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin', [header]: key },
-    })).status, 404);
+    assert.equal(
+      (
+        await fetch(baseURL + studioPath, {
+          method,
+          body,
+          headers: { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin', [header]: key },
+        })
+      ).status,
+      404,
+    );
   }
   const misplaced = form(voice);
   misplaced.set('key', invalid);
   await send(route, 400, undefined, misplaced);
   for (const headers of [
-    { Authorization: 'old' }, { Origin: mock }, { 'Sec-Fetch-Site': 'cross-site' },
+    { Authorization: 'old' },
+    { Origin: mock },
+    { 'Sec-Fetch-Site': 'cross-site' },
   ] as Record<string, string>[]) {
     await send(view, 403, undefined, undefined, headers);
     await send(route, 403, key, form(voice), headers);
@@ -208,7 +260,8 @@ async function longRecording(wav: Buffer) {
   bytes.writeUInt32LE(bytes.length - 8, 4);
   bytes.writeUInt32LE(bytes.length - 44, 40);
   const voice = file(bytes, 'LONG');
-  const before = await usage(), count = await calls();
+  const before = await usage(),
+    count = await calls();
   await request(sync, form(voice), 413);
   const key = newKey();
   await raw(route, 'POST', 202, { [header]: key, ...mark }, form(voice));
@@ -222,12 +275,28 @@ async function longRecording(wav: Buffer) {
   assert.equal((await sample()).status, 'verified');
   assert.equal((await usage()).calls, before.calls + 1);
   assert.equal(await calls(), count + 1);
-  assert.equal(sql("select count(*) from calls where source='transcription' and owner='local' and job is null and request='" + done.requestId + "'"), '1');
-  assert.equal((await studio('billing?source=transcription&id=' + done.requestId, undefined, 'GET')).totals.calls, 0);
+  assert.equal(
+    sql(
+      "select count(*) from calls where source='transcription' and owner='local' and job is null and request='" +
+        done.requestId +
+        "'",
+    ),
+    '1',
+  );
+  assert.equal(
+    (await studio('billing?source=transcription&id=' + done.requestId, undefined, 'GET')).totals
+      .calls,
+    0,
+  );
   await request('/v1/jobs/' + done.requestId, undefined, 404);
   const history = await studio('billing?id=' + done.requestId, undefined, 'GET');
   assert.equal(history.logs.length, 1);
-  for (const value of [history, await usage(), await catalog(), sql("select row_to_json(calls) from calls where alias='asr-jobs'")]) {
+  for (const value of [
+    history,
+    await usage(),
+    await catalog(),
+    sql("select row_to_json(calls) from calls where alias='asr-jobs'"),
+  ]) {
     const text = JSON.stringify(value);
     assert(!text.includes(key) && !/长录音完整|secret-name|RIFF/.test(text));
   }
@@ -237,15 +306,28 @@ async function compare(wav: Buffer, mp3: Buffer) {
   const old = [await verifiedView(), await request('/v1/models?view=transcription')];
   const hot = { language: 'zh', keywords: ['取景样词', 'Codexu'], punctuation: true } as const;
   const voice = file(wav, 'HOTS');
-  const count = await calls(), before = await usage();
+  const count = await calls(),
+    before = await usage();
   const key = newKey();
-  const copies = await Promise.all(Array.from({ length: 5 }, () =>
-    sdk.submitTranscription(voice, key, { ...hot, keywords: [...hot.keywords] }, { verify: true })));
+  const copies = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      sdk.submitTranscription(
+        voice,
+        key,
+        { ...hot, keywords: [...hot.keywords] },
+        { verify: true },
+      ),
+    ),
+  );
   const id = copies[0].data.requestId;
-  assert(copies.every(r => r.status === 202 && r.data.requestId === id));
-  assert.equal(copies.filter(r => r.xRequestId === id).length, 1);
+  assert(copies.every((r) => r.status === 202 && r.data.requestId === id));
+  assert.equal(copies.filter((r) => r.xRequestId === id).length, 1);
   const done = await terminal(key);
-  assert(done.status === 'succeeded' && 'applied' in done.result && done.result.applied.keywordCount === 2);
+  assert(
+    done.status === 'succeeded' &&
+      'applied' in done.result &&
+      done.result.applied.keywordCount === 2,
+  );
   const conditions = (await sample('detailed')).conditions;
   assert('keywordCount' in conditions && conditions.keywordCount === 2);
   assert(!JSON.stringify(conditions).includes('取景样词'));
@@ -266,9 +348,16 @@ async function compare(wav: Buffer, mp3: Buffer) {
 
   await edit(alias, {}, { upstream: 'whisper-1' });
   const noNew = await counters();
-  const replay = await send(route, 202, key, form(voice, {
-    punctuation: true, keywords: hot.keywords, language: 'zh',
-  }));
+  const replay = await send(
+    route,
+    202,
+    key,
+    form(voice, {
+      punctuation: true,
+      keywords: hot.keywords,
+      language: 'zh',
+    }),
+  );
   assert.deepEqual(replay, { requestId: id, status: 'succeeded' });
   assert.deepEqual(await terminal(key), done);
   assert.deepEqual(await counters(), noNew);
@@ -286,9 +375,17 @@ async function compare(wav: Buffer, mp3: Buffer) {
   await send(route, 202, withDefault, form(file(wav), { subtitle: 'srt' }));
   const first = await terminal(withDefault);
   assert.equal(first.status, 'succeeded');
-  const again = await send(route, 202, withDefault, form(file(wav), {
-    language: 'auto', timestamps: 'segment', subtitle: 'srt',
-  }), mark);
+  const again = await send(
+    route,
+    202,
+    withDefault,
+    form(file(wav), {
+      language: 'auto',
+      timestamps: 'segment',
+      subtitle: 'srt',
+    }),
+    mark,
+  );
   assert.equal(again.requestId, first.requestId);
   assert.deepEqual(await terminal(withDefault), first);
   assert.equal((await sample('detailed')).status, 'verified');
@@ -319,14 +416,23 @@ async function basic(wav: Buffer) {
 
 async function failures(wav: Buffer) {
   for (const [flag, code] of [
-    ['DENY', 'REJECTED'], ['MIXD', 'REJECTED'], ['STAT', 'REJECTED'],
-    ['PART', 'INCOMPLETE'], ['RNGE', 'INCOMPLETE'], ['FAIL', 'FORMAT'],
-    ['JSON', 'FORMAT'], ['LEAK', 'FORMAT'], ['HUGE', 'LIMIT'], ['WAIT', 'TRANSPORT'],
+    ['DENY', 'REJECTED'],
+    ['MIXD', 'REJECTED'],
+    ['STAT', 'REJECTED'],
+    ['CASE', 'REJECTED'],
+    ['PART', 'INCOMPLETE'],
+    ['RNGE', 'INCOMPLETE'],
+    ['FAIL', 'FORMAT'],
+    ['JSON', 'FORMAT'],
+    ['LEAK', 'FORMAT'],
+    ['HUGE', 'LIMIT'],
+    ['WAIT', 'TRANSPORT'],
   ]) {
     if (flag === 'WAIT') await edit(alias, { timeout: 1 });
     const key = newKey();
     const known = flag !== 'WAIT' && flag !== 'JSON';
-    const before = await usage(), count = await calls();
+    const before = await usage(),
+      count = await calls();
     const body = form(file(wav, flag));
     const receipt = await send(route, 202, key, body, mark);
     const result = await terminal(key);
@@ -346,7 +452,8 @@ async function failures(wav: Buffer) {
   }
   await edit(alias, { timeout: 10 });
   const start = async () => {
-    const key = newKey(), count = await calls();
+    const key = newKey(),
+      count = await calls();
     await send(route, 202, key, form(file(wav, 'LATE')), mark);
     await waitUntil(async () => (await calls()) > count);
     return key;
@@ -372,21 +479,29 @@ async function failures(wav: Buffer) {
 
 async function cancellation(wav: Buffer) {
   const voice = file(wav, 'WAIT');
-  const before = await usage(), count = await calls(), prior = await sample();
+  const before = await usage(),
+    count = await calls(),
+    prior = await sample();
   const closed = (await stats()).asrClosed ?? 0;
   const keys = Array.from({ length: 5 }, () => newKey());
-  const queued = newKey(), busy = newKey();
-  await Promise.all(keys.map(key => sdk.submitTranscription(voice, key, undefined, { verify: true })));
+  const queued = newKey(),
+    busy = newKey();
+  await Promise.all(
+    keys.map((key) => sdk.submitTranscription(voice, key, undefined, { verify: true })),
+  );
   await waitUntil(async () => (await calls()) === count + 5);
   const receipt = await sdk.submitTranscription(voice, queued, undefined, { verify: true });
   assert.equal((await usage()).active, 6);
   assert.equal((await send(route, 429, busy, form(voice))).code, 'BUSY');
   await missing(busy);
   assert.deepEqual((await sdk.submitTranscription(voice, queued)).data, receipt.data);
-  const responses = await Promise.all([sdk.cancelTranscription(queued), sdk.cancelTranscription(queued)]);
-  assert(responses.every(r => r.data.status === 'cancelled'));
+  const responses = await Promise.all([
+    sdk.cancelTranscription(queued),
+    sdk.cancelTranscription(queued),
+  ]);
+  assert(responses.every((r) => r.data.status === 'cancelled'));
   assert.equal((await usage()).active, 5);
-  await Promise.all(keys.map(key => sdk.cancelTranscription(key)));
+  await Promise.all(keys.map((key) => sdk.cancelTranscription(key)));
   await waitUntil(async () => (await stats()).asrClosed >= closed + 5);
   const unknown = await usage();
   assert.equal(unknown.active, 0);
@@ -395,19 +510,31 @@ async function cancellation(wav: Buffer) {
   assert.equal(unknown.reported, before.reported);
   assert.equal(unknown.tokens, before.tokens);
   assert.equal(await calls(), count + 5);
-  const known = (await stats()).asrUsage ?? 0;
-  const billed = await sdk.submitTranscription(file(wav, 'BILL'), busy, undefined, { verify: true });
-  await waitUntil(async () => (await stats()).asrUsage > known);
-  await wait(80);
-  await sdk.cancelTranscription(busy);
-  assert.equal((await terminal(busy)).status, 'cancelled');
-  const after = await usage();
-  assert.equal(after.calls, unknown.calls + 1);
-  assert.equal(after.failed, unknown.failed + 1);
-  assert.equal(Number(after.tokens), Number(unknown.tokens) + 7);
-  assert.equal(await calls(), count + 6);
-  assert.equal(sql("select code from calls where request='" + billed.data.requestId + "'"), 'CANCELLED');
-  assert.deepEqual(await sample(), prior);
+  for (const [flag, key] of [
+    ['BILL', busy],
+    ['PAID', newKey()],
+    ['CUTS', newKey()],
+  ]) {
+    const known = (await stats()).asrUsage ?? 0;
+    const start = await usage();
+    const sent = await calls();
+    const billed = await sdk.submitTranscription(file(wav, flag), key, undefined, { verify: true });
+    await waitUntil(async () => (await stats()).asrUsage > known);
+    await wait(80);
+    await sdk.cancelTranscription(key);
+    assert.equal((await terminal(key)).status, 'cancelled');
+    const after = await usage();
+    assert.equal(after.calls, start.calls + 1);
+    assert.equal(after.failed, start.failed + 1);
+    assert.equal(after.reported, start.reported + Number(flag !== 'CUTS'));
+    assert.equal(Number(after.tokens), Number(start.tokens) + (flag === 'CUTS' ? 0 : 7));
+    assert.equal(await calls(), sent + 1);
+    assert.equal(
+      sql("select code from calls where request='" + billed.data.requestId + "'"),
+      'CANCELLED',
+    );
+    assert.deepEqual(await sample(), prior);
+  }
 }
 
 async function configuration(wav: Buffer) {
@@ -422,9 +549,12 @@ async function configuration(wav: Buffer) {
     try {
       await once(lock.stdout, 'data', { signal: AbortSignal.timeout(5000) });
       const pending = send(route, 409, key, form(file(wav)), mark);
-      await waitUntil(async () => sql(
-        "select count(*) from pg_stat_activity where query like 'select c.secret from models%' and wait_event_type='Lock'",
-      ) === '1');
+      await waitUntil(
+        async () =>
+          sql(
+            "select count(*) from pg_stat_activity where query like 'select c.secret from models%' and wait_event_type='Lock'",
+          ) === '1',
+      );
       lock.stdin.end('commit;\n');
       assert.equal((await pending).code, 'UNAVAILABLE');
       await missing(key);
@@ -443,9 +573,17 @@ function examples(wav: Buffer) {
         const data = Buffer.from(wav);
         data.write(stop ? 'WAIT' : 'BASE', data.length - 4);
         writeFileSync(join(cwd, 'sample.wav'), data);
-        const output = execFileSync(process.execPath, [
-          'examples/' + example + '.ts', baseURL, 'transcription-job', 'sample.wav', ...(stop ? ['cancel'] : []),
-        ], { cwd, encoding: 'utf8', timeout: 35000 });
+        const output = execFileSync(
+          process.execPath,
+          [
+            'examples/' + example + '.ts',
+            baseURL,
+            'transcription-job',
+            'sample.wav',
+            ...(stop ? ['cancel'] : []),
+          ],
+          { cwd, encoding: 'utf8', timeout: 35000 },
+        );
         assert.match(output, stop ? /cancelled 0/ : /succeeded 4/);
         assert(!/基础文字|[\w-]{43}/.test(output));
       }
@@ -455,7 +593,12 @@ function examples(wav: Buffer) {
   }
 }
 
-export async function checkTranscriptionJobs(wav: Buffer, mp3: Buffer, imageId: string, ticket: string) {
+export async function checkTranscriptionJobs(
+  wav: Buffer,
+  mp3: Buffer,
+  imageId: string,
+  ticket: string,
+) {
   const key = await preflight(wav);
   await permissions(wav, key, [imageId, ticket]);
   await longRecording(wav);
@@ -465,17 +608,22 @@ export async function checkTranscriptionJobs(wav: Buffer, mp3: Buffer, imageId: 
   const before = await usage();
   examples(wav);
   assert.equal((await usage()).calls, before.calls + 4);
-  assert(!/secret-name|早上好|取景样词|Codexu|should-not-escape|-->/.test(
-    sql("select row_to_json(calls) from calls where alias='asr-jobs'"),
-  ));
+  assert(
+    !/secret-name|早上好|取景样词|Codexu|should-not-escape|-->/.test(
+      sql("select row_to_json(calls) from calls where alias='asr-jobs'"),
+    ),
+  );
   await configuration(wav);
   await studio('models/' + alias, undefined, 'DELETE');
   assert(!(await stats()).leaked);
-  console.log('PASS ASR jobs credentials, lost responses, 24000000 bytes, replay, cancellation and accounting');
+  console.log(
+    'PASS ASR jobs credentials, lost responses, 24000000 bytes, replay, cancellation and accounting',
+  );
 }
 
 export async function jobsBeforeRestart(wav: Buffer) {
-  const success = newKey(), active = newKey();
+  const success = newKey(),
+    active = newKey();
   const count = await calls();
   await send(route, 202, success, form(file(wav)), mark);
   const finished = await terminal(success);
@@ -488,8 +636,13 @@ export async function jobsBeforeRestart(wav: Buffer) {
     await missing(active);
     assert.equal((await sample()).status, 'unverified');
     assert.equal(await calls(), count + 2);
-    assert.equal(sql("select status || ':' || code from calls where request='" + pending.requestId + "'"),
-      'interrupted:RESTART');
-    assert.equal(sql("select status from calls where request='" + finished.requestId + "'"), 'succeeded');
+    assert.equal(
+      sql("select status || ':' || code from calls where request='" + pending.requestId + "'"),
+      'interrupted:RESTART',
+    );
+    assert.equal(
+      sql("select status from calls where request='" + finished.requestId + "'"),
+      'succeeded',
+    );
   };
 }

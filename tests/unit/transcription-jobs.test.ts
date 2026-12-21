@@ -2,12 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { Fault } from '@gateway/ai-core';
-import { recordingDigest, TranscriptionJobs } from '../../apps/api/src/modules/speech/transcription-jobs.ts';
+import {
+  recordingDigest,
+  TranscriptionJobs,
+} from '../../apps/api/src/modules/speech/transcription-jobs.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
-  const promise = new Promise<T>((success, failure) => { resolve = success; reject = failure; });
+  const promise = new Promise<T>((success, failure) => {
+    resolve = success;
+    reject = failure;
+  });
   return { promise, resolve, reject };
 }
 
@@ -23,7 +29,10 @@ test('input equality uses the file, actual keywords, implied segment and languag
   assert.notEqual(digest(), recordingDigest(Buffer.from('different')));
   assert.notEqual(digest({ keywords: ['一', '二'] }), digest({ keywords: ['二', '一'] }));
   assert.notEqual(digest({ punctuation: false, language: 'en' }), digest({ language: 'en' }));
-  assert.equal(digest({ subtitle: 'srt' }), digest({ language: 'auto', timestamps: 'segment', subtitle: 'srt' }));
+  assert.equal(
+    digest({ subtitle: 'srt' }),
+    digest({ language: 'auto', timestamps: 'segment', subtitle: 'srt' }),
+  );
   assert.equal(digest({ diarization: true }), digest({ timestamps: 'segment', diarization: true }));
 });
 
@@ -31,12 +40,15 @@ test('all terminal states start a fixed 600 seconds after settlement and are act
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
   const jobs = new TranscriptionJobs();
   const run = deferred<{ text: string }>();
-  const delayed = async () => ({ ...await work(), run: () => run.promise });
+  const delayed = async () => ({ ...(await work()), run: () => run.promise });
   await jobs.submit('cancel', 'a', 'one', delayed);
   await jobs.submit('success', 'b', 'two', delayed);
   await jobs.submit('fail', 'c', 'three', async () => ({
-    ...await work(),
-    run: async () => { await run.promise; throw new Fault('无效', 502, 'FORMAT'); },
+    ...(await work()),
+    run: async () => {
+      await run.promise;
+      throw new Fault('无效', 502, 'FORMAT');
+    },
   }));
   t.mock.timers.tick(700000);
   const cancel = jobs.cancel('cancel');
@@ -86,8 +98,13 @@ test('same-key contenders share one preflight, release failed reservations and r
   const jobs = new TranscriptionJobs();
   const wait = deferred<never>();
   let attempts = 0;
-  const pending = () => { attempts++; return wait.promise; };
-  const calls = Array.from({ length: 8 }, (_, i) => jobs.submit(String(i), 'input', 'first', pending));
+  const pending = () => {
+    attempts++;
+    return wait.promise;
+  };
+  const calls = Array.from({ length: 8 }, (_, i) =>
+    jobs.submit(String(i), 'input', 'first', pending),
+  );
   calls.push(jobs.submit('1', 'input', 'same', pending));
   await assert.rejects(jobs.submit('1', 'changed', 'new', pending), { status: 409 });
   await assert.rejects(jobs.submit('8', 'input', 'new', pending), busy);
@@ -95,7 +112,9 @@ test('same-key contenders share one preflight, release failed reservations and r
   assert.equal(attempts, 8);
   wait.reject(new Fault('配置变化', 409, 'UNAVAILABLE'));
   await Promise.all(calls.map((call) => assert.rejects(call, { code: 'UNAVAILABLE' })));
-  await Promise.all(Array.from({ length: 8 }, (_, i) => jobs.submit(String(i), 'new', 'retry', work)));
+  await Promise.all(
+    Array.from({ length: 8 }, (_, i) => jobs.submit(String(i), 'new', 'retry', work)),
+  );
   await turn();
   assert.equal(jobs.get('1').requestId, 'retry');
 });
@@ -113,14 +132,19 @@ test('cancellation and completion share one settlement, including late success a
         await gate.promise;
         return ok();
       },
-      release: () => { releases++; },
+      release: () => {
+        releases++;
+      },
       settle: async (units, code) => {
         codes.push(code);
         assert.equal(units.total, 7);
         await settle.promise;
       },
     }));
-    if (!cancelFirst) { gate.resolve(); await turn(); }
+    if (!cancelFirst) {
+      gate.resolve();
+      await turn();
+    }
     const before = jobs.cancel('id');
     gate.resolve();
     await turn();
@@ -135,4 +159,39 @@ test('cancellation and completion share one settlement, including late success a
     assert.deepEqual(await jobs.cancel('id'), await before);
     assert.equal(codes.length, 1);
   }
+});
+
+test('retry a rolled back local settlement without repeating the recognition or verification', async () => {
+  const jobs = new TranscriptionJobs();
+  let sent = 0,
+    released = 0,
+    verified = 0;
+  const attempts: unknown[] = [];
+  await jobs.submit('key', 'input', 'id', async () => ({
+    run: async (units) => {
+      sent++;
+      units.total = 7;
+      return ok();
+    },
+    release: () => {
+      released++;
+    },
+    async settle(units, code) {
+      attempts.push({ ...units, code });
+      if (attempts.length === 1) throw new Error('transaction rollback');
+    },
+    complete() {
+      verified++;
+    },
+  }));
+  await turn();
+  assert.equal(verified, 0);
+  assert.equal((await jobs.cancel('key')).status, 'succeeded');
+  assert.equal(sent, 1);
+  assert.equal(released, 1);
+  assert.equal(verified, 1);
+  assert.deepEqual(attempts, [
+    { total: 7, code: undefined },
+    { total: 7, code: undefined },
+  ]);
 });
