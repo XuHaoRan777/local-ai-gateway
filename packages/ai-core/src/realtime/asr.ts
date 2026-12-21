@@ -39,7 +39,10 @@ export function checkAsrHandshake(msg: any, configured: boolean) {
     msg?.type === (configured ? 'session.updated' : 'session.created'),
     configured ? '未收到百炼识别配置确认' : '未收到百炼识别会话确认',
   );
-  confirm(s && typeof s === 'object' && !Array.isArray(s), '百炼识别会话格式异常');
+  confirm(
+    s && typeof s === 'object' && !Array.isArray(s),
+    configured ? '百炼识别配置确认格式异常' : '百炼识别会话创建格式异常',
+  );
   if (!configured) return;
   confirm(s.turn_detection !== undefined, '百炼未回传断句设置');
   confirm(s.turn_detection === null, '百炼未关闭上游自动断句');

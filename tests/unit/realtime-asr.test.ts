@@ -54,6 +54,10 @@ test('ASR handshake errors identify the stage without exposing any provider valu
     checkAsrHandshake({ type: 'session.updated', session: { ...session, ...changes } }, true);
   check({});
   for (const configured of [false, true]) {
+    const type = configured ? 'session.updated' : 'session.created';
+    assert.throws(() => checkAsrHandshake({ type, session: [] }, configured), {
+      message: configured ? '百炼识别配置确认格式异常' : '百炼识别会话创建格式异常',
+    });
     assert.throws(
       () => checkAsrHandshake({ type: 'error', error: { message: 'private' } }, configured),
       { message: configured ? '百炼拒绝了识别参数' : '百炼拒绝创建识别会话' },

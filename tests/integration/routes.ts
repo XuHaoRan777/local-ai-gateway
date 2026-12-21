@@ -16,7 +16,11 @@ async function check(
 ) {
   const response = await fetch(base + path, {
     method,
-    headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+    headers: {
+      Connection: 'close',
+      ...headers,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
     body: JSON.stringify(body),
   });
   const result = await response.json();
