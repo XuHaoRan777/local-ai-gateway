@@ -48,6 +48,26 @@ test('ASR accepts only exact regional workspaces, model, path and bearer authent
   assert(!supportsAsr({ ...m, template: { ...m.template, route: '/v1/realtime' } }, c, false));
 });
 
+test('ASR manual update can omit turn_detection while explicit server VAD is rejected', () => {
+  const session = { input_audio_format: 'pcm', sample_rate: 16000, modalities: ['text'] };
+  const updated = (fields: object) =>
+    checkAsrHandshake({ type: 'session.updated', session: { ...session, ...fields } }, true);
+  // 百炼对显式 null 的成功确认会省略该字段，创建帧仍可携带默认 VAD。
+  checkAsrHandshake(
+    { type: 'session.created', session: { turn_detection: { type: 'server_vad' } } },
+    false,
+  );
+  updated({});
+  updated({ turn_detection: null });
+  for (const turn_detection of [{ type: 'server_vad' }, {}, false, 'null', 0])
+    assert.throws(() => updated({ turn_detection }), /上游自动断句/);
+  assert.throws(() => updated({ input_audio_format: 'opus' }), /PCM/);
+  assert.throws(() => updated({ sample_rate: 8000 }), /16 kHz/);
+  assert.throws(() => updated({ modalities: ['audio'] }), /纯文本/);
+  assert.throws(() => updated({ error: {} }), /拒绝了识别参数/);
+  assert.throws(() => checkAsrHandshake({ type: 'session.created', session }, true), /配置确认/);
+});
+
 test('ASR handshake errors identify the stage without exposing any provider value', () => {
   const session = { input_audio_format: 'pcm16', turn_detection: null, modalities: ['text'] };
   const check = (changes: object) =>

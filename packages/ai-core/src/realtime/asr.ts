@@ -44,8 +44,8 @@ export function checkAsrHandshake(msg: any, configured: boolean) {
     configured ? '百炼识别配置确认格式异常' : '百炼识别会话创建格式异常',
   );
   if (!configured) return;
-  confirm(s.turn_detection !== undefined, '百炼未回传断句设置');
-  confirm(s.turn_detection === null, '百炼未关闭上游自动断句');
+  // 请求固定发送 null。百炼确认 Manual 模式时也可能直接省略该空字段。
+  confirm(s.turn_detection === undefined || s.turn_detection === null, '百炼未关闭上游自动断句');
   confirm(s.input_audio_format !== undefined, '百炼未回传音频格式');
   confirm(['pcm', 'pcm16'].includes(s.input_audio_format), '百炼未确认 PCM 音频格式');
   confirm(

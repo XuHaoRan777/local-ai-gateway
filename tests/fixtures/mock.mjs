@@ -1133,7 +1133,7 @@ new WebSocketServer({ server, verifyClient({req}, done) {
     const fixture = req.headers.authorization.slice(7);
     if (fixture === 'test-reject') return ws.close();
     if (fixture === 'test-handshake') return;
-    send({ type: 'session.created', session: {model} });
+    send({ type: 'session.created', session: { model, turn_detection: { type: 'server_vad' } } });
     let n = 0, bytes = 0, configured = false;
     const ids = new Set();
     ws.on('message', (data, binary) => {
@@ -1153,7 +1153,13 @@ new WebSocketServer({ server, verifyClient({req}, done) {
         if (fixture === 'test-opus') return send({ type: 'session.updated', session: { ...x.session, input_audio_format: 'opus' } });
         if (fixture === 'test-rate') return send({ type: 'session.updated', session: { ...x.session, sample_rate: 0 } });
         if (fixture === 'test-shape') return send({ type: 'session.updated', session: [] });
-        return send({ type: 'session.updated', session: x.session });
+        if (fixture === 'test-vad') return send({
+          type: 'session.updated', session: { ...x.session, turn_detection: { type: 'server_vad' } },
+        });
+        // 实测百炼关闭服务端断句后会省略 turn_detection，勿以请求原样回显替代确认。
+        return send({ type: 'session.updated', session: {
+          input_audio_format: 'pcm', sample_rate: 16000, modalities: ['text'],
+        } });
       }
       if (!configured) return ws.close();
       if (x.type === 'session.finish') {

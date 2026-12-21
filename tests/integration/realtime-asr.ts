@@ -323,6 +323,7 @@ async function failures() {
     ['redirect', 'UPSTREAM'],
     ['status', 'UPSTREAM_RESPONSE'],
     ['opus', 'UPSTREAM_RESPONSE'],
+    ['vad', 'UPSTREAM_RESPONSE'],
     ['rate', 'UPSTREAM_RESPONSE'],
     ['shape', 'UPSTREAM_RESPONSE'],
     ['error', 'UPSTREAM_RESPONSE'],
@@ -349,6 +350,7 @@ async function failures() {
       'handshake',
       'status',
       'opus',
+      'vad',
       'rate',
       'shape',
     ].includes(fixture);
@@ -364,6 +366,7 @@ async function failures() {
     } while (event.type !== 'error');
     assert.equal(event.code, code, fixture);
     if (handshake) assert.equal((await stats()).asrAppend, before.asrAppend);
+    if (fixture === 'vad') assert.equal(event.message, '百炼未关闭上游自动断句');
     if (fixture === 'opus') assert.equal(event.message, '百炼未确认 PCM 音频格式');
     if (fixture === 'status') assert.equal(event.message, '百炼拒绝了识别参数');
     if (fixture === 'redirect') {
