@@ -115,8 +115,10 @@ export function Summary({ item }: { item: TestSummary }) {
         </b>
         {item.code && (
           <>
-            {' '}
-            · {failures[item.code] ?? item.code} ({item.code})
+            {failures[item.code] && failures[item.code] !== states[item.status]
+              ? ' · ' + failures[item.code]
+              : ''}{' '}
+            ({item.code})
           </>
         )}
         {item.result && <> · {item.result}</>}

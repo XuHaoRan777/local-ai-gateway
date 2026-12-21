@@ -219,7 +219,13 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
       method: 'POST',
       body: input instanceof FormData ? input : JSON.stringify(input),
       signal: control.signal,
-      headers: { ...headers, ...(!(input instanceof FormData) && { 'Content-Type': 'application/json' }), 'X-Verify-Capability': '1' },
+      // 等锁期间会同步查询隔离库，与其余公共请求一样，用独立连接验证取消。
+      headers: {
+        ...headers,
+        Connection: 'close',
+        ...(!(input instanceof FormData) && { 'Content-Type': 'application/json' }),
+        'X-Verify-Capability': '1',
+      },
     });
     await waitUntil(
       async () =>

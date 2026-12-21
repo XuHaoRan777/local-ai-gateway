@@ -317,7 +317,7 @@ export function CapabilityTests({ kind, close }: { kind: Capability; close: () =
               名额已占 {lost ? '未知' : batch.reservedCalls} / {batch.maxCalls}
               {!lost && (
                 <>
-                  　<Counts items={batch.items} />
+                  {' · '}<Counts items={batch.items} />
                 </>
               )}
             </p>
