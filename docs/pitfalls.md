@@ -151,3 +151,8 @@
 
 - JavaScript 会把 `2.0000000000000001` 读成整数 2，重名字段也只剩最后一个。只看解析结果可能误放行小数、越界值或被覆盖的错误字段。
 - [结构终验](../packages/ai-core/src/text/output.ts)使用 Node.js 24 的 JSON 数字原文比较十进制值，并核对原文与解析后的属性数量。更换运行时或解析器时，用 `python scripts/gate.py unit` 复验[精度、科学计数法与重名字段](../tests/unit/structured.test.ts)。首次记录于 AIG-011。
+
+### 文本流的完成事件可能互相矛盾
+
+- Responses 的分段完成正文、消息状态和最终快照可能不一致。只认最后的 completed 会把前面的失败或不同正文记为正常完成。Chat Completions 的 finish_reason 后仍可能有用量或异常。
+- [流式解析](../packages/ai-core/src/text/stream.ts)按消息和内容下标核对增量、完成事件和最终状态。按原始字节检查 SSE 限额，CRLF 也计两个字节。客户端需拦截重名键覆盖错误终态。改动时用 `python scripts/gate.py unit` 复验[协议冲突和边界](../tests/unit/chat-stream.test.ts)及 [SDK 终态检查](../tests/unit/sdk.test.ts)。首次记录于 AIG-012。

@@ -7,6 +7,7 @@ export async function* events(source: AsyncIterable<Uint8Array>, maxBytes: numbe
   let buffer = new Uint8Array(4096);
   let length = 0,
     total = 0,
+    wireBytes = 0,
     line = 0,
     cr = false;
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -15,10 +16,12 @@ export async function* events(source: AsyncIterable<Uint8Array>, maxBytes: numbe
       if (++total > maxBytes) throw new Fault('上游响应超过大小限制', 502, 'LIMIT');
       const paired = cr && byte === 10;
       cr = byte === 13;
+      // 下一事件开始时再清零，跨网络分片的 CRLF 两字节都归前一事件。
+      if (!paired && !length) wireBytes = 0;
+      if (++wireBytes > maxEvent) throw new Fault('上游事件超过大小限制', 502, 'LIMIT');
       if (paired) continue;
       const newline = byte === 10 || cr;
       if (!newline || line < length) {
-        if (length >= maxEvent) throw new Fault('上游事件超过大小限制', 502, 'LIMIT');
         if (length === buffer.length) {
           const larger = new Uint8Array(length * 2);
           larger.set(buffer);

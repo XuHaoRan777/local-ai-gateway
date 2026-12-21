@@ -48,7 +48,10 @@ function describeOperation(
 ): OperationEntry | ConversationOperation {
   const adapted = multimodal || operation !== 'vision';
   const field = defaultField(operation === 'image_edit');
-  const defaults = rows.filter(({ cfg }) => cfg[field] && kindOf(cfg) === (operation === 'chat_stream' ? 'text' : kinds[operation]));
+  const defaults = rows.filter(
+    ({ cfg }) =>
+      cfg[field] && kindOf(cfg) === (operation === 'chat_stream' ? 'text' : kinds[operation]),
+  );
   const hidden = { operation, adapted, providerSupport: null };
   if (!defaults.length) return { ...hidden, status: 'unconfigured' };
   // 与 readModel 一样，异常的多默认配置不能任选其一或暴露停用身份。

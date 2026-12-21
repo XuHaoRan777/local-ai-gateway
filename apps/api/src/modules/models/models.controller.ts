@@ -45,7 +45,12 @@ export class ModelsController {
     // Fastify 将重复的查询键解析为数组。
     return listModels(
       req.admin,
-      view === 'capabilities' || view === 'verification' || view === 'multimodal' || view === 'conversation' ? view : undefined,
+      view === 'capabilities' ||
+        view === 'verification' ||
+        view === 'multimodal' ||
+        view === 'conversation'
+        ? view
+        : undefined,
     );
   }
 

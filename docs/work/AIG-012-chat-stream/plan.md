@@ -17,7 +17,7 @@
 | T01 | 选择文本流并在生成中读到中文 | `done` | AC-01 至 04、08，双协议分片、终态和错误测试 |
 | T02 | 断开即停，逐请求核对用量与独立验证 | `in_progress` | AC-02 至 08、10 至 14，隔离 QA 验取消竞态、组合拒绝、越权、脱敏和配置失效 |
 | T03 | 用直连与 SDK 跑通示例并交付契约 | `in_progress` | AC-01 至 09，类型、OpenAPI、提前退出、真实条件及回归 |
-| T04 | 最终代码审查 | `pending` | 按[审查范围](../../howto/final-review.md)独立审查目录硬线路径及失败路径实现与测试 |
+| T04 | 最终代码审查 | `in_progress` | 按[审查范围](../../howto/final-review.md)独立审查目录硬线路径及失败路径实现与测试 |
 
 ## 证据
 
@@ -27,6 +27,7 @@
 | T03 | failed | `python scripts/gate.py unit` | [SDK 测试](../../../tests/unit/sdk.test.ts) | EOF 异常实际同时有 HTTP 200 和响应头 ID，深比较预期漏列 status，补齐后重验。 |
 | T02 | failed | `python scripts/gate.py types` | [隔离回归](../../../tests/integration/chat-stream.ts) | 首段断言后数组类型被收窄成只有增量，显式声明事件联合后重验。 |
 | T03 | passed | `python scripts/gate.py` | `583d8f33337c7706` | workflow、types、lint、unit、build 通过。复验 SDK 的变量误用、EOF、非法事件、错误终态两个 ID 和已知用量，仓库外严格编译通过。QA 单列。 |
+| T04 | failed | `git diff 717390e..986877a` | [审查范围](../../howto/final-review.md) | 独立 Subagent 复现三项问题。Responses 中间完成事件可能与最终快照冲突，SDK 重名键可掩盖错误，CRLF 归一化低估事件字节数。补反例后复核。 |
 
 ## 交接
 

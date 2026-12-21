@@ -108,11 +108,11 @@ export function parseUniqueObject(text: string, schema?: ObjectSchema) {
     return v;
   });
   if (!value || typeof value !== 'object' || Array.isArray(value) || fieldCount(text) !== fields)
-    throw new SyntaxError('JSON 对象无效');
+    return undefined;
   return value;
 }
 
 export function matchesJson(text: string, schema?: ObjectSchema) {
   const value = parseUniqueObject(text, schema);
-  return !schema || matches(value, schema, new Map());
+  return !!value && (!schema || matches(value, schema, new Map()));
 }

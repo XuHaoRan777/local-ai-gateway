@@ -137,7 +137,8 @@ async function transfer(
     // Like the original HTTP client, identify the client even with a minimal provider template.
     const supplied = new Set(Object.keys(headers).map((k) => k.toLowerCase()));
     if (!supplied.has('user-agent')) headers['user-agent'] = 'codexu-ai-gateway/1.0';
-    if (!supplied.has('accept')) headers.accept = chat?.stream ? 'text/event-stream' : 'application/json, text/plain, */*';
+    if (!supplied.has('accept'))
+      headers.accept = chat?.stream ? 'text/event-stream' : 'application/json, text/plain, */*';
     if (method === 'GET') {
       for (const [k, v] of Object.entries(req.body))
         u.searchParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -231,9 +232,17 @@ export async function streamChat(
   });
   try {
     signal.throwIfAborted();
-    await Promise.race([aborted, submitLimit(() =>
-      transfer(req.url, seconds * 1000, req, false, undefined, { structured: false, signal, report, stream }),
-    )]);
+    await Promise.race([
+      aborted,
+      submitLimit(() =>
+        transfer(req.url, seconds * 1000, req, false, undefined, {
+          structured: false,
+          signal,
+          report,
+          stream,
+        }),
+      ),
+    ]);
   } finally {
     signal.removeEventListener('abort', stop);
   }

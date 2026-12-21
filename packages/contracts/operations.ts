@@ -145,11 +145,12 @@ export type ConversationCatalog = Omit<CapabilityCatalog, 'operations'> & {
   operations: ConversationOperation[];
   verification: (
     | MultimodalCatalog['verification'][number]
-    | (ConversationSample & (
-      | { status: 'unverified' | 'stale' }
-      | ({ checkedAt: string; source: 'mock' | 'upstream' } & (
-          { status: 'verified' } | { status: 'failed'; code: string }
+    | (ConversationSample &
+        (
+          | { status: 'unverified' | 'stale' }
+          | ({ checkedAt: string; source: 'mock' | 'upstream' } & (
+              { status: 'verified' } | { status: 'failed'; code: string }
+            ))
         ))
-    ))
   )[];
 };

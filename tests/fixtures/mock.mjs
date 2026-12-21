@@ -108,6 +108,10 @@ async function textStream(req, res, b, raw) {
     ? { type: 'response.in_progress', response: { status: 'in_progress', usage } }
     : { choices: [], usage });
   res.write(snapshot({total_tokens: 3, prompt_tokens: -2, completion_tokens: 0.5}));
+  if (raw.includes('sse-snapshot')) {
+    res.write(text('先前已上报用量'));
+    return;
+  }
   if (raw.includes('sse-key')) return res.end(text(secret.slice(0, 12)) + text(secret.slice(12)));
   if (raw.includes('sse-error')) return res.end(data({
     type: 'error', requestId: 'untrusted', error: { message: raw + secret },

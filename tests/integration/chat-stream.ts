@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { preset } from '../../packages/contracts/index.ts';
 import { createGateway, GatewayError, type ChatStreamEvent } from '../../packages/sdk/index.ts';
 import { consumer } from '../sdk-consumer.ts';
 import { api, matches } from '../unit/public-contract.ts';
-import { sql } from './legacy-fixture.ts';
+import { holdCalls, sql } from './legacy-fixture.ts';
 import {
   baseURL,
   chat,
@@ -55,6 +56,32 @@ async function unchanged(fn: () => Promise<void>) {
   await fn();
   assert.deepEqual(await snapshot(), before);
 }
+// 仅在隔离 QA 内，普通选模读到旧值，受理的 FOR SHARE 必须等待并复核新值。
+async function staleTarget(change: string) {
+  const lock = holdCalls();
+  const closed = once(lock, 'close');
+  try {
+    const ready = () => once(lock.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+    await ready();
+    const changed = ready();
+    lock.stdin.write(change + "; select 'changed';\n");
+    await changed;
+    const pending = marked(chat, body('old-target'), 409);
+    await waitUntil(
+      async () =>
+        sql(
+          "select count(*) from pg_stat_activity where query like 'select c.secret from models%' and wait_event_type='Lock'",
+        ) === '1',
+    );
+    lock.stdin.end('commit;\n');
+    await closed;
+    assert.equal((await pending).code, 'UNAVAILABLE');
+  } finally {
+    if (!lock.stdin.writableEnded) lock.stdin.end('rollback;\n');
+    await closed;
+  }
+}
+
 async function preflight() {
   const headers = { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' };
   const good = body('ok');
@@ -105,6 +132,17 @@ async function preflight() {
     });
   }
   await configure({ enabled: true }, { enabled: true, timeout: 2 });
+  await unchanged(() =>
+    staleTarget(
+      "update models set cfg=jsonb_set(cfg,'{system}','\"changed\"') where alias='vision-qa'",
+    ),
+  );
+  await unchanged(() =>
+    staleTarget(
+      "update connections set secret=null where id=(select cid from models where alias='vision-qa')",
+    ),
+  );
+  await configure({ system: 'stream setup' }, { key });
 }
 
 async function protocol(responses: boolean) {
@@ -233,7 +271,16 @@ async function protocol(responses: boolean) {
 
 async function cancel() {
   const prior = await sample();
-  for (const action of ['headers', 'break', 'return', 'pending', 'cancel', 'blocked', 'timeout']) {
+  for (const action of [
+    'headers',
+    'break',
+    'return',
+    'pending',
+    'cancel',
+    'snapshot',
+    'blocked',
+    'timeout',
+  ]) {
     const before = await stats();
     const start = await usage();
     const ctrl = new AbortController();
@@ -245,9 +292,12 @@ async function cancel() {
       await assert.rejects(pending, { kind: 'cancelled' });
     } else {
       const blocked = action === 'blocked' || action === 'timeout';
-      const result = await sdk.chatStream(input(blocked ? 'sse-blocked' : 'sse-wait'), {
-        verify: true,
-      });
+      const result = await sdk.chatStream(
+        input(blocked ? 'sse-blocked' : action === 'snapshot' ? 'sse-snapshot' : 'sse-wait'),
+        {
+          verify: true,
+        },
+      );
       id = result.xRequestId;
       if (blocked) {
         await wait(action === 'timeout' ? 2250 : 300);
@@ -261,6 +311,11 @@ async function cancel() {
       } else if (action === 'return') await result.data.return();
       else {
         await result.data.next();
+        if (action === 'snapshot')
+          assert.deepEqual((await result.data.next()).value, {
+            type: 'delta',
+            text: '先前已上报用量',
+          });
         const pending = assert.rejects(result.data.next(), { kind: 'cancelled' });
         if (action === 'pending') await result.data.return();
         else result.cancel();
@@ -273,7 +328,12 @@ async function cancel() {
     assert.equal(end.failed, start.failed + 1, action);
     assert.equal(end.calls, start.calls + 1);
     assert.equal((await stats())[chat], before[chat] + 1);
-    if (id) rowFor(id, action === 'timeout' ? 'TRANSPORT' : 'CANCELLED', {});
+    if (id)
+      rowFor(
+        id,
+        action === 'timeout' ? 'TRANSPORT' : 'CANCELLED',
+        action === 'snapshot' ? { total: 3 } : {},
+      );
     if (action !== 'timeout') assert.deepEqual(await sample(), prior);
   }
 }

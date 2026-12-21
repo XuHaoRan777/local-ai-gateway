@@ -150,6 +150,13 @@ test('no fabricated stop on missing finish, mixed candidate, refusal, errors, ba
   ])
     await assert.rejects(run(wire), { status: 502 });
   await assert.rejects(run('x'.repeat(4194305)), { code: 'LIMIT' });
+  // 逐字节计算，包含 SSE 字段与换行。单事件恰好 4 MiB 可接受。
+  const exact = ':' + 'x'.repeat(4194304 - 3) + '\n\n';
+  assert.equal((await run(exact + first + stop + end)).reason, 'stop');
+  const overByOne = ':' + 'x'.repeat(4194304 - 4) + '\r\n\r\n';
+  await assert.rejects(run(overByOne + first + stop + end), { code: 'LIMIT' });
+  const oversized = (':' + 'c'.repeat(4192) + '\r\n').repeat(1000) + first + stop + end;
+  await assert.rejects(run(oversized), { code: 'LIMIT' });
   await assert.rejects(
     run(first + stop + end, false, false, Buffer.byteLength(first + stop + end) - 1),
     { code: 'LIMIT' },
@@ -167,11 +174,52 @@ test('Responses requires matching final text, single message and explicit length
       },
     });
   assert.equal((await run(responseDelta + incomplete('max_output_tokens'), true)).reason, 'length');
+  const stream = [
+    {
+      type: 'response.output_item.added',
+      item: { ...msg, id: 'm', status: 'in_progress', content: [] },
+    },
+    ...['你', '好'].flatMap((text, content_index) => [
+      {
+        type: 'response.content_part.added',
+        content_index,
+        part: { type: 'output_text', text: '' },
+      },
+      { type: 'response.output_text.delta', content_index, delta: text },
+      { type: 'response.output_text.done', content_index, text },
+      { type: 'response.content_part.done', content_index, part: { type: 'output_text', text } },
+    ]),
+  ]
+    .map((event) => data({ ...event, output_index: 0, item_id: 'm' }))
+    .join('');
+  const item = {
+    ...msg,
+    id: 'm',
+    content: ['你', '好'].map((text) => ({ type: 'output_text', text })),
+  };
+  const done = data({ type: 'response.output_item.done', item });
+  assert.deepEqual(await run(stream + done + completed({ output: [item] }), true), {
+    reason: 'stop',
+    deltas: ['你', '好'],
+  });
+  await assert.rejects(
+    run(stream + done + completed({ output: [{ ...item, id: 'another' }] }), true),
+    { code: 'FORMAT' },
+  );
   for (const ending of [
     '',
     end,
     incomplete('content_filter'),
     incomplete('unknown'),
+    data({ type: 'response.output_text.done', text: 'wrong' }) + completed({}),
+    data({ type: 'response.content_part.done', part: { ...msg.content[0], text: 'wrong' } }) +
+      completed({}),
+    ...['failed', 'incomplete'].map(
+      (status) =>
+        data({ type: 'response.output_item.done', item: { ...msg, status } }) + completed({}),
+    ),
+    data({ type: 'response.output_item.done', item: msg }) + responseDelta + completed({}),
+    data({ type: 'response.output_text.delta', output_index: 1, delta: '' }) + completed({}),
     completed({ error: {} }),
     completed({ status: 'incomplete' }),
     completed({ output: [msg, msg] }),
