@@ -332,6 +332,7 @@ async function failures() {
     ['binary', 'UPSTREAM_RESPONSE'],
     ['bad-json', 'UPSTREAM_RESPONSE'],
     ['no-item', 'UPSTREAM_RESPONSE'],
+    ['failed-creation', 'UPSTREAM_RESPONSE'],
     ['conflicting-item', 'UPSTREAM_RESPONSE'],
     ['no-event-id', 'UPSTREAM_RESPONSE'],
     ['secret', 'UPSTREAM_RESPONSE'],
@@ -371,6 +372,7 @@ async function failures() {
     if (handshake) assert.equal((await stats()).asrAppend, before.asrAppend);
     if (fixture === 'error') assert.equal(event.message, '百炼拒绝了识别请求');
     if (fixture === 'no-item') assert.equal(event.message, '百炼终稿与已提交的轮次不匹配');
+    if (fixture === 'failed-creation') assert.equal(event.message, '百炼识别项创建状态或格式异常');
     if (fixture === 'conflicting-item') assert.equal(event.message, '百炼创建的识别项与本轮不匹配');
     if (fixture === 'no-event-id') assert.equal(event.message, '百炼无标识识别结果缺少事件标识');
     if (fixture === 'vad') assert.equal(event.message, '百炼未关闭上游自动断句');

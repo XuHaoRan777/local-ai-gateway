@@ -75,7 +75,17 @@ export function asrEvent(msg: any, serialResult = false) {
     requireThat(!failed(msg.session), '百炼识别会话结束异常', 502, 'ASR_EVENT');
     return { type: 'finished' } as const;
   }
-  if (type === 'conversation.item.created') return { type: 'created' } as const;
+  if (type === 'conversation.item.created') {
+    const item = msg.item;
+    requireThat(
+      item === undefined ||
+        (item !== null && typeof item === 'object' && !Array.isArray(item) && !failed(item)),
+      '百炼识别项创建状态或格式异常',
+      502,
+      'ASR_EVENT',
+    );
+    return { type: 'created' } as const;
+  }
   const id: unknown = msg.item_id;
   const ack = type === 'input_audio_buffer.committed';
   const partial = type === prefix + 'text';

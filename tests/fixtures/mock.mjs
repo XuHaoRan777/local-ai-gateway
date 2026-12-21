@@ -1184,6 +1184,11 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       const ack = { type: 'input_audio_buffer.committed', item_id };
       const partial = { type: prefix + 'text', item_id };
       const final = { type: prefix + 'completed', item_id, transcript: '识别终稿' + turn, usage };
+      if (fixture === 'test-failed-creation') {
+        send({ type: 'input_audio_buffer.committed' });
+        send({ type: 'conversation.item.created', item: { status: 'failed' } });
+        return send({ ...final, item_id: undefined, event_id: 'ignored' });
+      }
       if (fixture === 'test-conflicting-item') {
         send({ type: 'input_audio_buffer.committed' });
         send({ type: 'conversation.item.created', item: { id: item_id } });

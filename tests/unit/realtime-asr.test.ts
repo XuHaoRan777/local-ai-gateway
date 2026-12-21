@@ -316,6 +316,24 @@ test('ASR serial items use both boundaries and event IDs for unlabelled results'
   assert.equal(frames.at(-1), 'finish');
 });
 
+test('ASR malformed or failed creations cannot open an anonymous result window', () => {
+  for (const item of [[], 42, 'bad', { status: 'failed' }, { status: 'canceled' }, { error: {} }]) {
+    const { s, say, frames } = session();
+    say();
+    s.receive({ type: 'input_audio_buffer.committed' });
+    assert.throws(() => s.receive({ type: 'conversation.item.created', item }), {
+      code: 'ASR_EVENT', message: '百炼识别项创建状态或格式异常',
+    });
+    assert.throws(() => s.receive({
+      type: 'conversation.item.input_audio_transcription.completed',
+      event_id: 'f', transcript: 'ignore', usage: { total_tokens: 9 },
+    }));
+    assert(!s.completed);
+    assert.equal(s.units, undefined);
+    assert(!frames.some((f) => f.type === 'done' || f.type === 'caption'));
+  }
+});
+
 test('ASR refuses ambiguous, malformed and non-deduplicable anonymous results', () => {
   const completed = {
     type: 'conversation.item.input_audio_transcription.completed',
