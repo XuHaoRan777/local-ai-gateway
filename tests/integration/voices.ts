@@ -209,12 +209,13 @@ export async function checkVoicePreview() {
   for (const [text, code] of [
     ['preview-denied', 'REJECTED'],
     ['preview-timeout', 'TRANSPORT'],
+    ['preview-body-timeout', 'TRANSPORT'],
     ['broken-audio', 'FORMAT'],
   ]) {
     const count = (await stats())[speech] ?? 0;
     const error = await preview(alias, ref, { ...input, input: text }, 502);
     assert.equal(error.code, code);
-    if (text === 'preview-timeout') assert.match(error.message, /超时/);
+    if (text.endsWith('timeout')) assert.match(error.message, /上游音频请求超时/);
     assert.equal((await stats())[speech], count + 1);
   }
   await studio('models/' + alias, undefined, 'DELETE');

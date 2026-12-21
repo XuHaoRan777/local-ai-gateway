@@ -78,7 +78,8 @@ export function useVoicePicker(entry: Entry | undefined, voices: StudioVoice[], 
     ) {
       filter(empty);
       select(first);
-      invalidate(false);
+      // 新默认可展示，但目标标识变更时，先等用户确认，再允许发送旧草稿。
+      invalidate(!!reordered && !changedModel && ref(selection) !== ref(first));
     } else if (selection && !chosen) {
       select(undefined);
       invalidate(true);
@@ -189,8 +190,19 @@ export function VoiceFilters({
           '音色目录不可用，请刷新。'
         ) : !results.length ? (
           '没有符合全部条件的音色，请清除筛选。'
+        ) : invalid && chosen ? (
+          <>
+            发送目标已变化，请核对模型和新默认音色 {chosen.id}。
+            <button className="ink" disabled={busy} onClick={() => picker.choose(chosen.id)}>
+              确认当前音色
+            </button>
+          </>
         ) : invalid ? (
-          '发送目标或音色已变化，请刷新目录并重新选择音色。'
+          picker.stale ? (
+            '发送目标已失效，请刷新目录再选择音色。'
+          ) : (
+            '发送目标或音色已变化，请重新选择音色。'
+          )
         ) : !chosen ? (
           '请在上方选择匹配的音色。'
         ) : (

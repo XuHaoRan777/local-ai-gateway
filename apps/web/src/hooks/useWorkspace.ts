@@ -50,15 +50,13 @@ export function useWorkspace() {
   const catalogVersion = useRef(0);
   function refresh() {
     const version = ++catalogVersion.current;
-    api('models')
-      .then(async (catalog: Omit<Catalog, 'voices'>) => {
+    // 先读目标，再读展示名称。两次读取间发生替换时，旧标识会被服务端拒绝。
+    api('voices')
+      .then((r) => r.voices as StudioVoice[])
+      .catch(() => [] as StudioVoice[])
+      .then(async (voices) => {
         if (version !== catalogVersion.current) return;
-        const audio = catalog.catalog.some((m) => m.kind === 'speech' || m.kind === 'realtime');
-        const voices: StudioVoice[] = audio
-          ? await api('voices')
-              .then((r) => r.voices)
-              .catch(() => [])
-          : [];
+        const catalog: Omit<Catalog, 'voices'> = await api('models');
         if (version !== catalogVersion.current) return;
         setConfigs({ ...catalog, voices });
         setCatalogOffline(false);

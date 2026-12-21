@@ -105,7 +105,13 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
     const url = clip?.url;
+    const audio = player.current;
     return () => {
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
       if (url) URL.revokeObjectURL(url);
     };
   }, [clip?.url]);
@@ -121,7 +127,10 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
 
   useEffect(() => {
     if (!clip?.preview) return;
-    if (!active || clip.alias !== entry?.alias || clip.id !== voice) setClip(undefined);
+    if (!active || clip.alias !== entry?.alias || clip.id !== voice) {
+      player.current?.pause();
+      setClip(undefined);
+    }
   }, [active, entry?.alias, voice, clip]);
 
   async function submit(preview: boolean) {
@@ -142,7 +151,8 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
     working(true);
     lock(true);
     fail('');
-    setClip(undefined);
+    player.current?.pause();
+    if (live || clip?.preview) setClip(undefined);
     try {
       const res = await fetch('/studio/audio/speech' + (live ? '/stream' : ''), {
         method: 'POST',
@@ -391,18 +401,30 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
               {clip.preview && '（' + clip.alias + ' / ' + clip.id + '）'}
             </b>
             <i />
-            {clip.preview && playingClip && (
+            {clip.preview && (
               <button
                 onClick={() => {
-                  player.current?.pause();
-                  if (player.current) player.current.currentTime = 0;
+                  const audio = player.current;
+                  if (!audio) return;
+                  audio.pause();
+                  audio.currentTime = 0;
+                  if (!playingClip) void audio.play().catch(() => fail('播放失败，请下载后检查'));
                 }}
               >
-                <Square />
-                停止播放
+                {playingClip ? (
+                  <>
+                    <Square />
+                    停止播放
+                  </>
+                ) : (
+                  <>
+                    <Headphones />
+                    本地重播
+                  </>
+                )}
               </button>
             )}
-            {busy && !clip.file && clip.ext === 'mp3' && streaming ? (
+            {busy && !audition && !clip.file && clip.ext === 'mp3' && streaming ? (
               <small>正在合成</small>
             ) : (
               <a
@@ -419,7 +441,7 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
             ref={player}
             key={clip.url}
             controls
-            autoPlay={active && (clip.preview || (busy && !!streaming))}
+            autoPlay={active && (clip.preview || (busy && !audition && !!streaming))}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onError={() => fail('浏览器无法播放此音频，请下载后检查')}

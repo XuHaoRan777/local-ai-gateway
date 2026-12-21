@@ -230,7 +230,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 
 用 `alias + kind + id` 区分条目。同组第一项为省略 `voice` 时的默认音色。只在对应入口传原样的 `id`，保留大小写和内部空格，勿传显示名、别名或 `model`。即使同名或同 ID，也要分别在目标清单里找到。实时音色只能用来[领票](#实时语音)，例如 `{"voice":"alloy","mode":"manual"}`，输入与输出采样率见本条的 `inputRate` 和 `outputRate`。
 
-例如，在本机 Node.js 里找能用普通话、风格沉稳、能整段输出 WAV 的音色。仅运行查询和筛选没有费用，确认后执行最后一行会向当前默认厂商发送文本并可能计费。
+例如，在本机 Node.js 里找能用普通话、风格沉稳、能整段输出 WAV 的音色。仅运行查询和筛选没有费用，确认后执行 POST 会向当前默认厂商发送文本并可能计费。
 
 ```js
 const base = 'http://127.0.0.1:8787'
@@ -241,6 +241,8 @@ const choice = voices.find(v => v.kind === 'speech' &&
 if (!choice) throw new Error('没有匹配音色，请调整条件')
 const body = JSON.stringify({ input: '早上好', voice: choice.id, format: 'wav' })
 const response = await fetch(base + '/v1/audio/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+if (!response.ok) throw new Error((await response.json()).message)
+const wav = await response.arrayBuffer()
 ```
 
 - `languages` 和 `styles` 的空数组表示缺资料，不能命中指定条件。标签来自百炼的 [Qwen-Audio](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)、[非实时 Qwen3 TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list)和 [Omni](https://help.aliyun.com/zh/model-studio/omni-voice-list) 清单，按具体型号和地区取值。标签用于查找，不会自动设置语言或指令。
@@ -407,7 +409,7 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 | `chat` | [文本对话](#文本对话)按 `maxMessages`、`maxMessageLength`、`maxTotalLength` 检查条数、单条与合计长度（UTF-16 码元），`max_tokens` 不超过 `maxOutputTokens`。超限返回 400。`contextTokens: null` 表示厂商上下文未知。 |
 | `vision` | 即使文本项 `vision: true`，公共对话仍不收图片。传 `{"messages":[{"role":"user","content":[{"type":"image_url"}]}]}` 返回 400。 |
 | `image_generate`、`image_edit` | 分别按别名取比例、分辨率、数量和默认值。文生图带参考图、图生图超过 `maxReferences` 均返回 400。参考图按 `formats`、单张 `maxBytes`、`maxPixels` 和合计 `maxTotalBytes` 检查。 |
-| `speech`、`speech_stream` | 分开查 `limits.formats`，按下例选一行。音色 ID、最大字数与语速范围见 `catalog` 的 `voices` 和 `capabilities`。仅有对应范围时传音量、音调和指令，流式传 WAV 返回 422。 |
+| `speech`、`speech_stream` | 分开查 `limits.formats`，按下例选一行。型号上限见 `catalog` 的 `capabilities`。发请求前按[音色查询](#音色查询)核对该 ID 的有效范围。仅有对应范围时传音量、音调和指令，流式传 WAV 返回 422。 |
 | `transcription` | 按 `formats` 和 `maxBytes` 上传[录音](#语音识别)。改扩展名不能转换格式，损坏或非 MP3/WAV 返回 400，超限返回 413。 |
 | `realtime` | 按 `voices`、`modes` [领票](#实时语音)，错误音色返回 422。按 `inputRate/outputRate`、`format` 和 `channels` 收发音频。`interrupt` 表示可打断，`transcript: "output"` 仅转录模型回复。 |
 

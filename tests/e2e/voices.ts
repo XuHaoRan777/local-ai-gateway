@@ -10,8 +10,8 @@ export async function checkVoicePicker(browser: Browser) {
   await model('voice-preview', 'OpenAI Speech', false);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(7000);
-  const page = await context.newPage();
   const editor = await context.newPage();
+  const page = await context.newPage();
   const sent: Request[] = [];
   const errors: string[] = [];
   page.on('request', (r) => {
@@ -25,6 +25,16 @@ export async function checkVoicePicker(browser: Browser) {
   const speaker = select('选择音色');
   const input = page.getByRole('textbox', { name: '朗读文本' });
   const current = page.locator('main.modality:not([hidden])');
+  // 模拟 WAV 只有一秒，放慢本地播放以便实际点击停止并验证换音时的释放。
+  await page.addInitScript(() => {
+    document.addEventListener(
+      'play',
+      (event) => {
+        if (event.target instanceof HTMLAudioElement) event.target.playbackRate = 0.25;
+      },
+      true,
+    );
+  });
   await page.goto(baseURL);
   await navigate(page, '语音合成', '工作台');
   await select('语音合成模型').selectOption(alias);
@@ -76,8 +86,12 @@ export async function checkVoicePicker(browser: Browser) {
   assert.equal(sent.length, 1);
   await checkView(page, '文本试听', 'main.modality:not([hidden])', '.primary, a');
   await page.screenshot({ path: '.local/reports/voice-preview.png' });
+  const old = await audio.elementHandle();
+  await audio.evaluate((a: HTMLAudioElement) => a.play());
   await speaker.selectOption('Andre');
   await audio.waitFor({ state: 'detached' });
+  assert(await old!.evaluate((a) => (a as HTMLAudioElement).paused && !a.hasAttribute('src')));
+  await old!.dispose();
   await page.waitForFunction(
     async (src) =>
       !(await fetch(src).then(
@@ -89,9 +103,14 @@ export async function checkVoicePicker(browser: Browser) {
   await select('语音合成模型').selectOption('voice-preview');
   assert.equal(await speaker.inputValue(), 'alloy');
   assert.equal(await select('参数能力').inputValue(), '');
+  await input.fill('留存普通成品');
+  await button('合成语音').click();
+  const product = await current.getByRole('link', { name: '下载音频' }).getAttribute('href');
+  assert(product && !sent.at(-1)?.headers()['x-studio-target']);
   await input.fill('broken-audio');
   await audition.click();
   await current.getByRole('alert').filter({ hasText: 'FORMAT' }).waitFor();
+  assert.equal(await current.getByRole('link', { name: '下载音频' }).getAttribute('href'), product);
   await input.fill('verify-delayed');
   await audition.click();
   await button('取消试听').waitFor();
@@ -114,7 +133,7 @@ export async function checkVoicePicker(browser: Browser) {
   await current.getByRole('alert').filter({ hasText: '重选音色' }).waitFor();
   assert((await audition.isDisabled()) && (await speaker.isDisabled()));
   assert.deepEqual(await stats(), before);
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 5);
   await button('刷新音色目录').click();
   await page.waitForFunction(
     () =>
@@ -125,6 +144,25 @@ export async function checkVoicePicker(browser: Browser) {
   assert(await audition.isDisabled());
   await speaker.selectOption('echo');
   assert(await audition.isEnabled());
+  // 改址和默认重排同时发生，焦点刷新不能沿用旧文本直接发送。
+  await row.getByLabel('编辑', { exact: true }).click();
+  await modal.getByLabel('请求地址').fill('http://mock:9090/reordered');
+  await modal.getByLabel('音色列表').fill('nova, alloy, echo');
+  await modal.getByRole('button', { name: '保存', exact: true }).click();
+  await row.getByText('http://mock:9090/reordered').waitFor();
+  const order: string[] = [];
+  page.on('request', (r) => {
+    const route = new URL(r.url()).pathname;
+    if (route === '/studio/models' || route === '/studio/voices') order.push(route);
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await button('确认当前音色').waitFor();
+  assert.deepEqual(order, ['/studio/voices', '/studio/models']);
+  assert.equal(await speaker.inputValue(), 'nova');
+  assert((await audition.isDisabled()) && (await button('合成语音').isDisabled()));
+  await button('确认当前音色').click();
+  assert(await audition.isEnabled());
+  assert.equal(await input.inputValue(), '仅向原模型发送');
   await page.route('**/studio/voices', async (route) => {
     const r = await route.fetch();
     const data = await r.json();
@@ -136,7 +174,7 @@ export async function checkVoicePicker(browser: Browser) {
   await speaker.selectOption('alloy');
   await current.getByText(/缺少试听标识/).waitFor();
   assert(await audition.isDisabled());
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 5);
   assert.deepEqual(errors, []);
   await context.close();
   for (const name of [alias, 'voice-preview']) await studio('models/' + name, undefined, 'DELETE');

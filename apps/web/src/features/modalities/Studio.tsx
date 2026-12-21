@@ -44,7 +44,7 @@ export function Studio({
     (!model ? entries.find((x) => x.primary) || entries[0] : undefined);
   const audio = mode === 'speech' || mode === 'realtime';
   const picker = useVoicePicker(audio ? entry : undefined, voices, busy);
-  const { chosen } = picker;
+  const chosen = picker.invalid ? undefined : picker.chosen;
   useLayoutEffect(() => {
     if (audio && !model && entry && active) setModel(entry.alias);
   }, [audio, active, model, entry?.alias]);

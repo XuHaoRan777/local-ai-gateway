@@ -312,7 +312,10 @@ const server = http
         res.writeHead(403);
         return res.end('should-not-escape');
       }
-      if (b.input === 'preview-timeout') await new Promise(r => setTimeout(r, 1500));
+      if (b.input === 'preview-timeout' || b.input === 'preview-body-timeout') {
+        if (b.input === 'preview-body-timeout') res.write(frame);
+        await new Promise((r) => setTimeout(r, 1500));
+      }
       if (b.input === 'verify-delayed') await new Promise((r) => setTimeout(r, 800));
       if (b.input === 'wrong-default') return res.end(wav);
       if (b.response_format === 'wav') return res.end(wav);

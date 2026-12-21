@@ -46,11 +46,19 @@ const maxBytes = 12 * 1024 * 1024;
 const request = testOnly ? http : https;
 const direct = { agent: false, family: 4, lookup: publicLookup } as const;
 
-function readBody(res: IncomingMessage, limit: number) {
+function transportFailure(deadline?: AbortSignal) {
+  return new Fault(
+    deadline?.aborted ? '上游音频请求超时，请核对调用记录' : '上游连接中断或超时，请核对记录',
+    502,
+    'TRANSPORT',
+  );
+}
+
+function readBody(res: IncomingMessage, limit: number, audioDeadline?: AbortSignal) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    res.on('error', () => reject(new Fault('上游连接中断或超时，请核对记录', 502, 'TRANSPORT')));
+    res.on('error', () => reject(transportFailure(audioDeadline)));
     res.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > limit) {
@@ -149,11 +157,8 @@ async function transfer(
   }
   if (payload) headers['content-length'] = String(payload.length);
   return new Promise<Buffer>((resolve, reject) => {
-    const fail = () => reject(new Fault(
-      deadline.aborted && audio && !audio.recording ? '上游音频请求超时，请核对调用记录' : '上游连接中断或超时，请核对记录',
-      502,
-      'TRANSPORT',
-    ));
+    const audioDeadline = audio && !audio.recording ? deadline : undefined;
+    const fail = () => reject(transportFailure(audioDeadline));
     const client = request(u, { ...direct, method, signal, headers }, (res) => {
       const code = res.statusCode ?? 500;
       if (head) {
@@ -185,7 +190,7 @@ async function transfer(
       } else if (audio && !req) {
         // A close-delimited response cannot establish the size of an unknown-length WAV.
         resolve(
-          readBody(res, maxBytes).then((body) => {
+          readBody(res, maxBytes, audioDeadline).then((body) => {
             audio.framed =
               code === 200 &&
               res.complete &&
@@ -194,7 +199,7 @@ async function transfer(
             return body;
           }),
         );
-      } else resolve(readBody(res, req ? 64 * 1024 * 1024 : maxBytes));
+      } else resolve(readBody(res, req ? 64 * 1024 * 1024 : maxBytes, audioDeadline));
     });
     client.on('error', fail);
     client.end(payload);
