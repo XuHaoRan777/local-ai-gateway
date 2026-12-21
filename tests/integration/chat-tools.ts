@@ -341,8 +341,16 @@ async function examples() {
       const outcomes = sent.messages.filter((m: { role: string }) => m.role === 'tool');
       assert.equal(outcomes.length, 4);
       assert.deepEqual(
-        outcomes.map((m: { content: string }) => m.content),
-        ['{"value":42}', '{"status":"declined"}', '{"value":42}', '{"value":42}'],
+        outcomes.map((m: { tool_call_id: string; content: string }) => [
+          m.tool_call_id,
+          JSON.parse(m.content),
+        ]),
+        [
+          ['round_0_B', { slot: 'B', value: 42 }],
+          ['round_0_A', { slot: 'A', status: 'declined' }],
+          ['round_1_B', { slot: 'B', value: 42 }],
+          ['round_1_A', { slot: 'A', value: 42 }],
+        ],
       );
     }
   } finally {

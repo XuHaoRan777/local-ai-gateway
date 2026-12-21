@@ -184,7 +184,12 @@ try {
       messages.push(choice.message);
       for (const call of [...calls].reverse()) {
         const declined = tool_choice === 'required' && call === calls[0];
-        const content = declined ? '{"status":"declined"}' : '{"value":42}';
+        // ID 负责关联。结果里也带上非敏感样本名，便于模型解释乱序回传的各项。
+        const { slot } = JSON.parse(call.function.arguments);
+        if (slot !== 'A' && slot !== 'B') throw new Error();
+        const content = JSON.stringify(
+          declined ? { slot, status: 'declined' } : { slot, value: 42 },
+        );
         console.log(call.id, call.function.name, call.function.arguments, content);
         messages.push({ role: 'tool', tool_call_id: call.id, content });
       }
