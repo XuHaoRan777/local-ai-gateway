@@ -116,3 +116,50 @@ export type TranscriptionCatalog = {
         ))
   )[];
 };
+
+export const transcriptionJobLimits = {
+  maxBytes: 24_000_000,
+  retentionSeconds: 600,
+  maxUpstreamCalls: 1,
+  cancel: 'local',
+} as const;
+
+export type TranscriptionJobSample = {
+  operation: 'transcription_job';
+  conditions: { format: Format } & (
+    | { mode: 'basic' }
+    | ({ mode: 'detailed' } & AppliedTranscription)
+  );
+};
+export type TranscriptionJobsCatalog = {
+  operations: ({
+    operation: 'transcription_job';
+    adapted: true;
+  } & (
+    | {
+        status: 'callable';
+        alias: string;
+        providerSupport: true;
+        limits: DetailedLimits & typeof transcriptionJobLimits & { timeoutSeconds: number };
+      }
+    | { status: 'unconfigured' | 'disabled' | 'unsupported'; alias?: string; providerSupport: null }
+  ))[];
+  verification: (
+    | {
+        operation: 'transcription_job';
+        status: 'unverified' | 'stale';
+        conditions: { format: Format; mode: 'basic' | 'detailed' };
+      }
+    | (TranscriptionJobSample & { checkedAt: string; source: 'mock' | 'upstream' } & (
+          { status: 'verified' } | { status: 'failed'; code: string }
+        ))
+  )[];
+};
+
+export type TranscriptionJob = { requestId: string } & (
+  | { status: 'running' }
+  | { status: 'succeeded'; expiresAt: string; result: { text: string } | DetailedTranscription }
+  | { status: 'failed'; expiresAt: string; error: { code: string; message: string } }
+  | { status: 'cancelled'; expiresAt: string }
+);
+export type TranscriptionJobSummary = Pick<TranscriptionJob, 'requestId' | 'status'>;

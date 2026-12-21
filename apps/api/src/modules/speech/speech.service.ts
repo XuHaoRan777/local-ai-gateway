@@ -3,7 +3,7 @@ import { alignedProduct } from './alignment.ts';
 import { apiInputs, speechInput } from '@gateway/contracts';
 import { speechCapabilities } from '@gateway/contracts/catalog.ts';
 import { audioProduct, decodeAudio, isEncodedMp3, qwenDownload, recordingMime, recordingInfo } from './audio.ts';
-import type { TranscriptionOptions } from '@gateway/contracts/transcription.ts';
+import { detailedLimits, type TranscriptionOptions } from '@gateway/contracts/transcription.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { pipeAudio, type AudioSink } from './stream.ts';
 import {
@@ -225,21 +225,28 @@ export function prepareRecording(bytes: Buffer, options?: TranscriptionOptions) 
 type Recording = ReturnType<typeof prepareRecording>;
 type Selection = Awaited<ReturnType<typeof resolveModel>>;
 
-export function planRecording({ recording, options, info }: Recording, { m, c, key }: Selection) {
+export function planRecording(
+  { recording, options, info }: Recording, { m, c, key }: Selection, job = false,
+) {
   const { req, applied } = options
     ? detailedPlan(c, m, key, options)
     : { req: transcriptionPlan(c, m, key), applied: undefined };
+  if (job && !options) {
+    const limits = detailedLimits(m);
+    requireThat(limits, '默认识别模型不支持异步转写', 422, 'UNAVAILABLE');
+    if (limits.diarization === 'required') req.body.chunking_strategy = 'auto';
+  }
   const run = async (units: Units, signal?: AbortSignal) => {
     const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
     try {
       const response = await send(req, c.timeout, false, {
-        recording, signal, strictRecording: !!applied, report,
+        recording, signal, strictRecording: job || !!applied, report,
       });
       report(response);
       signal?.throwIfAborted();
       return applied
         ? detailedTranscript(response, applied, info, key)
-        : { text: transcriptionText(response, key, false) };
+        : { text: transcriptionText(response, key, job) };
     } catch (error) {
       if (signal?.aborted) throw new Fault('转写已取消', 499, 'CANCELLED');
       throw error;

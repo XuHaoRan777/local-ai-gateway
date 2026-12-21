@@ -1,5 +1,6 @@
 // Standalone Node.js 24. Only built-in Node.js APIs are used.
 import { setTimeout as wait } from 'node:timers/promises';
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 const [, , base, action = 'discover'] = process.argv;
 const signal = AbortSignal.timeout(30000);
@@ -324,6 +325,39 @@ try {
         break;
       }
       await wait(500, undefined, { signal });
+    }
+  } else if (action === 'transcription-job') {
+    const { operations: [op] } = await json('/v1/models?view=transcription_jobs');
+    if (op?.status !== 'callable' || !process.argv[4]) throw new Error();
+    const url = base + '/v1/audio/transcription-jobs';
+    const headers = { 'X-Transcription-Key': randomBytes(32).toString('base64url') };
+    const form = new FormData();
+    form.set('file', new Blob([new Uint8Array(await readFile(process.argv[4]))]), 'voice');
+    const submitted = await fetch(url, {
+      method: 'POST', body: form, headers, signal, redirect: 'error',
+    }).catch(() => undefined);
+    if (submitted) {
+      await submitted.body?.cancel();
+      if (submitted.status < 500 && submitted.status !== 202) throw new Error();
+    }
+    // 即使受理应答丢失也只查原任务。示例退出即丢失凭据。
+    const read = { headers, signal: AbortSignal.timeout(30000 + op.limits.timeoutSeconds * 1000),
+      redirect: 'error' } as const;
+    if (process.argv[5] === 'cancel') {
+      const cancelled = await fetch(url + '/cancel', { ...read, method: 'POST' });
+      await cancelled.body?.cancel();
+      if (!cancelled.ok) throw new Error();
+    }
+    for (;;) {
+      const response = await fetch(url, read);
+      if (!response.ok) throw new Error();
+      const job = await response.json();
+      if (job.status !== 'running') {
+        console.log(job.requestId, job.status, job.error?.code ?? job.result?.text.length ?? 0);
+        if (job.status === 'failed') process.exitCode = 1;
+        break;
+      }
+      await wait(500, undefined, { signal: read.signal });
     }
   } else if (action === 'transcribe') {
     const { operations: [op] } = await json('/v1/models?view=transcription');

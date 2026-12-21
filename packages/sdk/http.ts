@@ -13,10 +13,17 @@ export function localOrigin(baseUrl: string) {
 
 type Body = object | File;
 const jsonType = 'application/json';
-async function open(origin: string, path: string, options: ImageOptions, body?: Body) {
+type JobHeader = { key: string; cancel?: true };
+async function open(origin: string, path: string, options: ImageOptions, body?: Body, job?: JobHeader) {
   const { signal, idempotencyKey, verify } = options;
   if (signal?.aborted) throw new GatewayError('cancelled');
   const headers: Record<string, string> = {};
+  if (job) {
+    const { key } = job;
+    if (typeof key !== 'string' || key.length !== 43 || Buffer.from(key, 'base64url').toString('base64url') !== key)
+      throw new GatewayError('invalid');
+    headers['X-Transcription-Key'] = key;
+  }
   if (idempotencyKey !== undefined) {
     if (typeof idempotencyKey !== 'string' || !/^[!-~]{1,128}$/.test(idempotencyKey))
       throw new GatewayError('invalid');
@@ -44,7 +51,7 @@ async function open(origin: string, path: string, options: ImageOptions, body?: 
     // One direct socket per request. No redirects, implicit retries or caller-supplied headers.
     const req = request(
       origin + path,
-      { method: payload ? 'POST' : 'GET', headers, signal, agent: false },
+      { method: payload || job?.cancel ? 'POST' : 'GET', headers, signal, agent: false },
       resolve,
     );
     req.on('error', () => reject(new GatewayError(signal?.aborted ? 'cancelled' : 'transport')));
@@ -114,8 +121,9 @@ export async function json<T>(
   path: string,
   options: ImageOptions,
   body?: Body,
+  job?: JobHeader,
 ): Promise<Result<T>> {
-  const { res, info } = await open(origin, path, options, body);
+  const { res, info } = await open(origin, path, options, body, job);
   expectType(res, info, [jsonType]);
   const bytes = await collect(res, info, options.signal);
   try {

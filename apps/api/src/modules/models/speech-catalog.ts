@@ -6,8 +6,8 @@ import {
   type SpeechCatalog,
 } from '@gateway/contracts/speech.ts';
 import { operations, type ModelRow } from './operations.ts';
-import { alignmentVerification, speechVerification, detailedVerification } from './verification.ts';
-import { detailedLimits, type TranscriptionCatalog } from '@gateway/contracts/transcription.ts';
+import { alignmentVerification, speechVerification, detailedVerification, jobVerification } from './verification.ts';
+import { detailedLimits, transcriptionJobLimits, type TranscriptionCatalog, type TranscriptionJobsCatalog } from '@gateway/contracts/transcription.ts';
 
 export function transcriptionCatalog(rows: ModelRow[]): TranscriptionCatalog {
   const { alias, status } = operations(rows).find((op) => op.operation === 'transcription')!;
@@ -23,6 +23,23 @@ export function transcriptionCatalog(rows: ModelRow[]): TranscriptionCatalog {
   return {
     operations: [{ ...base, alias, status, providerSupport: true, limits }],
     verification: limits.formats.map((format) => detailedVerification(alias, format)),
+  };
+}
+
+export function transcriptionJobsCatalog(
+  rows: (ModelRow & { timeout: number })[],
+): TranscriptionJobsCatalog {
+  const [entry] = transcriptionCatalog(rows).operations;
+  const operation = 'transcription_job';
+  if (entry.status !== 'callable') return { operations: [{ ...entry, operation }], verification: [] };
+  const { timeout } = rows.find(({ cfg }) => cfg.alias === entry.alias)!;
+  const limits = { ...entry.limits, ...transcriptionJobLimits, timeoutSeconds: timeout };
+  return {
+    operations: [{ ...entry, operation, limits }],
+    verification: limits.formats.flatMap((format) => [
+      jobVerification(entry.alias, format, 'basic'),
+      jobVerification(entry.alias, format, 'detailed'),
+    ]),
   };
 }
 

@@ -53,6 +53,7 @@ export class ModelsController {
         view === 'detection' ||
         view === 'alignment' ||
         view === 'transcription' ||
+        view === 'transcription_jobs' ||
         view === 'speech'
         ? view
         : undefined,

@@ -363,3 +363,35 @@ test('cancellation before send, awaiting headers, while streaming and on early i
   ]);
   assert.equal(hits, 6);
 });
+
+test('transcription credentials stay on the explicit loopback path without automatic replay', async t => {
+  let redirected = 0;
+  const other = await listen(t, (_req, res) => { redirected++; res.end(); });
+  const methods: string[] = [];
+  const sdk = createGateway(await listen(t, (req, res) => {
+    methods.push(req.method + ' ' + req.url);
+    assert(req.headers['x-transcription-key'] === credential);
+    res.writeHead(307, { Location: other });
+    res.end();
+  }));
+  const credential = sdk.createTranscriptionKey();
+  assert.equal(Buffer.from(credential, 'base64url').length, 32);
+  assert(credential !== sdk.createTranscriptionKey());
+  const file = new File(['data'], 'test.wav');
+  const actions = (key: string) => [
+    () => sdk.submitTranscription(file, key),
+    () => sdk.getTranscription(key),
+    () => sdk.cancelTranscription(key),
+  ];
+  for (const key of ['', 'x', credential + '=', credential.slice(0, -1) + 'B'])
+    for (const call of actions(key)) await assert.rejects(call(), { kind: 'invalid' });
+  assert.equal(methods.length, 0);
+  for (const call of actions(credential))
+    await assert.rejects(call(), (e) => e instanceof GatewayError && e.details.status === 307 &&
+      !inspect(e).includes(credential));
+  assert.equal(redirected, 0);
+  assert.deepEqual(methods, [
+    'POST /v1/audio/transcription-jobs', 'GET /v1/audio/transcription-jobs',
+    'POST /v1/audio/transcription-jobs/cancel',
+  ]);
+});

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { GatewayError } from './errors.ts';
 import { binary, json, localOrigin, stream } from './http.ts';
 import { chatBody, textStream } from './chat.ts';
@@ -35,6 +36,9 @@ import type {
   StreamInput,
   DetailedTranscription,
   TranscriptionCatalog,
+  TranscriptionJobsCatalog,
+  TranscriptionJobSummary,
+  TranscriptionJob,
   TranscriptionOptions,
   Usage,
   VerificationCatalog,
@@ -79,6 +83,8 @@ function synthesisBody(input: object, aligned = false) {
   }
 }
 
+const jobs = '/v1/audio/transcription-jobs';
+
 export function createGateway(baseUrl: string) {
   const origin = localOrigin(baseUrl);
   const issued = new WeakSet<LiveSession>();
@@ -112,6 +118,20 @@ export function createGateway(baseUrl: string) {
       if (!(file instanceof File)) throw new GatewayError('invalid');
       return json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file);
     },
+    transcriptionJobsCatalog: (options?: Options) =>
+      json<TranscriptionJobsCatalog>(origin, '/v1/models?view=transcription_jobs', read(options)),
+    createTranscriptionKey: () => randomBytes(32).toString('base64url'),
+    submitTranscription: async (
+      file: File, key: string, options?: TranscriptionOptions, callOptions?: CallOptions,
+    ) => {
+      if (!(file instanceof File)) throw new GatewayError('invalid');
+      const body = options === undefined ? file : detailedForm(file, options);
+      return json<TranscriptionJobSummary>(origin, jobs, call(callOptions), body, { key });
+    },
+    getTranscription: (key: string, options?: Options) =>
+      json<TranscriptionJob>(origin, jobs, read(options), undefined, { key }),
+    cancelTranscription: (key: string, options?: Options) =>
+      json<TranscriptionJobSummary>(origin, jobs + '/cancel', read(options), undefined, { key, cancel: true }),
     transcriptionCatalog: (options?: Options) =>
       json<TranscriptionCatalog>(origin, '/v1/models?view=transcription', read(options)),
     transcribeDetailed: async (file: File, options: TranscriptionOptions, callOptions?: CallOptions) =>

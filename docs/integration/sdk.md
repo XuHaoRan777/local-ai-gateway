@@ -66,7 +66,7 @@ try {
 }
 ```
 
-HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是原 JSON、二进制 Buffer 或流式迭代器。参数按 [HTTP 指南](README.md)填写。最后可传 `{ signal }`，八个支持[最近验证](README.md#最近验证)的 POST 可再加 `verify: true`，只在该请求附带一次标记。默认关闭。客户端不探测、不轮询、不改选模型、不重试。
+HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是原 JSON、二进制 Buffer 或流式迭代器。参数按 [HTTP 指南](README.md)填写。最后可传 `{ signal }`，九个支持[最近验证](README.md#最近验证)的 POST 可再加 `verify: true`，只在该请求附带一次标记。默认关闭。客户端不探测、不轮询、不改选模型、不重试。
 
 | SDK 方法 | 行为与判断 |
 | --- | --- |
@@ -74,6 +74,9 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 | `detection()`、`detect(body)` | 查询可选来源，显式提交一张公共素材 ID [定位目标和命名关键点](README.md#目标定位与坐标)。只有 POST 支持验证。 |
 | `chatTools(body)` | [声明函数和回填结果](#工具调用)，只用整段纯文字。调用与正文可能同时出现。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
+| `transcriptionJobsCatalog()`、`createTranscriptionKey()` | 查[异步目录](README.md#长录音任务)。后者在本机同步生成独立的随机凭据字符串，无网络请求。 |
+| `submitTranscription(file, key, options?, callOptions?)` | 返回 `TranscriptionJobSummary`。省略选项即基础文字，可传与同步相同的增强选项。验证用第四参数 `{verify:true}`。 |
+| `getTranscription(key)`、`cancelTranscription(key)` | 查询返回 `TranscriptionJob`，成功取 `data.result`。取消只返回摘要。两者可传第二参数 `{signal}`。停止等待不会撤销已受理任务。 |
 | `transcriptionCatalog()`、`transcribeDetailed(file, options, callOptions?)` | 从 `TranscriptionCatalog` 读取[增强组合](README.md#增强文件转写)。传非空 `TranscriptionOptions`，从 `data` 取 `DetailedTranscription`。可选第三参数 `{signal,verify:true}`。按实际文件格式独立验证，断开会尝试中止传输，可能已计费。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。整段和流均可通过 `speechCatalog()` 选择 PCM，返回值的 `audio` 含实际规格。流式支持 MP3 或 PCM，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
 | `alignmentCatalog()`、`speechAligned(body)` | 按[字级时间轴](README.md#合成与字级时间轴)从 `AlignmentCatalog` 选音色与组合。传 `SpeechAlignedInput`，含 `alignment: { granularity: 'character' }`。从 `data` 取 `AlignedSpeech`，用 `Buffer.from(data.audio.base64, 'base64')` 解码，逐项核对 `data.alignment.characters` 与 `data.durationMs`。两份 `alignment` 示例各合成一次。普通方法拒绝对齐。 |
@@ -90,7 +93,18 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 ## 尚未开放
 
-图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。音频时间轴支持同次合成和指定型号的文件转写，未开放既有音频独立对齐、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。音频时间轴支持同次合成和指定型号的文件转写，未开放既有音频独立对齐、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+
+## 长录音示例
+
+以下两行任选其一。使用已获准外发的 MP3 或 WAV，最多 24,000,000 字节。每次运行会生成新凭据和一次计费意图。示例先查可用性，提交一次基础转写，然后每半秒用原凭据读状态，打印原请求 ID、终态和文字长度或错误码。末尾加 `cancel` 可显式测试取消，厂商仍可能处理和计费。
+
+```powershell
+node examples/direct.ts http://127.0.0.1:8787 transcription-job speech.wav
+node examples/sdk.ts http://127.0.0.1:8787 transcription-job speech.wav
+```
+
+示例只在运行期间持有凭据。接入时请在上传前安全保管凭据，丢应答后调用 `getTranscription`，不要再次 POST。SDK 不自动轮询或重试。终态保留十分钟，重启即失效，查不到不代表没有计费。详情见[查询和取消](README.md#查询和取消)。
 
 ## 文件转写示例
 

@@ -246,6 +246,30 @@ async function run() {
       }
       await wait(500, undefined, { signal });
     }
+  } else if (action === 'transcription-job') {
+    const [op] = (await gateway.transcriptionJobsCatalog({ signal })).data.operations;
+    if (op.status !== 'callable' || !key) throw new Error();
+    const file = new File([new Uint8Array(await readFile(key))], 'voice');
+    const credential = gateway.createTranscriptionKey();
+    try {
+      await gateway.submitTranscription(file, credential, undefined, { signal });
+    } catch (error) {
+      if (!(error instanceof GatewayError) || error.kind === 'invalid' ||
+          (error.kind === 'http' && error.details.status! < 500)) throw error;
+      // 应答不明，只用原凭据查询。禁止自动重新上传。
+    }
+    const read = { signal: AbortSignal.timeout(30000 + op.limits.timeoutSeconds * 1000) };
+    if (process.argv[5] === 'cancel') await gateway.cancelTranscription(credential, read);
+    for (;;) {
+      const { data } = await gateway.getTranscription(credential, read);
+      if (data.status !== 'running') {
+        console.log(data.requestId, data.status,
+          data.status === 'failed' ? data.error.code : data.status === 'succeeded' ? data.result.text.length : 0);
+        if (data.status === 'failed') process.exitCode = 1;
+        break;
+      }
+      await wait(500, undefined, read);
+    }
   } else if (action === 'transcribe') {
     const [op] = (await gateway.transcriptionCatalog({ signal })).data.operations;
     if (op?.status !== 'callable' || !key) throw new Error();

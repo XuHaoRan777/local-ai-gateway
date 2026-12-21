@@ -210,7 +210,7 @@ export async function waitUntil(check: () => Promise<boolean>) {
   assert.fail('condition timed out');
 }
 
-export async function beforeAcceptance(input: object, path = chat) {
+export async function beforeAcceptance(input: object, path = chat, headers = {}) {
   const lock = holdCalls();
   const control = new AbortController();
   try {
@@ -219,7 +219,7 @@ export async function beforeAcceptance(input: object, path = chat) {
       method: 'POST',
       body: input instanceof FormData ? input : JSON.stringify(input),
       signal: control.signal,
-      headers: { ...(!(input instanceof FormData) && { 'Content-Type': 'application/json' }), 'X-Verify-Capability': '1' },
+      headers: { ...headers, ...(!(input instanceof FormData) && { 'Content-Type': 'application/json' }), 'X-Verify-Capability': '1' },
     });
     await waitUntil(
       async () =>

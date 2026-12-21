@@ -1,4 +1,4 @@
-import { alignmentCatalog, speechCatalog, transcriptionCatalog } from './speech-catalog.ts';
+import { alignmentCatalog, speechCatalog, transcriptionCatalog, transcriptionJobsCatalog } from './speech-catalog.ts';
 import { voiceEntries } from './voices.ts';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -38,7 +38,7 @@ import {
 
 type CatalogView =
   | 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection'
-  | 'speech' | 'alignment' | 'transcription';
+  | 'speech' | 'alignment' | 'transcription' | 'transcription_jobs';
 
 export function listModels(admin: boolean, view?: CatalogView) {
   return !admin && view && view !== 'capabilities'
@@ -46,10 +46,10 @@ export function listModels(admin: boolean, view?: CatalogView) {
     : catalogView(admin, view);
 }
 
-async function catalogRows(admin: boolean): Promise<ModelRow[]> {
+async function catalogRows(admin: boolean): Promise<(ModelRow & { timeout: number })[]> {
   // 同一条查询内取得默认标记和启停状态。停用项仅用于判断状态，不参与目录投影。
   return q(
-    `select m.cfg, c.cfg->>'base' as base, (c.cfg->>'enabled')::boolean as connected
+    `select m.cfg, c.cfg->>'base' as base, (c.cfg->>'timeout')::int as timeout, (c.cfg->>'enabled')::boolean as connected
      from models m join connections c on c.id=m.cid
      where $1 or (m.cfg->>'primary')::boolean or (m.cfg->>'editPrimary')::boolean order by m.alias`,
     [admin],
@@ -79,6 +79,7 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   const rows = await catalogRows(admin);
   if (!admin && view === 'speech') return speechCatalog(rows);
   if (!admin && view === 'alignment') return alignmentCatalog(rows);
+  if (!admin && view === 'transcription_jobs') return transcriptionJobsCatalog(rows);
   if (!admin && view === 'transcription') return transcriptionCatalog(rows);
   const visible = rows.filter(({ cfg, connected }) => enabled(cfg, connected));
   const models = visible.map((row) => row.cfg);

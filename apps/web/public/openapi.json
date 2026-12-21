@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.11.0",
-    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
+    "version": "4.12.0",
+    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。"
   },
   "servers": [
     {
@@ -88,6 +88,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/TranscriptionCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TranscriptionJobsCatalog"
                     }
                   ]
                 },
@@ -369,14 +372,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment、transcription 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment、transcription、transcription_jobs 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项，再按 alias 关联 catalog 与图像 models。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。 transcription_jobs 仅列异步转写及按文件格式和基础或增强模式独立记录的样本。"
       }
     },
     "/v1/assets": {
@@ -1687,6 +1690,175 @@
           }
         ],
         "description": "仅主动调用。detector 尚不可用，返回 422。subject 定位主体，target 必填目标，multiple 最多 32 个。只发一次。裁剪在 EXIF 转正后的完整原图内，像素左上为原点，右下开区间。结果已还原，无需再次转向。空数组为合法未检出，不代表调用失败。502 FORMAT 或 INCOMPLETE 表示格式错误或响应不完整。"
+      }
+    },
+    "/v1/audio/transcription-jobs": {
+      "post": {
+        "summary": "提交异步文件转写",
+        "description": "先生成随机凭据，只上传一次。仅 view=transcription_jobs 可用型号。带 options 时复用增强组合。同凭据同体重放返回原摘要，异体冲突。每任务最多一次外呼。丢应答后仅查询，重启或过期再提可能重复计费。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TranscriptionKey"
+          },
+          {
+            "$ref": "#/components/parameters/VerifyCapability"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "一份 MP3 或 WAV，最多 24000000 字节。"
+                  },
+                  "options": {
+                    "type": "string",
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/TranscriptionOptions"
+                    },
+                    "example": "{\"language\":\"zh\",\"punctuation\":true}"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "受理或重放",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionJobSummary"
+                },
+                "example": {
+                  "requestId": "22222222-2222-4222-8222-222222222222",
+                  "status": "running"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      },
+      "get": {
+        "summary": "凭任务凭据读取转写状态和结果",
+        "description": "requestId 为首次受理请求 ID。终态后 600 秒失效，查询不续期，重启失效。未知或失效凭据均返回 404。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TranscriptionKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionJob"
+                },
+                "example": {
+                  "requestId": "22222222-2222-4222-8222-222222222222",
+                  "status": "succeeded",
+                  "expiresAt": "2026-12-21T08:40:00.000Z",
+                  "result": {
+                    "text": "早上好"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      }
+    },
+    "/v1/audio/transcription-jobs/cancel": {
+      "post": {
+        "summary": "取消异步转写",
+        "description": "不传正文。尝试中止本机传输，无法保证厂商停止处理或退款。已结束时返回原状态。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TranscriptionKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionJobSummary"
+                },
+                "example": {
+                  "requestId": "22222222-2222-4222-8222-222222222222",
+                  "status": "cancelled"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
       }
     }
   },
@@ -8382,6 +8554,544 @@
           "text"
         ],
         "additionalProperties": false
+      },
+      "TranscriptionJobSummary": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "TranscriptionJob": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "running"
+              }
+            },
+            "required": [
+              "requestId",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "succeeded"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "result": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BasicTranscription"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DetailedTranscription"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "requestId",
+              "status",
+              "expiresAt",
+              "result"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "failed"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "requestId",
+              "status",
+              "expiresAt",
+              "error"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "cancelled"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "requestId",
+              "status",
+              "expiresAt"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "TranscriptionJobLimits": {
+        "type": "object",
+        "properties": {
+          "formats": {
+            "const": [
+              "mp3",
+              "wav"
+            ]
+          },
+          "maxBytes": {
+            "const": 24000000
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "auto",
+                "zh",
+                "en"
+              ]
+            }
+          },
+          "keywords": {
+            "enum": [
+              null,
+              {
+                "maxCount": 32,
+                "maxLength": 64,
+                "unit": "codePoint"
+              }
+            ]
+          },
+          "punctuation": {
+            "enum": [
+              null,
+              {
+                "source": "prompt",
+                "languages": [
+                  "zh",
+                  "en"
+                ]
+              }
+            ]
+          },
+          "timestamps": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "segment",
+                "word",
+                "both"
+              ]
+            }
+          },
+          "diarization": {
+            "enum": [
+              "required",
+              "unsupported"
+            ]
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "const": "srt"
+            }
+          },
+          "retentionSeconds": {
+            "const": 600
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "maxUpstreamCalls": {
+            "const": 1
+          },
+          "cancel": {
+            "const": "local"
+          }
+        },
+        "required": [
+          "formats",
+          "maxBytes",
+          "languages",
+          "keywords",
+          "punctuation",
+          "timestamps",
+          "diarization",
+          "subtitles",
+          "retentionSeconds",
+          "timeoutSeconds",
+          "maxUpstreamCalls",
+          "cancel"
+        ],
+        "additionalProperties": false
+      },
+      "TranscriptionJobOperation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_job"
+              },
+              "adapted": {
+                "const": true
+              },
+              "providerSupport": {
+                "const": true
+              },
+              "alias": {
+                "type": "string",
+                "minLength": 1
+              },
+              "status": {
+                "const": "callable"
+              },
+              "limits": {
+                "$ref": "#/components/schemas/TranscriptionJobLimits"
+              }
+            },
+            "required": [
+              "operation",
+              "adapted",
+              "providerSupport",
+              "alias",
+              "status",
+              "limits"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_job"
+              },
+              "adapted": {
+                "const": true
+              },
+              "providerSupport": {
+                "type": "null"
+              },
+              "status": {
+                "enum": [
+                  "unsupported",
+                  "disabled",
+                  "unconfigured"
+                ]
+              },
+              "alias": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "operation",
+              "status",
+              "providerSupport",
+              "adapted"
+            ],
+            "additionalProperties": false,
+            "if": {
+              "required": [
+                "alias"
+              ]
+            },
+            "then": {
+              "properties": {
+                "status": {
+                  "const": "unsupported"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "TranscriptionJobVerification": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_job"
+              },
+              "status": {
+                "enum": [
+                  "unverified",
+                  "stale"
+                ]
+              },
+              "conditions": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "mp3",
+                      "wav"
+                    ]
+                  },
+                  "mode": {
+                    "enum": [
+                      "basic",
+                      "detailed"
+                    ]
+                  }
+                },
+                "required": [
+                  "format",
+                  "mode"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "operation",
+              "status",
+              "conditions"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "transcription_job"
+              },
+              "conditions": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "format": {
+                        "enum": [
+                          "mp3",
+                          "wav"
+                        ]
+                      },
+                      "mode": {
+                        "const": "basic"
+                      }
+                    },
+                    "required": [
+                      "format",
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "const": "detailed"
+                      },
+                      "format": {
+                        "enum": [
+                          "mp3",
+                          "wav"
+                        ]
+                      },
+                      "language": {
+                        "enum": [
+                          "auto",
+                          "zh",
+                          "en"
+                        ]
+                      },
+                      "languageField": {
+                        "enum": [
+                          "language",
+                          "languages[]",
+                          null
+                        ]
+                      },
+                      "keywordCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 32
+                      },
+                      "keywordField": {
+                        "enum": [
+                          "keywords[]",
+                          null
+                        ]
+                      },
+                      "punctuation": {
+                        "enum": [
+                          "prompt",
+                          null
+                        ]
+                      },
+                      "timestamps": {
+                        "enum": [
+                          "segment",
+                          "word",
+                          "both",
+                          null
+                        ]
+                      },
+                      "diarization": {
+                        "type": "boolean"
+                      },
+                      "subtitle": {
+                        "enum": [
+                          "srt",
+                          null
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "format",
+                      "language",
+                      "languageField",
+                      "keywordCount",
+                      "keywordField",
+                      "punctuation",
+                      "timestamps",
+                      "diarization",
+                      "subtitle"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "status": {
+                "enum": [
+                  "verified",
+                  "failed"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "mock",
+                  "upstream"
+                ]
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "conditions",
+              "status",
+              "source",
+              "checkedAt"
+            ],
+            "additionalProperties": false,
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "failed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "code"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TranscriptionJobsCatalog": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionJobOperation"
+            },
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "verification": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionJobVerification"
+            },
+            "maxItems": 4
+          }
+        },
+        "required": [
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -8434,7 +9144,7 @@
         }
       },
       "Error409": {
-        "description": "幂等键对应不同请求体 CONFLICT，或准入时模型配置发生变化 UNAVAILABLE",
+        "description": "图像幂等键或转写凭据对应不同输入 CONFLICT，或受理时模型配置发生变化 UNAVAILABLE",
         "content": {
           "application/json": {
             "schema": {
@@ -8629,7 +9339,19 @@
           "type": "string",
           "const": "1"
         },
-        "description": "只允许单个值 1。非法或重复返回 400 INVALID。将这一次正常调用作为样本，可能计费，无额外请求。未受理或取消不更新。图像只在首次受理时绑定，完整交付才通过，缺图记失败，待核实不更新。合成按请求格式区分，流必须正常结束。转写按实际文件格式，空字符串也通过。实时只在领票时指定，至少一轮有效音频完成且发出 close 控制帧正常结束才通过，直接断开不更新。用 GET /v1/models?view=verification 读取。 增强转写按实际文件格式在 view=transcription 中独立验证，终验完整才通过。"
+        "description": "只允许单个值 1。非法或重复返回 400 INVALID。将这一次正常调用作为样本，可能计费，无额外请求。未受理或取消不更新。图像只在首次受理时绑定，完整交付才通过，缺图记失败，待核实不更新。合成按请求格式区分，流必须正常结束。转写按实际文件格式，空字符串也通过。实时只在领票时指定，至少一轮有效音频完成且发出 close 控制帧正常结束才通过，直接断开不更新。用 GET /v1/models?view=verification 读取。 增强转写按实际文件格式在 view=transcription 中独立验证，终验完整才通过。 异步仅首次受理绑定标记，在 view=transcription_jobs 查询最终结论。"
+      },
+      "TranscriptionKey": {
+        "name": "X-Transcription-Key",
+        "required": true,
+        "description": "调用方在首次上传前生成的 32 个安全随机字节，规范 base64url，无填充。仅传一次，不写 URL 或日志。",
+        "schema": {
+          "type": "string",
+          "minLength": 43,
+          "maxLength": 43,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "in": "header"
       }
     }
   }

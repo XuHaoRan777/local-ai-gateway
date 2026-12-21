@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { TranscriptionCheck } from '../../packages/contracts/operations.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
+import { jobsBeforeRestart } from './transcription-jobs.ts';
 import { sql } from './legacy-fixture.ts';
 import {
   baseURL,
@@ -71,7 +72,9 @@ export async function beforeRestart() {
   await marked(publicPath, upload);
   const verification = async () => (await (await fetch(baseURL + view)).json()).verification[1].status;
   assert.equal(await verification(), 'verified');
+  const checkReset = await jobsBeforeRestart(bytes);
   return async () => {
+    await checkReset();
     assert.equal(await verification(), 'unverified');
     await studio('models/' + enhanced, undefined, 'DELETE');
     const reset = await checks(name);

@@ -20,6 +20,7 @@ export type {
 } from '../contracts/operations.ts';
 export type { VoiceEntry };
 export type {
+  TranscriptionJob, TranscriptionJobSummary, TranscriptionJobSample, TranscriptionJobsCatalog,
   TranscriptionCatalog, TranscriptionOptions, TranscriptionSample, TranscriptionSpan,
   AppliedTranscription, DetailedLimits, DetailedTranscription,
 } from '../contracts/transcription.ts';

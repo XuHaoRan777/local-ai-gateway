@@ -211,7 +211,7 @@ const server = http
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(obj));
     };
-    if ('x-verify-capability' in req.headers || 'x-studio-target' in req.headers) counts.leaked = true;
+    if ('x-transcription-key' in req.headers || 'x-verify-capability' in req.headers || 'x-studio-target' in req.headers) counts.leaked = true;
     if (url === '/tool-sentinel') {
       counts.sentinel = (counts.sentinel || 0) + 1;
       return json({});
@@ -466,7 +466,7 @@ const server = http
           expected.set('prompt', flag === 'HOTS'
             ? '请使用自然的中文标点符号。' : 'Please use natural English punctuation.');
         }
-        if (model === 'whisper-1') {
+        if (model === 'whisper-1' && flag !== 'BASE') {
           if (flag === 'LANG' || flag === 'BOTH') expected.set('language', 'zh');
           if (flag !== 'LANG') {
             expected.set('response_format', 'verbose_json');
@@ -475,7 +475,7 @@ const server = http
           }
         }
         if (model === 'gpt-4o-transcribe-diarize') {
-          expected.set('response_format', 'diarized_json');
+          if (flag !== 'BASE') expected.set('response_format', 'diarized_json');
           expected.set('chunking_strategy', 'auto');
         }
         if (file.name !== (wave ? 'voice.wav' : 'voice.mp3') ||
@@ -486,6 +486,13 @@ const server = http
           return json({error: 'invalid form'});
         }
         const usage = { input_tokens: 5, output_tokens: 2, total_tokens: 7 };
+        if (flag === 'BASE') return json({ usage, text: '基础文字' });
+        if (flag === 'HUGE') return json({ usage, text: '大'.repeat(400000) });
+        if (flag === 'LONG') {
+          if (data.length !== 24000000) return json({ error: 'size' });
+          await new Promise(r => setTimeout(r, 500));
+          return json({ usage, text: '长录音完整' });
+        }
         if (flag === 'STAT') return json({usage, text:'错误正文', status:'failed'});
         if (flag === 'BILL') {
           res.writeHead(403, {'Content-Type':'application/json'});
