@@ -2,7 +2,7 @@
 
 工作台包含图像、文本、语音合成、实时语音和语音识别五类模型调用。使用本机现有的 PostgreSQL，网关独立打包。模型均在页面配置，按用途独立选择默认模型。
 
-**[本机 HTTP 接口与请求示例](docs/integration/README.md)** · **[实时语音 WebSocket](docs/integration/realtime.md)** · **[接入厂商](docs/howto/providers.md)** · **[Token 用量与调用日志](docs/howto/usage.md)**
+**[本机 HTTP 接口与请求示例](docs/integration/README.md)** · **[实时语音 WebSocket](docs/integration/realtime.md)** · **[Node.js 24 TypeScript SDK](docs/integration/sdk.md)** · **[接入厂商](docs/howto/providers.md)** · **[Token 用量与调用日志](docs/howto/usage.md)**
 
 - 图像支持 OpenAI、Gemini Nano Banana、千问图像、豆包 Seedream 和通用 HTTP 模板。
 - 文本支持多轮对话，可以复制回复。

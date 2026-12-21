@@ -1,0 +1,104 @@
+import { GatewayError } from './errors.ts';
+import { binary, json, localOrigin, stream } from './http.ts';
+import { connect } from './realtime.ts';
+import type {
+  CallOptions,
+  CapabilityCatalog,
+  ChatInput,
+  ChatResult,
+  DefaultCatalog,
+  EditInput,
+  GenerateInput,
+  ImageJob,
+  ImageOptions,
+  LiveEvent,
+  LiveInput,
+  LiveSession,
+  Options,
+  Send,
+  SpeechInput,
+  StreamInput,
+  Usage,
+  VerificationCatalog,
+  VoiceEntry,
+} from './types.ts';
+
+export type * from './types.ts';
+export { GatewayError, type ErrorDetails, type ErrorKind } from './errors.ts';
+
+function id(value: string) {
+  if (typeof value !== 'string' || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value))
+    throw new GatewayError('invalid');
+  return value;
+}
+
+const read = ({ signal }: Options = {}) => ({ signal });
+const call = ({ signal, verify }: CallOptions = {}) => ({ signal, verify });
+
+export function createGateway(baseUrl: string) {
+  const origin = localOrigin(baseUrl);
+  const issued = new WeakSet<LiveSession>();
+  return {
+    health: (options?: Options) => json<{ ok: true }>(origin, '/health', read(options)),
+    models: (options?: Options) => json<DefaultCatalog>(origin, '/v1/models', read(options)),
+    capabilities: (options?: Options) =>
+      json<CapabilityCatalog>(origin, '/v1/models?view=capabilities', read(options)),
+    verification: (options?: Options) =>
+      json<VerificationCatalog>(origin, '/v1/models?view=verification', read(options)),
+    voices: (options?: Options) =>
+      json<{ voices: VoiceEntry[] }>(origin, '/v1/voices', read(options)),
+    usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
+    chat: (body: ChatInput, options?: CallOptions) =>
+      json<ChatResult>(origin, '/v1/chat/completions', call(options), body),
+    transcribe: (file: File, options?: CallOptions) =>
+      json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file),
+    speech: (body: SpeechInput, options?: CallOptions) =>
+      binary(origin, '/v1/audio/speech', call(options), body),
+    speechStream: (body: StreamInput, options?: CallOptions) => stream(origin, body, call(options)),
+    upload: (file: File, options?: Options) =>
+      json<{ assetId: string; mime: string }>(origin, '/v1/assets', read(options), file),
+    generate: (body: GenerateInput, options: ImageOptions = {}) =>
+      json<{ jobId: string }>(origin, '/v1/images/generations', options, body),
+    edit: (body: EditInput, options: ImageOptions = {}) =>
+      json<{ jobId: string }>(origin, '/v1/images/edits', options, body),
+    async job(jobId: string, options?: Options) {
+      return json<ImageJob>(origin, '/v1/jobs/' + id(jobId), read(options));
+    },
+    async content(assetId: string, options?: Options) {
+      return binary(origin, '/v1/assets/' + id(assetId) + '/content', read(options));
+    },
+    async thumb(assetId: string, options?: Options) {
+      return binary(origin, '/v1/assets/' + id(assetId) + '/thumb', read(options));
+    },
+    async ticket(body: LiveInput, options?: CallOptions) {
+      const result = await json<LiveSession>(origin, '/v1/realtime/sessions', call(options), body);
+      const session = result.data;
+      if (
+        session?.path !== '/v1/realtime' ||
+        typeof session.ticket !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(session.ticket) ||
+        session.channels !== 1 ||
+        session.format !== 'pcm_s16le' ||
+        !Number.isSafeInteger(session.inputRate) ||
+        session.inputRate <= 0 ||
+        !Number.isSafeInteger(session.outputRate) ||
+        session.outputRate <= 0
+      ) {
+        throw new GatewayError('protocol', {
+          status: result.status,
+          xRequestId: result.xRequestId,
+        });
+      }
+      issued.add(Object.freeze(session));
+      return result;
+    },
+    async connect(
+      session: LiveSession,
+      receive: (event: LiveEvent, send: Send) => void,
+      options?: Options,
+    ) {
+      if (!issued.has(session)) throw new GatewayError('invalid');
+      return connect(origin, session, receive, options?.signal);
+    },
+  };
+}

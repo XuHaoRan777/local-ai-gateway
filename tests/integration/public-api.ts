@@ -35,6 +35,7 @@ import {
 } from './public-helpers.ts';
 import { checkTranscription } from './transcription-check.ts';
 import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voices.ts';
+import { checkSdk } from './sdk.ts';
 import { checkVerification } from './verification.ts';
 
 const setImage = await model('illustrator', 'OpenAI');
@@ -996,4 +997,5 @@ console.log(
   'PASS delayed Gemini terminal, split usage, barge-in, BUSY, key-only rotation and abnormal disconnect',
 );
 
+await checkSdk();
 await checkVerification();

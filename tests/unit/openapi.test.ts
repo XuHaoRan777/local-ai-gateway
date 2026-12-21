@@ -31,11 +31,13 @@ test('without local deployment both the API and workspace fail closed', () => {
   try {
     delete process.env.LOCAL_STUDIO;
     const guard = new AccessGuard();
+    const health = { method: 'GET', routeOptions: { url: '/health' } };
+    assert.equal(guard.canActivate({ switchToHttp: () => ({ getRequest: () => health }) } as ExecutionContext), true);
     for (const url of [
       '/v1/models',
       '/v1/models?view=capabilities',
       '/v1/models?view=verification',
-      ...Object.keys(api.paths).filter((p) => api.paths[p].post),
+      ...Object.keys(api.paths).filter((p) => p !== '/health'),
       '/v1/usage',
       '/v1/voices',
       '/studio/voices',

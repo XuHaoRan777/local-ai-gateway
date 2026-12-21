@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-009 | [通过 HTTP 或可选 TypeScript SDK 独立接入本机网关](work/AIG-009-typescript-sdk/spec.md) | `approved` | AIG-006、AIG-007、AIG-008 | 从 T01 开始。完成本单归档检查后自动开新会话编排 07、08。 |
+| AIG-009 | [通过 HTTP 或可选 TypeScript SDK 独立接入本机网关](work/AIG-009-typescript-sdk/spec.md) | `in_progress` | AIG-006、AIG-007、AIG-008 | 核对隔离 QA 的直连、SDK 和计量证据，取得完整机器门后独立审查。完成本单归档检查后自动开新会话编排 07、08。 |
 
 ## 待开单元（未批准，按建议顺序）
 

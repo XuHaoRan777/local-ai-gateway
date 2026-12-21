@@ -1,0 +1,154 @@
+import { request, type IncomingMessage } from 'node:http';
+import { fields, GatewayError } from './errors.ts';
+import type { ImageOptions, ResponseInfo, Result } from './types.ts';
+
+export function localOrigin(baseUrl: string) {
+  const match =
+    typeof baseUrl === 'string' &&
+    /^http:\/\/(127\.0\.0\.1|localhost)(?::([1-9]\d{0,4}))?\/?$/.exec(baseUrl);
+  if (!match || Number(match[2]) > 65535) throw new GatewayError('invalid');
+  // Pin localhost to the same IPv4 loopback as Compose, without DNS or proxy resolution.
+  return 'http://127.0.0.1' + (match[2] ? ':' + match[2] : '');
+}
+
+type Body = object | File;
+const jsonType = 'application/json';
+async function open(origin: string, path: string, options: ImageOptions, body?: Body) {
+  const { signal, idempotencyKey, verify } = options;
+  if (signal?.aborted) throw new GatewayError('cancelled');
+  const headers: Record<string, string> = {};
+  if (idempotencyKey !== undefined) {
+    if (typeof idempotencyKey !== 'string' || !/^[!-~]{1,128}$/.test(idempotencyKey))
+      throw new GatewayError('invalid');
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
+  if (verify === true) headers['X-Verify-Capability'] = '1';
+  let payload: Buffer | undefined;
+  try {
+    if (body instanceof File) {
+      const form = new FormData();
+      form.set('file', body);
+      const encoded = new Response(form);
+      headers['Content-Type'] = encoded.headers.get('content-type')!;
+      payload = Buffer.from(await encoded.arrayBuffer());
+    } else if (body !== undefined) {
+      headers['Content-Type'] = jsonType;
+      payload = Buffer.from(JSON.stringify(body));
+    }
+  } catch {
+    throw new GatewayError('invalid');
+  }
+  if (signal?.aborted) throw new GatewayError('cancelled');
+  if (payload) headers['Content-Length'] = String(payload.length);
+  const res = await new Promise<IncomingMessage>((resolve, reject) => {
+    // One direct socket per request. No redirects, implicit retries or caller-supplied headers.
+    const req = request(
+      origin + path,
+      { method: payload ? 'POST' : 'GET', headers, signal, agent: false },
+      resolve,
+    );
+    req.on('error', () => reject(new GatewayError(signal?.aborted ? 'cancelled' : 'transport')));
+    req.end(payload);
+  });
+  const status = res.statusCode!;
+  const xRequestId = res.headers['x-request-id'] as string | undefined;
+  const info: ResponseInfo = {
+    status,
+    contentType: res.headers['content-type']?.split(';')[0] ?? '',
+    xRequestId,
+  };
+  if (status < 200 || status >= 300) {
+    let data: unknown;
+    try {
+      if (info.contentType === jsonType)
+        data = JSON.parse((await collect(res, info, signal)).toString());
+    } catch {
+      // A missing or broken error body must not erase the actual HTTP status.
+    } finally {
+      res.destroy();
+    }
+    throw new GatewayError(signal?.aborted ? 'cancelled' : 'http', {
+      status,
+      xRequestId,
+      ...fields(data),
+    });
+  }
+  return { res, info };
+}
+
+function expectType(res: IncomingMessage, info: ResponseInfo, allowed: string[]) {
+  if (!allowed.includes(info.contentType)) {
+    res.destroy();
+    throw new GatewayError('protocol', info);
+  }
+}
+
+async function* chunks(
+  res: IncomingMessage,
+  info: ResponseInfo,
+  signal?: AbortSignal,
+): AsyncGenerator<Buffer> {
+  let received = false;
+  try {
+    for await (const chunk of res) {
+      if (signal?.aborted) throw new GatewayError('cancelled', info);
+      received = true;
+      yield chunk;
+    }
+    if (signal?.aborted || !res.complete || !received) throw new GatewayError('stream', info);
+  } catch {
+    throw new GatewayError(signal?.aborted ? 'cancelled' : 'stream', info);
+  } finally {
+    res.destroy();
+  }
+}
+
+async function collect(res: IncomingMessage, info: ResponseInfo, signal?: AbortSignal) {
+  const parts: Buffer[] = [];
+  for await (const part of chunks(res, info, signal)) parts.push(part);
+  return Buffer.concat(parts);
+}
+
+export async function json<T>(
+  origin: string,
+  path: string,
+  options: ImageOptions,
+  body?: Body,
+): Promise<Result<T>> {
+  const { res, info } = await open(origin, path, options, body);
+  expectType(res, info, [jsonType]);
+  const bytes = await collect(res, info, options.signal);
+  try {
+    return { ...info, data: JSON.parse(bytes.toString()) };
+  } catch {
+    throw new GatewayError('protocol', info);
+  }
+}
+
+export async function binary(
+  origin: string,
+  path: string,
+  options: ImageOptions,
+  body?: Body,
+): Promise<Result<Buffer>> {
+  const { res, info } = await open(origin, path, options, body);
+  expectType(
+    res,
+    info,
+    body ? ['audio/wav', 'audio/mpeg'] : ['image/png', 'image/jpeg', 'image/webp'],
+  );
+  return { ...info, data: await collect(res, info, options.signal) };
+}
+
+export async function stream(origin: string, body: Body, options: ImageOptions) {
+  const ctrl = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, ctrl.signal]) : ctrl.signal;
+  const { res, info } = await open(
+    origin,
+    '/v1/audio/speech/stream',
+    { signal, verify: options.verify },
+    body,
+  );
+  expectType(res, info, ['audio/mpeg']);
+  return { ...info, data: chunks(res, info, signal), cancel: () => ctrl.abort() };
+}

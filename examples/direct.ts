@@ -1,0 +1,87 @@
+// Standalone Node.js 24. Only the built-in fetch and WebSocket APIs are used.
+export {};
+const [, , base, action = 'discover'] = process.argv;
+const signal = AbortSignal.timeout(30000);
+
+async function json(path: string, body?: object) {
+  const response = await fetch(base + path, {
+    redirect: 'error',
+    signal,
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    console.error(
+      'http',
+      response.status,
+      data.code,
+      data.requestId ?? response.headers.get('x-request-id'),
+    );
+    throw new Error();
+  }
+  return data;
+}
+
+async function live() {
+  const session = await json('/v1/realtime/sessions', { mode: 'manual' });
+  if (session.path !== '/v1/realtime' || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
+  await new Promise<void>((resolve, reject) => {
+    const socket = new WebSocket(base.replace('http:', 'ws:') + session.path, [
+      'gateway.v1',
+      'ticket.' + session.ticket,
+    ]);
+    socket.binaryType = 'arraybuffer';
+    let bytes = 0;
+    let finished = false;
+    const stop = () => socket.close();
+    signal.addEventListener('abort', stop, { once: true });
+    socket.onmessage = ({ data }) => {
+      if (data instanceof ArrayBuffer) {
+        bytes += data.byteLength;
+        return;
+      }
+      try {
+        const event = JSON.parse(data);
+        if (event.type === 'ready') {
+          socket.send('{"type":"start"}');
+          socket.send(new Uint8Array(event.inputRate));
+          socket.send('{"type":"commit"}');
+        } else if (event.type === 'done' || event.type === 'interrupted') {
+          finished = true;
+          socket.send('{"type":"close"}');
+        } else if (event.type === 'error') {
+          console.error('realtime', event.code, event.requestId);
+          reject();
+        }
+      } catch {
+        stop();
+        reject();
+      }
+    };
+    socket.onerror = () => reject();
+    socket.onclose = ({ code }) => {
+      signal.removeEventListener('abort', stop);
+      if (code !== 1000 || !finished || signal.aborted) return reject();
+      console.log(code, bytes);
+      resolve();
+    };
+  });
+}
+
+try {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base)) throw new Error();
+  if (action === 'discover') {
+    for (const op of (await json('/v1/models?view=verification')).operations)
+      console.log(op.operation, op.adapted, op.status);
+  } else if (action === 'chat' || action === 'invalid') {
+    const content = action === 'chat' ? '用一句话描写清晨' : '';
+    const result = await json('/v1/chat/completions', { messages: [{ role: 'user', content }] });
+    console.log(result.choices[0].finish_reason, result.usage.total_tokens);
+  } else if (action === 'live') await live();
+  else throw new Error();
+} catch {
+  console.error(signal.aborted ? 'cancelled' : 'request failed');
+  process.exitCode = 1;
+}

@@ -1,0 +1,61 @@
+import type { z } from 'zod';
+import type { apiInputs, Job } from '../contracts/index.ts';
+import type { Totals } from '../contracts/billing.ts';
+import type { CapabilityCatalog } from '../contracts/operations.ts';
+import type { VoiceEntry } from '../contracts/voices.ts';
+
+export type {
+  CapabilityCatalog,
+  Operation,
+  OperationEntry,
+  VerificationCatalog,
+  VerificationEntry,
+} from '../contracts/operations.ts';
+export type { VoiceEntry };
+export type DefaultCatalog = Omit<CapabilityCatalog, 'operations'>;
+export type Usage = Totals & { month: string };
+export type Options = { signal?: AbortSignal };
+export type CallOptions = Options & { verify?: boolean };
+export type ImageOptions = CallOptions & { idempotencyKey?: string };
+export type ResponseInfo = { status: number; contentType: string; xRequestId?: string };
+export type Result<T> = ResponseInfo & { data: T };
+
+export type ChatInput = z.input<typeof apiInputs.text>;
+export type ChatResult = {
+  id: string;
+  model: string;
+  created: number;
+  object: 'chat.completion';
+  choices: {
+    index: number;
+    message: { role: 'assistant'; content: string };
+    finish_reason: 'stop' | 'length';
+  }[];
+  usage: Partial<Record<'prompt_tokens' | 'completion_tokens' | 'total_tokens', number>>;
+};
+type ImageFields = Omit<z.input<typeof apiInputs.image>, 'operation' | 'referenceAssetIds'>;
+export type GenerateInput = ImageFields & { operation?: 'generate'; referenceAssetIds?: [] };
+export type EditInput = ImageFields & { operation?: 'edit'; referenceAssetIds: string[] };
+export type ImageJob = Job & {
+  status: 'queued' | 'submitting' | 'running' | 'succeeded' | 'failed' | 'needs_review';
+  params: { operation: 'generate' | 'edit'; count: number };
+};
+export type SpeechInput = z.input<typeof apiInputs.speech>;
+export type StreamInput = SpeechInput & { format?: 'mp3' };
+export type LiveInput = z.input<typeof apiInputs.realtime>;
+export type LiveSession = Readonly<{
+  ticket: string;
+  path: '/v1/realtime';
+  format: 'pcm_s16le';
+  channels: 1;
+  expiresIn: 30;
+  inputRate: number;
+  outputRate: number;
+}>;
+export type LiveEvent =
+  | { type: 'ready'; inputRate: number; outputRate: number }
+  | { type: 'audio'; data: Uint8Array }
+  | { type: 'transcript'; data: string }
+  | { type: 'speech_started' | 'speech_stopped' | 'done' | 'interrupted' }
+  | { type: 'capture_stopped'; waiting: boolean };
+export type Send = (frame: 'start' | 'commit' | 'interrupt' | 'close' | Uint8Array) => void;
