@@ -26,7 +26,7 @@ node examples/sdk.ts $base discover
 node examples/sdk.ts $base invalid
 ```
 
-`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文示例会打印回答，其他示例只显示状态、用量或字节数。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
+`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文和 JSON 示例会打印回答，其他示例只显示状态、用量或字节数。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
 
 升级时整体替换 SDK、公共类型和所用示例，核对新版本[公开契约](../../apps/web/public/openapi.json)和依赖，重新严格检查并先运行 `discover`。已受理任务保留原 ID、幂等键与输入，先查询再决定是否恢复。只支持同提交网关与 Node.js 24。仓库不发布客户端包，网关没有 SDK 下载入口。旧客户端需移除认证头、手动选模和旧的自动重试逻辑。
 
@@ -72,7 +72,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 ## 尚未开放
 
-公共对话只收文本，尚无图文消息、结构化输出、文本流和工具回传。图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+公共对话尚无文本流和工具回传。图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
 
 ## 双图追问
 
@@ -82,3 +82,20 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 node examples/direct.ts $base vision red.png blue.png
 node examples/sdk.ts $base vision red.png blue.png
 ```
+
+## 结构化输出
+
+每组任选一种接入方式。每行先查询对应操作的 `limits.responseFormats`，再发一次可能计费的对话，打印原始 JSON 字符串。请只上传允许发送给已配置厂商的非敏感图片。
+
+```powershell
+$base = 'http://127.0.0.1:8787'
+# 文本提取，检查 city 和 count 的含义。json_object 只保证对象。
+node examples/direct.ts $base json
+node examples/sdk.ts $base json
+
+# 双图比较，按顺序上传两份图片，检查 images 数组中两项的 color 和 difference。
+node examples/direct.ts $base compare red.png blue.png
+node examples/sdk.ts $base compare red.png blue.png
+```
+
+SDK 的 `chat({ messages, response_format })` 沿用相同响应类型，另导出 `ResponseFormat`、`ObjectSchema`、`OutputSchema`。用 `JSON.parse(data.choices[0].message.content)` 解析成功正文。查 `multimodal()` 时用操作和格式一起筛选。子集、限制、失败分类和已受理用量见 [HTTP 契约](README.md#结构化输出)。

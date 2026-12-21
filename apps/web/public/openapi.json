@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.4.0",
+    "version": "4.5.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -843,7 +843,7 @@
             "$ref": "#/components/parameters/VerifyCapability"
           }
         ],
-        "description": "user 可按顺序引用已上传或生成的本机 API 原图。每次携带历史，最多 4 张，重复按次数累计。仅在 multimodal 视图的 vision 可调用时开放。素材不可见返回 404，缺文件返回 410，格式、像素或字节超限返回 400。"
+        "description": "user 可按顺序引用已上传或生成的本机 API 原图。每次携带历史，最多 4 张，重复按次数累计。仅在 multimodal 视图的 vision 可调用时开放。素材不可见返回 404，缺文件返回 410，格式、像素或字节超限返回 400。 结构模式保留原始 JSON 字符串，拒绝重复字段名。格式错误 400 INVALID，组合不可用 422 UNAVAILABLE。部分响应或未完成 502 INCOMPLETE，拒答或终验不合格 502 FORMAT。受理后失败也保留有效 Token，不重试。"
       }
     },
     "/v1/audio/speech": {
@@ -1842,6 +1842,9 @@
           },
           "stream": {
             "const": false
+          },
+          "response_format": {
+            "$ref": "#/components/schemas/ResponseFormat"
           }
         },
         "required": [
@@ -3475,7 +3478,7 @@
           },
           "verification": {
             "type": "array",
-            "maxItems": 12,
+            "maxItems": 16,
             "items": {
               "$ref": "#/components/schemas/MultimodalVerification"
             },
@@ -3668,9 +3671,13 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": {
-              "type": "string"
+              "enum": [
+                "text",
+                "json_object",
+                "json_schema"
+              ]
             },
-            "description": "目前只有 text，忽略不能识别的格式。"
+            "description": "仅可选当前操作列出的格式，省略为 text。"
           }
         },
         "required": [
@@ -3716,9 +3723,13 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": {
-              "type": "string"
+              "enum": [
+                "text",
+                "json_object",
+                "json_schema"
+              ]
             },
-            "description": "目前只有 text，忽略不能识别的格式。"
+            "description": "仅可选当前操作列出的格式，省略为 text。"
           },
           "formats": {
             "type": "array",
@@ -3841,7 +3852,11 @@
                   "type": "object",
                   "properties": {
                     "format": {
-                      "const": "text"
+                      "enum": [
+                        "text",
+                        "json_object",
+                        "json_schema"
+                      ]
                     }
                   },
                   "required": [
@@ -3860,7 +3875,11 @@
                   "type": "object",
                   "properties": {
                     "format": {
-                      "const": "text"
+                      "enum": [
+                        "text",
+                        "json_object",
+                        "json_schema"
+                      ]
                     }
                   },
                   "required": [
@@ -3904,7 +3923,11 @@
                   "type": "object",
                   "properties": {
                     "format": {
-                      "const": "text"
+                      "enum": [
+                        "text",
+                        "json_object",
+                        "json_schema"
+                      ]
                     },
                     "imageCount": {
                       "type": "integer",
@@ -3929,7 +3952,11 @@
                   "type": "object",
                   "properties": {
                     "format": {
-                      "const": "text"
+                      "enum": [
+                        "text",
+                        "json_object",
+                        "json_schema"
+                      ]
                     }
                   },
                   "required": [
@@ -3941,6 +3968,217 @@
             }
           ]
         }
+      },
+      "ResponseFormat": {
+        "description": "省略与 text 等效。json_object 只验完整对象，json_schema 还须通过指定结构。仅向两种兼容协议的 gpt-6.3-astra 发送原生约束，按 multimodal 对应操作的 responseFormats 选取。",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "text",
+                  "json_object"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "json_schema"
+              },
+              "json_schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "strict": {
+                    "const": true
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/OutputObject"
+                  }
+                },
+                "required": [
+                  "name",
+                  "strict",
+                  "schema"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "type",
+              "json_schema"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "OutputObject": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "object"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OutputSchema"
+            },
+            "maxProperties": 100
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "maxItems": 100
+          },
+          "additionalProperties": {
+            "const": false
+          }
+        },
+        "required": [
+          "type",
+          "properties",
+          "required",
+          "additionalProperties"
+        ],
+        "additionalProperties": false,
+        "description": "required 恰好列出全部属性。根计一层，整棵结构最多 8 层、共 100 个属性，紧凑序列化后 UTF-8 最多 32768 字节。上下界有序，枚举与界限须有交集。跨字段与累计限制由网关检查。"
+      },
+      "OutputSchema": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/OutputObject"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "array"
+              },
+              "items": {
+                "$ref": "#/components/schemas/OutputSchema"
+              },
+              "minItems": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxItems": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "type",
+              "items"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "string"
+              },
+              "enum": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "uniqueItems": true,
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "boolean"
+              },
+              "enum": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                },
+                "uniqueItems": true,
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "number"
+              },
+              "enum": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "uniqueItems": true,
+                "minItems": 1
+              },
+              "minimum": {
+                "type": "number"
+              },
+              "maximum": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "integer"
+              },
+              "enum": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "uniqueItems": true,
+                "minItems": 1
+              },
+              "minimum": {
+                "type": "integer"
+              },
+              "maximum": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     },
     "responses": {

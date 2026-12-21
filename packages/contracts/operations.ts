@@ -1,4 +1,5 @@
 import type { Cap } from './index.ts';
+import type { ResponseFormat } from './structured.ts';
 import type { Entry, speechCapabilities } from './catalog.ts';
 
 export const chatLimits = {
@@ -54,7 +55,8 @@ type Limits = {
 };
 export type Operation = keyof Limits | 'vision';
 export const visionLimits = { ...editLimits, maxImages: 4 };
-type TextFormats = { responseFormats: string[] };
+type TextFormat = ResponseFormat['type'];
+type TextFormats = { responseFormats: TextFormat[] };
 type MultimodalLimits = Limits & {
   chat: typeof chatLimits & TextFormats;
   vision: typeof chatLimits & typeof visionLimits & TextFormats;
@@ -123,10 +125,10 @@ export type TranscriptionCheck = Extract<VerificationEntry, { operation: 'transc
 export type VerificationCatalog = CapabilityCatalog & { verification: VerificationEntry[] };
 
 export type TextSample =
-  | { operation: 'chat'; conditions: { format: 'text' } }
-  | { operation: 'vision'; conditions: { format: 'text'; imageCount: number } };
+  | { operation: 'chat'; conditions: { format: TextFormat } }
+  | { operation: 'vision'; conditions: { format: TextFormat; imageCount: number } };
 type TextVerification =
-  | { operation: 'chat' | 'vision'; conditions: { format: 'text' }; status: 'stale' | 'unverified' }
+  | { operation: 'chat' | 'vision'; conditions: { format: TextFormat }; status: 'stale' | 'unverified' }
   | (TextSample & { checkedAt: string; source: 'mock' | 'upstream' } & (
         { status: 'verified' } | { status: 'failed'; code: string }
       ));

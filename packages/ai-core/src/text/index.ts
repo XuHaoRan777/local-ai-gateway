@@ -1,5 +1,7 @@
 import type { Connection, Model, PublicChatInput, ChatInput } from '../../../contracts/index.ts';
+import type { ResponseFormat } from '../../../contracts/structured.ts';
 import { requestBase, requireThat, type Photo } from '../providers/request.ts';
+import { structuredText } from './structured.ts';
 
 type Part = string | Photo;
 function formatPart(protocol: Model['protocol'], part: Part) {
@@ -49,7 +51,11 @@ function buildText(
   },
 ) {
   const req = requestBase(c, m, key);
-  const instruction = input.messages.find((x) => x.role === 'system')?.content;
+  const format = input.response_format;
+  const structured = format && format.type !== 'text';
+  let instruction = input.messages.find((x) => x.role === 'system')?.content;
+  if (format?.type === 'json_object')
+    instruction = [instruction, '请只输出一个完整的 JSON 对象。'].filter(Boolean).join('\n');
   const messages = input.messages
     .filter((x) => x.role !== 'system')
     .map(({ role, content }) => ({
@@ -73,6 +79,16 @@ function buildText(
     req.body = {
       model,
       store: false,
+      ...(structured
+        ? {
+            text: {
+              format:
+                format.type === 'json_schema'
+                  ? { type: format.type, ...format.json_schema }
+                  : format,
+            },
+          }
+        : {}),
       instructions: instruction || undefined,
       temperature,
       max_output_tokens: max,
@@ -83,6 +99,7 @@ function buildText(
     req.body = {
       model,
       temperature,
+      ...(structured ? { response_format: format } : {}),
       ...(claude
         ? { system: instruction || undefined, max_tokens: max ?? 4096 }
         : { max_tokens: max }),
@@ -112,7 +129,13 @@ export function assistant(
     ],
   });
 }
-export function readText(m: Model, raw: any) {
+export function readText(m: Model, raw: any, format?: ResponseFormat) {
+  if (format && format.type !== 'text')
+    return {
+      text: structuredText(m.protocol === 'Responses', raw, format),
+      usage: readTokenUsage(raw),
+      reason: 'stop',
+    };
   const gem = m.protocol === 'Gemini Text',
     claude = m.protocol === 'Anthropic Messages',
     responses = m.protocol === 'Responses';

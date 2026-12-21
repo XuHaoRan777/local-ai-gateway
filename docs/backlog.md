@@ -30,7 +30,7 @@
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
 | AIG-010 | [在多轮公共对话中按顺序引用图片素材](work/AIG-010-vision-chat/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 由 AIG-011 会话接手两单同场验收、回修和归档。AIG-010 实现 `48b68d0` 已部署，待单独确认后 Promote。 |
-| AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | `approved` | AIG-010 | 等待 AIG-010 交接后由其启动本单，先核对上游提交、实际目录及验证分组差异，再做 T01。 |
+| AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | `in_progress` | AIG-010 | 核对隔离 QA 和独立补审，重验最终版本后打包并交接两单。 |
 
 ## 待开单元（未批准，按建议顺序）
 

@@ -1,4 +1,5 @@
 import type { Model } from '@gateway/contracts';
+import type { ResponseFormat } from '@gateway/contracts/structured.ts';
 import { kindOf, speechCapabilities, type Capability } from '@gateway/contracts/catalog.ts';
 import { qwenAudio } from '@gateway/contracts/qwen-audio.ts';
 import {
@@ -33,7 +34,9 @@ export function textCapabilities(m: Model) {
   const known =
     m.upstream === 'gpt-6.3-astra' &&
     (m.protocol === 'Chat Completions' || m.protocol === 'Responses');
-  return { known, vision: known && m.vision, responseFormats: ['text'] };
+  const responseFormats: ResponseFormat['type'][] = ['text'];
+  if (known) responseFormats.push('json_object', 'json_schema');
+  return { known, vision: known && m.vision, responseFormats };
 }
 
 function describeOperation(

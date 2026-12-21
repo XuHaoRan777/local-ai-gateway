@@ -166,7 +166,10 @@ export function verification(
             ? { ...sample, operation, conditions: {} }
             : { operation, conditions: {}, status },
         );
-      } else add({ operation, status, conditions: { format: 'text' } });
+      } else if ('responseFormats' in op.limits) {
+        for (const format of op.limits.responseFormats)
+          add({ operation, status: 'unverified', conditions: { format } });
+      }
     } else add({ operation, status: 'unverified', conditions: {} });
   }
   return entries;

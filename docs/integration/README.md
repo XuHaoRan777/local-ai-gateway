@@ -141,6 +141,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 | `temperature` | 可选，0 至 2 |
 | `max_tokens` | 可选，1 至 16384 的整数 |
 | `stream` | 省略或传 `false`，只支持非流式回复 |
+| `response_format` | 省略或传 `{"type":"text"}` 返回普通文本，也可请求 [JSON 对象或严格结构](#结构化输出) |
 
 返回 `200`。读取 `choices[0].message.content` 获取正文。
 
@@ -159,7 +160,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 
 `GET http://127.0.0.1:8787/v1/models?view=multimodal`
 
-只提供一次精确的视图名。返回 `200`，顶层与[最近验证](#最近验证)相同。查 `operations` 中的 `vision`，确认 `status: "callable"` 且 `limits.responseFormats` 包含 `text`（跳过未知格式）。`chat` 描述纯文字。两者按操作和输出格式分别记录显式验证，普通文字与旧视图共用样本，旧视图仍返回空条件。新视图中 `conditions.format` 为 `text`，含图样本有结论时另列 `imageCount`。
+只提供一次精确的视图名。返回 `200`，顶层与[最近验证](#最近验证)相同。查 `operations` 中的 `vision`，确认 `status: "callable"` 且 `limits.responseFormats` 包含需要的格式（跳过未知格式）。`chat` 描述纯文字。两者按操作和输出格式分别记录显式验证，普通文字与旧视图共用样本，旧视图仍返回空条件。新视图中 `conditions.format` 为 `text`、`json_object` 或 `json_schema`，含图样本有结论时另列 `imageCount`。
 
 当前只为 Chat Completions 和 Responses 的精确上游 ID `gpt-6.3-astra` 标注型号支持。默认项还须启用且开启识图。中转、账号能否成功和实际理解效果需另验。先通过 `POST /v1/assets` 上传两张图片，或使用本机 API 生图任务的结果 ID。把下面示例中的 UUID 换成真实值，发到同一[对话接口](#文本对话)。[直连与 SDK 示例](sdk.md#双图追问)会自动上传并带回上轮回答。
 
@@ -178,6 +179,43 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 - 仅 `user` 可传非空数组。文字块须有非空白文字，纯文字数组无分隔拼接。文字中的链接不会被抓取。图片块只收素材 ID，不接收路径、URL 或内联数据。每轮按原顺序发送原图，追问也要重新携带，可能重复计费。
 - 全部轮次合计最多 4 张（`maxImages`），重复照计。静态 PNG、JPEG、WebP（`formats`），单张最多 12 MiB、3200 万像素（`maxBytes`、`maxPixels`），合计最多 24 MiB（`maxTotalBytes`）。字节按原图计算。任一无效或超限返回 400。未知、不可见、已清理或其他空间素材返回 404，记录存在但文件缺失返回 410。组合不可用返回 422。均不外发、不计量。
 - 新块请求受理前已观察到断开会取消受理。受理后停止等待仍可能产生费用，不自动重试，取消不覆盖验证。上游拒绝、传输异常或无有效正文返回 502。失败仍记录已取得的有效 Token，缺失不作零值。
+
+## 结构化输出
+
+在同一个[文本对话](#文本对话)入口传 `response_format`。先查 [multimodal 目录](#多轮图文)，按是否含图选择 `vision` 或 `chat`，只使用该可调用项列出的格式。两种 JSON 格式仅开放给 Chat Completions、Responses 的精确上游 ID `gpt-6.3-astra`。图片还需开启识图并通过素材预检。[直连和 SDK 示例](sdk.md#结构化输出)可直接运行。
+
+- `{"type":"json_object"}` 要求正文整体可解析为一个 JSON 对象。网关在系统指令末尾补充输出 JSON 对象的要求，不保证字段、类型和语义。
+- `json_schema` 还会逐层检查结构。以下示例提取一个字符串和一个整数。名称只能用 1 至 64 个 ASCII 字母、数字、下划线或连字符。必须传 `strict: true`。
+
+```json
+{
+  "messages":[{"role":"user","content":"用 city 和 count 两个字段提取：上海有两座桥。"}],
+  "response_format":{
+    "type":"json_schema",
+    "json_schema":{
+      "name":"city_bridges","strict":true,
+      "schema":{
+        "type":"object","additionalProperties":false,"required":["city","count"],
+        "properties":{"city":{"type":"string"},"count":{"type":"integer","minimum":0}}
+      }
+    }
+  }
+}
+```
+
+每层须有单一 `type`。根为 `object`，根计一层，最多 8 层，所有对象合计最多 100 个属性。仅计算 `schema` 紧凑序列化后的 UTF-8 字节，最多 32768 字节。仅支持下表关键字，拒绝引用、额外关键字与矛盾约束。
+
+| 类型 | 约束 |
+| --- | --- |
+| `object` | 必须有 `properties`、恰好列出全部属性且不重复的 `required` 和 `additionalProperties: false` |
+| `array` | `items` 必须是单个子结构。可设非负整数 `minItems`、`maxItems` |
+| `string`、`boolean`、`number`、`integer` | 可设非空、同类型、无重复的 `enum`。数值可设同类型的 `minimum`、`maximum`，与枚举须有交集。数值和数组界限均含端点，下限不得超过上限 |
+
+网关按[厂商协议](https://developers.openai.com/api/docs/guides/structured-outputs)发送一次原生约束。Chat Completions 用 `response_format`，Responses 用 `text.format`，后者将名称、结构及严格标记与类型放在同一层。兼容中转是否执行参数需另验。网关独立核对完整响应、正常完成信号及正文，拒绝混入拒答、工具输出、多份结果和重复字段名。成功时 `choices[0].message.content` 仍是原始字符串，调用方可用 `JSON.parse` 解析。终验只检查格式，图片次序和描述仍需核实。
+
+- 格式无效返回 `400 INVALID`，组合不可用返回 `422 UNAVAILABLE`。受理前已观察到断连会放弃受理。均不外发、不计量、不改验证。
+- 上游拒绝或传输异常见 `502 REJECTED`、`502 TRANSPORT`。部分响应、截断或缺少正常完成信号见 `502 INCOMPLETE`，拒答或终验不合格见 `502 FORMAT`。按 `requestId` 核对调用。无提取、自动修复、降级或收费重试。
+- 受理后取消只停止等待，按实际结果记一次调用。失败仍保留已报的有效 Token，未知值保持缺失。验证只在显式标记且没有取消时更新，按操作和格式保留结论，不存名称、结构、正文或素材 ID。
 
 ## 音色查询
 
@@ -494,7 +532,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 
 - `unverified` 表示当前进程没有该组结论，重启或删除重建后从这里开始。`stale` 表示配置、默认项或密钥改变，改回也不会恢复旧结论。停用时隐藏。
 - `verified` 和 `failed` 都给出 UTC 完成时间 `checkedAt`、条件 `conditions` 及来源 `source`。隔离模拟为 `mock`，走配置的上游为 `upstream`。一次通过不能证明账号持续可用、其他参数可用或输出质量。失败时结合操作与 `code` 排查，例如 `REJECTED` 检查上游拒绝，`FORMAT` 检查响应格式，`TRANSPORT` 检查超时或传输中断，`INCOMPLETE` 检查缺图或未完整结束。先核对用量，勿自动重试。
-- 按操作找样本。整段和流式合成再按请求的 `format` 区分，省略为 `null`。音色和请求采样率（省略为 `null`）描述最近样本。流须正常结束。转写按文件实际格式分组，返回空字符串也算协议通过。文本因长度结束但有有效正文仍通过。
+- 按操作找样本。整段和流式合成再按请求的 `format` 区分，省略为 `null`。音色和请求采样率（省略为 `null`）描述最近样本。流须正常结束。转写按文件实际格式分组，返回空字符串也算协议通过。普通文本因长度结束但有有效正文仍通过。[结构化输出](#结构化输出)须完整且通过终验，查 `view=multimodal`。
 - 图像记录请求张数和参考图数。仅首次提交可标记，幂等恢复不会补记。等任务结束再查，缺图即使任务成功也记验证失败。实时见[会话结束规则](realtime.md#结束与重连)。
 - 同机调用方共享结论。组内按受理顺序保留最近一次有确定结果的样本，不能用来追踪某个请求。普通调用、工作台、未受理、本机校验失败、主动取消和待核实均不覆盖。验证结果不影响选模和操作限制。
 

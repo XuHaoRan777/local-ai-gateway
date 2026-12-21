@@ -4,6 +4,7 @@ import {
   chatLimits, maxInstructionsLength, pitch, realtimeLimits, volume,
 } from './operations.ts';
 import { z } from 'zod';
+import { responseFormat } from './structured.ts';
 const label = z.string().trim().min(1).max(100);
 export const alias = z.string().regex(/^[a-zA-Z0-9][-a-zA-Z0-9_.]{0,79}$/);
 const count = z.int().min(1).max(8);
@@ -211,6 +212,7 @@ function validConversation({ messages }: { messages: z.infer<typeof publicMessag
 const chatBody = z
   .strictObject({
     ...chatFields,
+    response_format: responseFormat.optional(),
     messages: z.array(publicMessage).min(1).max(chatLimits.maxMessages),
   })
   .refine(validConversation, { path: ['messages'] });

@@ -14,6 +14,7 @@ export type {
   VerificationEntry,
 } from '../contracts/operations.ts';
 export type { VoiceEntry };
+export type { ResponseFormat, ObjectSchema, OutputSchema } from '../contracts/structured.ts';
 export type DefaultCatalog = Omit<CapabilityCatalog, 'operations'>;
 export type Usage = Totals & { month: string };
 export type Options = { signal?: AbortSignal };

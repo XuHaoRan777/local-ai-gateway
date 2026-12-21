@@ -146,3 +146,8 @@
 
 - 错误 JSON 回显图片时可能超过原有 8 KiB 诊断窗口，末尾的用量会随解析失败丢失。HTTP 200 也可能带失败状态和部分文字，直接提取文字会误记成功。
 - [对话](../apps/api/src/modules/chat/chat.service.ts)在正文校验前提取有效 Token，[错误响应](../apps/api/src/common/provider-failure.ts)在限时和 JSON 大小限制内读取用量。用 `python scripts/gate.py qa` 检查[大图片拒绝和部分正文](../tests/integration/vision.ts)。修改读取限额或终态判据时复核。首次记录于 AIG-010。
+
+### 解析后的 JSON 可能掩盖不合规的原文
+
+- JavaScript 会把 `2.0000000000000001` 读成整数 2，重名字段也只剩最后一个。只看解析结果可能误放行小数、越界值或被覆盖的错误字段。
+- [结构终验](../packages/ai-core/src/text/output.ts)使用 Node.js 24 的 JSON 数字原文比较十进制值，并核对原文与解析后的属性数量。更换运行时或解析器时，用 `python scripts/gate.py unit` 复验[精度、科学计数法与重名字段](../tests/unit/structured.test.ts)。首次记录于 AIG-011。

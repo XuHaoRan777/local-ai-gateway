@@ -444,6 +444,35 @@ const server = http
       if (raw.includes('vision-disconnect')) return res.destroy();
       if (raw.includes('vision-timeout')) return;
       if (raw.includes('vision-delay')) await new Promise((resolve) => setTimeout(resolve, 650));
+      const format = b.response_format ?? b.text?.format;
+      if (format) {
+        const schema = format.json_schema ?? format;
+        const result = schema.name === 'compare_images'
+          ? { images: [{ color: 'red' }, { color: 'blue' }], difference: 'mock' }
+          : { city: '上海', count: 2 };
+        const text = raw.includes('struct-invalid') ? '{"count":"2"}'
+          : raw.includes('struct-empty') ? '' : JSON.stringify(result);
+        if (raw.includes('struct-partial')) res.statusCode = 206;
+        if (raw.includes('struct-range')) res.setHeader('content-range', 'bytes 0-100/200');
+        const truncated = raw.includes('struct-length');
+        const refusal = raw.includes('struct-refusal') ? 'private-refusal' : null;
+        if (url === '/v1/responses') {
+          const content = [{ type: 'output_text', text }];
+          if (refusal) content.push({ type: 'refusal', refusal });
+          return json({
+            status: truncated ? 'incomplete' : 'completed',
+            output: [{ type: 'message', status: 'completed', role: 'assistant', content }],
+            usage,
+          });
+        }
+        return json({
+          choices: [{
+            finish_reason: truncated ? 'length' : 'stop',
+            message: { role: 'assistant', content: text, refusal },
+          }],
+          usage,
+        });
+      }
       const text = raw.includes('vision-empty') ? '' : 'image reply';
       return json(url === '/v1/responses'
         ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage }

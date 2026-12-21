@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { apiInputs, chatInput, preset, template, type Model } from '@gateway/contracts';
 import { kindOf } from '@gateway/contracts/catalog.ts';
 import {
+  Fault,
   requireThat,
   readText,
   readTokenUsage,
@@ -23,6 +24,15 @@ import { modelSetup } from '../models/model-setup.ts';
 import { prepareDraftDocument } from '../models/document.ts';
 import { readImageDraft } from '../models/image-draft.ts';
 
+function parsePublicChat(raw: unknown) {
+  const result = apiInputs.text.safeParse(raw);
+  if (result.success) return result.data;
+  const issue = result.error.issues.find((i) => i.path[0] === 'response_format');
+  if (issue)
+    throw new Fault(issue.code === 'custom' ? issue.message : 'response_format 字段或参数不合法');
+  throw result.error;
+}
+
 export async function chat(
   owner: string,
   request: string,
@@ -31,18 +41,24 @@ export async function chat(
   cancelled: () => boolean,
 ) {
   const input =
-    owner === 'studio' ? chatInput.parse(raw) : { ...apiInputs.text.parse(raw), model: undefined };
+    owner === 'studio'
+      ? { ...chatInput.parse(raw), response_format: undefined }
+      : { ...parsePublicChat(raw), model: undefined };
+  const format = input.response_format?.type ?? 'text';
+  const structured = format !== 'text';
   const { m, c, key, accept, credentialVersion } = await resolveModel(input.model, 'text', verify);
   const blocks = input.messages.flatMap(({ content }) =>
     typeof content === 'string' ? [] : content,
   );
   const refs = blocks.flatMap((b) => (b.type === 'image_asset' ? [b.assetId.toLowerCase()] : []));
+  const capabilities = textCapabilities(m);
   requireThat(
-    !refs.length || textCapabilities(m).vision,
-    '默认模型未开放图片输入',
+    capabilities.responseFormats.includes(format),
+    '默认模型不支持该输出格式',
     422,
     'UNAVAILABLE',
   );
+  requireThat(!refs.length || capabilities.vision, '默认模型未开放图片输入', 422, 'UNAVAILABLE');
   const images = refs.length ? await chatImages(refs) : undefined;
   const plan = textPlan(c, m, key, input, images?.photos);
   const stop = acquire(c);
@@ -54,7 +70,7 @@ export async function chat(
         m,
         c,
         source: 'chat',
-        ...(blocks.length
+        ...(blocks.length || structured
           ? {
               credentialVersion,
               async beforeAccept(db) {
@@ -66,9 +82,9 @@ export async function chat(
       },
       async (units) => {
         const report = (raw: unknown) => Object.assign(units, reportedTokens(readTokenUsage(raw)));
-        const raw = await send(plan, c.timeout, false, undefined, report);
+        const raw = await send(plan, c.timeout, false, undefined, { report, structured });
         report(raw);
-        const { text, usage, reason } = readText(m, raw);
+        const { text, usage, reason } = readText(m, raw, input.response_format);
         requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
         return {
           id: 'chatcmpl-' + randomUUID(),
@@ -84,8 +100,8 @@ export async function chat(
       () =>
         accept?.(
           refs.length
-            ? { operation: 'vision', conditions: { format: 'text', imageCount: refs.length } }
-            : { operation: 'chat', conditions: { format: 'text' } },
+            ? { operation: 'vision', conditions: { format, imageCount: refs.length } }
+            : { operation: 'chat', conditions: { format } },
           cancelled,
         ),
     );

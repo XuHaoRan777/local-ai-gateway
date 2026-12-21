@@ -46,7 +46,7 @@ async function catalog() {
 const sample = async () => (await catalog()).verification.find((s) => s.operation === 'vision');
 const wire = async () => (await fetch(mock + '/vision-body')).json();
 
-async function configure(change: object = {}, connection: object = {}) {
+export async function configure(change: object = {}, connection: object = {}) {
   const { models } = await studio('settings', undefined, 'GET');
   const previous = snapshot(models.find((m: SavedModel) => m.alias === alias));
   await studio(
@@ -121,7 +121,7 @@ export async function guardCases(input: object) {
     await rejectChat(input, { 'X-Verify-Capability': value }, 400);
 }
 
-async function upload(bytes: Buffer) {
+export async function upload(bytes: Buffer) {
   return (await sdk.upload(new File([new Uint8Array(bytes)], 'private.png'))).data.assetId;
 }
 async function invalidAssets(id: string, bytes: Buffer) {
@@ -201,7 +201,7 @@ async function invalidAssets(id: string, bytes: Buffer) {
   });
 }
 
-async function waitUntil(check: () => Promise<boolean>) {
+export async function waitUntil(check: () => Promise<boolean>) {
   for (let i = 0; i < 60; i++) {
     if (await check()) return;
     await wait(25);

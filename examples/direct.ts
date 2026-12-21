@@ -80,10 +80,30 @@ try {
     const content = action === 'chat' ? '用一句话描写清晨' : '';
     const result = await json('/v1/chat/completions', { messages: [{ role: 'user', content }] });
     console.log(result.choices[0].finish_reason, result.usage.total_tokens);
-  } else if (action === 'vision') {
+  } else if (action === 'json') {
+    const catalog = await json('/v1/models?view=multimodal');
+    if (
+      !catalog.operations.some(
+        (op: { operation: string; status: string; limits: { responseFormats: string[] } }) =>
+          op.operation === 'chat' &&
+          op.status === 'callable' &&
+          op.limits.responseFormats.includes('json_object'),
+      )
+    )
+      throw new Error();
+    const messages = [{ role: 'user', content: '用 city 和 count 两个字段提取：上海有两座桥。' }];
+    const response_format = { type: 'json_object' } as const;
+    const data = await json('/v1/chat/completions', { messages, response_format });
+    console.log(data.choices[0].message.content);
+  } else if (action === 'vision' || action === 'compare') {
+    const compare = action === 'compare';
     const view = await json('/v1/models?view=multimodal');
     const op = view.operations.find((item: { operation: string }) => item.operation === 'vision');
-    if (op?.status !== 'callable' || !op.limits.responseFormats.includes('text')) throw new Error();
+    if (
+      op?.status !== 'callable' ||
+      !op.limits.responseFormats.includes(compare ? 'json_schema' : 'text')
+    )
+      throw new Error();
     const files = await Promise.all(process.argv.slice(4, 6).map((path) => readFile(path)));
     if (files.length !== 2) throw new Error();
     const content = [];
@@ -93,15 +113,51 @@ try {
       const { assetId } = await json('/v1/assets', form);
       content.push({ type: 'image_asset', assetId });
     }
-    content.push({ type: 'text', text: '按顺序分别描述两张图的主要内容和颜色。' });
-    const messages = [{ role: 'user', content }];
-    const first = await json('/v1/chat/completions', { messages });
-    const reply = first.choices[0].message;
-    console.log(reply.content);
-    const next = await json('/v1/chat/completions', {
-      messages: [...messages, reply, { role: 'user', content: '只说明第二张和第一张的区别。' }],
+    content.push({
+      type: 'text',
+      text: compare
+        ? '按顺序列出两张图的主要颜色，并概括区别。'
+        : '按顺序分别描述两张图的主要内容和颜色。',
     });
-    console.log(next.choices[0].message.content);
+    const messages = [{ role: 'user', content }];
+    if (compare) {
+      const response_format = {
+        type: 'json_schema',
+        json_schema: {
+          name: 'compare_images',
+          strict: true,
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['images', 'difference'],
+            properties: {
+              images: {
+                type: 'array',
+                minItems: 2,
+                maxItems: 2,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['color'],
+                  properties: { color: { type: 'string' } },
+                },
+              },
+              difference: { type: 'string' },
+            },
+          },
+        },
+      };
+      const data = await json('/v1/chat/completions', { messages, response_format });
+      console.log(data.choices[0].message.content);
+    } else {
+      const first = await json('/v1/chat/completions', { messages });
+      const reply = first.choices[0].message;
+      console.log(reply.content);
+      const next = await json('/v1/chat/completions', {
+        messages: [...messages, reply, { role: 'user', content: '只说明第二张和第一张的区别。' }],
+      });
+      console.log(next.choices[0].message.content);
+    }
   } else if (action === 'live') await live();
   else throw new Error();
 } catch {

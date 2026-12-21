@@ -18,13 +18,31 @@ async function run() {
     const content = action === 'chat' ? '用一句话描写清晨' : '';
     const { data } = await gateway.chat({ messages: [{ role: 'user', content }] }, { signal });
     console.log(data.choices[0].finish_reason, data.usage.total_tokens);
-  } else if (action === 'vision') {
+  } else if (action === 'json') {
+    const catalog = (await gateway.multimodal({ signal })).data;
+    if (
+      !catalog.operations.some(
+        (op) =>
+          op.operation === 'chat' &&
+          op.status === 'callable' &&
+          op.limits.responseFormats.includes('json_object'),
+      )
+    )
+      throw new Error();
+    const messages: ChatInput['messages'] = [
+      { role: 'user', content: '用 city 和 count 两个字段提取：上海有两座桥。' },
+    ];
+    const response_format = { type: 'json_object' } as const;
+    const { data } = await gateway.chat({ messages, response_format }, { signal });
+    console.log(data.choices[0].message.content);
+  } else if (action === 'vision' || action === 'compare') {
+    const compare = action === 'compare';
     const { data } = await gateway.multimodal({ signal });
     const op = data.operations.find((item) => item.operation === 'vision');
     if (
       op?.status !== 'callable' ||
       op.operation !== 'vision' ||
-      !op.limits.responseFormats.includes('text')
+      !op.limits.responseFormats.includes(compare ? 'json_schema' : 'text')
     )
       throw new Error();
     const files = await Promise.all(process.argv.slice(4, 6).map((path) => readFile(path)));
@@ -34,14 +52,50 @@ async function run() {
       const uploaded = await gateway.upload(new File([new Uint8Array(file)], 'image'), { signal });
       content.push({ type: 'image_asset' as const, assetId: uploaded.data.assetId });
     }
-    content.push({ type: 'text' as const, text: '按顺序分别描述两张图的主要内容和颜色。' });
+    content.push({
+      type: 'text' as const,
+      text: compare
+        ? '按顺序列出两张图的主要颜色，并概括区别。'
+        : '按顺序分别描述两张图的主要内容和颜色。',
+    });
     const messages: ChatInput['messages'] = [{ role: 'user', content }];
-    const first = await gateway.chat({ messages }, { signal });
-    const reply = first.data.choices[0].message;
-    console.log(reply.content);
-    messages.push(reply, { role: 'user', content: '只说明第二张和第一张的区别。' });
-    const next = await gateway.chat({ messages }, { signal });
-    console.log(next.data.choices[0].message.content);
+    if (compare) {
+      const response_format: ChatInput['response_format'] = {
+        type: 'json_schema',
+        json_schema: {
+          name: 'compare_images',
+          strict: true,
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['images', 'difference'],
+            properties: {
+              images: {
+                type: 'array',
+                minItems: 2,
+                maxItems: 2,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['color'],
+                  properties: { color: { type: 'string' } },
+                },
+              },
+              difference: { type: 'string' },
+            },
+          },
+        },
+      };
+      const { data } = await gateway.chat({ messages, response_format }, { signal });
+      console.log(data.choices[0].message.content);
+    } else {
+      const first = await gateway.chat({ messages }, { signal });
+      const reply = first.data.choices[0].message;
+      console.log(reply.content);
+      messages.push(reply, { role: 'user', content: '只说明第二张和第一张的区别。' });
+      const next = await gateway.chat({ messages }, { signal });
+      console.log(next.data.choices[0].message.content);
+    }
   } else if (action === 'image' && key) {
     // Save the key and original input before submitting. Reuse both if acceptance is unknown.
     const {

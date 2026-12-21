@@ -110,13 +110,18 @@ type AudioTransfer = {
   stream?: (response: IncomingMessage) => Promise<void>;
   framed?: boolean;
 };
+type ChatTransfer = {
+  report: (body: unknown) => void;
+  structured: boolean;
+  partial?: boolean;
+};
 async function transfer(
   raw: string,
   timeout: number,
   req?: RequestPlan,
   head = false,
   audio?: AudioTransfer,
-  reportError?: (body: unknown) => void,
+  chat?: ChatTransfer,
 ) {
   const u = target(raw),
     method = head ? 'HEAD' : (req?.method ?? 'GET'),
@@ -171,9 +176,11 @@ async function transfer(
       if (code < 200 || code >= 300) {
         // Adopt the rejection now. An abort during the optional diagnostic read
         // must not replace an already received status with a transport failure.
-        resolve(providerFailure(res, code, reportError));
+        resolve(providerFailure(res, code, chat?.report));
         return;
       }
+      const partial = code === 206 || res.headers['content-range'] !== undefined;
+      if (chat?.structured) chat.partial = partial;
       // No synthesis or audio download request asks for a byte range. A partial
       // response may still end on a valid MP3 frame boundary.
       if (audio && !audio.recording && (code === 206 || res.headers['content-range'])) {
@@ -220,16 +227,24 @@ export function send(
   seconds: number,
   poll = false,
   audio?: AudioTransfer,
-  reportError?: (body: unknown) => void,
+  chat?: ChatTransfer,
 ) {
   return (poll ? pollLimit : submitLimit)(async () => {
-    const read = () => transfer(req.url, seconds * 1000, req, false, audio, reportError);
+    const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat);
     const b = await (poll ? retryRead(read) : read());
+    let body;
     try {
-      return JSON.parse(b.toString());
+      body = JSON.parse(
+        chat?.structured ? new TextDecoder('utf-8', { fatal: true }).decode(b) : b.toString(),
+      );
     } catch {
-      throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
+      if (!chat?.partial) throw new Fault('上游未返回有效 JSON，请核对响应', 502, 'FORMAT');
     }
+    if (chat?.partial) {
+      chat.report(body);
+      throw new Fault('上游只返回了部分响应', 502, 'INCOMPLETE');
+    }
+    return body;
   });
 }
 export function download(raw: string) {
