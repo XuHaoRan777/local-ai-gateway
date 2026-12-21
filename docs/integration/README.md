@@ -6,7 +6,7 @@
 - 新请求只使用对应用途的默认配置。该配置缺失或停用时返回 `422`。图像分文生图和图生图，升级后请在「设置 → 图像」单独指定图生图默认模型。已受理的图像任务继续按原配置执行。
 - 本机调用方共享任务、素材和用量，与工作台作品隔离。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
 
-[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [文本流](#文本流) · [音色查询](#音色查询) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [最近验证](#最近验证) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
+[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [文本流](#文本流) · [工具调用](#工具调用) · [音色查询](#音色查询) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [最近验证](#最近验证) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
 
 Node.js 24 可直接运行[独立 HTTP 和 WebSocket 示例](../../examples/direct.ts)，或使用[同版本 TypeScript SDK](sdk.md)。[接入步骤](sdk.md#取得相同版本)含只读发现、严格类型检查、故意失败的排错示例和升级方法。后续规划见[尚未开放](sdk.md#尚未开放)。
 
@@ -137,13 +137,13 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 | 请求参数 | 说明 |
 | --- | --- |
 | `messages` | 必填，1 至 64 条。每条含 `role` 和非空 `content`，每条文字合计最多 48000 个 UTF-16 码元，全请求合计最多 96000 个 |
-| `messages[].role` | `system` 只能放首条，其余为 `user` 或 `assistant`，末条必须是 `user`。多轮对话自行带上历史 |
+| `messages[].role` | `system` 只能放首条，其余为 `user` 或 `assistant`，末条必须是 `user`。[工具调用](#工具调用)另允许回填结果。多轮对话自行带上历史 |
 | `temperature` | 可选，0 至 2 |
 | `max_tokens` | 可选，1 至 16384 的整数 |
 | `stream` | 省略或传 `false` 收整段，传 `true` 读取[文本流](#文本流) |
 | `response_format` | 省略或传 `{"type":"text"}` 返回普通文本，也可请求 [JSON 对象或严格结构](#结构化输出) |
 
-整段返回 `200`。读取 `choices[0].message.content` 获取正文。
+未声明工具时，整段返回 `200`。读取 `choices[0].message.content` 获取正文。
 
 ```json
 {
@@ -176,6 +176,41 @@ data: {"type":"done","finish_reason":"stop","usage":{"total_tokens":23}}
 - 只有 `done` 且 `finish_reason: "stop"` 表示完整。`length` 表示输出被截断。二者均按有效普通正文记一次成功，但显式验证只在前者通过。后者记 `failed / INCOMPLETE`。在同一目录按 `chat_stream` 查样本，`conditions` 为空对象。
 - 首段前失败读取 HTTP 错误 JSON。首段后可能以 `{"type":"error","code":"INCOMPLETE","message":"上游文本流未完整结束","requestId":"…","retryable":false,"usage":{}}` 结束。非法输出为 `FORMAT`，上游事件超过 4 MiB 或全流超过 64 MiB 为 `LIMIT`，超时或连接故障为 `TRANSPORT`。错误、取消或缺终态的 EOF 都要按未完成处理。不要自动重试。
 - 不再读取时主动关闭连接，网关中止上游传输，不能保证厂商停算费用。受理前拒绝或已发现的取消不计量。已受理的异常和终态前取消按请求 ID 记一次失败，取消不覆盖验证。只在终态返回一次已知累计用量，连续快照不相加，未知字段省略，全未知为 `{}`。
+
+## 工具调用
+
+先查 `GET /v1/models?view=conversation`，按名称找 `chat_tools`。此视图共 10 项操作、最多 18 组验证，保留 `chat_stream` 和旧样本。只有默认 Chat Completions 且上游 ID 为 `gpt-6.3-astra` 才开放。兼容中转仍可能拒绝参数。用[直连或 SDK 示例](sdk.md#工具调用)复验。
+
+向[文本对话](#文本对话)提交非空的 `tools`，只允许纯文字、整段和 `text` 格式。这里声明一个函数并指定调用它。
+
+```json
+{
+  "messages":[{"role":"user","content":"查询样本 A"}],
+  "tools":[{"type":"function","function":{
+    "name":"read_sample","description":"查询测试值","strict":true,
+    "parameters":{"type":"object","additionalProperties":false,"required":["slot"],
+      "properties":{"slot":{"type":"string","enum":["A","B"]}}}
+  }}],
+  "tool_choice":{"type":"function","function":{"name":"read_sample"}}
+}
+```
+
+- 每次重带最多 16 个定义，紧凑 UTF-8 合计最多 65536 字节。名称唯一，1 至 64 位 ASCII 字母、数字、下划线或连字符。描述可省略。`parameters` 沿用[严格对象子集](#结构化输出)，每次按当前定义检查整段历史。工具请求的 `max_tokens` 原生映射为 `max_completion_tokens`。
+- `tool_choice` 只约束新回复。省略等同 `auto`，`none` 禁止调用，`required` 至少调用一次，指定函数时只接受该函数。只有自动或禁用时可以仅返回正文和 `stop`。
+- 收到 `finish_reason: "tool_calls"` 时保留完整的 `choices[0].message`。它可能同时带正文，也可能是 `content: null` 或空字符串。每组最多 16 项，按原顺序返回，每项的 `function.arguments` 是通过终验的 JSON 对象字符串。示例中为演示拒绝，在原消息后追加下面两项，保留原定义并改选 `none` 即可续答。
+
+```json
+[
+  {"role":"assistant","content":null,"tool_calls":[{"id":"call_A","type":"function","function":{"name":"read_sample","arguments":"{\"slot\":\"A\"}"}}]},
+  {"role":"tool","tool_call_id":"call_A","content":"{\"status\":\"declined\"}"}
+]
+```
+
+调用 ID 只关联结果。它由 1 至 128 位 ASCII 字母、数字、下划线或连字符组成，在本次完整历史中不得重用。调用组紧接用户消息或上一完整结果组。每组结果必须一次带齐，紧随调用，允许乱序，逐 ID 对应一条非空字符串。末条只能为用户消息或刚填齐的最后一条结果。64 条、单条 48000 和合计 96000 个 UTF-16 码元的限制包含结果与参数原文。返回调用和伴随正文合计也受单条上限约束。
+
+**网关和 SDK 都不执行工具。** 调用方须独立核对权限、参数的业务含义和可回传范围。拒绝只是一条普通结果，也可以直接停止。每轮都会按当前默认项重新选模，确认历史与结果允许发给该目标再续答。不要凭 ID、工具名或模型正文授权操作。模型可能把乱序的结果说反，建议在非敏感结果里同时写明业务对象，并按调用方保存的 ID 对照表核实。
+
+定义、选择、参数、结果匹配或组合错误返回 `400 INVALID`，默认配置不可用返回 `422 UNAVAILABLE`。本机拒绝不计量、不外发。上游截断、部分响应或未完成返回 `502 INCOMPLETE`，拒答、非法调用或任一项参数终验失败返回 `502 FORMAT`，整组与正文一起丢弃。每次受理独立计量一次，保留已知 Token。断开只停止等待，结果不明先核账，不自动重发。标记[最近验证](#最近验证)后，只有合规调用能使 `chat_tools` 通过，合法纯正文和主动取消不改结论，受理后失败记失败。按空条件 `{}` 独立查询。
 
 ## 多轮图文
 

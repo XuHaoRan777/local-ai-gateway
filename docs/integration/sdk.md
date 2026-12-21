@@ -58,6 +58,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 | SDK 方法 | 行为与判断 |
 | --- | --- |
 | `health()`、`models()`、`capabilities()`、`verification()`、`multimodal()`、`conversation()`、`voices()`、`usage()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
+| `chatTools(body)` | [声明函数和回填结果](#工具调用)，只用整段纯文字。调用与正文可能同时出现。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。流式只返回 MP3，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
@@ -72,7 +73,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 
 ## 尚未开放
 
-公共对话尚无工具回传。图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+图像未开放定位、分割、遮罩编辑和严格输出约束。音频未开放对齐时间轴、长录音异步任务、实时独立识别和音色创建。没有按项目授权、额度或预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
 
 ## 文本流
 
@@ -100,6 +101,22 @@ for await (const event of res.data) {
 ```
 
 首段前错误为 `GatewayError('http')`，流中错误或缺终态为 `stream`，非法事件为 `protocol`，主动取消后读取为 `cancelled`。错误终态的 `details` 保留 `requestId`、响应头 `xRequestId` 和 `usage`。只记录排错所需的 ID 和分类，不记录完整正文。
+
+## 工具调用
+
+在网关项目根目录或按上文复制的目录运行，下面两行任选一行。只用合成样本，先查 `conversation()` 的 `chat_tools`，再提交最多三次可能计费的请求。两种示例均不执行外部操作。默认不写验证样本。
+
+```powershell
+$base = 'http://127.0.0.1:8787'
+node examples/sdk.ts $base tools
+node examples/direct.ts $base tools
+```
+
+1. 第一轮要求调用，查看函数名、ID、参数和伴随正文。模型可能只发一个调用或不附正文。示例拒绝第一项，其余返回固定测试值 42，按逆序回填。示例在结果中附上非敏感的样本名 `slot`，便于模型辨认。实际关联仍以 `tool_call_id` 为准。
+2. 第二轮带完整历史追问 B，指定 `read_sample`。核对新调用使用新 ID。
+3. 最后一轮带齐本组结果，选择 `none`。检查 `stop` 后的总结是否区分拒绝和已返回的值。实测中转曾把乱序回传的拒绝项说反。核对控制台每个 ID 对应的参数和回填值，业务状态以调用方记录为准。每轮都有独立请求 ID 和已知用量。若中转不支持、超时或输出非法，按 ID 核对，避免重复提交。实测中转在要求只调用、不带说明时曾因正文标记缺少或格式无效返回 `502 FORMAT`，不要把这样的失败视为可执行调用。
+
+`chatTools(body, { signal, verify })` 使用 `ChatToolsInput` 和 `ChatToolsResult`，另导出 `ToolDefinition`、`ToolChoice`、`ToolCall`。先看 `choice.finish_reason`，为 `tool_calls` 时按 [HTTP 规则](README.md#工具调用)处理 `choice.message.tool_calls`，此时正文可能为 `null` 或空字符串。工具字段传给 `chat` 或 `chatStream`、缺少工具清单或混入图片、流、JSON 格式时，SDK 在发送前报 `invalid`。网关负责完整历史和参数终验。实际接入时，调用方应按业务权限单独批准每一项，仅回传允许发给当前默认目标的数据。
 
 ## 双图追问
 

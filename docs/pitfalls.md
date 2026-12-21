@@ -166,3 +166,8 @@
 
 - Responses 的分段完成正文、消息状态和最终快照可能不一致。只认最后的 completed 会把前面的失败或不同正文记为正常完成。Chat Completions 的 finish_reason 后仍可能有用量或异常。
 - [流式解析](../packages/ai-core/src/text/stream.ts)按消息和内容下标核对增量、完成事件和最终状态。按原始字节检查 SSE 限额，CRLF 也计两个字节。客户端需拦截重名键覆盖错误终态。改动时用 `python scripts/gate.py unit` 复验[协议冲突和边界](../tests/unit/chat-stream.test.ts)及 [SDK 终态检查](../tests/unit/sdk.test.ts)。首次记录于 AIG-012。
+
+### 工具结果按 ID 对应，模型仍可能把对象说反
+
+- 实测默认中转。同名函数查询 A 和 B，先回 B 的值，再按 ID 回 A 的拒绝。只写状态和值时，模型曾把 A 说成有值、B 说成拒绝。固定历史和 ID，只给两条结果各加样本名后，本次回答正确。工具验证通过只说明调用格式合规。
+- 调用方保存 ID 与业务对象的对应关系及真实执行状态；结果中可带允许外发的对象标识，不能用自然语言总结回写业务状态。按[工具调用示例](integration/sdk.md#工具调用)人工核对，改动时用 `python scripts/gate.py qa` 复验[出站原文和逆序对应](../tests/integration/chat-tools.ts)。首次记录于 AIG-013。
