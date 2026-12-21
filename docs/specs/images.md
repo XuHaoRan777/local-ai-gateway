@@ -41,6 +41,14 @@
 
 删除仅面向工作台已结束任务中的作品。仍有其他任务引用的文件保留，任务和调用记录继续存在。删除最后一张结果会解除该任务对参考素材的占用。
 
+## 目标定位与坐标
+
+- 调用方主动提交一张同空间可见的上传原图或生图成品，沿用[单张限制](#存储与删除)。只接受素材 ID，不读 URL、路径或内联数据。按[当前可用来源](gateway.md#外部项目接入)同步请求一次，不创建生图任务、图像历史或新素材。上传、查报告和下载不会触发定位。
+- [处理原图](../../apps/api/src/modules/chat/detection.ts)时先按文件 EXIF 方向（1 至 8，缺省 1）转正，包含镜像，再按整数像素裁剪，默认整幅。长边超过 1600 时等比缩小，不放大。只发送去除元数据的 PNG 和定位要求。
+- 以转正后完整原图左上角为原点，向右、向下为正，单位为像素。[还原坐标](../../packages/ai-core/src/text/detection.ts)按实际送模宽高分别计算，两轴分别为 `x × crop.width / inputWidth + crop.x`、`y × crop.height / inputHeight + crop.y`，保留小数。正面积框左闭右开、上闭下开，可贴边。点必须在裁剪范围内，不能落在右、下边界。浏览器已按 EXIF 显示时只需按显示宽高缩放。
+- 合法未检出返回空数组，未找到的点缺席，允许空点集。不补点或置信度。拒答、截断、空正文、结构冲突、数量不符、越界、退化框、非有限坐标、重复或未请求的点名均整次失败（502，按原因区分 `FORMAT` 和 `INCOMPLETE`），不钳制或返回部分对象。上游拒绝、超时按调用错误处理。
+- 非法输入、越界裁剪、损坏、动态或超限图片返回 400。跨空间、隐藏、已删或不存在的素材统一 404，文件失踪返回 410。受理前复核素材和配置，模型或凭据版本变化返回 409。失败不外发，不计量，不写验证。受理后断开仅停止等待，见[用量](billing.md#token-用量)。
+
 ## 没有的
 
 工作台历史不展示本机 API 和旧项目的作品。没有公网图片分享、跨空间的素材引用或未知提交的自动重试。仅保存在浏览器草稿中的上传引用不会阻止过期清理。
@@ -54,6 +62,7 @@
 | `POST /assets` | multipart 上传，201 返回素材 ID 与 MIME |
 | `POST /v1/images/generations` | 文生图，`referenceAssetIds` 省略或为空数组，202 返回 `jobId` |
 | `POST /v1/images/edits` | 图生图，`referenceAssetIds` 必填且非空，202 返回 `jobId` |
+| `POST /v1/images/detections` | 同步定位，200 返回原图几何、来源、对象和用量。独立于生图提交与轮询 |
 | `POST /studio/images/generations` | 工作台两种用途共用，指定 `model` 别名，202 返回 `jobId` |
 | `GET /jobs/:id` | `params.model` 为受理时的实际别名。返回任务参数、状态、结果 ID、用量、耗时与错误提示 |
 | `GET /v1/jobs/{jobId}?view=output` | 单一精确视图在任务顶层增加 `output` 和 `reports[]`。未请求报告时为 null 和空数组。普通、未知或重复视图保持原任务与 `params` 结构 |
@@ -64,6 +73,10 @@
 两类生图的 `output` 可选 `background`（auto、transparent、solid）与 `outputFormat`（png、webp、jpeg）。仅 solid 必填且允许 `color`（`#RRGGBB`），编码可省，指定时只能用 png。仅编辑可选布尔值 `preserveSize`、`preserveAlpha`。保 Alpha 禁止显式关闭保尺寸或指定纯色。透明与保 Alpha 都不能搭配 JPEG。
 
 [迁移 004](../../apps/api/migrations/004.sql)增加可空的 `jobs.output`，以 JSONB 保存 `request` 和 `reports`，旧行不回填。[报告](../../packages/contracts/image-output.ts)含原始 `index`（0 至 7）、`source`（native 或 composite）、`violations` 和可确定的 `format`、`width`、`height`、`hasAlpha`、`transparentRatio`、`semiTransparentRatio`。只有合格项有 `assetId`，对应 `results` 中的 ID。违规项区分 missing、download、invalid、format、transparency、size、alpha、composition 和 storage。
+
+[定位请求](../../packages/contracts/detection.ts)必填 `assetId`（UUID）、`source`（vision_estimate 或 detector）和 `mode`。主体 subject 禁传 `target`，指定目标 target 必填，多目标 multiple 可选。目标非空，最多 256 个 UTF-16 码元。可选 `keypoints` 为 1 至 32 个互异、非空名称，每个最多 64 个码元。可选 `crop` 的 `x,y` 为非负整数，`width,height` 为正整数。
+
+响应含转正后的 `width,height`、原始 `orientation`、实际 `crop`、送模的 `inputWidth,inputHeight`、`coordinateSystem: pixel`、`source`、`objects` 和 `usage`。每个对象含本次唯一的 `id`、`label`、`bbox: {x,y,width,height}` 和 `keypoints: [{name,x,y}]`。multiple 最多 32 项，其余最多 1 项。
 
 ## 修订记录
 
@@ -78,3 +91,4 @@
 - 2026-12-20 · AIG-002 拆分本机生图入口，保留原任务的幂等恢复。工作台根据参考图自动切换默认模型，也可手选。
 - 2026-12-20 · AIG-003 图像工作台改为左侧提示词与纯文字参数、右侧当前任务。任务记录移入图像历史，主动打开才切换预览。未选择任务或当前任务已不可见时保留空画布。
 - 2026-12-21 · 本机文生图、图生图可指定输出条件，按原始序号查像素报告和不合格原因。
+- 2026-12-21 · 新增同步视觉估算，可把目标框和命名点还原到转正后的完整原图。
