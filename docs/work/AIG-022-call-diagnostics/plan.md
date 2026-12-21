@@ -8,7 +8,7 @@
 - 归档状态：`active`
 - 当前任务：T06
 - 阻塞：无
-- 下一步：`94a7feb` 初审发现的四组问题已修复，完整复验通过，交原独立审查者按差异补审。
+- 下一步：有无输出报告、空数组与带警告的部分交付均已验证，按差异补审。
 
 ## 任务表
 
@@ -32,6 +32,8 @@
 | T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | 代码指纹 `8744c5c92413f225`。门记录见 `gate.json`，提交后 `python scripts/gate.py workflow` 也在同一指纹通过（187 项），其余五门按本次输入重验，单测 163 项。QA `30ac7d01bb8d` 写入仅限本轮隔离栈，升级演练回滚，运行结束后删容器、卷、网络和 QA 镜像。厂商外呼 0，剩余 50。逐项观察见下。 |
 | T06 | failed | `7228933..94a7feb` | [审查范围](../../howto/final-review.md) | 独立 Subagent 按 AC-01 至 AC-15 审查 62 个文件和行为证据。发现四组问题。就绪后的实时错误可声称未发，直连示例可折叠重复键。空响应、回执和部分厂商错误响应误报成品，生图诊断受输出选项影响。恢复轮询丢失已落盘结果证据。助手不支持识图归类错误。修正后按差异补审。 |
 | T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py workflow`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | `ff08109f68c0f970` 六门同指纹通过，187 项工作流、163 项单测、63 组 QA 通过记录。AC-01 至 AC-15 全部复验。隔离栈 `f25d90a5431f` 升级回滚，容器、卷、网络和镜像清理完成，18787、19090 无监听。外呼 0，余 50。补审涉及的观察见下。 |
+| T06 | failed | `94a7feb..a59f048` | [审查范围](../../howto/final-review.md) | 原独立 Subagent 确认首次四组问题均已修复，发现 AC-03、04、06 的回归。空错误数组在 JS 中为真，带合格图片的同步部分交付可能降为未知。改按实际提取的结果保留接收证据，补验带空数组和带警告两种情况。 |
+| T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py workflow`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | `05125208df805c25` 六门通过，工作流 187 项、单测 163 项、QA 63 组通过记录。AC-01 至 AC-15 全部重验。AC-03、04、06 在 [图像任务](../../../tests/integration/images.ts) 分别携带空的 errors 数组或警告，带和不带 output 共四种组合。一张保存成功、一张下载失败，普通和输出查询与日志均为 result/received，保留成品和缺图提示，不含上游警告原文。QA `5e3096daad9b` 迁移演练回滚，容器、卷、网络及镜像已清理，两个端口无监听。外呼 0，余 50。 |
 
 ## 回修
 

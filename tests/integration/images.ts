@@ -252,6 +252,19 @@ assert.equal((await stats())['/v1/images/edits'], before + 1);
 assert((await call('assets/' + edit.results[0] + '/content', undefined, 'v1')).byteLength > 16);
 console.log('PASS external multipart, isolation, idempotency, download');
 const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, ...extra });
+for (const prompt of ['partial', 'partial-with-warning']) {
+  for (const options of [{}, { output: {} }]) {
+    const { jobId } = await call('images/generations', { prompt, count: 2, ...options }, 'v1', undefined, 202);
+    const job = await poll(jobId, 'v1');
+    const view = await call('jobs/' + jobId + '?view=output', undefined, 'v1');
+    const log = await logFor(jobId);
+    assert.equal(job.results.length, 1);
+    assert.deepEqual(view.results, job.results);
+    assert(job.error && view.error && log.status === 'succeeded');
+    assert.deepEqual(log.diagnostic, expected('result', 'received'));
+    assert(!JSON.stringify([job, view, log]).includes('private-upstream'));
+  }
+}
 for (const [prompt, state] of [['envelope-denied', 'rejected'], ['envelope-queued', 'possible']] as const) {
   for (const options of [{}, { output: {} }]) {
     const { jobId } = await call('images/generations', { prompt, ...options }, 'v1', undefined, 202);

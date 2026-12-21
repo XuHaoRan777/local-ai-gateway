@@ -394,7 +394,8 @@ export function send(
         const receipt = body?.id != null && Object.keys(body).every((k) =>
           ['id', 'status', 'usage', 'created', 'model', 'object'].includes(k));
         const errorCode = body?.code && ![200, '200', '0', 'ok', 'success'].includes(body.code);
-        if (receipt || body?.error || errorCode || body?.errors || body?.success === false ||
+        const errors = Array.isArray(body?.errors) ? body.errors.length > 0 : !!body?.errors;
+        if (receipt || body?.error || errorCode || errors || body?.success === false ||
             (audio && body?.base_resp?.status_code) ||
             ['failed', 'error', 'cancelled', 'canceled', 'partial', 'incomplete', 'queued', 'pending',
               'in_progress', 'rejected'].includes(status) || body?.completed === false) {

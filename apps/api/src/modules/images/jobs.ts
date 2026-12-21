@@ -224,6 +224,7 @@ async function execute(j: any) {
     const row = await one('select secret from connections where id=$1', [c.id]);
     const key = c.auth === 'none' ? '' : decrypt(row.secret, c.id!);
     let response: any;
+    let direct: ReturnType<typeof results> | undefined;
     if (!j.upstream) {
       response = await submit(
         c,
@@ -236,6 +237,11 @@ async function execute(j: any) {
         },
         j.output?.request,
       );
+      if (!p) {
+        // 部分交付可同时带有错误列表。模板实际提取到的成品优先于通用响应标记。
+        direct = results(t, response);
+        if (direct.images.length) progress.received();
+      }
       if (j.output) observe(response);
       if (p) {
         const id = get(response, p.id)[0];
@@ -291,7 +297,7 @@ async function execute(j: any) {
         result.status === 'needs_review' && result.incomplete ? 'INCOMPLETE' : undefined,
       );
     }
-    const { images, usage: reported } = results(t, response);
+    const { images, usage: reported } = direct ?? results(t, response);
     Object.assign(usage, reported);
     Object.assign(units, {
       input: usage.input,

@@ -1141,8 +1141,9 @@ const server = http
       return res.end('private');
     }
     if (b.prompt === 'slow') await new Promise((r) => setTimeout(r, 3500));
-    if (b.prompt === 'partial')
+    if (b.prompt === 'partial' || b.prompt === 'partial-with-warning')
       return json({
+        errors: b.prompt === 'partial' ? [] : [{message: 'private-upstream'}],
         data: [{ url: 'http://mock:9090/image' }, { url: 'http://mock:9090/expired' }],
       });
     if (url.includes('generateContent'))
