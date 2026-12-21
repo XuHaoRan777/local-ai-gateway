@@ -56,23 +56,54 @@ export class SpeechController {
   @Post('audio/transcriptions')
   @HttpCode(200)
   async recognize(@Req() req: GatewayRequest) {
-    const verify = wantsVerification(req);
-    requireThat(req.isMultipart(), '请使用 multipart 上传录音');
-    let bytes: Buffer | undefined, model: string | undefined;
-    for await (const part of req.parts()) {
-      if (part.type === 'file') {
-        requireThat(part.fieldname === 'file' && !bytes, '只允许上传一份录音');
-        bytes = await part.toBuffer();
-        requireThat(!part.file.truncated, '录音超过 12 MiB', 413, 'TOO_LARGE');
-      } else {
-        requireThat(
-          req.owner === 'studio' && part.fieldname === 'model' && !model && !part.valueTruncated,
-          '不支持的录音参数',
-        );
-        model = alias.parse(part.value);
-      }
-    }
-    requireThat(bytes && (req.owner !== 'studio' || model), '请提供录音并选择模型');
-    return transcribe(req.owner, req.id, model, bytes, verify ? () => req.raw.socket.destroyed : undefined);
+    return recognize(req);
   }
+}
+
+@Controller('studio')
+export class TranscriptionTestController {
+  @Post('audio/transcriptions/test')
+  @HttpCode(200)
+  async test(@Req() req: GatewayRequest, @Res({ passthrough: true }) reply: FastifyReply) {
+    const ref = req.headers['x-studio-target'];
+    requireThat(
+      typeof ref === 'string' && ref && !ref.includes(','),
+      '请刷新设置并重新确认发送目标',
+      409,
+      'UNAVAILABLE',
+    );
+    const aborter = new AbortController();
+    const cancel = () => aborter.abort();
+    reply.raw.once('close', cancel);
+    try {
+      return await recognize(req, { targetRef: ref, signal: aborter.signal });
+    } finally {
+      reply.raw.off('close', cancel);
+    }
+  }
+}
+
+async function recognize(req: GatewayRequest, test?: { targetRef: string; signal: AbortSignal }) {
+  const verify = wantsVerification(req);
+  requireThat(req.isMultipart(), '请使用 multipart 上传录音');
+  let bytes: Buffer | undefined, model: string | undefined;
+  for await (const part of req.parts()) {
+    if (part.type === 'file') {
+      requireThat(part.fieldname === 'file' && !bytes, '只允许上传一份录音');
+      bytes = await part.toBuffer();
+      requireThat(!part.file.truncated, '录音超过 12 MiB', 413, 'TOO_LARGE');
+    } else {
+      requireThat(
+        req.owner === 'studio' && part.fieldname === 'model' && !model && !part.valueTruncated,
+        '不支持的录音参数',
+      );
+      model = alias.parse(part.value);
+    }
+  }
+  requireThat(bytes && (req.owner !== 'studio' || model), '请提供录音并选择模型');
+  return transcribe(req.owner, req.id, model, bytes, {
+    ...test,
+    cancelled:
+      test || verify ? () => !!test?.signal.aborted || req.raw.socket.destroyed : undefined,
+  });
 }

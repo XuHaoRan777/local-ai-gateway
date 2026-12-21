@@ -3,12 +3,15 @@ export async function api(
   data?: unknown,
   method = data ? 'POST' : 'GET',
   idem?: string,
+  target?: { targetRef: string; signal: AbortSignal },
 ) {
   const form = data instanceof FormData;
   const res = await fetch('/studio/' + path, {
     method,
+    signal: target?.signal,
     headers: {
       'X-Studio': '1',
+      ...(target ? { 'X-Studio-Target': target.targetRef } : {}),
       ...(form || !data ? {} : { 'Content-Type': 'application/json' }),
       ...(idem ? { 'Idempotency-Key': idem } : {}),
     },

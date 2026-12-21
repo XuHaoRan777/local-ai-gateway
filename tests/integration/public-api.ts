@@ -33,6 +33,7 @@ import {
   speech,
   sessions,
 } from './public-helpers.ts';
+import { checkTranscription } from './transcription-check.ts';
 import { checkVerification } from './verification.ts';
 
 const setImage = await model('illustrator', 'OpenAI');
@@ -652,6 +653,7 @@ spoken.set('file', new Blob([voice.bytes]), 'secret-name.mp3');
 assert.equal((await marked(recognize, spoken)).text, '早上好');
 await expectResult('transcription', 'verified', 'mp3');
 await expectResult('transcription', 'stale', 'wav');
+await checkTranscription(wav.bytes, voice.bytes);
 function streaming(body: object) {
   return fetch(baseURL + stream, {
     method: 'POST',

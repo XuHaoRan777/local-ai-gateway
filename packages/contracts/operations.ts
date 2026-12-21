@@ -107,4 +107,8 @@ export type VerificationEntry =
   | (VerificationSample & { checkedAt: string; source: 'mock' | 'upstream' } & (
         { status: 'verified' } | { status: 'failed'; code: string }
       ));
+export type TranscriptionCheck = Extract<VerificationEntry, { operation: 'transcription' }> & {
+  alias: string;
+  targetRef: string;
+};
 export type VerificationCatalog = CapabilityCatalog & { verification: VerificationEntry[] };

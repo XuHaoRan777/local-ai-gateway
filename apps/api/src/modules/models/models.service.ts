@@ -22,7 +22,14 @@ import {
   operations,
   type ModelRow,
 } from './operations.ts';
-import { capture, forget, verification, withConfiguration } from './verification.ts';
+import {
+  capture,
+  captureStudio,
+  checkStudioTarget,
+  forget,
+  verification,
+  withConfiguration,
+} from './verification.ts';
 
 export function listModels(admin: boolean, view?: 'capabilities' | 'verification') {
   return !admin && view === 'verification'
@@ -92,13 +99,25 @@ export async function readModel(
   return { m, c, secret: row.secret };
 }
 
-export async function resolveModel(alias: string | undefined, kind: Capability, verify = false) {
-  const { m, c, secret, accept } = verify
-    ? await withConfiguration(async () => {
-        const row = await readModel(alias, kind);
-        return { ...row, accept: capture(row.m.alias) };
-      })
-    : { ...(await readModel(alias, kind)), accept: undefined };
+export async function resolveModel(
+  alias: string | undefined,
+  kind: Capability,
+  verify = false,
+  targetRef?: string,
+) {
+  const { m, c, secret, accept } =
+    verify || targetRef !== undefined
+      ? await withConfiguration(async () => {
+          if (targetRef !== undefined) checkStudioTarget(alias, targetRef);
+          const row = await readModel(alias, kind);
+          const accept = verify
+            ? targetRef === undefined
+              ? capture(row.m.alias)
+              : captureStudio(row.m.alias)
+            : undefined;
+          return { ...row, accept };
+        })
+      : { ...(await readModel(alias, kind)), accept: undefined };
   return {
     m,
     c,

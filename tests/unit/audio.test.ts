@@ -97,6 +97,10 @@ test('WAV validation checks RIFF boundaries, sample alignment and metadata paddi
   extended.writeUInt16LE(0xfffe, 20);
   const original = Buffer.from(extended);
   assert.equal(audioMime(extended, 24000), 'audio/wav');
+  assert.equal(recordingMime(extended).ext, 'wav');
+  const truncated = Buffer.from(wave);
+  truncated.writeUInt16LE(0xfffe, 20);
+  assert.throws(() => recordingMime(truncated), { status: 400, code: 'FORMAT' });
   assert.deepEqual(extended, original);
   for (const offset of [32, 38, 44, 59]) {
     const bad = Buffer.from(extended);

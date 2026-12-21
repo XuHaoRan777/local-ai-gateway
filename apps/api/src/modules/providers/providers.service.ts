@@ -2,21 +2,30 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireThat, plan, normalize } from '@gateway/ai-core';
-import { alias, connection, isImage } from '@gateway/contracts';
+import { alias, connection, isImage, type Model, type Connection } from '@gateway/contracts';
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
+import { enabled } from '../models/operations.ts';
+import { transcriptionChecks, withConfiguration } from '../models/verification.ts';
 import { q, one, encrypt, decrypt } from '@api/database/db.ts';
 
 export async function settings() {
-  return {
-    models: (
+  return withConfiguration(async () => {
+    const rows: { model: Model; endpoint: Connection; keyed: boolean }[] =
       await q(`select m.cfg model, c.cfg endpoint, c.secret is not null as keyed
-               from models m join connections c on c.id=m.cid order by m.alias`)
-    ).map(({ model, endpoint, keyed }) => ({
-      ...model,
-      endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },
-    })),
-  };
+               from models m join connections c on c.id=m.cid order by m.alias`);
+    return {
+      models: rows.map(({ model, endpoint, keyed }) => ({
+        ...model,
+        endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },
+      })),
+      transcriptionChecks: rows.flatMap(({ model, endpoint }) =>
+        model.protocol === 'OpenAI Transcription' && enabled(model, endpoint.enabled)
+          ? transcriptionChecks(model.alias)
+          : [],
+      ),
+    };
+  });
 }
 export async function parseConnection(raw: unknown) {
   const parsed = connection

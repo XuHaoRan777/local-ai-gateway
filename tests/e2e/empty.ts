@@ -87,6 +87,7 @@ try {
     await page.getByRole('button', { name: '前往工作台' }).click();
     await page.getByRole('button', { name: '去设置', exact: true }).click();
     await page.getByRole('heading', { name: name + '模型', exact: true }).waitFor();
+    if (name === '语音识别') await page.getByText(/尚未配置语音识别/).waitFor();
     assert.equal(
       await page.getByRole('button', { name: /项目接入|签发令牌|文本与语音|^全部$/ }).count(),
       0,

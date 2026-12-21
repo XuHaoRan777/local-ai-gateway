@@ -130,21 +130,37 @@ export async function transcribe(
   request: string,
   alias: string | undefined,
   bytes: Buffer,
-  cancelled?: () => boolean,
+  {
+    cancelled,
+    targetRef,
+    signal,
+  }: {
+    cancelled?: () => boolean;
+    targetRef?: string;
+    signal?: AbortSignal;
+  } = {},
 ) {
   const recording = { ...recordingMime(bytes), bytes };
   const { m, c, key, credentialVersion, accept } = await resolveModel(
     alias,
     'transcription',
     !!cancelled,
+    targetRef,
   );
+  requireThat(!signal?.aborted, '试转写已取消', 499, 'CANCELLED');
   const req = transcriptionPlan(c, m, key);
   const stop = acquire(c);
   try {
     return await metered(
       { owner, request, m, c, credentialVersion, source: 'transcription' },
       async (units) => {
-        const response = await send(req, c.timeout, false, { recording });
+        const response = await send(req, c.timeout, false, {
+          recording,
+          signal,
+        }).catch((error) => {
+          if (signal?.aborted) throw new Fault('试转写已取消', 499, 'CANCELLED');
+          throw error;
+        });
         Object.assign(units, reportedTokens(readTokenUsage(response)));
         const text = response?.text;
         requireThat(

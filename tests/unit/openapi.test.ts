@@ -38,12 +38,13 @@ test('without local deployment both the API and workspace fail closed', () => {
       ...Object.keys(api.paths).filter((p) => api.paths[p].post),
       '/v1/usage',
       '/studio/settings',
+      '/studio/audio/transcriptions/test',
     ]) {
       const req = {
         url,
         query: Object.fromEntries(new URL(url, 'http://localhost').searchParams),
         routeOptions: { url: url.split('?')[0] },
-        method: api.paths[url]?.post ? 'POST' : 'GET',
+        method: api.paths[url]?.post || url.endsWith('/test') ? 'POST' : 'GET',
         headers: { 'x-verify-capability': '1', 'x-studio': '1', 'sec-fetch-site': 'same-origin' },
       };
       const context = { switchToHttp: () => ({ getRequest: () => req }) } as ExecutionContext;

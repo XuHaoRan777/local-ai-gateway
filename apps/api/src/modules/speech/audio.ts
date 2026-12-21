@@ -77,15 +77,15 @@ function validateWave(bytes: Buffer, synthesis: boolean, expectedRate?: number) 
       align = bytes.readUInt16LE(offset + 12);
       valid(format && channels && rate && align);
       valid(expectedRate === undefined || rate === expectedRate);
+      valid(size === 16 || (size >= 18 && bytes.readUInt16LE(offset + 16) <= size - 18));
+      if (format === 0xfffe) {
+        // WAVEFORMATEXTENSIBLE: validate the subformat GUID before reading the codec tag.
+        valid(size >= 40 && bytes.readUInt16LE(offset + 16) >= 22);
+        valid(bytes.toString('hex', offset + 26, offset + 40) === '000000001000800000aa00389b71');
+        valid(bytes.readUInt16LE(offset + 18) <= bits);
+        format = bytes.readUInt16LE(offset + 24);
+      }
       if (synthesis) {
-        valid(size === 16 || (size >= 18 && bytes.readUInt16LE(offset + 16) <= size - 18));
-        if (format === 0xfffe) {
-          // WAVEFORMATEXTENSIBLE: validate the subformat GUID before reading the codec tag.
-          valid(size >= 40 && bytes.readUInt16LE(offset + 16) >= 22);
-          valid(bytes.toString('hex', offset + 26, offset + 40) === '000000001000800000aa00389b71');
-          valid(bytes.readUInt16LE(offset + 18) <= bits);
-          format = bytes.readUInt16LE(offset + 24);
-        }
         valid(
           (format === 1 && [8, 16, 24, 32].includes(bits)) ||
             (format === 3 && [32, 64].includes(bits)),

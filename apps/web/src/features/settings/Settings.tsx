@@ -13,6 +13,8 @@ import {
 import { api } from '../../api/studio';
 import { isImage, type Model } from '@gateway/contracts';
 import { kindOf, labels, type Capability } from '@gateway/contracts/catalog';
+import type { TranscriptionCheck } from '@gateway/contracts/operations';
+import { CheckResults, CheckDialog, recognitionGuide } from './TranscriptionChecks';
 import { ModelDialog } from './SettingsDialog';
 import { ImageSetupDialog } from './ImageSetupDialog';
 import { enabled, modelUrl, protocolLabel, snapshot, type SavedModel } from './modelConfig';
@@ -29,14 +31,25 @@ export function Settings({
   notify: (s: string) => void;
   tryModel: (m: Model) => void;
 }) {
-  const [models, setModels] = useState<SavedModel[]>();
-  const [dialog, show] = useState<{ row?: SavedModel; copy?: boolean; startAI?: boolean }>();
+  const [settings, setSettings] = useState<{
+    models: SavedModel[];
+    transcriptionChecks: TranscriptionCheck[];
+  }>();
+  const [testing, setTesting] = useState<{
+    row: SavedModel;
+    targetRef: string;
+  }>();
+  const [dialog, show] = useState<{
+    row?: SavedModel;
+    copy?: boolean;
+    startAI?: boolean;
+  }>();
   const [busy, working] = useState(false);
   const [error, setError] = useState('');
   async function load() {
     setError('');
     try {
-      setModels((await api('settings')).models);
+      setSettings(await api('settings'));
     } catch (e: any) {
       setError(e.message);
     }
@@ -124,12 +137,14 @@ export function Settings({
         {error} <button onClick={load}>重试</button>
       </main>
     );
-  if (!models)
+  if (!settings)
     return (
       <main className="page" role="status">
         正在加载模型…
       </main>
     );
+  const { models, transcriptionChecks } = settings;
+  const recognition = kind === 'transcription';
   const rows = models
     .filter((m) => kindOf(m) === kind)
     .sort((a, b) => Number(b.primary || !!b.editPrimary) - Number(a.primary || !!a.editPrimary));
@@ -161,17 +176,33 @@ export function Settings({
           新增{labels[kind]}模型
         </button>
       </div>
-      {rows.length > 0 && missing && (
-        <p className="modelNotice" role="status">
-          {missing}接口暂无可用模型。请启用默认配置，或将已启用的配置设为默认。
+      {recognition ? (
+        <p className="recognitionGuide" role="status">
+          {recognitionGuide(rows)}
         </p>
+      ) : (
+        rows.length > 0 &&
+        missing && (
+          <p className="modelNotice" role="status">
+            {missing}
+            接口暂无可用模型。请启用默认配置，或将已启用的配置设为默认。
+          </p>
+        )
       )}
       <div className="modelTable">
-        <table aria-label={labels[kind] + '模型配置'}>
+        <table
+          className={recognition ? 'recognitionTable' : undefined}
+          aria-label={labels[kind] + '模型配置'}
+        >
           <thead>
             <tr>
               <th scope="col">配置名称</th>
               <th scope="col">协议与请求地址</th>
+              {recognition && (
+                <th scope="col" className="checkColumn">
+                  试转写结果
+                </th>
+              )}
               <th scope="col" className="modelState">
                 状态
               </th>
@@ -186,7 +217,7 @@ export function Settings({
           <tbody>
             {!rows.length && (
               <tr>
-                <td className="modelEmpty" colSpan={5}>
+                <td className="modelEmpty" colSpan={recognition ? 6 : 5}>
                   暂无{labels[kind]}模型
                 </td>
               </tr>
@@ -195,6 +226,9 @@ export function Settings({
               const image = isImage(m);
               const url = modelUrl(m);
               const on = enabled(m);
+              const checks = recognition
+                ? transcriptionChecks.filter((check) => check.alias === m.alias)
+                : [];
               return (
                 <tr
                   key={m.alias}
@@ -214,6 +248,11 @@ export function Settings({
                     </div>
                     <small title={url}>{url}</small>
                   </td>
+                  {recognition && (
+                    <td>
+                      <CheckResults checks={checks} />
+                    </td>
+                  )}
                   <td>
                     <button
                       className="enableModel"
@@ -273,13 +312,28 @@ export function Settings({
                   </td>
                   <td>
                     <div className="row modelButtons">
+                      {recognition && (
+                        <button
+                          className="tryModel"
+                          disabled={busy || !on || !checks[0]?.targetRef}
+                          onClick={() =>
+                            setTesting({
+                              row: m,
+                              targetRef: checks[0].targetRef,
+                            })
+                          }
+                        >
+                          <FlaskConical />
+                          试转写
+                        </button>
+                      )}
                       <button
                         title={image ? '仅测试文生图，可能产生费用' : undefined}
                         className="tryModel"
                         disabled={!on || busy}
                         onClick={() => (image ? test(m) : tryModel(m))}
                       >
-                        <FlaskConical />
+                        {!recognition && <FlaskConical />}
                         {image ? '测试生图' : '试用'}
                       </button>
                       {image && m.template.refs.max > 0 && (
@@ -328,6 +382,16 @@ export function Settings({
           </tbody>
         </table>
       </div>
+      {testing && recognition && (
+        <CheckDialog
+          {...testing}
+          notify={notify}
+          close={() => {
+            setTesting(undefined);
+            void load();
+          }}
+        />
+      )}
       {dialog && kind === 'image' && (
         <ImageSetupDialog
           existing={dialog.row ? { ...snapshot(dialog.row), copy: !!dialog.copy } : undefined}

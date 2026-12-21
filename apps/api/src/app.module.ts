@@ -7,7 +7,7 @@ import { ProvidersController } from './modules/providers/providers.controller.ts
 import { ModelsController } from './modules/models/models.controller.ts';
 import { ImagesController } from './modules/images/images.controller.ts';
 import { ChatController } from './modules/chat/chat.controller.ts';
-import { SpeechController } from './modules/speech/speech.controller.ts';
+import { SpeechController, TranscriptionTestController } from './modules/speech/speech.controller.ts';
 import { RealtimeController } from './modules/realtime/realtime.controller.ts';
 import { BillingController } from './modules/billing/billing.controller.ts';
 
@@ -34,6 +34,7 @@ class AppController {
     ImagesController,
     ChatController,
     SpeechController,
+    TranscriptionTestController,
     RealtimeController,
     BillingController,
     AppController,

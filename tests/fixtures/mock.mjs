@@ -60,7 +60,7 @@ const server = http
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(obj));
     };
-    if ('x-verify-capability' in req.headers) counts.leaked = true;
+    if ('x-verify-capability' in req.headers || 'x-studio-target' in req.headers) counts.leaked = true;
     if (url === '/stats') return json(counts);
     if (url === '/finish-audio') {
       releaseAudio?.();
@@ -270,6 +270,31 @@ const server = http
         res.writeHead(400);
         return res.end();
       }
+      const fields = await new Response(Buffer.concat(chunks), {
+        headers: { 'content-type': req.headers['content-type'] },
+      }).formData();
+      const file = fields.get('file');
+      const data = Buffer.from(await file.arrayBuffer());
+      const wave = data.toString('ascii', 0, 4) === 'RIFF';
+      if (
+        [...fields.keys()].sort().join() !== 'file,model,response_format' ||
+        fields.get('response_format') !== 'json' ||
+        file.name !== (wave ? 'voice.wav' : 'voice.mp3') ||
+        file.type !== (wave ? 'audio/wav' : 'audio/mpeg')
+      ) {
+        res.writeHead(400);
+        return res.end();
+      }
+      const flag = data.subarray(-4).toString();
+      if (flag === 'SLOW' || flag === 'LATE') await new Promise((r) => setTimeout(r, 1500));
+      if (flag === 'LATE' || flag === 'FAIL') return json({ text: 5 });
+      if (flag === 'MISS') return json({ raw: 'should-not-escape' });
+      if (flag === 'DENY') {
+        res.writeHead(403);
+        return res.end('should-not-escape');
+      }
+      if (flag === 'NONE') return json({ text: '' });
+      if (fields.get('model') === 'private-asr') return json({ text: '私有样本', usage: { total_tokens: 7 } });
       if (raw.includes('empty-asr')) return json({ text: '' });
       if (raw.includes('invalid-asr')) return json({ unexpected: true });
       return json({

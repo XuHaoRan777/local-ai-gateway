@@ -145,3 +145,75 @@
   background: var(--wash);
   color: var(--danger);
 }
+
+.modelSettings .recognitionGuide {
+  margin: -10px 0 20px;
+  color: var(--sub);
+}
+.modelTable .recognitionTable {
+  min-width: 1010px;
+}
+.recognitionTable .modelActions {
+  width: 268px;
+}
+.recognitionTable .checkColumn {
+  width: 232px;
+}
+.checkResult {
+  display: flex;
+  align-items: baseline;
+  color: var(--sub);
+  font-size: var(--small);
+  gap: 8px;
+}
+.checkResult + .checkResult {
+  margin-top: 8px;
+}
+.checkResult b {
+  width: 36px;
+  font-size: 12px;
+}
+.checkResult time {
+  display: block;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.checkResult [data-status='verified'] {
+  color: var(--ink);
+}
+.checkResult [data-status='failed'] {
+  color: var(--danger);
+}
+.checkResult [data-status='stale'] {
+  color: var(--warn);
+}
+.checkDialog,
+.checkDestination {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.checkDestination {
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.checkDestination span {
+  color: var(--sub);
+  font-size: var(--small);
+}
+.checkDialog .recognition {
+  min-height: 128px;
+  max-height: 24vh;
+  gap: 10px;
+}
+.checkDialog .voiceFile b {
+  max-height: 72px;
+  overflow-y: auto;
+}
+.checkDialog .synth p {
+  display: block;
+}
+.checkDialog .synth button {
+  flex: none;
+}

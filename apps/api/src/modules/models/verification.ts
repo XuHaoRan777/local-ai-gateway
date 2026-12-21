@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { requireThat } from '@gateway/ai-core';
 import limit from 'p-limit';
-import type {
-  OperationEntry,
-  VerificationEntry,
-  VerificationSample,
+import {
+  transcriptionLimits,
+  type TranscriptionCheck,
+  type OperationEntry,
+  type VerificationEntry,
+  type VerificationSample,
 } from '@gateway/contracts/operations.ts';
 import { testOnly } from '@api/common/http.ts';
 
@@ -11,22 +15,42 @@ export const withConfiguration = limit(1);
 type Result = { order: number; entry: VerificationEntry };
 type Groups = Map<string, Result | undefined>;
 const scopes = new Map<string, Groups>();
-const scopeKey = (alias: string, edit: boolean) => (edit ? 'edit:' : 'primary:') + alias;
+type Scope = 'primary' | 'editPrimary' | 'studio';
+const scopeKey = (alias: string, scope: Scope) => scope + ':' + alias;
+
+// 只在配置锁内签发和核对。每个已展示的目标持有一个随机值，配置提交后废弃。
+const targets = new Map<string, string>();
+export function studioTarget(alias: string) {
+  const ref = targets.get(alias) ?? randomUUID();
+  targets.set(alias, ref);
+  return ref;
+}
+
+export function checkStudioTarget(alias: string | undefined, ref: unknown) {
+  requireThat(
+    alias && typeof ref === 'string' && targets.get(alias) === ref,
+    '发送目标已失效，请刷新设置并重新确认',
+    409,
+    'UNAVAILABLE',
+  );
+}
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
 let sequence = 0;
 
 export function forget(alias: string) {
-  for (const edit of [true, false]) {
-    const key = scopeKey(alias, edit);
+  targets.delete(alias);
+  for (const scope of ['primary', 'editPrimary', 'studio'] as const) {
+    const key = scopeKey(alias, scope);
     scopes.get(key)?.clear();
     scopes.delete(key);
   }
 }
 
 export function invalidate(alias: string, role?: 'primary' | 'editPrimary') {
-  for (const edit of [true, false]) {
-    if (role && edit !== (role === 'editPrimary')) continue;
-    const key = scopeKey(alias, edit);
+  if (!role || role === 'primary') targets.delete(alias);
+  for (const scope of ['primary', 'editPrimary', 'studio'] as const) {
+    if (role && role !== (scope === 'studio' ? 'primary' : scope)) continue;
+    const key = scopeKey(alias, scope);
     const previous = scopes.get(key);
     // 只保留有过结论的组名。旧请求即使在配置改回之后才完成，也只持有旧 Map。
     if (!previous) continue;
@@ -37,7 +61,15 @@ export function invalidate(alias: string, role?: 'primary' | 'editPrimary') {
 
 // 选模时绑定配置，受理后分配顺序，确定终态才覆盖结果。无结论无需占位。
 export function capture(alias: string, edit = false) {
-  const key = scopeKey(alias, edit);
+  return captureScope(alias, edit ? 'editPrimary' : 'primary');
+}
+
+export function captureStudio(alias: string) {
+  return captureScope(alias, 'studio');
+}
+
+function captureScope(alias: string, scope: Scope) {
+  const key = scopeKey(alias, scope);
   const groups = scopes.get(key) ?? new Map<string, Result | undefined>();
   scopes.set(key, groups);
   return (sample: VerificationSample, cancelled?: () => boolean) => {
@@ -60,12 +92,37 @@ export function capture(alias: string, edit = false) {
   };
 }
 
+function transcriptionEntries(groups?: Groups) {
+  return transcriptionLimits.formats.map((format) => {
+    const id = group('transcription', format);
+    const entry = groups?.get(id)?.entry;
+    return entry?.operation === 'transcription'
+      ? entry
+      : ({
+          operation: 'transcription',
+          conditions: { format },
+          status: groups?.has(id) ? 'stale' : 'unverified',
+        } as const);
+  });
+}
+
+export function transcriptionChecks(alias: string): TranscriptionCheck[] {
+  const targetRef = studioTarget(alias);
+  return transcriptionEntries(scopes.get(scopeKey(alias, 'studio'))).map((sample) => ({
+    alias,
+    targetRef,
+    ...sample,
+  }));
+}
+
 export function verification(operations: OperationEntry[]) {
   const entries: VerificationEntry[] = [];
   for (const op of operations) {
     if (op.status !== 'callable') continue;
     const { operation, alias } = op;
-    const groups = scopes.get(scopeKey(alias, operation === 'image_edit'));
+    const groups = scopes.get(
+      scopeKey(alias, operation === 'image_edit' ? 'editPrimary' : 'primary'),
+    );
     const add = (empty: Extract<VerificationEntry, { status: 'unverified' | 'stale' }>) => {
       const id = group(operation, 'format' in empty.conditions ? empty.conditions.format : null);
       entries.push(
@@ -82,8 +139,7 @@ export function verification(operations: OperationEntry[]) {
         else if (format !== 'wav') add({ operation, status: 'unverified', conditions: { format } });
       }
     } else if (operation === 'transcription') {
-      for (const format of op.limits.formats)
-        add({ operation, status: 'unverified', conditions: { format } });
+      entries.push(...transcriptionEntries(groups));
     } else add({ operation, status: 'unverified', conditions: {} });
   }
   return entries;

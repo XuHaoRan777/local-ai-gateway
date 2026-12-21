@@ -1,3 +1,4 @@
+import { checkSettingsTranscription } from './transcription-check.ts';
 import { checkCancellations, checkDraftSafety, checkTextTrial } from './settings-checks.ts';
 import { checkView, widths } from './visual.ts';
 import { chromium, type Request, type Dialog } from 'playwright-core';
@@ -910,6 +911,7 @@ try {
   assert(await mic.evaluate((tracks) => tracks.every((t) => t.readyState === 'ended')));
   await click('断开');
   await mic.dispose();
+  await checkSettingsTranscription(browser);
   await navigate(page, '语音识别', '工作台');
   const recordingSample = await fetch('http://127.0.0.1:19090/voice.wav');
   await page.locator('input[aria-label="选择录音文件"]').setInputFiles({
