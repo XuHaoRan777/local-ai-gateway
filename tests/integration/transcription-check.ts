@@ -1,3 +1,4 @@
+import { details, expected, logFor, noDetails } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { request as http } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -52,6 +53,9 @@ async function post(body: FormData, ref: string, status = 200, signal?: AbortSig
   const res = await fetch(baseURL + testPath, { method: 'POST', headers, body, signal });
   const result = await res.json();
   assert.equal(res.status, status, result.message);
+  if (res.ok) noDetails(res.headers);
+  else if (status === 409) assert.deepEqual(details(res.headers), expected('selection', 'not_sent'));
+  else if (status === 502) assert.deepEqual(details(res.headers), (await logFor(result.requestId)).diagnostic);
   if (status === 409) {
     assert.equal(result.code, 'UNAVAILABLE');
     assert.match(result.message, /刷新/);

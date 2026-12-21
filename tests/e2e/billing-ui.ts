@@ -129,6 +129,24 @@ try {
   await next.click();
   await page.getByTitle('上一页').click();
   await page.locator('.feeTable tr').nth(25).waitFor();
+  const failed = await fetch(base + 'v1/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'verify-reject' }] }),
+  });
+  assert.equal(failed.status, 502);
+  const requestId = failed.headers.get('x-request-id')!;
+  assert.equal((await failed.json()).requestId, requestId);
+  assert.equal(failed.headers.get('x-upstream-state'), 'rejected');
+  await label('日志 ID').fill(requestId);
+  await page.getByTitle('查找 ID').click();
+  await page.getByText('1 次调用 · — Token').waitFor();
+  await click('详情');
+  const detail = await modal.innerText();
+  for (const text of ['厂商调用', '明确拒绝', '直接重试', '否', '重复计费风险', '请先核对厂商记录和账单', requestId])
+    assert(detail.includes(text), text);
+  assert(!/upstream-private|verify-reject/.test(detail));
+  await shot('diagnostic');
+  await page.getByTitle('关闭', { exact: true }).click();
   await navigate(page, '文本', '设置');
   await page.getByRole('row').filter({ hasText: alias }).first().waitFor();
   assert.equal(await page.getByRole('button', { name: '价格', exact: true }).count(), 0);

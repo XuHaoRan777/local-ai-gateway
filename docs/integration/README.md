@@ -194,6 +194,7 @@ data: {"type":"done","finish_reason":"stop","usage":{"total_tokens":23}}
 
 - 只有 `done` 且 `finish_reason: "stop"` 表示完整。`length` 表示输出被截断。二者均按有效普通正文记一次成功，但显式验证只在前者通过。后者记 `failed / INCOMPLETE`。在同一目录按 `chat_stream` 查样本，`conditions` 为空对象。
 - 首段前失败读取 HTTP 错误 JSON。首段后可能以 `{"type":"error","code":"INCOMPLETE","message":"上游文本流未完整结束","requestId":"…","retryable":false,"usage":{}}` 结束。非法输出为 `FORMAT`，上游事件超过 4 MiB 或全流超过 64 MiB 为 `LIMIT`，超时或连接故障为 `TRANSPORT`。错误、取消或缺终态的 EOF 都要按未完成处理。不要自动重试。
+- 需要区分外发进度时，给本次流式 POST 加一个 `X-Error-Details: 1`。只有错误终态增加 [diagnostic](#请求追踪与重试)，原有用量和 ID 保留。普通非流式对话不读该选择头。二进制音频流首段后出错只会中断，丢弃已收字节，按首段的请求 ID 核对。
 - 不再读取时主动关闭连接，网关中止上游传输，不能保证厂商停算费用。受理前拒绝或已发现的取消不计量。已受理的异常和终态前取消按请求 ID 记一次失败，取消不覆盖验证。只在终态返回一次已知累计用量，连续快照不相加，未知字段省略，全未知为 `{}`。
 
 ## 工具调用
@@ -776,6 +777,23 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 | 422 | 重新查[能力](#能力查询)。`UNAVAILABLE` 检查默认项和连接，`VOICE` 核对音色 ID，`STREAM`、`FORMAT`、`OPTIONS` 检查合成方式、格式和同一行的采样率，`SPEED`、`INPUT_LENGTH` 核对语速与长度 |
 | 429 | 连接并发、转写任务容量或待连接票据已满，检查 `retryable` 并稍后再试 |
 | 5xx | 查看错误消息和网关状态。结果不明时先核实调用记录，异步转写仅用原凭据查询，生图可按原幂等键恢复 |
+
+## 请求追踪与重试
+
+先保存网关返回的 `X-Request-Id`。每次 HTTP 往返都有新 ID，出错时与 JSON 的 `requestId` 一致。不要自填诊断或请求 ID。模型调用 POST（含任务提交、实时领票）出错时读下表四个响应头。成功查询单个任务时，若任务失败、待核实、取消或部分交付，有记录的网关会用相同的头描述原任务。
+
+| 响应头 | 事件中的 `diagnostic` 字段 | 含义 |
+| --- | --- | --- |
+| `X-Failure-Stage` | `stage` | `validation` 输入校验、`selection` 选模与能力复核、`upstream` 厂商请求与传输、`polling` 图像轮询、`result` 解析或交付、`gateway` 网关自身 |
+| `X-Upstream-State` | `upstreamState` | `not_sent` 确定未向推理服务发出、`possible` 可能受理、`rejected` 原请求明确被拒、`received` 已收结果但可能未通过终验 |
+| `X-Retryable` | `retryable` | 是否可以稍后直接重试同一请求。错误体沿用原值，异常任务终态和会话错误为 false |
+| `X-Duplicate-Charge-Risk` | `duplicateChargeRisk` | 再发起推理可能重复计费。只有 `not_sent` 为 false，明确拒绝也建议先核对账单 |
+
+布尔头为小写 `true` 或 `false`，事件中为 JSON 布尔值。缺项、重复或矛盾时按风险未知处理。HTTP 408、5xx、无 Token、取消、断线都不能证明厂商没受理。比如本机不支持格式会报 `FORMAT` 且未发出，收到音频后解码失败也会报 `FORMAT`，此时可能已经计费。网关不自动重发推理。按受理月份在「用量 → 调用日志」用请求、调用或图像任务 ID 查询。未受理的预检失败没有调用记录。
+
+- 图像提交和同键同体恢复的成功响应，以及普通或 `view=output` 单任务查询，若能关联调用，`X-Original-Request-Id` 均指向首次受理。提交遇 503 后先查任务。轮询遇 503 只说明查询失败，不能据此新建任务。部分成功先用已交付的图并核对缺图提示。
+- 长录音以响应体 `requestId` 指向首次受理。仅用原 `X-Transcription-Key` 查询，重放和取消只返回摘要。查询或取消本身失败不附原任务诊断。过期或重启后查不到时也不要自动重传。
+- 文本流及两种[实时领票](realtime.md#建立连接)可选单个 `X-Error-Details: 1`，其他值或重复头均返回 400。默认事件不变。选择后只有 `error` 事件增加例如 `"diagnostic":{"stage":"upstream","upstreamState":"possible","retryable":false,"duplicateChargeRisk":true}`。没有收到事件时保留已知的请求 ID。
 
 ## 目标定位与坐标
 

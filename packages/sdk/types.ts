@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { apiInputs, Job } from '../contracts/index.ts';
 import type { ToolCall } from '../contracts/tools.ts';
 import type { Totals } from '../contracts/billing.ts';
+import type { CallDiagnostic } from '../contracts/diagnostic.ts';
 import type { CapabilityCatalog } from '../contracts/operations.ts';
 import type { VoiceEntry } from '../contracts/voices.ts';
 
@@ -19,7 +20,7 @@ export type {
   VerificationCatalog,
   VerificationEntry,
 } from '../contracts/operations.ts';
-export type { VoiceEntry };
+export type { VoiceEntry, CallDiagnostic };
 export type {
   TranscriptionJob, TranscriptionJobSummary, TranscriptionJobSample, TranscriptionJobsCatalog,
   TranscriptionCatalog, TranscriptionOptions, TranscriptionSample, TranscriptionSpan,
@@ -37,8 +38,15 @@ export type DefaultCatalog = Omit<CapabilityCatalog, 'operations'>;
 export type Usage = Totals & { month: string };
 export type Options = { signal?: AbortSignal };
 export type CallOptions = Options & { verify?: boolean };
+export type EventOptions = CallOptions & { errorDetails?: boolean };
 export type ImageOptions = CallOptions & { idempotencyKey?: string };
-export type ResponseInfo = { status: number; contentType: string; xRequestId?: string };
+export type ResponseInfo = {
+  status: number;
+  contentType: string;
+  xRequestId?: string;
+  originalRequestId?: string;
+  diagnostic?: CallDiagnostic;
+};
 export type Result<T> = ResponseInfo & { data: T };
 
 export type { ToolCall };

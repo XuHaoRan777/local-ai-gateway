@@ -5,6 +5,35 @@ import { readFile } from 'node:fs/promises';
 const [, , base, action = 'discover'] = process.argv;
 const signal = AbortSignal.timeout(30000);
 
+// 排障只输出固定分类与请求 ID，忽略正文、厂商原文和未知扩展。
+function trace(response: Response) {
+  const h = response.headers;
+  const id = h.get('x-request-id');
+  const original = h.get('x-original-request-id');
+  if (id && /^[a-f\d-]{36}$/i.test(id)) console.error('X-Request-Id', id);
+  if (original && /^[a-f\d-]{36}$/i.test(original)) console.error('X-Original-Request-Id', original);
+  const flag = (name: string) => {
+    const value = h.get(name);
+    return value === 'true' ? true : value === 'false' ? false : undefined;
+  };
+  show({ stage: h.get('x-failure-stage'), upstreamState: h.get('x-upstream-state'),
+    retryable: flag('x-retryable'), duplicateChargeRisk: flag('x-duplicate-charge-risk') });
+}
+
+function show(data?: Record<string, unknown>) {
+  if (!data || Object.keys(data).length !== 4) return;
+  const { stage, upstreamState, retryable, duplicateChargeRisk } = data;
+  if (typeof stage === 'string' && typeof upstreamState === 'string' &&
+      ['validation','selection','upstream','polling','result','gateway'].includes(stage) &&
+      ['not_sent','possible','received','rejected'].includes(upstreamState) &&
+      typeof retryable === 'boolean' && duplicateChargeRisk === (upstreamState !== 'not_sent') &&
+      (stage !== 'result' || upstreamState !== 'not_sent') &&
+      (stage !== 'polling' || upstreamState === 'possible') &&
+      (upstreamState !== 'rejected' || stage === 'upstream' || stage === 'gateway') &&
+      (!retryable || !duplicateChargeRisk))
+    console.error(stage, upstreamState, { retryable, duplicateChargeRisk });
+}
+
 async function json(path: string, body?: object, idempotencyKey?: string) {
   const form = body instanceof FormData;
   const response = await fetch(base + path, {
@@ -13,18 +42,20 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
     method: body ? 'POST' : 'GET',
     headers: {
       ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
+      ...(path.startsWith('/v1/realtime/') ? { 'X-Error-Details': '1' } : {}),
       ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey, 'X-Verify-Capability': '1' } : {}),
     },
     body: form ? body : JSON.stringify(body),
   });
   if (['tools', 'alignment', 'transcribe'].includes(action) && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
+  if (!response.ok || path.startsWith('/v1/realtime/') || response.headers.has('x-original-request-id'))
+    trace(response);
   const data = await response.json();
   if (!response.ok) {
     console.error(
       'http',
       response.status,
-      data.code,
-      data.requestId ?? response.headers.get('x-request-id'),
+      typeof data.code === 'string' && /^[A-Z_]{1,40}$/.test(data.code) ? data.code : 'UNKNOWN',
     );
     throw new Error();
   }
@@ -88,7 +119,7 @@ async function live(captions = false) {
           finished = true;
           socket.send('{"type":"close"}');
         } else if (event.type === 'error') {
-          console.error('realtime', event.code, event.requestId);
+          show(event.diagnostic);
           reject();
         }
       } catch {
@@ -132,12 +163,12 @@ try {
       method: 'POST',
       redirect: 'error',
       signal,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Error-Details': '1' },
       body: JSON.stringify({ messages, max_tokens, stream: true }),
     });
     console.log('X-Request-Id', res.headers.get('x-request-id'));
     if (!res.ok) {
-      console.error(res.status, (await res.json()).code);
+      trace(res);
       throw new Error();
     }
     if (res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/event-stream'))
@@ -156,7 +187,7 @@ try {
         if (done || !frame.startsWith('data:')) throw new Error();
         const event = JSON.parse(frame.slice(5));
         if (event.type === 'error') {
-          console.error(event.code, event.requestId, event.usage);
+          show(event.diagnostic);
           throw new Error();
         }
         if (event.type === 'done' && started && ['stop', 'length'].includes(event.finish_reason)) {
@@ -224,7 +255,7 @@ try {
         const content = JSON.stringify(
           declined ? { slot, status: 'declined' } : { slot, value: 42 },
         );
-        console.log(call.id, call.function.name, call.function.arguments, content);
+        console.log('tool', declined ? 'declined' : 'answered');
         messages.push({ role: 'tool', tool_call_id: call.id, content });
       }
       if (tool_choice === 'required')
@@ -366,6 +397,7 @@ try {
       method: 'POST', body: form, headers, signal, redirect: 'error',
     }).catch(() => undefined);
     if (submitted) {
+      trace(submitted);
       await submitted.body?.cancel();
       if (submitted.status < 500 && submitted.status !== 202) throw new Error();
     }
@@ -379,6 +411,7 @@ try {
     }
     for (;;) {
       const response = await fetch(url, read);
+      trace(response);
       if (!response.ok) throw new Error();
       const job = await response.json();
       if (job.status !== 'running') {
@@ -436,7 +469,7 @@ try {
     });
     const id = res.headers.get('x-request-id');
     if (!res.ok) {
-      console.error('http', res.status, (await res.json()).code, id);
+      trace(res);
       throw new Error();
     }
     if (res.headers.get('x-audio-codec') !== 'pcm_s16le' ||

@@ -288,7 +288,7 @@ async function timing(wav: Buffer) {
     { keywords: ['ok'] },
   ])
     await marked(path, form(wav, options), 422);
-  await marked(path, form(compressed, both), 422);
+  await request(path, form(compressed, both), 422, undefined, true, 'validation');
   assert.deepEqual(await state(), before);
   const plain = await accepted(form(wav, { language: 'zh' }, 'LANG'));
   assert(!('detectedLanguages' in plain) && !('durationMs' in plain));

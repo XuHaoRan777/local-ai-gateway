@@ -4,6 +4,7 @@ import { lookup } from 'node:dns/promises';
 import { request as https } from 'node:https';
 import { request as http, type IncomingMessage } from 'node:http';
 import { maxJsonBytes, providerFailure } from './provider-failure.ts';
+import type { CallProgress } from './diagnostic.ts';
 import ipaddr from 'ipaddr.js';
 import limit from 'p-limit';
 import { Fault, parseUniqueObject, requireThat, type RequestPlan } from '@gateway/ai-core';
@@ -142,6 +143,8 @@ async function transfer(
   head = false,
   audio?: AudioTransfer,
   chat?: ChatTransfer,
+  progress?: CallProgress,
+  submittingJob = false,
 ) {
   const u = target(raw),
     method = head ? 'HEAD' : (req?.method ?? 'GET'),
@@ -187,6 +190,8 @@ async function transfer(
     }
   }
   if (payload) headers['content-length'] = String(payload.length);
+  // 编码 multipart 期间可能已经取消，发出前再核对一次。
+  requireThat(!caller?.aborted, '请求已取消', 499, 'CANCELLED');
   return new Promise<Buffer>((resolve, reject) => {
     const audioDeadline = audio ? deadline : undefined;
     const fail = () => reject(transportFailure(audioDeadline));
@@ -199,6 +204,8 @@ async function transfer(
         return;
       }
       if (code < 200 || code >= 300) {
+        if (progress && code >= 400 && code < 500 && code !== 408)
+          progress.state = 'rejected';
         // Adopt the rejection now. An abort during the optional diagnostic read
         // must not replace an already received status with a transport failure.
         resolve(providerFailure(res, code, chat?.report ?? audio?.report));
@@ -228,7 +235,10 @@ async function transfer(
               throw new Fault('合成响应格式错误', 502, 'FORMAT');
             }
             audio.report?.(value);
-            if (value?.code || value?.error) throw new Fault('合成请求被拒绝', 502, 'REJECTED');
+            if (value?.code || value?.error) {
+              if (progress && value.status === 'rejected') progress.state = 'rejected';
+              throw new Fault('合成请求被拒绝', 502, 'REJECTED');
+            }
             throw new Fault('厂商未返回音频流', 502, 'FORMAT');
           }),
         );
@@ -238,7 +248,15 @@ async function transfer(
       if (stream) {
         resolve(
           stream(res)
-            .then(() => Buffer.alloc(0))
+            .then(() => {
+              if (!partial && res.complete) progress?.received();
+              return Buffer.alloc(0);
+            })
+            .catch((error) => {
+              if (progress && error instanceof Fault && ['FORMAT', 'LIMIT'].includes(error.code))
+                progress.stage = 'result';
+              throw error;
+            })
             .finally(() => res.destroy()),
         );
       } else if (audio && !req) {
@@ -253,9 +271,17 @@ async function transfer(
             return body;
           }),
         );
-      } else resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline, audio?.reportOnInterruption));
+      } else {
+        resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline, audio?.reportOnInterruption)
+          .then((bytes) => {
+            if (res.complete && !partial && !submittingJob && !chat?.partial && !audio?.partial)
+              progress?.received();
+            return bytes;
+          }));
+      }
     });
     client.on('error', fail);
+    progress?.sent();
     client.end(payload);
   });
 }
@@ -263,6 +289,7 @@ async function transfer(
 export async function streamChat(
   req: RequestPlan,
   seconds: number,
+  progress: CallProgress,
   signal: AbortSignal,
   report: (body: unknown) => void,
   stream: (response: IncomingMessage) => Promise<void>,
@@ -282,7 +309,7 @@ export async function streamChat(
           signal,
           report,
           stream,
-        }),
+        }, progress),
       ),
     ]);
   } finally {
@@ -333,15 +360,18 @@ async function retryRead<T>(fn: () => Promise<T>, signal?: AbortSignal) {
 export function send(
   req: RequestPlan,
   seconds: number,
-  poll = false,
+  progress: CallProgress,
   audio?: AudioTransfer,
   chat?: ChatTransfer,
+  mode: 'result' | 'submit' | 'poll' = 'result',
 ) {
+  const poll = mode === 'poll';
   return queued(
     poll ? pollLimit : submitLimit,
     audio?.signal,
     async () => {
-      const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat);
+      const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat,
+        poll ? undefined : progress, mode === 'submit');
       const b = await (poll ? retryRead(read) : read());
       let body;
       try {
@@ -356,6 +386,16 @@ export function send(
       if (chat?.partial || audio?.partial) {
         (chat?.report ?? audio?.report)?.(body);
         throw new Fault('上游只返回了部分响应', 502, 'INCOMPLETE');
+      }
+      // 明确标为失败、未完成或仍在排队的 2xx 响应不能作成品证据。
+      if (mode === 'result' && (audio || chat)) {
+        const status = typeof body?.status === 'string' ? body.status.trim().toLowerCase() : undefined;
+        if (body?.error || body?.code || body?.errors || body?.success === false ||
+            ['failed', 'error', 'cancelled', 'canceled', 'partial', 'incomplete', 'queued',
+              'in_progress', 'rejected'].includes(status) || body?.completed === false) {
+          progress.sent();
+          if (status === 'rejected') progress.state = 'rejected';
+        }
       }
       return body;
     },
@@ -373,8 +413,8 @@ export function download(raw: string) {
   });
 }
 
-export const synthesizeBinary = (req: RequestPlan, seconds: number, audio?: AudioTransfer) =>
-  queued(submitLimit, audio?.signal, () => transfer(req.url, seconds * 1000, req, false, audio));
+export const synthesizeBinary = (req: RequestPlan, seconds: number, progress: CallProgress, audio: AudioTransfer) =>
+  queued(submitLimit, audio.signal, () => transfer(req.url, seconds * 1000, req, false, audio, undefined, progress));
 export function downloadAudio(raw: string, signal?: AbortSignal) {
   // Some DashScope examples use HTTP for OSS. Only attempt a TLS connection with the same host and path.
   const url = testOnly ? raw : raw.replace(/^http:\/\//i, 'https://');

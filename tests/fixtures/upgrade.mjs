@@ -25,6 +25,16 @@ try {
     } = await db.query('select * from jobs');
     assert.deepEqual(after, { ...before, output: null });
     console.log('QA migration 003 to 004 preserved historical job');
+    const { rows: [call] } = await db.query(`
+      insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
+                        started,month,ended,status,code,units)
+      select gen_random_uuid(),id,owner,'historic','qa','qa','qa','qa','image','image',
+             now(),'2025-01',now(),'failed','RESULT','{"input":0,"total":42}' from jobs
+      returning *`);
+    await migrate('005');
+    assert.deepEqual((await db.query('select * from calls')).rows, [{ ...call, diagnostic: null }]);
+    assert.deepEqual((await db.query('select * from jobs')).rows, [after]);
+    console.log('QA migration 004 to 005 preserved historical call without diagnostics');
   }
 } finally {
   await db.query('rollback');

@@ -1,4 +1,5 @@
 import type { Capability } from './catalog.ts';
+import type { CallDiagnostic } from './diagnostic.ts';
 
 export type Units = Partial<Record<'input' | 'output' | 'total', number>>;
 
@@ -28,6 +29,7 @@ export type Call = {
   ended: string | null;
   status: 'active' | 'succeeded' | 'failed' | 'blocked' | 'interrupted';
   code: string | null;
+  diagnostic: CallDiagnostic | null;
   units: Units;
 };
 

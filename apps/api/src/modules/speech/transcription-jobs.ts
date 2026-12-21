@@ -1,3 +1,5 @@
+import type { CallDiagnostic } from '@gateway/contracts/diagnostic.ts';
+import { CallProgress, diagnostic } from '@api/common/diagnostic.ts';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Fault, requireThat } from '@gateway/ai-core';
@@ -16,9 +18,9 @@ const maxResultBytes = 1024 * 1024;
 const lifetime = transcriptionJobLimits.retentionSeconds * 1000;
 type Success = Extract<TranscriptionJob, { status: 'succeeded' }>;
 type Accepted = {
-  run: (units: Units, signal: AbortSignal) => Promise<Success['result']>;
+  run: (units: Units, signal: AbortSignal, progress: CallProgress) => Promise<Success['result']>;
   release: () => void;
-  settle: (units: Units, code?: string) => Promise<void>;
+  settle: (units: Units, code?: string, detail?: CallDiagnostic) => Promise<void>;
   complete?: (code?: string) => void;
 };
 type Running = {
@@ -27,6 +29,7 @@ type Running = {
 };
 type Finished = {
   expires: number;
+  detail?: CallDiagnostic;
   timer: NodeJS.Timeout;
   outcome:
     | { status: 'succeeded'; result: Buffer }
@@ -93,10 +96,11 @@ export class TranscriptionJobs {
     return entry;
   }
 
-  get(key: string): TranscriptionJob {
+  get(key: string, describe?: (detail: CallDiagnostic) => void): TranscriptionJob {
     const { requestId, state } = this.requireEntry(key);
     if (!('outcome' in state)) return { requestId, status: 'running' };
-    const { expires, outcome } = state;
+    const { expires, outcome, detail } = state;
+    if (detail) describe?.(detail);
     const info = { requestId, expiresAt: new Date(expires).toISOString() };
     return outcome.status === 'succeeded'
       ? { ...info, status: outcome.status, result: JSON.parse(outcome.result.toString()) }
@@ -155,9 +159,10 @@ export class TranscriptionJobs {
     work: Accepted,
   ): Promise<TranscriptionJobSummary> {
     const units: Units = {};
+    const progress = new CallProgress();
     let outcome: Finished['outcome'];
     try {
-      const value = await work.run(units, aborter.signal);
+      const value = await work.run(units, aborter.signal, progress);
       const json = JSON.stringify(value);
       requireThat(Buffer.byteLength(json) <= maxResultBytes, '转写结果超过保留上限', 502, 'LIMIT');
       outcome = { status: 'succeeded', result: Buffer.from(json) };
@@ -168,6 +173,7 @@ export class TranscriptionJobs {
     const entry = this.entries.get(key)!;
     if ('aborter' in entry.state) delete entry.state.aborter;
     if (aborter.signal.aborted) outcome = { status: 'cancelled' };
+    let detail = outcome.status === 'succeeded' ? undefined : progress.failure();
     work.release();
     try {
       const code =
@@ -177,27 +183,28 @@ export class TranscriptionJobs {
             ? 'CANCELLED'
             : undefined;
       try {
-        await work.settle(units, code);
+        await work.settle(units, code, detail);
       } catch {
         // 仅重试原 ID 的本地记账。finishCall 限定 active，即使前次已提交也不会二次结算。
         await delay(100);
-        await work.settle(units, code);
+        await work.settle(units, code, detail);
       }
       if (code !== 'CANCELLED') work.complete?.(code);
     } catch {
+      detail = diagnostic('gateway', progress.state);
       outcome = {
         status: 'failed',
         error: { code: 'INTERNAL', message: '调用结算异常，请核对用量记录' },
       };
     }
     this.active--;
-    this.retain(key, entry, outcome);
+    this.retain(key, entry, outcome, detail);
     return { requestId, status: outcome.status };
   }
 
-  private retain(key: string, entry: Entry, outcome: Finished['outcome']) {
+  private retain(key: string, entry: Entry, outcome: Finished['outcome'], detail?: CallDiagnostic) {
     const timer = setTimeout(() => this.remove(key, entry), lifetime);
     timer.unref();
-    entry.state = { expires: Date.now() + lifetime, timer, outcome };
+    entry.state = { expires: Date.now() + lifetime, timer, outcome, detail };
   }
 }

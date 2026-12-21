@@ -5,6 +5,24 @@ import type { Call, Report } from '@gateway/contracts/billing';
 import { Modal } from '../../components/Modal';
 import { timestamp, tokens, statusNames } from './format';
 
+const stages = {
+  validation: '输入校验', selection: '模型选择', upstream: '厂商调用',
+  polling: '任务轮询', result: '结果处理', gateway: '网关处理',
+};
+const progress = {
+  not_sent: '确定未发出', possible: '可能已受理', rejected: '明确拒绝', received: '已收到结果',
+};
+
+function diagnostics({ status, diagnostic: d }: Call) {
+  if (!d) return status === 'failed' || status === 'interrupted' ? [['失败诊断', '无记录，重试风险未知']] : [];
+  return [
+    ['失败阶段', stages[d.stage]],
+    ['上游进度', progress[d.upstreamState]],
+    ['直接重试', d.retryable ? '可以稍后重试' : '否'],
+    ['重复计费风险', d.duplicateChargeRisk ? '有，请先核对厂商记录和账单' : '无'],
+  ];
+}
+
 type Props = {
   data: Report;
   page: number;
@@ -106,6 +124,7 @@ export function CallLog({ data, page, patch, empty }: Props) {
               ['厂商 / 模型', detail.vendor + ' · ' + detail.alias],
               ['上游模型', detail.upstream],
               ['状态', statusNames[detail.status] + (detail.code ? ' · ' + detail.code : '')],
+              ...diagnostics(detail),
               [
                 '开始时间',
                 new Date(detail.started).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) +

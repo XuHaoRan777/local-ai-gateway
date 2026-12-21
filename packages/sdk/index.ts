@@ -8,6 +8,7 @@ import type {
   AlignedSpeech,
   AlignmentCatalog,
   CallOptions,
+  EventOptions,
   CapabilityCatalog,
   ChatInput,
   ChatResult,
@@ -58,6 +59,7 @@ function id(value: string) {
 
 const read = ({ signal }: Options = {}) => ({ signal });
 const call = ({ signal, verify }: CallOptions = {}) => ({ signal, verify });
+const events = ({ signal, verify, errorDetails }: EventOptions = {}) => ({ signal, verify, errorDetails });
 
 function detailedForm(file: File, options: TranscriptionOptions) {
   try {
@@ -89,11 +91,12 @@ const jobs = '/v1/audio/transcription-jobs';
 
 export function createGateway(baseUrl: string) {
   const origin = localOrigin(baseUrl);
+  const requests = new WeakMap<LiveSession | AsrSession, string | undefined>();
   const asrTickets = new WeakSet<AsrSession>();
   const issued = new WeakSet<LiveSession>();
   const transcriptTickets = new WeakSet<TranscriptSession>();
   async function issue<T extends LiveSession>(
-    input: LiveInput | TranscriptInput, enhanced: boolean, tickets: WeakSet<T>, options?: CallOptions,
+    input: LiveInput | TranscriptInput, enhanced: boolean, tickets: WeakSet<T>, options?: EventOptions,
   ) {
     let body;
     try {
@@ -104,7 +107,7 @@ export function createGateway(baseUrl: string) {
     } catch {
       throw new GatewayError('invalid');
     }
-    const result = await json<T>(origin, '/v1/realtime/sessions', call(options), body);
+    const result = await json<T>(origin, '/v1/realtime/sessions', events(options), body);
     const session = result.data;
     if (
       session?.path !== '/v1/realtime' ||
@@ -124,6 +127,7 @@ export function createGateway(baseUrl: string) {
       });
     }
     tickets.add(Object.freeze(session));
+    requests.set(session, result.xRequestId);
     return result;
   }
 
@@ -151,8 +155,8 @@ export function createGateway(baseUrl: string) {
       json<ChatResult>(origin, '/v1/chat/completions', call(options), chatBody(body, 'chat')),
     chatTools: async (body: ChatToolsInput, options?: CallOptions) =>
       json<ChatToolsResult>(origin, '/v1/chat/completions', call(options), chatBody(body, 'tools')),
-    chatStream: (body: ChatStreamInput, options?: CallOptions) =>
-      textStream(origin, body, call(options)),
+    chatStream: (body: ChatStreamInput, options?: EventOptions) =>
+      textStream(origin, body, events(options)),
     transcribe: async (file: File, options?: CallOptions) => {
       if (!(file instanceof File)) throw new GatewayError('invalid');
       return json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file);
@@ -206,25 +210,26 @@ export function createGateway(baseUrl: string) {
     async thumb(assetId: string, options?: Options) {
       return binary(origin, '/v1/assets/' + id(assetId) + '/thumb', read(options));
     },
-    ticket: (body: LiveInput, options?: CallOptions) =>
+    ticket: (body: LiveInput, options?: EventOptions) =>
       issue<LiveSession>(body, false, issued, options),
     asrCatalog: (options?: Options) =>
       json<AsrCatalog>(origin, '/v1/models?view=realtime_asr', read(options)),
-    async asrTicket(input: AsrInput = {}, options?: CallOptions) {
-      const result = await json<AsrSession>(origin, '/v1/realtime/transcription-sessions', call(options), input);
+    async asrTicket(input: AsrInput = {}, options?: EventOptions) {
+      const result = await json<AsrSession>(origin, '/v1/realtime/transcription-sessions', events(options), input);
       const s = result.data;
       if (s?.path !== '/v1/realtime/transcription' || s.inputRate !== 16000 ||
           s.format !== 'pcm_s16le' || s.channels !== 1 || s.expiresIn !== 30 ||
           typeof s.ticket !== 'string' || !/^[a-f0-9]{64}$/.test(s.ticket) ||
-          'outputRate' in s || 'transcription' in s) throw new GatewayError('protocol');
+          'outputRate' in s || 'transcription' in s) throw new GatewayError('protocol', result);
+      requests.set(s, result.xRequestId);
       asrTickets.add(Object.freeze(s));
       return result;
     },
     async connectAsr(session: AsrSession, receive: (event: AsrEvent, send: Send) => void, options?: Options) {
-      if (!asrTickets.delete(session)) throw new GatewayError('invalid');
-      return connect(origin, session, receive, options?.signal);
+      if (!asrTickets.delete(session)) throw new GatewayError('invalid', { originalRequestId: requests.get(session) });
+      return connect(origin, session, receive, options?.signal, requests.get(session));
     },
-    transcriptTicket: (body: TranscriptInput, options?: CallOptions) =>
+    transcriptTicket: (body: TranscriptInput, options?: EventOptions) =>
       issue<TranscriptSession>(body, true, transcriptTickets, options),
     async connectTranscript(
       session: TranscriptSession,
@@ -232,7 +237,7 @@ export function createGateway(baseUrl: string) {
       options?: Options,
     ) {
       if (!transcriptTickets.has(session)) throw new GatewayError('invalid');
-      return connect(origin, session, receive, options?.signal);
+      return connect(origin, session, receive, options?.signal, requests.get(session));
     },
     async connect(
       session: LiveSession,
@@ -240,7 +245,7 @@ export function createGateway(baseUrl: string) {
       options?: Options,
     ) {
       if (!issued.has(session)) throw new GatewayError('invalid');
-      return connect(origin, session, receive, options?.signal);
+      return connect(origin, session, receive, options?.signal, requests.get(session));
     },
   };
 }

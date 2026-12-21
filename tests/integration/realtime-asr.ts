@@ -1,3 +1,4 @@
+import { expected, logFor } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { request as http } from 'node:http';
 import { once } from 'node:events';
@@ -320,6 +321,7 @@ async function localFailures() {
 async function failures() {
   for (const [fixture, code] of [
     ['reject', 'UPSTREAM_CLOSED'],
+    ['denied', 'UPSTREAM'],
     ['redirect', 'UPSTREAM'],
     ['status', 'UPSTREAM_RESPONSE'],
     ['opus', 'UPSTREAM_RESPONSE'],
@@ -346,10 +348,11 @@ async function failures() {
   ]) {
     await edit(alias, { key: 'test-' + fixture });
     const before = await stats();
-    const t = await sdk.asrTicket({}, { verify: true });
+    const t = await sdk.asrTicket({}, { verify: true, errorDetails: true });
     const s = open(t.data);
     const handshake = [
       'reject',
+      'denied',
       'redirect',
       'handshake',
       'status',
@@ -369,6 +372,10 @@ async function failures() {
       assert(!JSON.stringify(event).includes('test-' + fixture));
     } while (event.type !== 'error');
     assert.equal(event.code, code, fixture);
+    assert.equal(event.diagnostic.upstreamState, fixture === 'denied' ? 'rejected' : 'possible');
+    assert.equal(event.diagnostic.duplicateChargeRisk, true);
+    assert.equal(event.diagnostic.retryable, false);
+    if (fixture === 'drop') assert.deepEqual(event.diagnostic, expected('upstream', 'possible'));
     if (handshake) assert.equal((await stats()).asrAppend, before.asrAppend);
     if (fixture === 'error') assert.equal(event.message, '百炼拒绝了识别请求');
     if (fixture === 'no-item') assert.equal(event.message, '百炼终稿与已提交的轮次不匹配');
@@ -387,6 +394,7 @@ async function failures() {
     const result = await sample();
     if (code !== 'CONGESTION') assert(result.status === 'failed' && result.code === code, fixture);
     await quiet();
+    assert.deepEqual((await logFor(t.xRequestId!)).diagnostic, event.diagnostic);
     if (['failed', 'error', 'empty', 'no-finish'].includes(fixture))
       assert.equal(
         sql(`select units->>'total',status from calls where request='${t.xRequestId}'`),

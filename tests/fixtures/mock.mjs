@@ -211,7 +211,8 @@ const server = http
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(obj));
     };
-    if ('x-transcription-key' in req.headers || 'x-verify-capability' in req.headers || 'x-studio-target' in req.headers) counts.leaked = true;
+    if ('x-transcription-key' in req.headers || 'x-verify-capability' in req.headers || 'x-studio-target' in req.headers ||
+        'x-error-details' in req.headers || 'x-failure-stage' in req.headers || 'x-original-request-id' in req.headers) counts.leaked = true;
     if (url === '/tool-sentinel') {
       counts.sentinel = (counts.sentinel || 0) + 1;
       return json({});
@@ -1076,6 +1077,12 @@ const server = http
     if (url === '/output-submit') return json({ id: 'recovery', usage: { input_tokens: 9 } });
     if (url === '/poll/recovery' && !raw)
       return json({ status: 'done', data: [{}, {url: 'http://mock:9090/image'}, {url: 'http://mock:9090/output-block'}] });
+    if (url === '/async' && ['poll-503','poll-403'].includes(b.prompt)) return json({ id: b.prompt });
+    if (url === '/poll/poll-503' || url === '/poll/poll-403' ||
+        (url === '/async' && ['submit-503', 'submit-408'].includes(b.prompt))) {
+      res.statusCode = Number((b.prompt || url).slice(-3));
+      return json({ error: { message: 'private-upstream?signature=hidden' } });
+    }
     if (url.startsWith('/poll/'))
       return json({
         status: Date.now() - Number(url.slice(6)) > 7000 ? 'done' : 'waiting',
@@ -1134,6 +1141,7 @@ const server = http
   .listen(9090, '0.0.0.0');
 
 new WebSocketServer({ server, verifyClient({req}, done) {
+  if (req.headers.authorization === 'Bearer test-denied') return done(false, 403, 'private');
   if (req.url === '/asr-redirect-target') counts.asrRedirectLeak = true;
   if (req.headers.authorization === 'Bearer test-redirect') {
     counts.asrRedirect = (counts.asrRedirect ?? 0) + 1;
@@ -1142,7 +1150,7 @@ new WebSocketServer({ server, verifyClient({req}, done) {
   done(true);
 } }).on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://mock:9090');
-  if ('x-verify-capability' in req.headers) counts.leaked = true;
+  if ('x-verify-capability' in req.headers || 'x-error-details' in req.headers) counts.leaked = true;
   const route = 'WS ' + url.pathname;
   counts[route] = (counts[route] || 0) + 1;
   const gem = url.pathname.endsWith('.BidiGenerateContent');

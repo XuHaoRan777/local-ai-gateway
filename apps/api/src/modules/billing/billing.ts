@@ -4,6 +4,8 @@ import type { Connection, Model } from '@gateway/contracts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { Fault, requireThat } from '@gateway/ai-core';
 import { transaction, hash } from '@api/database/db.ts';
+import type { CallDiagnostic } from '@gateway/contracts/diagnostic.ts';
+import { attachFailure, CallProgress, diagnostic } from '@api/common/diagnostic.ts';
 
 type Intent = {
   owner: string;
@@ -72,15 +74,15 @@ export const beginCall = (intent: Intent) =>
     return id;
   });
 
-type Outcome = { units?: Units; code?: string };
+type Outcome = { units?: Units; code?: string; diagnostic?: CallDiagnostic };
 export async function finishCall(
   db: PoolClient,
   owner: string,
   key: { job: string } | { id: string },
-  { units, code }: Outcome,
+  { units, code, diagnostic }: Outcome,
 ) {
   await db.query(
-    `update calls set ended=clock_timestamp(),status=$3,code=$4,units=units || $5::jsonb
+    `update calls set ended=clock_timestamp(),status=$3,code=$4,units=units || $5::jsonb,diagnostic=$6
      where ${'job' in key ? 'job' : 'id'}=$1 and owner=$2 and status='active'`,
     [
       'job' in key ? key.job : key.id,
@@ -88,6 +90,7 @@ export async function finishCall(
       code ? 'failed' : 'succeeded',
       code,
       tokenUnits(units ?? {}),
+      diagnostic,
     ],
   );
 }
@@ -96,23 +99,33 @@ export const endCall = (owner: string, id: string, outcome: Outcome) =>
 
 export async function metered<T>(
   intent: Intent,
-  fn: (units: Units) => Promise<T>,
+  fn: (units: Units, progress: CallProgress) => Promise<T>,
   accepted?: () => ((code?: string) => void) | undefined,
 ) {
   const id = await beginCall(intent);
-  const complete = accepted?.();
+  const progress = new CallProgress();
   const units: Units = {};
+  let complete: ReturnType<NonNullable<typeof accepted>>;
   let result: T;
   try {
-    result = await fn(units);
+    complete = accepted?.();
+    result = await fn(units, progress);
   } catch (e) {
     const code = e instanceof Fault ? e.code : 'INTERNAL';
-    await endCall(intent.owner, id, { code, units });
-    // 本机预检在受理前完成。响应解析和音频下载也可能报非 502 的网关错误。
-    if (code !== 'CANCELLED') complete?.(code);
-    throw e;
+    const detail = progress.failure(e instanceof Fault && e.retryable);
+    try {
+      await endCall(intent.owner, id, { code, units, diagnostic: detail });
+      if (code !== 'CANCELLED') complete?.(code);
+    } catch (error) {
+      attachFailure(error, diagnostic('gateway', progress.state));
+    }
+    attachFailure(e, detail);
   }
-  await endCall(intent.owner, id, { units });
-  complete?.();
+  try {
+    await endCall(intent.owner, id, { units });
+    complete?.();
+  } catch (error) {
+    attachFailure(error, diagnostic('gateway', progress.state));
+  }
   return result;
 }

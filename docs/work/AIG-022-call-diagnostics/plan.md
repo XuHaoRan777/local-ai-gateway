@@ -4,27 +4,32 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T06
 - 阻塞：无
-- 下一步：由 AIG-022 执行会话从 T01 开始，核对同码不同阶段的外发证据与请求 ID。
+- 下一步：以已通过验证的代码和逐项证据进行 T06 独立只读审查，处理发现后再部署、同步规格和归档。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 对照外发和结果证据，按请求区分预检、选模、上游、终验和网关异常 | `pending` | AC-01 至 AC-04、AC-11、AC-12。用路由、文本、助手、定位、语音和转写测试核对响应头、模拟收包、原错误体、调用与脱敏 |
-| T02 | 追踪文本流、音频流和两种实时会话的中断与错误 | `pending` | AC-05、AC-08、AC-10、AC-11、AC-15。默认和显式事件、首段前后、票据、异常帧、断连及用量对照 |
-| T03 | 从生图和长录音任务查回原受理及失败诊断 | `pending` | AC-06、AC-07、AC-11、AC-13、AC-14。提交与轮询分别模拟 503，对照两种视图和日志。检查重放、排队、取消、重启、部分交付、越权与原任务计量 |
-| T04 | 在已有工作台调用详情按 ID 核对失败和风险 | `pending` | AC-09、AC-11 至 AC-13。复用[升级演练](../../../tests/fixtures/upgrade.mjs)验证 004 到 005 旧调用不变和可空诊断，再验重启清算、日志范围和实际浏览器渲染，核对公共用量不变 |
-| T05 | 用直连与同版本 SDK 复验请求关联、诊断和兼容行为 | `pending` | AC-01、AC-03、AC-05 至 AC-08、AC-10、AC-11。OpenAPI 和原严格结构、帧协议、示例及仓库外消费对照，异常不触发重发 |
-| T06 | 最终代码审查 | `pending` | B 全部 AC、硬线差异与行为证据，由未参与实现的上下文按[审查范围](../../howto/final-review.md)独立只读审查 |
+| T01 | 对照外发和结果证据，按请求区分预检、选模、上游、终验和网关异常 | `done` | AC-01 至 AC-04、AC-11、AC-12。用路由、文本、助手、定位、语音和转写测试核对响应头、模拟收包、原错误体、调用与脱敏 |
+| T02 | 追踪文本流、音频流和两种实时会话的中断与错误 | `done` | AC-05、AC-08、AC-10、AC-11、AC-15。默认和显式事件、首段前后、票据、异常帧、断连及用量对照 |
+| T03 | 从生图和长录音任务查回原受理及失败诊断 | `done` | AC-06、AC-07、AC-11、AC-13、AC-14。提交与轮询分别模拟 503，对照两种视图和日志。检查重放、排队、取消、重启、部分交付、越权与原任务计量 |
+| T04 | 在已有工作台调用详情按 ID 核对失败和风险 | `done` | AC-09、AC-11 至 AC-13。复用[升级演练](../../../tests/fixtures/upgrade.mjs)验证 004 到 005 旧调用不变和可空诊断，再验重启清算、日志范围和实际浏览器渲染，核对公共用量不变 |
+| T05 | 用直连与同版本 SDK 复验请求关联、诊断和兼容行为 | `done` | AC-01、AC-03、AC-05 至 AC-08、AC-10、AC-11。OpenAPI 和原严格结构、帧协议、示例及仓库外消费对照，异常不触发重发 |
+| T06 | 最终代码审查 | `in_progress` | B 全部 AC、硬线差异与行为证据，由未参与实现的上下文按[审查范围](../../howto/final-review.md)独立只读审查 |
 
 ## 证据
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+| T01～T05 | failed | `python scripts/gate.py types lint`、`python scripts/gate.py qa` | `.git/workflow/` | 类型门发现 Fastify 适配器类型、对齐单测参数和 SDK 类型收窄问题，按实际使用接口修正。QA `aa1f7f07789d` 的新断言误认为轮询 503 只查一次。现有 `retryRead` 允许查询重读一次，实际提交 1 次、查询 2 次。保留恢复规则，按提交与查询分别断言。QA 栈与卷已清理。 |
+| T03 | failed | `python scripts/gate.py qa` | `.git/workflow/qa.log` | 隔离栈 `c05bce8a8267` 的新增跨空间检查占用了既有工作台用例的同一幂等键，异体再次提交按契约返回 409。将原 ID、跨空间输出拒绝并入既有用例，栈和卷已清理。 |
+| T01～T05 | failed | `python scripts/gate.py workflow types lint unit build qa` | `.git/workflow/qa.log` | `3df4db9a4c02` 升级演练、图像重启恢复、Chrome 详情及两类实时会话通过，公共接口检查将模型不支持的比例一概按 400 输入错误判断。按实际选择后的能力检查，比例、分辨率及超额参考图显式断言 selection。选模前拒绝的对齐 MP3、无法计时的布局另验 validation。隔离栈、镜像与卷已清理。 |
+| T02～T05 | failed | `python scripts/gate.py types lint unit build qa` | `.git/workflow/qa.log` | `5b3a2a30fd66` 通过新增实时握手 403、十个并发同键生图及长录音凭据、重放、排队取消与发送后取消。新断言遗漏音频已收到的 HTTP 200，深比较失败。按实际兼容契约同时核对 200 和 ID，握手 403 另核对客户端已有领票 ID。栈和卷已清理。 |
+| T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | 代码指纹 `8744c5c92413f225`。门记录见 `gate.json`，workflow 沿用 `005174e05ab655dd` 的同命令同输入（187 项），其余五门按最终输入重验，单测 163 项。QA `30ac7d01bb8d` 写入仅限本轮隔离栈，升级演练回滚，运行结束后删容器、卷、网络和 QA 镜像。厂商外呼 0，剩余 50。逐项观察见下。 |
 
 ## 回修
 
@@ -32,6 +37,21 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+### 隔离回归观察
+
+- AC-01、02、12 见 [路由](../../../tests/integration/routes.ts)、[直连](../../../tests/integration/public-api.ts)、[音色](../../../tests/integration/voices.ts)、[对齐](../../../tests/integration/speech-alignment.ts)与 [SDK](../../../tests/integration/sdk.ts)。非法 Host、异源、跨站、业务认证、缺工作台头均拒绝。自报 ID 和风险头不覆盖网关值，响应体 ID 与当次头一致。非法 Schema、对齐 MP3 在选择前拒绝。缺默认、停用、比例与格式不支持、旧目标和并发不足在选择时拒绝。均未发出，只有 BUSY 可稍后重试，未受理不计量或更新验证。
+- AC-03、04、11 见 [共用断言](../../../tests/integration/public-helpers.ts)、[结构化与图文](../../../tests/integration/structured.ts)、[工具](../../../tests/integration/chat-tools.ts)、[助手](../../../tests/integration/images.ts)、[定位](../../../tests/integration/detection.ts)、[合成](../../../tests/integration/speech-controls.ts)、[转写](../../../tests/integration/transcription-options.ts)与[工作台试用](../../../tests/integration/transcription-check.ts)。逐类比对模拟收包、原响应、请求 ID 和日志。403 明确拒绝，408、断连、超时和片段为可能受理，截断不算收齐。完整结果的结构错误、助手非法草稿、时间轴越界和音频下载失败保留已收结果。模拟签名、密钥、提示词、异常字段名与厂商错误正文不出现在诊断和排障输出，厂商未收到选择头。
+- AC-05、10 见 [文本流](../../../tests/integration/chat-stream.ts)、[音频流](../../../tests/integration/speech-controls.ts)。两种文本协议首段前有 HTTP 错误，首段后默认和扩展 SSE 的 ID、已知用量与原记录对应，只有显式选择有诊断。长度截断沿用 done，流被取消、超时或中断后没有伪造成功或音频尾部错误正文。每次发生故障的推理仅提交一次。
+- AC-06、13 见 [图像](../../../tests/integration/images.ts)、[输出视图](../../../tests/integration/image-output.ts)、[用量](../../../tests/integration/billing.ts)。10 个并发同键请求有 10 个 HTTP ID、一个首次 ID、一次提交和一次受理。切换默认后同体仍恢复，异体 409。素材缺失时外发 0 次。提交 503 与轮询 503 均只提交 1 次，后者查询 2 次，轮询 403 查询 1 次，均不把查询拒绝写作原提交被拒。部分交付保留图片和提示。重启后有上游号只查，未知提交待核实。跨空间查任务、报告、读取和引用素材均拒绝，不返回原 ID 或原诊断。同键跨空间的原 ID 不同。
+- AC-07、14 见 [长录音](../../../tests/integration/transcription-jobs.ts)。缺失、重复、非法或以请求 ID 充当凭据均拒绝。无关有效键查询和取消与过期一致。异体冲突、同体并发重放及重复取消不重复受理。五笔传输占满时第六笔排队取消未发，前五笔发出后取消为可能受理。已收结果后格式或上限错误可查，重启后查无原任务不下风险结论，原日志为中断。
+- AC-08、15 见 [握手](../../../tests/integration/live-fixture.ts)、[分轮转录](../../../tests/integration/realtime-transcripts.ts)、[独立识别](../../../tests/integration/realtime-asr.ts)与 [SDK](../../../tests/integration/sdk.ts)。仅领票不计量，无效、过期、跨路径、已用、异源和业务认证握手未泄露原 ID。选择跟随票据，握手不能改写。旧目标、失效配置与占满并发在连接上游前拒绝。核对厂商 403、握手超时、轮中失败、打断、迟到帧及断连。受理后每会话一条，错误帧和日志按领票 ID 关联。
+- AC-09、13 见 [迁移演练](../../../tests/fixtures/upgrade.mjs)、[用量](../../../tests/integration/billing.ts)及 [Chrome](../../../tests/e2e/billing-ui.ts)。004 到 005 旧调用保留且无回填。按调用、请求或图像任务 ID 定位。工作台来源先限空间与来源再分页，公共汇总不含诊断。跨月、零和缺失 Token 口径不变。实看 `/` 的「用量 → 调用日志」按请求 ID 打开的 1440×900 详情，显示厂商调用、明确拒绝、直接重试否及先核对账单，未显示输入标记或厂商原文。
+- AC-01、10、11 见 [OpenAPI](../../../tests/unit/openapi.test.ts)、[异常输入](../../../tests/unit/sdk.test.ts)及 [仓库外消费](../../../tests/integration/sdk.ts)。原严格结构和默认帧兼容，选择头非法或重复时 400 且不领票。缺项、重复、畸形及矛盾扩展不产生安全重试判断。连接无帧时保留可得 ID。两种示例均可运行，排障只使用分类和 ID，不输出工具参数、票据或任务凭据。
+
+### 验证范围和约束
+
+- 2026-12-22 外发在推理请求交给传输层时标记。完整 HTTP 包仍需核实协议是否明确表示截断，音频下载、图像轮询和本地校验不改写原提交。图像任务事务提交回执丢失时保守提示可能受理。SDK 保持运行时仅复制自身目录的用法，独立校验诊断与重复键。
 
 - 2026-12-21 编排基线 `eb8be18`。上批归档门通过，活动单元、待人工验收和 testlog 待同步均空。只读本机目录未核实规划 13、14 的分割和 17 的独立对齐上游，见 [Backlog](../../backlog.md#待开单元未批准按建议顺序)。本批按[批次顺序](../../howto/multimodal-batches.md#批次顺序)单开 22，消费 02 的目录和已交付调用路径。
 - 2026-12-21 独立只读复核草案后，明确[提交与轮询](../../../apps/api/src/modules/images/jobs.ts)同遇 503 分阶段记录，原提交的进度单独判断。[长录音](../../../apps/api/src/modules/speech/transcription-jobs.ts)重放与取消仍给摘要，GET 读终态诊断。实时重新领票与原票重试分开。复核后无未决冲突，沿用分批授权。此处为开单复核，T06 仍须独立审查实现和取证。

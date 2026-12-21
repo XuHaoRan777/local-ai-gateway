@@ -3,6 +3,7 @@ import { get, request } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { checkAsrAlone } from './realtime-asr.ts';
 import { api, checkResponse } from '../unit/public-contract.ts';
+import { details, expected, noDetails } from './diagnostics.ts';
 
 const base = 'http://127.0.0.1:18787';
 const studio = { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' };
@@ -28,6 +29,11 @@ async function check(
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.match(response.headers.get('x-request-id') ?? '', /^[\da-f-]{36}$/);
   if (code) {
+    if (method === 'POST' && (posts.includes(path) || path === '/studio/assist' ||
+        posts.includes(path.replace('/studio/', '/v1/'))) && !path.endsWith('/cancel')) {
+      assert.deepEqual(details(response.headers), expected(status === 422 ? 'selection' : 'validation', 'not_sent'));
+    } else noDetails(response.headers);
+    assert(!response.headers.has('x-original-request-id'));
     assert.equal(result.code, code, path);
     assert.equal(result.requestId, response.headers.get('x-request-id'));
     assert.equal(typeof result.message, 'string');
@@ -75,11 +81,43 @@ for (const path of posts) {
     assert.equal(res.statusCode, invalid.Host ? 403 : 400);
     const error = JSON.parse(raw);
     assert.equal(error.code, invalid.Host ? 'FORBIDDEN' : 'INVALID');
+    assert.equal(error.requestId, res.headers['x-request-id']);
+    if (!path.endsWith('/cancel')) {
+      assert.equal(res.headers['x-upstream-state'], 'not_sent');
+      assert.equal(res.headers['x-duplicate-charge-risk'], 'false');
+    }
     checkResponse(api.paths[path].post, res.statusCode!, 'application/json', error);
     if (!invalid.Host) assert.match(error.message, /X-Verify-Capability/);
   }
 }
 const health = await check('/health', 200);
+const spoof = randomUUID();
+const fake = {
+  'X-Request-Id': spoof, 'X-Original-Request-Id': spoof, 'X-Upstream-State': 'received',
+  'X-Failure-Stage': 'result', 'X-Duplicate-Charge-Risk': 'true', 'X-Retryable': 'true',
+};
+for (const headers of [{}, { 'X-Studio': '1' }, { 'Sec-Fetch-Site': 'same-origin' }] as Record<string, string>[]) {
+  const error = await check('/studio/assist', 403, 'FORBIDDEN', { ...headers, ...fake }, 'POST', {});
+  assert.notEqual(error.requestId, spoof);
+}
+for (const path of ['/v1/chat/completions', '/v1/realtime/sessions', '/v1/realtime/transcription-sessions']) {
+  for (const value of ['0', '1, 1', ['1', '1']]) {
+    const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) =>
+      request(base + path, { method: 'POST', headers: { ...fake, 'X-Error-Details': value,
+        'Content-Type': 'application/json' } }, resolve).on('error', reject)
+        .end(path.includes('chat') ? '{"stream":true}' : '{}'));
+    let raw = '';
+    for await (const chunk of response) raw += chunk;
+    assert.equal(response.statusCode, 400);
+    assert.match(JSON.parse(raw).message, /X-Error-Details/);
+    assert.equal(response.headers['x-upstream-state'], 'not_sent');
+    assert.equal(response.headers['x-original-request-id'], undefined);
+    assert(!raw.includes(spoof) && !raw.includes('ticket'));
+  }
+}
+const rejected = await check('/v1/chat/completions', 400, 'INVALID', fake, 'POST',
+  { messages: [], ['secret-field-' + spoof]: 'private-prompt' });
+assert(!JSON.stringify(rejected).includes(spoof));
 assert.deepEqual(health, { ok: true });
 checkResponse(api.paths['/health'].get, 200, 'application/json', health);
 for (const headers of [

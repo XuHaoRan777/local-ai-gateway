@@ -1,3 +1,4 @@
+import type { CallProgress } from '@api/common/diagnostic.ts';
 import type { IncomingMessage } from 'node:http';
 import { Fault, requireThat, SpeechTimeline } from '@gateway/ai-core';
 import type { Units } from '@gateway/contracts/billing.ts';
@@ -11,6 +12,7 @@ export async function alignedProduct(
   units: Units,
   { sampleRate, format }: AlignedInput,
   key: string,
+  progress?: CallProgress,
 ): Promise<AlignedSpeech> {
   const wave = new PcmStream(sampleRate);
   const timeline = new SpeechTimeline(() => wave.sampleBytes);
@@ -24,6 +26,7 @@ export async function alignedProduct(
     if (e instanceof Fault) throw e;
     throw new Fault('合成传输中断', 502, 'TRANSPORT');
   }
+  if (response.complete) progress?.received();
   wave.feed(Buffer.alloc(0), true);
   // 只在 SSE 正常 stop、完整收尾且 PcmStream 已核实成对占位值和样本布局后填写长度。
   const file = Buffer.concat(chunks);

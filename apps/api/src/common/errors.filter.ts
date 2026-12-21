@@ -2,6 +2,16 @@ import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '
 import { z } from 'zod';
 import type { FastifyReply } from 'fastify';
 import { Fault } from '@gateway/ai-core';
+import { describeFailure, failureOf, isCall } from './diagnostic.ts';
+
+// Zod 的路径可含用户定义的 Schema、工具或模板字段名。
+const publicFields = new Set([
+  'messages', 'response_format', 'tools', 'tool_choice', 'stream', 'input', 'format',
+  'model', 'mode', 'voice', 'instructions', 'alignment', 'sampleRate', 'speed', 'pitch',
+  'volume', 'emotion', 'language', 'transcription', 'assetId', 'crop', 'target', 'keypoints',
+  'source', 'count', 'prompt', 'referenceAssetIds', 'output', 'operation', 'resolution',
+  'aspectRatio', 'alias', 'text', 'images', 'connection', 'template',
+]);
 @Catch()
 export class Errors implements ExceptionFilter {
   catch(e: any, host: ArgumentsHost) {
@@ -14,7 +24,7 @@ export class Errors implements ExceptionFilter {
         '参数格式错误，请检查 ' +
           e.issues
             .slice(0, 3)
-            .map((x) => String(x.path[0] ?? '请求体'))
+            .map((x) => publicFields.has(String(x.path[0])) ? String(x.path[0]) : '请求体')
             .join('、'),
       );
     else if (e.code === '23505') err = new Fault('模型别名已存在', 409, 'CONFLICT');
@@ -28,6 +38,7 @@ export class Errors implements ExceptionFilter {
       err = new Fault('文件或请求过大', 413, 'TOO_LARGE');
     else if (e instanceof HttpException) err = new Fault('路径或请求格式错误', e.getStatus(), 'REQUEST');
     else err = new Fault('服务异常，请检查数据库和磁盘', 500, 'INTERNAL');
+    if (isCall(ctx.getRequest())) describeFailure(reply, failureOf(e, err));
     reply.status(err.status).send({
       code: err.code,
       message: err.message,

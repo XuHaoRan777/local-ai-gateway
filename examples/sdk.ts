@@ -33,7 +33,7 @@ async function run() {
         : '直接从一写到一百五十，数字之间用空格隔开，不要省略。';
     const messages = [{ role: 'user' as const, content }];
     const max_tokens = action === 'text-length' ? 64 : 1024;
-    const result = await gateway.chatStream({ messages, max_tokens }, { signal });
+    const result = await gateway.chatStream({ messages, max_tokens }, { signal, errorDetails: true });
     console.log('X-Request-Id', result.xRequestId);
     for await (const event of result.data) {
       if (event.type === 'done') {
@@ -94,7 +94,7 @@ async function run() {
         const content = JSON.stringify(
           declined ? { slot, status: 'declined' } : { slot, value: 42 },
         );
-        console.log(call.id, call.function.name, call.function.arguments, content);
+        console.log('tool', declined ? 'declined' : 'answered');
         messages.push({ role: 'tool', tool_call_id: call.id, content });
       }
       if (tool_choice === 'required')
@@ -213,7 +213,9 @@ async function run() {
       : await gateway.generate({ prompt: '山间的晨雾', output: {} }, options);
     console.log(jobId);
     for (;;) {
-      const { data } = await gateway.output(jobId, { signal });
+      const { data, diagnostic, xRequestId, originalRequestId } = await gateway.output(jobId, { signal });
+      console.error('request', xRequestId, 'original', originalRequestId);
+      if (diagnostic) console.error(diagnostic);
       if (['succeeded', 'failed', 'needs_review'].includes(data.status)) {
         console.log(data.status, data.error, JSON.stringify(data.reports));
         for (const id of data.results) {
@@ -231,7 +233,9 @@ async function run() {
     } = await gateway.generate({ prompt: '山间的晨雾' }, { idempotencyKey: key, signal });
     console.log(jobId);
     for (;;) {
-      const { data } = await gateway.job(jobId, { signal });
+      const { data, diagnostic, xRequestId, originalRequestId } = await gateway.job(jobId, { signal });
+      console.error('request', xRequestId, 'original', originalRequestId);
+      if (diagnostic) console.error(diagnostic);
       if (data.status === 'succeeded') {
         console.log(data.error ? 'partial' : 'complete', data.results.length);
         for (const asset of data.results) {
@@ -261,7 +265,9 @@ async function run() {
     const read = { signal: AbortSignal.timeout(30000 + op.limits.timeoutSeconds * 1000) };
     if (process.argv[5] === 'cancel') await gateway.cancelTranscription(credential, read);
     for (;;) {
-      const { data } = await gateway.getTranscription(credential, read);
+      const { data, diagnostic, xRequestId } = await gateway.getTranscription(credential, read);
+      console.error('request', xRequestId);
+      if (diagnostic) console.error(diagnostic);
       if (data.status !== 'running') {
         console.log(data.requestId, data.status,
           data.status === 'failed' ? data.error.code : data.status === 'succeeded' ? data.result.text.length : 0);
@@ -335,7 +341,7 @@ async function run() {
     console.log(op.limits.notice);
     const pcm = await readFile(key);
     if (pcm.length < 3200 || pcm.length > 960000 || pcm.length % 2) throw new Error();
-    const ticket = await gateway.asrTicket({}, { signal });
+    const ticket = await gateway.asrTicket({}, { signal, errorDetails: true });
     const code = await gateway.connectAsr(ticket.data, (event, send) => {
       if (event.type === 'ready' || event.type === 'interrupted') {
         if (event.type === 'interrupted') console.log('interrupted', event.turnId);
@@ -357,7 +363,7 @@ async function run() {
     console.log(op.limits.notice);
     const pcm = await readFile(key);
     if (pcm.length < 3200 || pcm.length > 1920000 || pcm.length % 2) throw new Error();
-    const ticket = await gateway.transcriptTicket({ transcription }, {signal});
+    const ticket = await gateway.transcriptTicket({ transcription }, { signal, errorDetails: true });
     let bytes = 0;
     let again = true;
     const code = await gateway.connectTranscript(ticket.data, (event, send) => {
@@ -378,7 +384,7 @@ async function run() {
     }, {signal});
     console.log(code,bytes);
   } else if (action === 'live') {
-    const ticket = await gateway.ticket({ mode: 'manual' }, { signal });
+    const ticket = await gateway.ticket({ mode: 'manual' }, { signal, errorDetails: true });
     let bytes = 0;
     const code = await gateway.connect(
       ticket.data,
@@ -400,8 +406,11 @@ try {
   await run();
 } catch (error) {
   if (error instanceof GatewayError) {
-    const { status, code, requestId, xRequestId } = error.details;
-    console.error(error.kind, status, code, requestId ?? xRequestId);
+    const { status, code, requestId, xRequestId, originalRequestId, diagnostic } = error.details;
+    console.error(error.kind, status, code && /^[A-Z_]{1,40}$/.test(code) ? code : 'UNKNOWN');
+    for (const id of new Set([xRequestId, requestId, originalRequestId]))
+      if (id && /^[a-f\d-]{36}$/i.test(id)) console.error('request', id);
+    if (diagnostic) console.error(diagnostic);
   } else console.error(signal.aborted ? 'cancelled' : 'invalid');
   process.exitCode = 1;
 }

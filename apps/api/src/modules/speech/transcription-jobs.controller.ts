@@ -1,6 +1,8 @@
 import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { Fault, requireThat } from '@gateway/ai-core';
+import type { CallDiagnostic } from '@gateway/contracts/diagnostic.ts';
+import { describeFailure } from '@api/common/diagnostic.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { transcriptionJobLimits } from '@gateway/contracts/transcription.ts';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
@@ -38,7 +40,8 @@ type Input = Awaited<ReturnType<typeof readRecording>>['input'];
 
 // 结算只绑定调用 ID，不持有用于受理前断线检查的原始 HTTP 请求。
 function settlement(id: string) {
-  return (units: Units, code?: string) => endCall('local', id, { units, code });
+  return (units: Units, code?: string, diagnostic?: CallDiagnostic) =>
+    endCall('local', id, { units, code, diagnostic });
 }
 
 async function prepare(
@@ -107,8 +110,8 @@ export class TranscriptionJobsController {
   }
 
   @Get(route)
-  get(@Req() req: GatewayRequest) {
-    return this.jobs.get(credential(req));
+  get(@Req() req: GatewayRequest, @Res({ passthrough: true }) reply: FastifyReply) {
+    return this.jobs.get(credential(req), (detail) => describeFailure(reply, detail));
   }
 
   @Post(route + '/cancel')

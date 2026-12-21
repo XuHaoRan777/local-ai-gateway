@@ -1,3 +1,4 @@
+import { expected } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -42,11 +43,16 @@ function check<T>(route: string, result: Result<T>) {
   return result.data;
 }
 
-async function denied(promise: Promise<unknown>, status: number, code?: string) {
+async function denied(promise: Promise<unknown>, status: number, code?: string, modelInput = false) {
   await assert.rejects(promise, (error) => {
     assert(error instanceof GatewayError && error.kind === 'http');
     const fields = error.details;
     assert.equal(fields.status, status);
+    assert.equal(fields.originalRequestId, undefined);
+    if (status === 422 || status === 429)
+      assert.deepEqual(fields.diagnostic, expected('selection', 'not_sent', status === 429));
+    if (status === 404)
+      assert.deepEqual(fields.diagnostic, modelInput ? expected('validation', 'not_sent') : undefined);
     if (code) assert.equal(fields.code, code);
     assert(fields.message && fields.requestId && fields.requestId === fields.xRequestId);
     assert.equal(fields.retryable, status === 429);
@@ -82,7 +88,12 @@ async function examples() {
     });
     assert.equal(res.status, action === 'invalid' ? 1 : 0, name + ' ' + action);
     assert(!/ticket\.|gateway\.v1|[a-f0-9]{64}|清晨|OpenAI live OK/.test(res.stdout + res.stderr));
-    if (action === 'invalid') assert.match(res.stderr, /http 400 INVALID/);
+    if (action === 'invalid') {
+      assert.match(res.stderr, /http 400 INVALID/);
+      assert.match(res.stderr, /validation/);
+      assert.match(res.stderr, /not_sent/);
+      assert.match(res.stderr, /duplicateChargeRisk: false/);
+    }
     return res.stdout;
   }
   try {
@@ -186,10 +197,17 @@ async function imageTasks() {
   const sent = await stats();
   const key = randomUUID();
   const body = { prompt: 'slow' };
-  const { jobId } = check(images, await sdk.generate(body, { idempotencyKey: key }));
+  const receipt = await sdk.generate(body, { idempotencyKey: key });
+  const { jobId } = check(images, receipt);
+  assert.equal(receipt.originalRequestId, receipt.xRequestId);
+  assert(receipt.originalRequestId);
+  assert.equal((await sdk.job(jobId)).originalRequestId, receipt.xRequestId);
   assert(['queued', 'submitting', 'running'].includes((await sdk.job(jobId)).data.status));
   await assert.rejects(sdk.job(jobId, { signal: AbortSignal.abort() }), { kind: 'cancelled' });
-  assert.equal((await sdk.generate(body, { idempotencyKey: key, verify: true })).data.jobId, jobId);
+  const replay = await sdk.generate(body, { idempotencyKey: key, verify: true });
+  assert.equal(replay.data.jobId, jobId);
+  assert.notEqual(replay.xRequestId, receipt.xRequestId);
+  assert.equal(replay.originalRequestId, receipt.xRequestId);
   await denied(
     sdk.generate({ ...body, operation: 'generate' }, { idempotencyKey: key }),
     409,
@@ -209,13 +227,20 @@ async function imageTasks() {
   }
   const edit = { prompt: 'ordered', referenceAssetIds: [assetId, job.results[0]], count: 2 };
   const options = { idempotencyKey: randomUUID(), verify: true };
-  const edited = check(edits, await sdk.edit(edit, options));
+  const submitted = await sdk.edit(edit, options);
+  const edited = check(edits, submitted);
   const partial = await finished(edited.jobId);
   assert.equal(partial.status, 'succeeded');
   assert.deepEqual(partial.params.referenceAssetIds, edit.referenceAssetIds);
   assert.equal(partial.results.length, 1);
   assert(partial.error);
-  assert.equal((await sdk.edit(edit, options)).data.jobId, edited.jobId);
+  const editReplay = await sdk.edit(edit, options);
+  assert.equal(editReplay.data.jobId, edited.jobId);
+  assert.equal(editReplay.originalRequestId, submitted.xRequestId);
+  for (const result of [await sdk.job(edited.jobId), await sdk.output(edited.jobId)]) {
+    assert.equal(result.originalRequestId, submitted.xRequestId);
+    assert.deepEqual(result.diagnostic, expected('result', 'received'));
+  }
   await expectResult('image_edit', 'failed', undefined, 'INCOMPLETE');
   assert.equal((await stats())[edits], sent[edits] + 1);
   assert.equal((await settled()).calls, before.calls + 2);
@@ -225,6 +250,9 @@ async function imageTasks() {
   ]) {
     const accepted = await sdk.generate({ prompt }, verify);
     assert.equal((await finished(accepted.data.jobId)).status, status);
+    const report = await sdk.output(accepted.data.jobId);
+    assert.deepEqual(report.diagnostic, expected('upstream', prompt === 'reject' ? 'rejected' : 'possible'));
+    assert.equal(report.originalRequestId, accepted.xRequestId);
   }
   assert.equal((await stats())[images], sent[images] + 3);
   assert.equal((await settled()).calls, before.calls + 4);
@@ -242,7 +270,7 @@ async function imageTasks() {
   await denied(sdk.job(row.jobId), 404, 'NOT_FOUND');
   await denied(sdk.content(asset), 404, 'NOT_FOUND');
   await denied(sdk.thumb(asset), 404, 'NOT_FOUND');
-  await denied(sdk.edit({ prompt: 'test', referenceAssetIds: [asset] }, verify), 404, 'NOT_FOUND');
+  await denied(sdk.edit({ prompt: 'test', referenceAssetIds: [asset] }, verify), 404, 'NOT_FOUND', true);
   for (const path of [
     '/jobs/' + row.jobId,
     '/assets/' + asset + '/content',
@@ -373,9 +401,9 @@ async function realtime() {
   assert.equal((await stats())[wsRoute], before[0][wsRoute] + 1);
   await assert.rejects(
     sdk.connect(session, () => {}),
-    { kind: 'http', details: { status: 403 } },
+    { kind: 'http', details: { status: 403, originalRequestId: ticket.xRequestId } },
   );
-  const old = await sdk.ticket({}, verify);
+  const old = await sdk.ticket({}, { ...verify, errorDetails: true });
   await model('sdk-new-radio', 'OpenAI Realtime');
   const unchanged = await snapshot();
   let ready = false;
@@ -386,6 +414,8 @@ async function realtime() {
     (error) => {
       assert(error instanceof GatewayError && error.kind === 'realtime');
       assert.equal(error.details.code, 'CONFIG_CHANGED');
+      assert.deepEqual(error.details.diagnostic, expected('selection', 'not_sent'));
+      assert.equal(error.details.originalRequestId, old.xRequestId);
       assert.equal(error.details.requestId, old.xRequestId);
       assert.equal(error.details.closeCode, 1011);
       assert(error.details.message && !('retryable' in error.details));

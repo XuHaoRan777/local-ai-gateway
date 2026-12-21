@@ -1,5 +1,5 @@
 import { request, type IncomingMessage } from 'node:http';
-import { fields, GatewayError } from './errors.ts';
+import { fields, GatewayError, readDiagnostic, uniqueJSON } from './errors.ts';
 import type { AudioMetadata, ImageOptions, ResponseInfo, Result } from './types.ts';
 
 export function localOrigin(baseUrl: string) {
@@ -14,7 +14,42 @@ export function localOrigin(baseUrl: string) {
 type Body = object | File;
 const jsonType = 'application/json';
 type JobHeader = { key: string; cancel?: true };
-async function open(origin: string, path: string, options: ImageOptions, body?: Body, job?: JobHeader) {
+type RequestOptions = ImageOptions & { errorDetails?: boolean };
+
+function metadata(res: IncomingMessage, path: string, hasBody: boolean): ResponseInfo {
+  const single = (key: string) => {
+    const values = res.headersDistinct[key];
+    return values?.length === 1 ? values[0] : undefined;
+  };
+  const flag = (key: string) => {
+    const value = single(key);
+    return value === 'true' ? true : value === 'false' ? false : undefined;
+  };
+  const status = res.statusCode!;
+  const ok = status >= 200 && status < 300;
+  const imageJob = path.startsWith('/v1/jobs/');
+  const jobRead = imageJob || (!hasBody && path === '/v1/audio/transcription-jobs');
+  const image = imageJob || path === '/v1/images/generations' || path === '/v1/images/edits';
+  // 查询、取消本身失败和成功的流式响应都不能给出原调用的重试结论。
+  const applicable = ok ? jobRead : hasBody && path !== '/v1/assets';
+  const diagnostic = applicable && readDiagnostic({
+    stage: single('x-failure-stage'),
+    upstreamState: single('x-upstream-state'),
+    retryable: flag('x-retryable'),
+    duplicateChargeRisk: flag('x-duplicate-charge-risk'),
+  });
+  const originalRequestId = ok && image && single('x-original-request-id');
+  return {
+    status,
+    contentType: res.headers['content-type']?.split(';')[0] ?? '',
+    xRequestId: single('x-request-id'),
+    ...(originalRequestId && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(originalRequestId)
+      ? { originalRequestId } : {}),
+    ...(diagnostic && !(ok && diagnostic.retryable) ? { diagnostic } : {}),
+  };
+}
+
+async function open(origin: string, path: string, options: RequestOptions, body?: Body, job?: JobHeader) {
   const { signal, idempotencyKey, verify } = options;
   if (signal?.aborted) throw new GatewayError('cancelled');
   const headers: Record<string, string> = {};
@@ -30,6 +65,10 @@ async function open(origin: string, path: string, options: ImageOptions, body?: 
     headers['Idempotency-Key'] = idempotencyKey;
   }
   if (verify === true) headers['X-Verify-Capability'] = '1';
+  if (options.errorDetails === true && (path === '/v1/realtime/sessions' ||
+      path === '/v1/realtime/transcription-sessions' ||
+      path === '/v1/chat/completions'))
+    headers['X-Error-Details'] = '1';
   let payload: Buffer | undefined;
   try {
     if (body instanceof File || body instanceof FormData) {
@@ -57,28 +96,22 @@ async function open(origin: string, path: string, options: ImageOptions, body?: 
     req.on('error', () => reject(new GatewayError(signal?.aborted ? 'cancelled' : 'transport')));
     req.end(payload);
   });
-  const status = res.statusCode!;
-  const xRequestId = res.headers['x-request-id'] as string | undefined;
-  const info: ResponseInfo = {
-    status,
-    contentType: res.headers['content-type']?.split(';')[0] ?? '',
-    xRequestId,
-  };
+  const info = metadata(res, path, body !== undefined);
+  const { status } = info;
   if (status < 200 || status >= 300) {
     let data: unknown;
     try {
       if (info.contentType === jsonType)
-        data = JSON.parse((await collect(res, info, signal)).toString());
+        data = uniqueJSON((await collect(res, info, signal)).toString());
     } catch {
       // A missing or broken error body must not erase the actual HTTP status.
     } finally {
       res.destroy();
     }
-    throw new GatewayError(signal?.aborted ? 'cancelled' : 'http', {
-      status,
-      xRequestId,
-      ...fields(data),
-    });
+    const error = fields(data);
+    if (error.retryable !== undefined && info.diagnostic?.retryable !== error.retryable)
+      delete info.diagnostic;
+    throw new GatewayError(signal?.aborted ? 'cancelled' : 'http', { ...info, ...error });
   }
   return { res, info };
 }
@@ -119,7 +152,7 @@ async function collect(res: IncomingMessage, info: ResponseInfo, signal?: AbortS
 export async function json<T>(
   origin: string,
   path: string,
-  options: ImageOptions,
+  options: RequestOptions,
   body?: Body,
   job?: JobHeader,
 ): Promise<Result<T>> {
@@ -127,7 +160,9 @@ export async function json<T>(
   expectType(res, info, [jsonType]);
   const bytes = await collect(res, info, options.signal);
   try {
-    return { ...info, data: JSON.parse(bytes.toString()) };
+    const data = job ? uniqueJSON(bytes.toString()) : JSON.parse(bytes.toString());
+    if (job && typeof data?.requestId === 'string') info.originalRequestId = data.requestId;
+    return { ...info, data };
   } catch {
     throw new GatewayError('protocol', info);
   }
@@ -217,7 +252,7 @@ export async function openStream<T>(
   path: string,
   mime: string,
   body: Body,
-  options: ImageOptions,
+  options: RequestOptions,
   decode: (
     parts: AsyncGenerator<Buffer>,
     info: ResponseInfo,
@@ -226,7 +261,8 @@ export async function openStream<T>(
 ) {
   const ctrl = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, ctrl.signal]) : ctrl.signal;
-  const { res, info } = await open(origin, path, { signal, verify: options.verify }, body);
+  const { res, info } = await open(origin, path,
+    { signal, verify: options.verify, errorDetails: options.errorDetails }, body);
   expectType(res, info, [mime]);
   if (
     mime === 'text/event-stream' &&

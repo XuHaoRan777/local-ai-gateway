@@ -1,3 +1,4 @@
+import { expected } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -114,8 +115,10 @@ async function preflight() {
       400,
       path,
     );
-  for (const fields of [{ voice: 'unknown' }, { sampleRate: 9000 }, { format: 'mp3' }])
+  for (const fields of [{ voice: 'unknown' }, { sampleRate: 9000 }])
     await marked(speech, { ...body, ...fields }, 422);
+  const badFormat = await request(speech, { ...body, format: 'mp3' }, 422, undefined, true, 'validation');
+  assert.equal(badFormat.code, 'FORMAT');
   await beforeAcceptance(body, speech);
   assert.deepEqual(await state(), before);
 }
@@ -290,6 +293,7 @@ async function failures() {
             "' and source='speech' and status='failed'",
         );
         assert(log && ![input, key, 'base64', 'characters'].some((k) => log.includes(k)));
+        if (input === 'align-overrun') assert.deepEqual(JSON.parse(log).diagnostic, expected('result','received'));
       },
       true,
       0,

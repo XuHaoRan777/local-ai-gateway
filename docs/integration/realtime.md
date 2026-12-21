@@ -6,6 +6,8 @@
 
 ## 建立连接
 
+两种公共领票 POST 都可加单个 `X-Error-Details: 1`，其他值或重复返回 400。选择随票据生效，握手不能覆盖。请在连接前保存领票响应的 `X-Request-Id`。握手被拒时没有会话诊断，不能从响应取得原票的 ID。
+
 沿用领票时的网关主机和端口，使用返回的 `path` 拼接 WebSocket 地址，默认是 `ws://127.0.0.1:8787/v1/realtime`。握手时依次提供 `gateway.v1` 和 `ticket.<实际票据>` 两个子协议。不要把票据或厂商密钥放入 URL，也不要记录票据和握手子协议。
 
 等待 `{"type":"ready","inputRate":16000,"outputRate":24000}` 再发言。以实际收到的采样率为准。OpenAI 预设输入为 24 kHz，Gemini 和千问为 16 kHz。
@@ -56,6 +58,7 @@
 
 - 使用完毕发送 `{"type":"close"}` 或主动关闭套接字。
 - 收到 `error` 时读取 `message` 、`code` 和 `requestId`，结束本次连接。握手被拒时检查主机、来源、子协议顺序和票据是否过期或已用过。
+- 选择[扩展诊断](README.md#请求追踪与重试)后，只有错误帧增加 `diagnostic`。例如升级后发现连接繁忙，`code` 为 `BUSY`，诊断为 `{"stage":"selection","upstreamState":"not_sent","retryable":false,"duplicateChargeRisk":false}`。稍后须重新领票，原票不能重用。连接中断或超时无错误帧时，按领票请求 ID 核对已受理会话。一次打断或一轮结束都不能证明整场会话已完成。
 - 每次重连先申请新票据。配置变更、空闲及会话时限见[实时语音规格](../specs/conversations.md#实时语音)。可对照[直连测试](../../tests/integration/modalities.ts)核查事件顺序。
 
 ## 独立实时识别

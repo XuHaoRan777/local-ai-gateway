@@ -13,10 +13,20 @@ import {
 import { createReadStream } from 'node:fs';
 import { z } from 'zod';
 import type { FastifyReply } from 'fastify';
+import { isDiagnostic } from '@gateway/contracts/diagnostic.ts';
+import { describeFailure } from '@api/common/diagnostic.ts';
 import { requireThat } from '@gateway/ai-core';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { create, getJob, studioJobs } from './jobs.ts';
 import { findFile, removeResult, save } from './storage.ts';
+
+async function submit(
+  req: GatewayRequest, reply: FastifyReply, operation: 'generate' | 'edit', idem?: string,
+) {
+  const { jobId, request } = await create(req.owner, req.body, req.id, idem, operation, wantsVerification(req));
+  if (request) reply.header('X-Original-Request-Id', request);
+  return { jobId };
+}
 
 @Controller()
 export class ImagesController {
@@ -32,19 +42,25 @@ export class ImagesController {
 
   @Post(['studio/images/generations', 'v1/images/generations'])
   @HttpCode(202)
-  generate(@Req() req: GatewayRequest, @Headers('idempotency-key') idem?: string) {
-    return create(req.owner, req.body, req.id, idem, 'generate', wantsVerification(req));
+  generate(@Req() req: GatewayRequest, @Res({ passthrough: true }) reply: FastifyReply,
+    @Headers('idempotency-key') idem?: string) {
+    return submit(req, reply, 'generate', idem);
   }
 
   @Post('v1/images/edits')
   @HttpCode(202)
-  edit(@Req() req: GatewayRequest, @Headers('idempotency-key') idem?: string) {
-    return create(req.owner, req.body, req.id, idem, 'edit', wantsVerification(req));
+  edit(@Req() req: GatewayRequest, @Res({ passthrough: true }) reply: FastifyReply,
+    @Headers('idempotency-key') idem?: string) {
+    return submit(req, reply, 'edit', idem);
   }
 
   @Get(['studio/jobs/:id', 'v1/jobs/:id'])
-  job(@Req() req: GatewayRequest, @Param('id') id: string, @Query('view') view: unknown) {
-    return getJob(id, req.owner, !req.admin && view === 'output');
+  async job(@Req() req: GatewayRequest, @Res({ passthrough: true }) reply: FastifyReply,
+    @Param('id') id: string, @Query('view') view: unknown) {
+    const { job, request, diagnostic } = await getJob(id, req.owner, !req.admin && view === 'output');
+    if (request) reply.header('X-Original-Request-Id', request);
+    if (isDiagnostic(diagnostic)) describeFailure(reply, diagnostic);
+    return job;
   }
 
   @Get('studio/jobs')

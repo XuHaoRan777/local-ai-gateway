@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { Fault } from '@gateway/ai-core';
 import { AppModule } from './app.module.ts';
 import { Errors } from './common/errors.filter.ts';
+import { describeFailure, diagnostic, isCall } from './common/diagnostic.ts';
 import { init } from './database/db.ts';
 import { attachLive } from './modules/realtime/live.ts';
 import { worker } from './modules/images/jobs.ts';
@@ -19,6 +20,7 @@ async function main() {
   await prepare();
   const adapter = new FastifyAdapter({
     bodyLimit: 24500000,
+    requestIdHeader: false,
     genReqId: () => randomUUID(),
     logger: false,
   });
@@ -42,10 +44,12 @@ async function main() {
       (h.origin !== undefined && h.origin !== 'http://' + h.host) ||
       (h['sec-fetch-site'] !== undefined &&
         !['same-origin', 'none'].includes(String(h['sec-fetch-site'])))
-    )
+    ) {
+      if (isCall(req)) describeFailure(reply, diagnostic('validation', 'not_sent'));
       return reply
         .code(403)
         .send({ code: 'FORBIDDEN', message: '来源受限', requestId: req.id, retryable: false });
+    }
   });
   await app.register(multipart as any, { limits: { fileSize: uploadBytes, files: 1, parts: 3 } });
   await app.register(serve as any, {

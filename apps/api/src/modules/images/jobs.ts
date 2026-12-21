@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reserve, release } from '@api/common/concurrency.ts';
+import { attachFailure, CallProgress, diagnostic } from '@api/common/diagnostic.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 import { apiInputs, input, type Model, type Connection } from '@gateway/contracts';
 import {
@@ -31,12 +32,15 @@ export async function getJob(id: string, owner: string, output = false) {
   const extra = output
     ? ",output->'request' as output,coalesce(output->'reports','[]') as reports"
     : '';
-  const job = await one('select ' + projection + extra + ' from jobs where id=$1 and owner=$2', [
-    z.uuid().parse(id),
-    owner,
-  ]);
-  requireThat(job, '任务不存在', 404, 'NOT_FOUND');
-  return job;
+  const row = await one(
+    `select j.*,c.request,c.diagnostic from
+     (select ${projection}${extra} from jobs where id=$1 and owner=$2) j
+     left join calls c on c.job=j."jobId" and c.owner=$2`,
+    [z.uuid().parse(id), owner],
+  );
+  requireThat(row, '任务不存在', 404, 'NOT_FOUND');
+  const { request, diagnostic, ...job } = row;
+  return { job, request, diagnostic };
 }
 
 export function studioJobs(offset: unknown) {
@@ -72,17 +76,27 @@ export async function create(
   const digest = hash(JSON.stringify(parsed));
   if (idem !== undefined) requireThat(/^[!-~]{1,128}$/.test(idem), '幂等键格式错误');
   const existing = async () => {
-    const row = await one('select id,hash from jobs where owner=$1 and idem=$2', [owner, idem]);
+    const row = await one(
+      `select j.id,j.hash,c.request from jobs j left join calls c on c.job=j.id and c.owner=j.owner
+       where j.owner=$1 and j.idem=$2`, [owner, idem],
+    );
     requireThat(!row || row.hash === digest, '幂等键已用于其他请求', 409, 'CONFLICT');
-    return row?.id;
+    return row && { jobId: row.id, request: row.request };
   };
   const prev = idem && (await existing());
-  if (prev) return { jobId: prev };
+  if (prev) return prev;
+  let committing = false;
   const enqueue = () =>
     transaction(async (db) => {
       const { m, c } = await readModel(v.model, 'image', db, operation);
       if (output) nativeOutput(m.template, operation, output);
-      const params = normalize(m, { ...v, model: m.alias });
+      let params;
+      try {
+        params = normalize(m, { ...v, model: m.alias });
+      } catch (error) {
+        if (error instanceof Fault) attachFailure(error, diagnostic('selection', 'not_sent'));
+        throw error;
+      }
       // PostgreSQL returns lower-case UUIDs. Keep the original spelling in the digest and job params.
       const refs = v.referenceAssetIds.map((id) => id.toLowerCase());
       const assets = (
@@ -112,13 +126,15 @@ export async function create(
       ).rows[0]?.id;
       if (job) {
         await recordCall(db, { owner, request, job, c, m, source: 'image' });
+        // COMMIT 的回执丢失时，后台可能已领取任务，不能声称未发送。
+        committing = true;
       }
       return { job, alias: m.alias, count: params.count, referenceCount: refs.length };
     });
-  if (!verify) return { jobId: (await enqueue()).job ?? (await existing()) };
-  return withConfiguration(async () => {
+  const acceptJob = async () => {
     const { job, alias, count, referenceCount } = await enqueue();
-    if (!job) return { jobId: await existing() };
+    if (!job) return existing();
+    if (!verify) return { jobId: job, request };
     const edit = operation === 'edit';
     const accept = capture(alias, edit);
     const conditions = { count, referenceCount };
@@ -131,8 +147,14 @@ export async function create(
           ? accept({ operation: 'image_edit', conditions })
           : accept({ operation: 'image_generate', conditions }),
     );
-    return { jobId: job };
-  });
+    return { jobId: job, request };
+  };
+  try {
+    return await (verify ? withConfiguration(acceptJob) : acceptJob());
+  } catch (error) {
+    if (committing) attachFailure(error, diagnostic('gateway', 'possible'));
+    throw error;
+  }
 }
 const busy = new Set<string>();
 function finish(id: string) {
@@ -144,8 +166,9 @@ async function execute(j: any) {
     m: Model = j.model,
     t = m.template,
     p = t.poll;
-  let sent = !!j.upstream,
-    saved = j.results.length,
+  const progress = new CallProgress();
+  if (j.upstream) progress.sent();
+  let saved = j.results.length,
     issue = '';
   const units: Units = tokenUnits(j.usage ?? {});
   const usage = { ...j.usage };
@@ -181,6 +204,7 @@ async function execute(j: any) {
         {
           units,
           code: code ?? (status === 'succeeded' ? undefined : 'RESULT'),
+          diagnostic: msg || status !== 'succeeded' ? progress.failure() : undefined,
         },
       );
     });
@@ -205,10 +229,7 @@ async function execute(j: any) {
         {
           credential: async () => key,
           read: (id) => photo(id, j.owner),
-          send: (req) => {
-            sent = true;
-            return send(req, c.timeout, false, undefined, diagnostics);
-          },
+          send: (req) => send(req, c.timeout, progress, undefined, diagnostics, p ? 'submit' : 'result'),
         },
         j.output?.request,
       );
@@ -229,6 +250,7 @@ async function execute(j: any) {
         ]);
     }
     if (p) {
+      progress.stage = 'polling';
       const deadline = +new Date(j.started) + p.timeout * 1000;
       while (true) {
         await wait(p.interval);
@@ -236,16 +258,20 @@ async function execute(j: any) {
         response = await send(
           plan(c, m, key, undefined, [], j.upstream),
           Math.min(c.timeout, Math.ceil((deadline - Date.now()) / 1000)),
-          true,
+          progress,
           undefined,
           diagnostics,
+          'poll',
         );
         if (j.output && Object.keys(imageUsage(t, response)).length) {
           observe(response);
           await checkpoint();
         }
         const status = String(get(response, p.status)[0]);
-        if (status === p.done) break;
+        if (status === p.done) {
+          progress.received();
+          break;
+        }
         if (status === p.failed)
           return await done(
             'failed',
@@ -290,7 +316,7 @@ async function execute(j: any) {
   } catch (e: any) {
     const rejected = e instanceof Fault && e.code === 'REJECTED';
     await done(
-      sent && !rejected ? 'needs_review' : 'failed',
+      progress.state !== 'not_sent' && !rejected ? 'needs_review' : 'failed',
       e instanceof Fault ? e.message : '执行异常，请检查本地文件和上游记录',
       e instanceof Fault ? e.code : 'INTERNAL',
     );

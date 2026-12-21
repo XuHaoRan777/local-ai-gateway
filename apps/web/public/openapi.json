@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.13.0",
-    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。"
+    "version": "4.14.0",
+    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
     {
@@ -34,6 +34,11 @@
                 "example": {
                   "ok": true
                 }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -361,6 +366,11 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
             }
           },
           "403": {
@@ -446,6 +456,11 @@
                   "mime": "image/png"
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
             }
           },
           "400": {
@@ -523,6 +538,14 @@
                 "example": {
                   "jobId": "11111111-1111-4111-8111-111111111111"
                 }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Original-Request-Id": {
+                "$ref": "#/components/headers/OriginalRequestId"
               }
             }
           },
@@ -608,6 +631,14 @@
                   "jobId": "11111111-1111-4111-8111-111111111111"
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Original-Request-Id": {
+                "$ref": "#/components/headers/OriginalRequestId"
+              }
             }
           },
           "400": {
@@ -666,7 +697,7 @@
         ],
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "成功 失败、待核实、取消或部分交付且有记录时，四个诊断头描述原任务。",
             "content": {
               "application/json": {
                 "schema": {
@@ -701,6 +732,26 @@
                   "created": "2026-12-19T02:00:00Z",
                   "error": null
                 }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Original-Request-Id": {
+                "$ref": "#/components/headers/OriginalRequestId"
+              },
+              "X-Failure-Stage": {
+                "$ref": "#/components/headers/FailureStage"
+              },
+              "X-Upstream-State": {
+                "$ref": "#/components/headers/UpstreamState"
+              },
+              "X-Retryable": {
+                "$ref": "#/components/headers/Retryable"
+              },
+              "X-Duplicate-Charge-Risk": {
+                "$ref": "#/components/headers/DuplicateChargeRisk"
               }
             }
           },
@@ -775,6 +826,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -851,12 +905,17 @@
               "text/event-stream": {
                 "schema": {
                   "type": "string",
-                  "description": "每个 data 为一个 ChatStreamEvent JSON，多个 delta 后必须有唯一 done 或 error。仅 stop 完整，length 已截断。"
+                  "description": "每个 data 为一个 ChatStreamEvent JSON，多个 delta 后必须有唯一 done 或 error。仅 stop 完整，length 已截断。 选用 X-Error-Details: 1 后仅 error 增加 diagnostic。"
                 },
                 "x-event-schema": {
                   "$ref": "#/components/schemas/ChatStreamEvent"
                 },
                 "example": "data: {\"type\":\"delta\",\"text\":\"清晨\"}\n\ndata: {\"type\":\"done\",\"finish_reason\":\"stop\",\"usage\":{}}\n\n"
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -897,6 +956,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
+          },
+          {
+            "$ref": "#/components/parameters/ErrorDetails"
           }
         ],
         "description": "user 可按顺序引用已上传或生成的本机 API 原图。每次携带历史，最多 4 张，重复按次数累计。仅在 multimodal 视图的 vision 可调用时开放。素材不可见返回 404，缺文件返回 410，格式、像素或字节超限返回 400。 结构模式保留原始 JSON 字符串，拒绝重复字段名。格式错误 400 INVALID，组合不可用 422 UNAVAILABLE。部分响应或未完成 502 INCOMPLETE，拒答或终验不合格 502 FORMAT。受理后失败也保留有效 Token，不重试。 stream 为 true 仅支持纯文本和 text 格式，冲突返回 400。首段前失败返回 JSON，之后读取 SSE，缺失终态或 error 均视作失败。关闭连接取消，不自动重试。 工具只走 conversation 的 chat_tools 可用项。无流、图片或结构化输出。网关不执行工具。仅 auto 或 none 可无调用并以 stop 返回文本。其他选择须以 tool_calls 返回合规调用，伴随正文可为 null。ID 只关联结果，不授予权限。"
@@ -1014,6 +1076,9 @@
                 "schema": {
                   "type": "number"
                 }
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -1084,6 +1149,11 @@
                   "channels": 1
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
             }
           },
           "400": {
@@ -1112,6 +1182,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
+          },
+          {
+            "$ref": "#/components/parameters/ErrorDetails"
           }
         ]
       }
@@ -1208,6 +1281,11 @@
                   "tokens": "120"
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
             }
           },
           "403": {
@@ -1262,6 +1340,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -1365,6 +1446,9 @@
                     "unwrapped"
                   ]
                 }
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -1454,6 +1538,11 @@
                 "example": {
                   "text": "早上好"
                 }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -1572,6 +1661,11 @@
                   ]
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
             }
           },
           "403": {
@@ -1653,6 +1747,11 @@
                     "total_tokens": 420
                   }
                 }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -1752,6 +1851,11 @@
                   "status": "running"
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
             }
           },
           "400": {
@@ -1790,7 +1894,7 @@
         ],
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "成功 失败、待核实、取消或部分交付且有记录时，四个诊断头描述原任务。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1804,6 +1908,23 @@
                     "text": "早上好"
                   }
                 }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Failure-Stage": {
+                "$ref": "#/components/headers/FailureStage"
+              },
+              "X-Upstream-State": {
+                "$ref": "#/components/headers/UpstreamState"
+              },
+              "X-Retryable": {
+                "$ref": "#/components/headers/Retryable"
+              },
+              "X-Duplicate-Charge-Risk": {
+                "$ref": "#/components/headers/DuplicateChargeRisk"
               }
             }
           },
@@ -1846,6 +1967,11 @@
                   "requestId": "22222222-2222-4222-8222-222222222222",
                   "status": "cancelled"
                 }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
               }
             }
           },
@@ -1898,6 +2024,11 @@
                   "channels": 1
                 }
               }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
             }
           },
           "400": {
@@ -1926,6 +2057,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
+          },
+          {
+            "$ref": "#/components/parameters/ErrorDetails"
           }
         ]
       }
@@ -4827,6 +4961,9 @@
               },
               "usage": {
                 "$ref": "#/components/schemas/ChatStreamUsage"
+              },
+              "diagnostic": {
+                "$ref": "#/components/schemas/CallDiagnostic"
               }
             },
             "required": [
@@ -9842,11 +9979,74 @@
           "inputRate"
         ],
         "additionalProperties": false
+      },
+      "CallDiagnostic": {
+        "type": "object",
+        "description": "失败位置、原推理进度、能否直接重试、重复计费风险。仅确定未发出时风险为 false。",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "validation",
+              "selection",
+              "upstream",
+              "polling",
+              "result",
+              "gateway"
+            ]
+          },
+          "upstreamState": {
+            "type": "string",
+            "enum": [
+              "not_sent",
+              "possible",
+              "rejected",
+              "received"
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "duplicateChargeRisk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stage",
+          "upstreamState",
+          "retryable",
+          "duplicateChargeRisk"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "upstreamState": {
+              "const": "not_sent"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "duplicateChargeRisk": {
+              "const": false
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "duplicateChargeRisk": {
+              "const": true
+            },
+            "retryable": {
+              "const": false
+            }
+          }
+        }
       }
     },
     "responses": {
       "Error400": {
-        "description": "参数或图片格式不符合要求",
+        "description": "参数或图片格式不符合要求。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9859,10 +10059,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error403": {
-        "description": "本机服务未启用、请求来源受限或携带了 Authorization 请求头",
+        "description": "本机服务未启用、请求来源受限或携带了 Authorization 请求头。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9875,10 +10092,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error404": {
-        "description": "资源不存在或不属于本机 API 空间",
+        "description": "资源不存在或不属于本机 API 空间。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9891,10 +10125,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error409": {
-        "description": "图像幂等键或转写凭据对应不同输入 CONFLICT，或受理时模型配置发生变化 UNAVAILABLE",
+        "description": "图像幂等键或转写凭据对应不同输入 CONFLICT，或受理时模型配置发生变化 UNAVAILABLE。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9907,10 +10158,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error410": {
-        "description": "本地文件缺失，请检查图片卷",
+        "description": "本地文件缺失，请检查图片卷。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9923,10 +10191,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error413": {
-        "description": "文件或请求过大",
+        "description": "文件或请求过大。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9939,10 +10224,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error422": {
-        "description": "默认配置不可用、音色不匹配、文本超出型号限制或音频选项不支持",
+        "description": "默认配置不可用、音色不匹配、文本超出型号限制或音频选项不支持。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9955,10 +10257,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error429": {
-        "description": "连接并发已满，请稍后重试",
+        "description": "连接并发已满，请稍后重试。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9971,10 +10290,27 @@
               "retryable": true
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error500": {
-        "description": "服务异常，请检查数据库和磁盘",
+        "description": "服务异常，请检查数据库和磁盘。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -9987,10 +10323,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Error502": {
-        "description": "上游拒绝、连接失败、超时或响应格式不正确，需核实调用结果",
+        "description": "上游拒绝、连接失败、超时或响应格式不正确，需核实调用结果。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -10002,6 +10355,23 @@
               "requestId": "22222222-2222-4222-8222-222222222222",
               "retryable": false
             }
+          }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
           }
         }
       },
@@ -10019,6 +10389,11 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
         }
       },
       "Forbidden": {
@@ -10035,10 +10410,15 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
         }
       },
       "Changed": {
-        "description": "准入时模型配置已更新",
+        "description": "准入时模型配置已更新。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -10051,10 +10431,27 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "BusyTickets": {
-        "description": "待连接会话过多",
+        "description": "待连接会话过多。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -10067,15 +10464,49 @@
               "retryable": false
             }
           }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
+          }
         }
       },
       "Other": {
-        "description": "其他网关错误",
+        "description": "其他网关错误。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
             }
+          }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Failure-Stage": {
+            "$ref": "#/components/headers/FailureStage"
+          },
+          "X-Upstream-State": {
+            "$ref": "#/components/headers/UpstreamState"
+          },
+          "X-Retryable": {
+            "$ref": "#/components/headers/Retryable"
+          },
+          "X-Duplicate-Charge-Risk": {
+            "$ref": "#/components/headers/DuplicateChargeRisk"
           }
         }
       }
@@ -10102,6 +10533,77 @@
           "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
         },
         "in": "header"
+      },
+      "ErrorDetails": {
+        "in": "header",
+        "name": "X-Error-Details",
+        "description": "仅限 stream 为 true 的文本请求或实时领票。单个 1 在错误事件加入 CallDiagnostic，缺省沿用原帧。重复或非法返回 400。",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      }
+    },
+    "headers": {
+      "RequestId": {
+        "description": "网关为本次 HTTP 请求生成的 ID，与本次错误体 requestId 一致。",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "OriginalRequestId": {
+        "description": "有同空间调用记录时为首次受理请求 ID。",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "FailureStage": {
+        "description": "输入校验、选模、厂商调用、轮询、结果处理或网关自身。",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "validation",
+            "selection",
+            "upstream",
+            "polling",
+            "result",
+            "gateway"
+          ]
+        }
+      },
+      "UpstreamState": {
+        "description": "原推理确定未发、可能受理、明确拒绝或已收到完整结果。",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "not_sent",
+            "possible",
+            "rejected",
+            "received"
+          ]
+        }
+      },
+      "Retryable": {
+        "description": "能否直接重试同一请求。异常任务终态为 false。",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true",
+            "false"
+          ]
+        }
+      },
+      "DuplicateChargeRisk": {
+        "description": "仅 not_sent 为 false。不能据此判定实际收费。",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true",
+            "false"
+          ]
+        }
       }
     }
   }

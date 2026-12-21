@@ -5,6 +5,7 @@ import { createServer, type RequestListener } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
+import { WebSocketServer } from 'ws';
 import { createGateway, GatewayError } from '../../packages/sdk/index.ts';
 import { consumer } from '../sdk-consumer.ts';
 
@@ -223,6 +224,97 @@ const session = {
   format: 'pcm_s16le',
   expiresIn: 30,
 };
+
+const diagnostic = {
+  stage: 'upstream', upstreamState: 'possible', retryable: false, duplicateChargeRisk: true,
+};
+const errorFrame = {
+  type: 'error', requestId: 'original', code: 'TRANSPORT', message: 'private', diagnostic,
+};
+
+test('diagnostics require four single headers, without losing actual request IDs', async (t) => {
+  const input = { messages: [{ role: 'user' as const, content: 'test' }] };
+  const valid = {
+    'X-Failure-Stage': 'upstream', 'X-Upstream-State': 'possible',
+    'X-Retryable': 'false', 'X-Duplicate-Charge-Risk': 'true',
+  };
+  let headers: Record<string, string | string[]> = valid, hits = 0;
+  const api = createGateway(await listen(t, (req, res) => {
+    hits++;
+    assert(!req.headers['x-error-details']);
+    res.writeHead(502, { 'Content-Type': 'application/json', 'X-Request-Id': 'current', ...headers });
+    res.end(JSON.stringify({ code: 'TRANSPORT', requestId: 'current', retryable: false }));
+  }));
+  for (const invalid of [
+    null, {}, { 'X-Upstream-State': 'not_sent' },
+    { ...valid, 'X-Retryable': 'FALSE' }, { ...valid, 'X-Upstream-State': 'unknown' },
+    { ...valid, 'X-Duplicate-Charge-Risk': 'false' }, { ...valid, 'X-Failure-Stage': 'private' },
+    { ...valid, 'X-Upstream-State': ['possible','possible'] },
+    { ...valid, 'X-Failure-Stage': 'result', 'X-Upstream-State': 'not_sent', 'X-Duplicate-Charge-Risk': 'false' },
+    { ...valid, 'X-Duplicate-Charge-Risk': ['false','true'] },
+  ]) {
+    headers = (invalid ?? valid) as typeof headers;
+    await assert.rejects(api.chat(input), (e) => {
+      assert(e instanceof GatewayError && e.kind === 'http');
+      assert.equal(e.details.xRequestId, 'current');
+      assert.equal(e.details.requestId, 'current');
+      assert.deepEqual(e.details.diagnostic, invalid ? undefined : diagnostic);
+      return true;
+    });
+  }
+  assert.equal(hits, 10);
+});
+
+test('invalid or duplicate SSE and realtime fields cannot turn a failure into success', async (t) => {
+  let frame = '';
+  const server = createServer((req, res) => {
+    assert.equal(req.headers['x-error-details'], '1');
+    if (req.url?.includes('chat')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Request-Id': 'current' });
+      res.end('data: {"type":"delta","text":"ok"}\n\ndata: ' + frame + '\n\n');
+    } else {
+      res.writeHead(201, { 'Content-Type': 'application/json', 'X-Request-Id': 'original' });
+      res.end(JSON.stringify(session));
+    }
+  });
+  const ws = new WebSocketServer({ server });
+  ws.on('connection', (socket) => {
+    if (frame) socket.send(frame);
+    socket.close(1011);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { ws.close(); server.close(); });
+  const addr = server.address();
+  assert(addr && typeof addr === 'object');
+  const api = createGateway('http://127.0.0.1:' + addr.port);
+  for (const live of [false, true]) {
+    const raw = JSON.stringify(live ? errorFrame : { ...errorFrame, retryable: false, usage: {} });
+    for (frame of [
+      raw, raw.replace('"possible"', '"not_sent"'),
+      raw.replace('"upstream"', '"private"'),
+      raw.replace('"stage"', '"stage":"gateway","st\\u0061ge"'),
+      raw.replace('"diagnostic"', '"diagnostic":{},"diagnostic"'),
+      raw.replace('"stage"', '"unsafe":"private","stage"'),
+      raw.replace('"type"', '"type":"done","type"'), '',
+    ]) {
+      const options = { errorDetails: true };
+      const run = async () => {
+        if (live) return api.connect((await api.ticket({}, options)).data, () => assert.fail());
+        const result = await api.chatStream({ messages: [{ role: 'user', content: 'go' }] }, options);
+        await result.data.next();
+        return result.data.next();
+      };
+      await assert.rejects(run(), (e) => {
+        assert(e instanceof GatewayError);
+        assert.equal(live ? e.details.originalRequestId : e.details.xRequestId, live ? 'original' : 'current');
+        assert.deepEqual(e.details.diagnostic, frame === raw ? diagnostic : undefined);
+        assert(!inspect(e).includes('private'));
+        return true;
+      });
+    }
+  }
+});
 
 test('only fixed loopback destinations, no redirect, path traversal or ticket relay', async (t) => {
   let leaked = 0;

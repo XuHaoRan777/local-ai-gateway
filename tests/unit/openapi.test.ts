@@ -26,6 +26,29 @@ import {
   responseFor,
 } from './public-contract.ts';
 
+test('only opt-in streaming and tickets accept error details, existing JSON errors stay closed', () => {
+  const paths = Object.keys(api.paths).filter((path) => api.paths[path].post?.parameters?.some(
+    (p: { $ref?: string }) => p.$ref === '#/components/parameters/ErrorDetails'));
+  assert.deepEqual(paths.sort(), ['/v1/chat/completions','/v1/realtime/sessions','/v1/realtime/transcription-sessions']);
+  const names = ['X-Failure-Stage','X-Upstream-State','X-Retryable','X-Duplicate-Charge-Risk'];
+  for (const path of paths) {
+    const headers = responseFor(api.paths[path].post, 400).headers;
+    for (const name of names) assert(headers[name]);
+  }
+  for (const path of ['/v1/jobs/{jobId}', '/v1/audio/transcription-jobs']) {
+    const headers = responseFor(api.paths[path].get, 200).headers;
+    for (const name of names) assert(headers[name]);
+    assert.equal(!!headers['X-Original-Request-Id'], path.includes('{jobId}'));
+  }
+  const diagnostic = { stage: 'result', upstreamState: 'possible', retryable: false, duplicateChargeRisk: true };
+  const event = { type: 'error', code: 'FORMAT', message: 'error', requestId: 'id', retryable: false, usage: {} };
+  const { ChatStreamEvent, Error: error } = api.components.schemas;
+  assert(matches(ChatStreamEvent, event) && matches(ChatStreamEvent, { ...event, diagnostic }));
+  assert(!matches(ChatStreamEvent, { ...event, diagnostic: { ...diagnostic, duplicateChargeRisk: false } }));
+  assert(!matches(ChatStreamEvent, { ...event, diagnostic: { ...diagnostic, unsafe: 'private' } }));
+  assert(!matches(error, { code: 'FORMAT', message: 'error', requestId: crypto.randomUUID(), retryable: false, diagnostic }));
+});
+
 test('without local deployment both the API and workspace fail closed', () => {
   const local = process.env.LOCAL_STUDIO;
   try {

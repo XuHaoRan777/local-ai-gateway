@@ -1,6 +1,7 @@
 import { Controller, Post, Req } from '@nestjs/common';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { requireThat } from '@gateway/ai-core';
+import { wantsDetails } from '@api/common/diagnostic.ts';
 import { issueAsrTicket, issueTicket } from './live.ts';
 
 @Controller(['studio', 'v1'])
@@ -21,6 +22,7 @@ export class RealtimeController {
       req.body,
       wantsVerification(req),
       ref as string | undefined,
+      !req.admin && wantsDetails(req),
     );
   }
 
@@ -38,6 +40,6 @@ export class RealtimeController {
           : req.headers['x-studio'] === undefined,
         '不能覆盖调用空间或验证意图',
       );
-    return issueTicket(req.owner, req.id, req.body, wantsVerification(req), ref);
+    return issueTicket(req.owner, req.id, req.body, wantsVerification(req), ref, !req.admin && wantsDetails(req));
   }
 }

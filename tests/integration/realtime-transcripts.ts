@@ -1,3 +1,4 @@
+import { expected, logFor } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { liveFixture } from './live-fixture.ts';
 import { randomUUID } from 'node:crypto';
@@ -235,7 +236,9 @@ async function failures() {
     const s = open(await issue());
     await s.next('ready');
     s.socket.send(JSON.stringify(controls));
-    assert.equal((await s.next('error')).code, 'FRAME');
+    const error = await s.next('error');
+    assert.equal(error.code, 'FRAME');
+    assert.deepEqual(Object.keys(error).sort(), ['code','message','requestId','type']);
   }
   for (const action of ['disconnect', 'close', 'interrupt', 'record']) {
     const s = open(await issue({ instructions: 'slow-final' }));
@@ -272,7 +275,7 @@ async function failures() {
     ['verify-stall', 'HANDSHAKE_TIMEOUT'],
   ]) {
     const previous = await sample();
-    const result = await sdk.transcriptTicket({ ...body, instructions }, { verify: true });
+    const result = await sdk.transcriptTicket({ ...body, instructions }, { verify: true, errorDetails: true });
     const s = open(result.data);
     if (!instructions.startsWith('verify-')) {
       await s.next('ready');
@@ -285,6 +288,9 @@ async function failures() {
     } while (msg.type !== 'error');
     assert.equal(msg.code, code, instructions);
     assert.equal(msg.requestId, result.xRequestId);
+    assert.deepEqual(msg.diagnostic, expected(code === 'UPSTREAM_RESPONSE' ? 'result' : 'upstream', 'possible'));
+    await waitUntil(async () => !(await usage()).active);
+    assert.deepEqual((await logFor(msg.requestId)).diagnostic, msg.diagnostic);
     assert(!JSON.stringify(msg).includes(key));
     const current = await sample();
     assert(current.status === 'failed');

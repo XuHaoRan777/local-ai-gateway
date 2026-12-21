@@ -291,8 +291,8 @@ const editModel = splitView.models.find(
   (m) => m.alias === operation(splitView, 'image_edit').alias,
 )!;
 assert.equal(editModel.maxReferences, 1);
-await request(images, { prompt: 'test', aspectRatio: 'unknown' }, 400);
-await request(edits, { ...example(edits), resolution: 'not-supported' }, 400);
+await request(images, { prompt: 'test', aspectRatio: 'unknown' }, 400, undefined, false, 'selection');
+await request(edits, { ...example(edits), resolution: 'not-supported' }, 400, undefined, false, 'selection');
 for (const rows of [
   split.models,
   split.catalog.filter((m: { kind: string }) => m.kind === 'image'),
@@ -382,7 +382,7 @@ async function upload() {
 }
 const refs = [await upload(), await upload()];
 await unchanged(async () => {
-  await request(edits, { ...example(edits), referenceAssetIds: refs }, 400);
+  await request(edits, { ...example(edits), referenceAssetIds: refs }, 400, undefined, false, 'selection');
 });
 const editExample = {
   ...example(edits),

@@ -23,6 +23,9 @@ export function liveFixture(
       signal: AbortSignal.timeout(4000),
     });
     assert.equal(res.statusCode, 403);
+    assert.equal(res.headers['x-request-id'], undefined);
+    assert.equal(res.headers['x-original-request-id'], undefined);
+    assert.equal(res.headers['x-upstream-state'], undefined);
     res.resume();
     socket.terminate();
   }
@@ -73,8 +76,10 @@ export function liveFixture(
     assert.equal(winners.length, 1);
     const second = open(await issue());
     await second.next('ready');
-    const busy = open(await issue());
-    assert.equal((await busy.next('error')).code, 'BUSY');
+    const busy = open(await issue(), { 'X-Error-Details': '1' });
+    const error = await busy.next('error');
+    assert.equal(error.code, 'BUSY');
+    assert.equal(error.diagnostic, undefined);
     assert.equal((await stats())[route], before[route] + 2);
     winners[0]!.close();
     await second.end();

@@ -1,3 +1,4 @@
+import { expected, logFor } from './diagnostics.ts';
 import { execFileSync } from 'node:child_process';
 import { consumer } from '../sdk-consumer.ts';
 import assert from 'node:assert/strict';
@@ -160,6 +161,10 @@ async function failures() {
         async () => {
           const err = await marked(path, { ...pcm, input }, 502);
           assert.equal(err.code, code, input);
+          const d = (await logFor(err.requestId)).diagnostic;
+          if (downloads) assert.deepEqual(d, expected('result','received'));
+          if (input === 'pcm-auth') assert.deepEqual(d, expected('upstream','rejected'));
+          if (input === 'pcm-timeout') assert.deepEqual(d, expected('upstream','possible'));
           assert(![input, key, 'http://mock'].some((x) => JSON.stringify(err).includes(x)));
           assert.equal(
             sql(
@@ -189,7 +194,13 @@ async function failures() {
       async () => {
         const result = await sdk.speechStream({ ...pcm, input }, verify);
         assert.equal((await result.data.next()).value!.length, 12);
-        await assert.rejects(result.data.next(), { kind: 'stream' });
+        await assert.rejects(result.data.next(), {
+          kind: 'stream', details: { status: 200, xRequestId: result.xRequestId },
+        });
+        assert.equal(result.diagnostic, undefined);
+        const row = await logFor(result.xRequestId!);
+        assert.equal(row.code, code);
+        assert.equal(row.diagnostic.duplicateChargeRisk, true);
       },
       true,
       0,

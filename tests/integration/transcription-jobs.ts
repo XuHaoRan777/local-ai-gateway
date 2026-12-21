@@ -1,3 +1,4 @@
+import { details, expected, logFor, noDetails } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { request as http } from 'node:http';
@@ -83,6 +84,12 @@ async function send(
   );
   const id = res.headers.get('x-request-id');
   assert(id);
+  assert(!res.headers.has('x-original-request-id'));
+  if (!res.ok && body) {
+    assert.equal(details(res.headers).upstreamState, 'not_sent');
+  } else if (res.ok && method === 'get' && ['failed', 'cancelled'].includes(data.status)) {
+    assert.deepEqual(details(res.headers), (await logFor(data.requestId)).diagnostic);
+  } else noDetails(res.headers);
   if (res.ok) {
     seen.add(endpoint);
     if (!body) assert.notEqual(data.requestId, id);
@@ -96,7 +103,11 @@ async function terminal(key: string) {
     const data: TranscriptionJob = await send(route, 200, key);
     if (data.status !== 'running') {
       assert(Date.parse(data.expiresAt) > Date.now() + 585000);
-      assert.deepEqual((await sdk.getTranscription(key)).data, data);
+      const result = await sdk.getTranscription(key);
+      assert.deepEqual(result.data, data);
+      assert.equal(result.originalRequestId, data.requestId);
+      assert.notEqual(result.xRequestId, data.requestId);
+      assert.deepEqual(result.diagnostic ?? null, (await logFor(data.requestId)).diagnostic);
       return data;
     }
     await wait(25);
@@ -374,7 +385,7 @@ async function compare(wav: Buffer, mp3: Buffer) {
     ),
   );
   const id = copies[0].data.requestId;
-  assert(copies.every((r) => r.status === 202 && r.data.requestId === id));
+  assert(copies.every((r) => r.status === 202 && r.data.requestId === id && r.originalRequestId === id && !r.diagnostic));
   assert.equal(copies.filter((r) => r.xRequestId === id).length, 1);
   const done = await terminal(key);
   assert(
@@ -492,6 +503,10 @@ async function failures(wav: Buffer) {
     const result = await terminal(key);
     assert(result.status === 'failed' && result.error.code === code, flag);
     assert(!/错误正文|should-not-escape|secret-name/.test(result.error.message));
+    const d = (await sdk.getTranscription(key)).diagnostic;
+    if (flag === 'DENY') assert.deepEqual(d, expected('upstream', 'rejected'));
+    if (['WAIT','PART','RNGE'].includes(flag)) assert.deepEqual(d, expected('upstream', 'possible'));
+    if (['FAIL','JSON','LEAK','HUGE'].includes(flag)) assert.deepEqual(d, expected('result', 'received'));
     const last = await sample();
     assert(last.status === 'failed' && last.code === code);
     assert.equal((await send(route, 202, key, body)).requestId, receipt.requestId);
@@ -553,9 +568,17 @@ async function cancellation(wav: Buffer) {
     sdk.cancelTranscription(queued),
     sdk.cancelTranscription(queued),
   ]);
-  assert(responses.every((r) => r.data.status === 'cancelled'));
+  assert(responses.every((r) => r.data.status === 'cancelled' && !r.diagnostic &&
+    r.originalRequestId === receipt.xRequestId && r.xRequestId !== receipt.xRequestId));
+  assert.deepEqual((await sdk.getTranscription(queued)).diagnostic, expected('gateway', 'not_sent'));
+  assert.deepEqual((await logFor(receipt.xRequestId!)).diagnostic, expected('gateway', 'not_sent'));
   assert.equal((await usage()).active, 5);
   await Promise.all(keys.map((key) => sdk.cancelTranscription(key)));
+  for (const key of keys) {
+    const result = await sdk.getTranscription(key);
+    assert.deepEqual(result.diagnostic, expected('upstream', 'possible'));
+    assert.deepEqual((await logFor(result.data.requestId)).diagnostic, result.diagnostic);
+  }
   await waitUntil(async () => (await stats()).asrClosed >= closed + 5);
   const unknown = await usage();
   assert.equal(unknown.active, 0);
@@ -695,6 +718,7 @@ export async function jobsBeforeRestart(wav: Buffer) {
   return async () => {
     await missing(success);
     await missing(active);
+    assert.deepEqual((await logFor(pending.requestId)).diagnostic, expected('gateway', 'possible'));
     assert.equal((await sample()).status, 'unverified');
     assert.equal(await calls(), count + 2);
     assert.equal(

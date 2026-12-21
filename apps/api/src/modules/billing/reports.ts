@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { alias } from '@gateway/contracts';
 import type { Report } from '@gateway/contracts/billing.ts';
+import { isDiagnostic } from '@gateway/contracts/diagnostic.ts';
 import { one, transaction } from '@api/database/db.ts';
 
 const monthSql = "to_char(clock_timestamp() at time zone 'Asia/Shanghai','YYYY-MM')";
@@ -77,7 +78,7 @@ export async function report(raw: unknown): Promise<Report> {
     );
     const logs = await rows(
       `select id,request,job,vendor,connection,alias,upstream,kind,source,
-              started,ended,status,code,
+              started,ended,status,code,diagnostic,
               jsonb_strip_nulls(jsonb_build_object('input',units->'input','output',units->'output',
                 'total',${total})) as units
        ${where} order by started desc,id desc limit 25 offset $${bind.length + 1}`,
@@ -94,7 +95,9 @@ export async function report(raw: unknown): Promise<Report> {
       month,
       totals,
       groups,
-      logs,
+      logs: logs.map((row) => ({
+        ...row, diagnostic: isDiagnostic(row.diagnostic) ? row.diagnostic : null,
+      })),
       vendors: choices.vendors ?? [],
       aliases: choices.aliases ?? [],
     };

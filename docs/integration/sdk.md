@@ -66,7 +66,7 @@ try {
 }
 ```
 
-HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是原 JSON、二进制 Buffer 或流式迭代器。参数按 [HTTP 指南](README.md)填写。最后可传 `{ signal }`，九个支持[最近验证](README.md#最近验证)的 POST 可再加 `verify: true`，只在该请求附带一次标记。默认关闭。客户端不探测、不轮询、不改选模型、不重试。
+HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, diagnostic?, data }`，`data` 是原 JSON、二进制 Buffer 或流式迭代器。参数按 [HTTP 指南](README.md)填写。最后可传 `{ signal }`，支持[最近验证](README.md#最近验证)的 POST 可再加 `verify: true`，只在该请求附带一次标记。默认关闭。客户端不探测、不轮询、不改选模型、不重试。
 
 | SDK 方法 | 行为与判断 |
 | --- | --- |
@@ -86,6 +86,10 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, data }`，`data` 是�
 | `ticket(body)`、`connect(ticket.data, receive, options)` | 领票与连接分开。30 秒内传回同一客户端取得的原对象，不复制或拼 URL。同步回调 `receive(event, send)` 从 `ready` 开始，按[帧约定](realtime.md#websocket-帧约定)用 `send('start')`、`send(pcmBytes)`、`send('commit')`。按输出采样率播放 `audio.data`，遇打断清空队列。可发 `interrupt` 或 `close`。每轮 `done` 后仍可继续，连接正常结束才返回 1000。 |
 
 ## 失败与取消
+
+按[请求追踪与重试](README.md#请求追踪与重试)解释 `CallDiagnostic`。HTTP 失败读 `GatewayError.details.diagnostic`，任务查询成功也要读响应元数据里的 `diagnostic` 和任务状态。当前 HTTP ID 取 `xRequestId`，图像任务的原 ID 来自响应头，转写任务的原 ID 来自 `data.requestId`，均可通过 `originalRequestId` 核对。二者可能不同。会话断开时 `originalRequestId` 保留已知的领票 ID，错误帧的 `requestId` 单独保留。
+
+`chatStream`、`ticket`、`transcriptTicket`、`asrTicket` 的第二参数可传 `{ errorDetails: true }`，默认关闭。扩展只影响错误事件，遇到缺失、非法或重复的诊断时，不能推断阶段或免费重试。运行上面的 `invalid` 示例即可在不调用厂商的情况下看到 `validation`、`not_sent` 和两个 false。只记录请求 ID 和固定分类，保管好任务凭据。
 
 - `GatewayError.kind` 为 `invalid` 时检查本地参数、票据对象和地址。`http` 表示收到失败状态，含流首段前错误和握手拒绝，按[状态表](README.md#错误处理)排查。`details` 只保留实际获得的 `status`、`code`、`message`、`requestId`、`retryable` 和响应头 `xRequestId` 等字段。
 - `transport` 表示未获得有效响应或连接异常，`protocol` 表示响应类型、解析、帧或回调异常。`stream` 表示收到响应后读取失败，丢弃不完整数据。`cancelled` 表示信号取消或到期，或主动取消流后继续读取。取消前可能已经受理，按[计量口径](../specs/billing.md#token-用量)核对。
@@ -152,9 +156,9 @@ node examples/sdk.ts $base tools
 node examples/direct.ts $base tools
 ```
 
-1. 第一轮要求调用，查看函数名、ID、参数和伴随正文。模型可能只发一个调用或不附正文。示例拒绝第一项，其余返回固定测试值 42，按逆序回填。示例在结果中附上非敏感的样本名 `slot`，便于模型辨认。实际关联仍以 `tool_call_id` 为准。
+1. 第一轮要求调用。模型可能只发一个调用或不附正文。示例拒绝第一项，其余返回固定测试值 42，按逆序回填。示例在结果中附上非敏感的样本名 `slot`，便于模型辨认。实际关联仍以 `tool_call_id` 为准。控制台只显示每项的处理状态，省略参数和回填内容。
 2. 第二轮带完整历史追问 B，指定 `read_sample`。核对新调用使用新 ID。
-3. 最后一轮带齐本组结果，选择 `none`。检查 `stop` 后的总结是否区分拒绝和已返回的值。实测中转曾把乱序回传的拒绝项说反。核对控制台每个 ID 对应的参数和回填值，业务状态以调用方记录为准。每轮都有独立请求 ID 和已知用量。若中转不支持、超时或输出非法，按 ID 核对，避免重复提交。实测中转在要求只调用、不带说明时曾因正文标记缺少或格式无效返回 `502 FORMAT`，不要把这样的失败视为可执行调用。
+3. 最后一轮带齐本组结果，选择 `none`。检查 `stop` 后的总结是否区分拒绝和已返回的值。实测中转曾把乱序回传的拒绝项说反。业务状态以调用方记录为准。每轮都有独立请求 ID 和已知用量。若中转不支持、超时或输出非法，按 ID 核对，避免重复提交。实测中转在要求只调用、不带说明时曾因正文标记缺少或格式无效返回 `502 FORMAT`，不要把这样的失败视为可执行调用。
 
 `chatTools(body, { signal, verify })` 使用 `ChatToolsInput` 和 `ChatToolsResult`，另导出 `ToolDefinition`、`ToolChoice`、`ToolCall`。先看 `choice.finish_reason`，为 `tool_calls` 时按 [HTTP 规则](README.md#工具调用)处理 `choice.message.tool_calls`，此时正文可能为 `null` 或空字符串。工具字段传给 `chat` 或 `chatStream`、缺少工具清单或混入图片、流、JSON 格式时，SDK 在发送前报 `invalid`。网关负责完整历史和参数终验。实际接入时，调用方应按业务权限单独批准每一项，仅回传允许发给当前默认目标的数据。
 

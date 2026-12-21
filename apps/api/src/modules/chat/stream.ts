@@ -1,3 +1,4 @@
+import { failureOf, wantsDetails } from '@api/common/diagnostic.ts';
 import { once } from 'node:events';
 import type { FastifyReply } from 'fastify';
 import { Fault, readTextStream, readTokenUsage, requireThat, textPlan } from '@gateway/ai-core';
@@ -13,6 +14,7 @@ import { parsePublicChat } from './chat.service.ts';
 const frame = (event: object) => 'data: ' + JSON.stringify(event) + '\n\n';
 
 export async function streamReply(req: GatewayRequest, reply: FastifyReply, verify: boolean) {
+  const details = wantsDetails(req);
   const input = parsePublicChat(req.body);
   const { m, c, key, accept, credentialVersion } = await resolveModel(undefined, 'text', verify);
   requireThat(textCapabilities(m).known, '默认模型不支持文本流', 422, 'UNAVAILABLE');
@@ -40,7 +42,7 @@ export async function streamReply(req: GatewayRequest, reply: FastifyReply, veri
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
         },
       },
-      async (units) => {
+      async (units, progress) => {
         const report = (raw: unknown) => {
           const clean = reportedTokens(readTokenUsage(raw));
           Object.assign(units, clean);
@@ -64,7 +66,7 @@ export async function streamReply(req: GatewayRequest, reply: FastifyReply, veri
         };
         try {
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
-          await streamChat(plan, c.timeout, signal, report, async (res) => {
+          await streamChat(plan, c.timeout, progress, signal, report, async (res) => {
             requireThat(
               res.statusCode === 200 && res.headers['content-range'] === undefined,
               '上游只返回了部分响应',
@@ -116,6 +118,7 @@ export async function streamReply(req: GatewayRequest, reply: FastifyReply, veri
         message: err.message,
         requestId: req.id,
         retryable: err.retryable,
+        ...(details ? { diagnostic: failureOf(err, err) } : {}),
         usage,
       }),
     );

@@ -1,3 +1,4 @@
+import { attachFailure, diagnostic, type CallProgress } from '@api/common/diagnostic.ts';
 import type { AlignedInput, AlignedSpeech, SynthesisInput } from '@gateway/contracts/speech.ts';
 import { alignedProduct } from './alignment.ts';
 import { apiInputs, speechInput } from '@gateway/contracts';
@@ -63,7 +64,8 @@ function parseSpeech(owner: string, raw: unknown, stream: boolean):
   if (owner === 'studio') return speechInput.parse(raw);
   if (!stream && raw && typeof raw === 'object' && Object.hasOwn(raw, 'alignment')) {
     const value = apiInputs.speechAligned.parse(raw);
-    requireThat(value.format !== 'mp3', '字级时间轴仅支持 WAV 或 PCM', 422, 'FORMAT');
+    if (value.format === 'mp3')
+      attachFailure(new Fault('字级时间轴仅支持 WAV 或 PCM', 422, 'FORMAT'), diagnostic('validation', 'not_sent'));
     return { ...value, format: value.format };
   }
   return apiInputs.speech.parse(raw);
@@ -96,18 +98,18 @@ export async function speech(
         source: 'speech',
         beforeAccept: async () => requireThat(!signal?.aborted, '合成已取消', 499, 'CANCELLED'),
       },
-      async (units) => {
+      async (units, progress) => {
         try {
           const report = (body: unknown) => {
             Object.assign(units, reportedTokens(readTokenUsage(body)));
           };
           if ('alignment' in v) {
             let result: AlignedSpeech | undefined;
-            await synthesizeBinary(req, c.timeout, {
+            await synthesizeBinary(req, c.timeout, progress, {
               signal,
               report,
               stream: async (res) => {
-                result = await alignedProduct(res, units, v, key);
+                result = await alignedProduct(res, units, v, key, progress);
               },
             });
             requireThat(result, '缺少完整合成结果', 502, 'INCOMPLETE');
@@ -115,11 +117,11 @@ export async function speech(
           }
           const pcm = v.format === 'pcm';
           if (write) {
-            await synthesizeBinary(req, c.timeout, {
+            await synthesizeBinary(req, c.timeout, progress, {
               signal,
               report,
               stream: (res) =>
-                pipeAudio(res, m.protocol === 'Qwen TTS', units, write, v.sampleRate, pcm),
+                pipeAudio(res, m.protocol === 'Qwen TTS', units, write, v.sampleRate, pcm, progress),
             });
             return;
           }
@@ -127,15 +129,15 @@ export async function speech(
           let wrapped = false;
           let expectedRate = v.sampleRate ?? req.body.audio_setting?.sample_rate;
           if (m.protocol === 'OpenAI Speech')
-            bytes = await synthesizeBinary(req, c.timeout, { signal, report });
+            bytes = await synthesizeBinary(req, c.timeout, progress, { signal, report });
           else {
-            const response = await send(req, c.timeout, false, {
+            const response = await send(req, c.timeout, progress, {
               signal,
               report,
             });
             report(response);
             requireThat(!response?.code && !response?.error, '合成请求被拒绝', 502, 'REJECTED');
-            const source = audioSource(m, response);
+            const source = progress.parse(() => audioSource(m, response));
             if (source.kind === 'url') {
               const file = await downloadAudio(source.data, signal);
               bytes = qwenDownload(m.upstream, file.bytes, file.framed);
@@ -217,10 +219,8 @@ export async function speech(
 export function prepareRecording(bytes: Buffer, options?: TranscriptionOptions) {
   const recording = { ...recordingMime(bytes), bytes };
   const info = options ? recordingInfo(bytes, recording.ext) : { silent: false };
-  requireThat(
-    !(options?.timestamps || options?.diarization || options?.subtitle) || info.durationMs,
-    '该录音布局无法可靠计时', 422, 'UNAVAILABLE',
-  );
+  if ((options?.timestamps || options?.diarization || options?.subtitle) && !info.durationMs)
+    attachFailure(new Fault('该录音布局无法可靠计时', 422, 'UNAVAILABLE'), diagnostic('validation', 'not_sent'));
   return { recording, options, info };
 }
 
@@ -248,18 +248,18 @@ export function planRecording(
     requireThat(limits, '默认识别模型不支持异步转写', 422, 'UNAVAILABLE');
     if (limits.diarization === 'required') req.body.chunking_strategy = 'auto';
   }
-  const run = async (units: Units, signal?: AbortSignal) => {
+  const run = async (units: Units, signal: AbortSignal | undefined, progress: CallProgress) => {
     const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
     try {
-      const response = await send(req, c.timeout, false, {
+      const response = await send(req, c.timeout, progress, {
         recording, signal, strictRecording: qwen || job || !!applied, report,
         reportOnInterruption: job ? report : undefined,
       });
       report(response);
       signal?.throwIfAborted();
-      return applied
+      return progress.parse(() => applied
         ? detailedTranscript(response, applied, info, key)
-        : { text: qwen ? qwenFileText(response, key) : transcriptionText(response, key, job) };
+        : { text: qwen ? qwenFileText(response, key) : transcriptionText(response, key, job) });
     } catch (error) {
       if (signal?.aborted) throw new Fault('转写已取消', 499, 'CANCELLED');
       throw error;
@@ -287,7 +287,7 @@ export async function transcribe(
         owner, request, m, c, credentialVersion, source: 'transcription',
         beforeAccept: async () => check(),
       },
-      (units) => run(units, signal),
+      (units, progress) => run(units, signal, progress),
       () => accept?.(applied
         ? { operation: 'transcription_detailed', conditions: { format, ...applied } }
         : { operation: 'transcription', conditions: { format } }, cancelled),

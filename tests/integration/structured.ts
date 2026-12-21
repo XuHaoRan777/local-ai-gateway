@@ -1,3 +1,4 @@
+import { expected } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -224,6 +225,10 @@ async function protocol(responses: boolean, ids: string[], bytes: Buffer[]) {
     assert.equal((await stats())[route], count + 1);
     const row = rowFor(error.requestId);
     assert.equal(row.code, code);
+    if (label === 'struct-invalid') assert.deepEqual(row.diagnostic, expected('result', 'received'));
+    if (code === 'INCOMPLETE') assert.deepEqual(row.diagnostic, expected('upstream', 'possible'));
+    if (label === 'vision-reject') assert.deepEqual(row.diagnostic, expected('upstream', 'rejected'));
+    if (code === 'TRANSPORT') assert.deepEqual(row.diagnostic, expected('upstream', 'possible'));
     assert.deepEqual(row.units, known ? { input: 13, output: 0, total: 13 } : {});
     const s = await sample();
     assert(s.status === 'failed' && s.code === code);

@@ -1,3 +1,4 @@
+import type { CallProgress } from '@api/common/diagnostic.ts';
 import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import { PcmStream } from './pcm-stream.ts';
 import type { IncomingMessage } from 'node:http';
@@ -102,6 +103,7 @@ export async function pipeAudio(
   write: AudioSink,
   sampleRate?: number,
   pcm = false,
+  progress?: CallProgress,
 ) {
   const frames = pcm ? new PcmStream(sampleRate!) : new Mp3Frames(sampleRate);
   try {
@@ -109,6 +111,7 @@ export async function pipeAudio(
       const audio = frames.feed(chunk);
       if (audio.length) await write(audio, frames.metadata());
     }
+    if (response.complete) progress?.received();
     const last = frames.feed(Buffer.alloc(0), true);
     if (last.length) await write(last, frames.metadata());
   } catch (e) {

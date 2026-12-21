@@ -34,7 +34,10 @@ async function call(
     ? await r.arrayBuffer()
     : ((await r.json()) as any);
   if (r.status >= 500) throw Error(path + ' ' + JSON.stringify(data));
-  return { status: r.status, data, request: r.headers.get('x-request-id')! };
+  return {
+    status: r.status, data, request: r.headers.get('x-request-id')!,
+    original: r.headers.get('x-original-request-id'),
+  };
 }
 async function ok(
   path: string,
@@ -135,6 +138,9 @@ assert.equal(first.reported, 1);
 assert.equal(await stats(), prev + 1);
 const imageLog = (await report('&id=' + results[0].data.jobId)).logs[0];
 assert(results.some((x) => x.request === imageLog.request));
+assert(results.every((x) => x.original === imageLog.request));
+assert.equal(new Set(results.map((x) => x.request)).size, results.length);
+assert.equal(imageLog.diagnostic, null);
 assert.deepEqual(imageLog.units, { input: 0, total: 12 });
 console.log('PASS legacy budget ignored, concurrent image replay counted once');
 
@@ -265,6 +271,7 @@ sql(`insert into calls (id,request,owner,project,vendor,connection,alias,upstrea
 const past = await report('&month=2001-01');
 assert.equal(past.totals.tokens, '31');
 assert.deepEqual(past.logs[0].units, { total: 31 });
+assert.equal(past.logs[0].diagnostic, null);
 for (const key of ['cost', 'rate', 'reserved', 'original', 'reconciled', 'adjustments'])
   assert(!(key in past.logs[0]));
 assert.equal(

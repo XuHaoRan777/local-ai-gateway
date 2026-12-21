@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { details, expected, logFor } from './diagnostics.ts';
 import { request as http } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { StudioVoice, VoiceEntry } from '../../packages/contracts/voices.ts';
@@ -39,7 +40,7 @@ const state = async () => [
 async function preview(alias: string, ref: string, body: object, status: number) {
   const res = await fetch(baseURL + path, {
     method: 'POST',
-    headers: { ...headers, 'X-Studio-Target': ref, 'X-Verify-Capability': '1' },
+    headers: { ...headers, 'X-Studio-Target': ref, 'X-Verify-Capability': '1', 'X-Error-Details': '1' },
     body: JSON.stringify({ model: alias, ...body }),
   });
   assert.equal(res.status, status, alias);
@@ -50,7 +51,9 @@ async function preview(alias: string, ref: string, body: object, status: number)
   }
   const error = await res.json();
   assert(!JSON.stringify(error).includes('should-not-escape'));
+  if (status === 502) assert.deepEqual(details(res.headers), (await logFor(error.requestId)).diagnostic);
   if (status === 409) {
+    assert.deepEqual(details(res.headers), expected('selection', 'not_sent'));
     assert.equal(error.code, 'UNAVAILABLE');
     assert.match(error.message, /刷新/);
   }

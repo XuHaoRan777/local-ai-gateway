@@ -1,3 +1,4 @@
+import { details, expected, logFor, noDetails } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -20,6 +21,8 @@ assert.match(project, /^codexu-ai-gateway-qa(?:-[0-9a-f]{12})?$/);
 const base = 'http://127.0.0.1:18787/',
   mock = 'http://127.0.0.1:19090/',
   suffix = randomUUID().slice(0, 8);
+const original = new Map<string, string>();
+const first = new Set<string>();
 async function call(
   path: string,
   body?: any,
@@ -53,6 +56,34 @@ async function call(
     status ? response.status === status : response.ok,
     path + ' ' + response.status + ' ' + (obj.message || ''),
   );
+  const current = response.headers.get('x-request-id')!;
+  const request = response.headers.get('x-original-request-id');
+  if (response.ok && obj.jobId) {
+    assert(request);
+    assert.equal(original.get(obj.jobId) ?? request, request);
+    original.set(obj.jobId, request);
+    if (method === 'POST') {
+      noDetails(response.headers);
+      if (current === request) {
+        assert(!first.has(obj.jobId));
+        first.add(obj.jobId);
+      }
+    } else {
+      assert.notEqual(current, request);
+      if (obj.error) {
+        const log = await logFor(request);
+        assert.equal(log.job, obj.jobId);
+        assert.deepEqual(details(response.headers), log.diagnostic);
+      } else noDetails(response.headers);
+    }
+  } else {
+    assert.equal(request, null);
+    if (path.startsWith('jobs/') || path.startsWith('assets/')) noDetails(response.headers);
+    if (!response.ok && path === 'assist' && body.text === 'INVALID_IMAGE_CONFIG') {
+      assert.deepEqual(details(response.headers), expected('result', 'received'));
+      assert.deepEqual((await logFor(current)).diagnostic, details(response.headers));
+    }
+  }
   return obj;
 }
 const cfg = {
@@ -198,6 +229,8 @@ async function poll(id: string, space: 'studio' | 'v1' = 'studio', status = 'suc
   throw new Error('timeout ' + status);
 }
 const edit = await poll(jobs[0].jobId, 'v1');
+assert(first.has(edit.jobId));
+await call('jobs/' + edit.jobId + '?view=output', undefined, 'studio', undefined, 404);
 assert.equal(edit.params.model, def.alias);
 assert.deepEqual(edit.params.referenceAssetIds, request.referenceAssetIds);
 // The previous public generation route hashed this schema, including its field order.
@@ -215,6 +248,33 @@ assert.equal((await stats())['/v1/images/edits'], before + 1);
 assert((await call('assets/' + edit.results[0] + '/content', undefined, 'v1')).byteLength > 16);
 console.log('PASS external multipart, isolation, idempotency, download');
 const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, ...extra });
+const oldPath = sql(`select path from assets where id='${assetId}'`);
+assert.match(oldPath, /^[a-zA-Z0-9./_-]+$/);
+try {
+  sql(`update assets set path='original/qa-missing' where id='${assetId}'`);
+  const missing = await create(request, 'v1');
+  await poll(missing.jobId, 'v1', 'failed');
+  assert.deepEqual((await logFor(missing.jobId)).diagnostic, expected('gateway', 'not_sent'));
+  assert.equal((await stats())['/v1/images/edits'], before + 1);
+} finally {
+  sql(`update assets set path='${oldPath}' where id='${assetId}'`);
+}
+for (const [prompt, stage] of [['submit-408','upstream'], ['submit-503','upstream'],
+    ['poll-503','polling'], ['poll-403','polling']] as const) {
+  const count = await stats();
+  const { jobId } = await gen(prompt, { model: asyncModel.alias });
+  const job = await poll(jobId, 'studio', prompt === 'poll-403' ? 'failed' : 'needs_review');
+  const log = await logFor(jobId);
+  assert.deepEqual(log.diagnostic, expected(stage, 'possible'));
+  assert.deepEqual(await logFor(log.id), log);
+  assert.equal(log.request, original.get(jobId));
+  assert(!/private-upstream|signature=hidden/.test(JSON.stringify([job,log])));
+  const after = await stats();
+  assert.equal(after['/async'], (count['/async'] ?? 0) + 1);
+  // 已知任务号的查询沿用一次传输重读，明确拒绝不重读。两者均不重提推理。
+  if (stage === 'polling') assert.equal(after['/poll/' + prompt], prompt === 'poll-503' ? 2 : 1);
+}
+console.log('PASS image diagnostics: pre-send, 408, submit vs poll 503, rejected poll, scoped IDs');
 {
   const draft = importImageConfig(JSON.stringify(previousImageConfig));
   draft.alias = 'combined-' + suffix;
@@ -407,6 +467,8 @@ const j = await poll(
   (await create({ model: def.alias, prompt: 'multi', count: 2 }, 'studio', 'one')).jobId,
 );
 assert.notEqual(j.jobId, edit.jobId);
+assert.notEqual(original.get(j.jobId), original.get(edit.jobId));
+await call('jobs/' + j.jobId + '?view=output', undefined, 'v1', undefined, 404);
 assert.equal(j.results.length, 2);
 assert.equal(j.usage.input, 0);
 await call('jobs/' + j.jobId, undefined, 'v1', undefined, 404);
@@ -630,6 +692,8 @@ for (const [job, status] of [
   const report = await call('billing?id=' + job.jobId);
   assert.equal(report.logs.length, 1);
   assert.equal(report.logs[0].status, status);
+  assert.equal(report.logs[0].request, original.get(job.jobId));
+  assert.deepEqual(report.logs[0].diagnostic, status === 'interrupted' ? expected('gateway', 'possible') : null);
 }
 assert((await call('assets/' + j.results[0] + '/content')).byteLength);
 console.log('PASS timeout, interrupted submission, queued and polling recovery, decryption');

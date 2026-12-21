@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { details, expected, logFor, noDetails } from './diagnostics.ts';
 import { randomUUID } from 'node:crypto';
 import { preset } from '../../packages/contracts/index.ts';
 import type { Protocol } from '../../packages/contracts/catalog.ts';
@@ -85,6 +86,7 @@ export async function request(
   status = 200,
   idem?: string,
   verify = false,
+  preflight?: 'selection' | 'validation',
 ) {
   const route = path
     .split('?')[0]
@@ -110,6 +112,24 @@ export async function request(
   const json = mime === 'application/json';
   const data = json ? await res.json() : Buffer.from(await res.arrayBuffer());
   checkResponse(op, status, mime, data);
+  if (body && path !== '/v1/assets') {
+    if (res.ok) noDetails(res.headers);
+    else {
+      const detail = details(res.headers);
+      assert.equal(res.headers.has('x-original-request-id'), false);
+      assert.equal(detail.retryable, data.retryable);
+      if (status < 500) {
+        const stage = status === 422 || status === 429 || data.code === 'UNAVAILABLE'
+          ? 'selection' : 'validation';
+        assert.deepEqual(detail, expected(preflight ?? stage, 'not_sent', data.retryable), path);
+      } else {
+        const row = await logFor(data.requestId);
+        assert.equal(row.code, data.code, path);
+        assert.deepEqual(row.diagnostic, detail, path);
+        assert.equal(detail.duplicateChargeRisk, true);
+      }
+    }
+  }
   if (res.ok) seen.add(route);
   else {
     assert.equal(data.requestId, res.headers.get('x-request-id'));

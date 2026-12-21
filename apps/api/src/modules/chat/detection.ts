@@ -101,23 +101,23 @@ export async function detect(
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
         },
       },
-      async (units) => {
+      async (units, progress) => {
         const report = (body: unknown) =>
           Object.assign(units, reportedTokens(readTokenUsage(body)));
-        const body = await send(plan, c.timeout, false, undefined, {
+        const body = await send(plan, c.timeout, progress, undefined, {
           report,
           structured: true,
           strictEnvelope: true,
         });
         report(body);
-        const objects = readDetection(
+        const objects = progress.parse(() => readDetection(
           m.protocol === 'Responses',
           body,
           prompt,
           frame,
           key,
           photo.data,
-        );
+        ));
         return {
           ...frame,
           coordinateSystem: 'pixel',

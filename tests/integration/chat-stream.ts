@@ -1,3 +1,4 @@
+import { expected, logFor } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
@@ -239,7 +240,7 @@ async function protocol(responses: boolean) {
     ['sse-wait', 'TRANSPORT', {}],
   ] as const) {
     const count = (await stats())[route];
-    const result = await sdk.chatStream(input(label), { verify: true });
+    const result = await sdk.chatStream(input(label), { verify: true, errorDetails: responses });
     let joined = '';
     await assert.rejects(
       async () => {
@@ -253,6 +254,8 @@ async function protocol(responses: boolean) {
         assert.equal(err.details.requestId, result.xRequestId);
         assert.equal(err.details.xRequestId, result.xRequestId);
         assert.equal(err.details.code, code);
+        const stage = code === 'FORMAT' ? 'result' : 'upstream';
+        assert.deepEqual(err.details.diagnostic, responses ? expected(stage, 'possible') : undefined);
         assert.deepEqual(err.details.usage, known);
         assert(!JSON.stringify(err.details).includes(key));
         assert(!/private-stream|untrusted/.test(JSON.stringify(err.details)));
@@ -260,6 +263,8 @@ async function protocol(responses: boolean) {
       },
     );
     assert(joined.startsWith(' \n你好') && !joined.includes(key));
+    assert.deepEqual((await logFor(result.xRequestId!)).diagnostic,
+      expected(code === 'FORMAT' ? 'result' : 'upstream', 'possible'));
     const s = await sample();
     assert(s?.status === 'failed' && s.code === code);
     assert.equal((await stats())[route], count + 1);

@@ -1,6 +1,6 @@
-import { GatewayError, fields } from './errors.ts';
+import { GatewayError, fields, readDiagnostic, uniqueJSON } from './errors.ts';
 import { openStream } from './http.ts';
-import type { ChatStreamInput, ChatStreamEvent, CallOptions, ResponseInfo } from './types.ts';
+import type { ChatStreamInput, ChatStreamEvent, EventOptions, ResponseInfo } from './types.ts';
 
 // 检查实际会序列化的请求，避免变量、getter 或 toJSON 把整段方法切成流。
 export function chatBody(input: object, mode: 'chat' | 'stream' | 'tools') {
@@ -63,19 +63,6 @@ function validUsage(value: unknown) {
   );
 }
 
-// SDK 可脱离服务端运行。合法事件只含顶层字段和 usage，逐个统计字符串外的属性分隔符，
-// 以免 JSON.parse 折叠重名字段，把 error 或 length 覆盖成 stop。
-function fieldCount(json: string) {
-  let count = 0,
-    quoted = false;
-  for (let i = 0; i < json.length; i++) {
-    if (quoted && json[i] === '\\') i++;
-    else if (json[i] === '"') quoted = !quoted;
-    else if (!quoted && json[i] === ':') count++;
-  }
-  return count;
-}
-
 // 网关只写单行 JSON data。必须收到一个终态且没有尾随事件，才能交出 done。
 async function* decode(
   parts: AsyncGenerator<Buffer>,
@@ -97,10 +84,8 @@ async function* decode(
       for (const frame of frames) {
         if (signal.aborted) throw new GatewayError('cancelled', info);
         if (done || !/^data:[^\r\n]+$/.test(frame)) throw invalid;
-        const value = JSON.parse(frame.slice(5));
+        const value = uniqueJSON(frame.slice(5));
         const size = Object.keys(value).length;
-        if (fieldCount(frame.slice(5)) !== size + Object.keys(value.usage ?? {}).length)
-          throw invalid;
         if (value.type === 'delta' && size === 2 && typeof value.text === 'string' && value.text) {
           if (!started && !value.text.trim()) throw invalid;
           started = true;
@@ -114,7 +99,7 @@ async function* decode(
             done = value;
           else if (
             value.type === 'error' &&
-            size === 6 &&
+            size === ('diagnostic' in value ? 7 : 6) &&
             typeof value.requestId === 'string' &&
             value.requestId &&
             value.code &&
@@ -122,8 +107,13 @@ async function* decode(
             typeof value.code === 'string' &&
             typeof value.message === 'string' &&
             typeof value.retryable === 'boolean'
-          )
-            throw new GatewayError('stream', { ...info, ...fields(value), usage: value.usage });
+          ) {
+            const diagnostic = readDiagnostic(value.diagnostic);
+            if ('diagnostic' in value && (!diagnostic || diagnostic.retryable !== value.retryable ||
+                diagnostic.upstreamState === 'not_sent'))
+              throw invalid;
+            throw new GatewayError('stream', { ...info, ...fields(value), diagnostic, usage: value.usage });
+          }
           else throw invalid;
         } else throw invalid;
       }
@@ -137,7 +127,7 @@ async function* decode(
   }
 }
 
-export async function textStream(origin: string, body: ChatStreamInput, options: CallOptions) {
+export async function textStream(origin: string, body: ChatStreamInput, options: EventOptions) {
   return openStream(
     origin,
     '/v1/chat/completions',

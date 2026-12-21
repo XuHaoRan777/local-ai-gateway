@@ -1,3 +1,4 @@
+import { attachFailure, diagnostic } from '@api/common/diagnostic.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { apiInputs, chatInput, preset, template, type Model } from '@gateway/contracts';
@@ -90,9 +91,9 @@ export async function chat(
             }
           : {}),
       },
-      async (units) => {
+      async (units, progress) => {
         const report = (raw: unknown) => Object.assign(units, reportedTokens(readTokenUsage(raw)));
-        const raw = await send(plan, c.timeout, false, undefined, {
+        const raw = await send(plan, c.timeout, progress, undefined, {
           report,
           structured: structured || !!tools,
           strictEnvelope: !!tools,
@@ -105,7 +106,7 @@ export async function chat(
           model: m.alias,
         };
         if (tools) {
-          const choice = tools.read(raw, key);
+          const choice = progress.parse(() => tools.read(raw, key));
           hasCalls = choice.finish_reason === 'tool_calls';
           const usage = {
             prompt_tokens: units.input,
@@ -114,7 +115,7 @@ export async function chat(
           };
           return { ...reply, choices: [choice], usage };
         }
-        const { text, usage, reason } = readText(m, raw, input.response_format);
+        const { text, usage, reason } = progress.parse(() => readText(m, raw, input.response_format));
         requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
         return {
           ...reply,
@@ -198,7 +199,8 @@ export async function assist(request: string, raw: unknown) {
   );
   const m: Model = row?.model,
     c = row?.conn;
-  requireThat(m?.enabled && kindOf(m) === 'text' && c.enabled, '辅助模型不可用');
+  if (!m?.enabled || kindOf(m) !== 'text' || !c.enabled)
+    attachFailure(new Fault('辅助模型不可用'), diagnostic('selection', 'not_sent'));
   const draft = v.mode === '配置草稿';
   if (draft) {
     requireThat(!v.images.length && v.text.trim(), '请提供非空文本形式的接口文档');
@@ -250,9 +252,11 @@ export async function assist(request: string, raw: unknown) {
       photos,
       system,
     );
-    return await metered({ owner: 'studio', request, m, c, source: 'assistant' }, async (units) => {
-      const { text, usage } = readText(m, await send(plan, c.timeout));
-      Object.assign(units, reportedTokens(usage));
+    return await metered({ owner: 'studio', request, m, c, source: 'assistant' }, async (units, progress) => {
+      const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
+      const body = await send(plan, c.timeout, progress, undefined, { report, structured: false });
+      report(body);
+      const { text } = readText(m, body);
       await safe(text);
       if (!draft) return { text };
       return parseDraft(text, v.text);

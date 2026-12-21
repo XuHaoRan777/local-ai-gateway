@@ -32,8 +32,10 @@ import {
 import { readModel, resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
 import { target, publicLookup } from '@api/common/http.ts';
+import { diagnostic } from '@api/common/diagnostic.ts';
 
 type Ticket = {
+  details: boolean;
   asr?: boolean;
   accept?: ReturnType<typeof capture>;
   request: string;
@@ -65,6 +67,7 @@ export async function issueAsrTicket(
   raw: unknown,
   verify: boolean,
   ref?: string,
+  details = false,
 ) {
   const input =
     owner === 'studio'
@@ -74,6 +77,7 @@ export async function issueAsrTicket(
     if (owner === 'studio') checkStudioTarget(input.model, ref);
     const { m, c, secret } = await readModel(input.model, 'realtime_asr');
     const ticket = reserve({
+      details,
       owner,
       request,
       model: m.alias,
@@ -93,6 +97,7 @@ export async function issueTicket(
   raw: unknown,
   verify = false,
   targetRef?: string,
+  details = false,
 ) {
   const input =
     owner === 'studio'
@@ -119,6 +124,7 @@ export async function issueTicket(
     : { ...(await resolveModel(input.model, 'realtime', verify)), binding: undefined };
   const { inputRate, outputRate } = livePlan(c, m, '', input.voice, undefined, transcription);
   const ticket = reserve({
+    details,
     accept,
     transcription,
     binding,
@@ -221,11 +227,22 @@ async function bridge(client: WebSocket, t: Ticket) {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(msg));
   };
   let callId: string | undefined;
+  let rejected = false;
   function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;
     timers.dispose();
     release?.();
+    const failure = code ?? (error || (!turns && !asr) ? 'SESSION' : undefined);
+    const stage =
+      code === 'BUSY' || code === 'CONFIG_CHANGED' ? 'selection' :
+      code === 'FRAME' || code === 'AUDIO_LIMIT' ? 'validation' :
+      code === 'UPSTREAM_RESPONSE' ? 'result' :
+      code?.startsWith('UPSTREAM') || code === 'HANDSHAKE_TIMEOUT' ||
+        (code === 'TIMEOUT' && (turns?.waitingForReply || asr?.waitingForReply))
+        ? 'upstream' : 'gateway';
+    // 会话片段或某一轮完成均不足以证明整个会话正常结束。
+    const detail = diagnostic(stage, rejected ? 'rejected' : remote ? 'possible' : 'not_sent');
     if (callId) {
       if (
         code &&
@@ -235,12 +252,14 @@ async function bridge(client: WebSocket, t: Ticket) {
         finish?.(code);
       void endCall(t.owner, callId, {
         units: asr?.units ?? turns?.units,
-        code: code ?? (error || (!turns && !asr) ? 'SESSION' : undefined),
+        code: failure,
+        diagnostic: failure ? detail : undefined,
       }).catch(() => console.error('实时语音调用状态记录失败'));
     }
     asr?.dispose();
     if (error)
-      send({ type: 'error', message: error, code: code ?? 'SESSION', requestId: t.request });
+      send({ type: 'error', message: error, code: code ?? 'SESSION', requestId: t.request,
+        ...(t.details ? { diagnostic: detail } : {}) });
     client.close(error ? 1011 : 1000);
     remote?.terminate();
   }
@@ -334,7 +353,7 @@ async function bridge(client: WebSocket, t: Ticket) {
       });
     callId = await (t.binding ? withConfiguration(accept) : accept());
     if (closed) {
-      await endCall(t.owner, callId, { code: 'CANCELLED' });
+      await endCall(t.owner, callId, { code: 'CANCELLED', diagnostic: diagnostic('gateway', 'not_sent') });
       return;
     }
     if (t.asr)
@@ -367,6 +386,12 @@ async function bridge(client: WebSocket, t: Ticket) {
       perMessageDeflate: false,
     }));
     const push = (msg: unknown) => sendLiveFrame(upstream, 'upstream', JSON.stringify(msg));
+    upstream.on('unexpected-response', (_request, response) => {
+      const status = response.statusCode ?? 0;
+      rejected = status >= 400 && status < 500 && status !== 408;
+      response.destroy();
+      stop('无法连接实时模型，请检查地址、凭据和协议', 'UPSTREAM');
+    });
     upstream.on('error', () => stop('无法连接实时模型，请检查地址、凭据和协议', 'UPSTREAM'));
     upstream.on('close', () => stop('上游已结束会话', 'UPSTREAM_CLOSED'));
     upstream.on('open', () => {
