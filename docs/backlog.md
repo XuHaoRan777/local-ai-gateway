@@ -30,7 +30,7 @@
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
 | AIG-010 | [在多轮公共对话中按顺序引用图片素材](work/AIG-010-vision-chat/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009 | 由 AIG-011 会话接手两单同场验收、回修和归档。AIG-010 实现 `48b68d0` 已部署，待单独确认后 Promote。 |
-| AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | `in_progress` | AIG-010 | 核对隔离 QA 和独立补审，重验最终版本后打包并交接两单。 |
+| AIG-011 | [按指定 JSON 结构返回并终验文本和图文结果](work/AIG-011-structured-chat/spec.md) | `in_progress` | AIG-010 | 本会话按同场实测结果分别接收 AIG-010 和 AIG-011 的反馈和确认。实现 `8273a0d` 已部署。 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -69,6 +69,7 @@
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
 | AIG-010 / T03 | 用两张可区分的非敏感图片交换顺序并跨轮追问，核对真实默认模型的回答是否始终对应正确图片。 | [交接](work/AIG-010-vision-chat/plan.md#交接) |
+| AIG-011 / T03 | 用真实默认模型核对文本 JSON 的城市和数量，以及双图嵌套结果中的颜色顺序和差异描述。 | [交接](work/AIG-011-structured-chat/plan.md#交接) |
 
 ## 已归档
 
