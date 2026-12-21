@@ -1,5 +1,6 @@
 import type { Connection, Model, SpeechInput } from '../../../contracts/index.ts';
-import { speechCapabilities, voiceList } from '../../../contracts/catalog.ts';
+import { voiceCapabilities } from '../../../contracts/voices.ts';
+import { voiceList } from '../../../contracts/catalog.ts';
 import { speechLimits } from '../../../contracts/operations.ts';
 import { qwenTts } from '../../../contracts/qwen-audio.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
@@ -18,7 +19,7 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput,
     voice = selectVoice(m, v.voice, c.base),
     model = m.upstream,
     text = v.input;
-  const caps = speechCapabilities(m);
+  const caps = voiceCapabilities(m, voice);
   requireThat(
     [...text].length <= caps.maxInputLength,
     '当前型号最多合成 ' + caps.maxInputLength + ' 个字符',
@@ -40,7 +41,7 @@ export function speechPlan(c: Connection, m: Model, key: string, v: SpeechInput,
       (v.volume == null || limits.volume) &&
       (v.pitch == null || limits.pitch) &&
       (!v.instructions || limits.maxInstructionsLength),
-    '当前型号不支持所选合成参数，请核对模型目录',
+    v.instructions && !limits.maxInstructionsLength ? '当前型号或音色不支持朗读指令' : '当前型号不支持所选合成参数，请核对音色目录',
     422,
     'OPTIONS',
   );

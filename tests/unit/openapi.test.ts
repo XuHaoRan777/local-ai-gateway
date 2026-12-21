@@ -37,6 +37,11 @@ test('without local deployment both the API and workspace fail closed', () => {
       '/v1/models?view=verification',
       ...Object.keys(api.paths).filter((p) => api.paths[p].post),
       '/v1/usage',
+      '/v1/voices',
+      '/studio/voices',
+      '/studio/audio/speech',
+      '/studio/audio/speech/stream',
+      '/studio/realtime/sessions',
       '/studio/settings',
       '/studio/audio/transcriptions/test',
     ]) {
@@ -44,7 +49,7 @@ test('without local deployment both the API and workspace fail closed', () => {
         url,
         query: Object.fromEntries(new URL(url, 'http://localhost').searchParams),
         routeOptions: { url: url.split('?')[0] },
-        method: api.paths[url]?.post || url.endsWith('/test') ? 'POST' : 'GET',
+        method: api.paths[url]?.post || url.endsWith('/test') || url.includes('/audio/') || url.endsWith('/sessions') ? 'POST' : 'GET',
         headers: { 'x-verify-capability': '1', 'x-studio': '1', 'sec-fetch-site': 'same-origin' },
       };
       const context = { switchToHttp: () => ({ getRequest: () => req }) } as ExecutionContext;
@@ -100,7 +105,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
       }
     }
   }
-  assert.equal(found.length, 14);
+  assert.equal(found.length, 15);
   assert.deepEqual(documented.sort(), found.sort());
 });
 

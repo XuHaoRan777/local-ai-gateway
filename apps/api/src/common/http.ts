@@ -149,7 +149,11 @@ async function transfer(
   }
   if (payload) headers['content-length'] = String(payload.length);
   return new Promise<Buffer>((resolve, reject) => {
-    const fail = () => reject(new Fault('上游连接中断或超时，请核对记录', 502, 'TRANSPORT'));
+    const fail = () => reject(new Fault(
+      deadline.aborted && audio && !audio.recording ? '上游音频请求超时，请核对调用记录' : '上游连接中断或超时，请核对记录',
+      502,
+      'TRANSPORT',
+    ));
     const client = request(u, { ...direct, method, signal, headers }, (res) => {
       const code = res.statusCode ?? 500;
       if (head) {

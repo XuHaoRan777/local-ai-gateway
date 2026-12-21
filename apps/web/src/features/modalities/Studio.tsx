@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { ArrowUp, Copy, Feather, Plus, SlidersHorizontal } from 'lucide-react';
 import { api } from '../../api/studio';
+import { useVoicePicker, VoiceFilters, VoiceSelect } from './VoicePicker';
+import type { StudioVoice } from '@gateway/contracts/voices';
 import { Live } from './Live';
 import { Synthesizer } from './Synthesizer';
 import { Transcription } from './Transcription';
@@ -10,16 +12,26 @@ type Message = { role: 'user' | 'assistant'; content: string };
 type Mode = 'text' | 'speech' | 'realtime' | 'transcription';
 type Props = {
   catalog: Entry[];
+  voices: StudioVoice[];
+  refresh: () => void;
   mode: Mode;
   active: boolean;
   preferred?: { alias: string };
   setup: () => void;
   notify: (s: string) => void;
 };
-export function Studio({ catalog, mode, active, preferred, setup, notify }: Props) {
+export function Studio({
+  catalog,
+  voices,
+  refresh,
+  mode,
+  active,
+  preferred,
+  setup,
+  notify,
+}: Props) {
   const entries = catalog.filter((m) => m.kind === mode);
   const [model, setModel] = useState(''),
-    [voice, setVoice] = useState(''),
     [busy, lock] = useState(false);
   const [input, setInput] = useState(''),
     [messages, setMessages] = useState<Message[]>([]),
@@ -30,13 +42,12 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
   const entry =
     entries.find((x) => x.alias === model) ||
     (!model ? entries.find((x) => x.primary) || entries[0] : undefined);
-  const chosen = entry?.voices.includes(voice) ? voice : entry?.voices[0] || '';
-  const voiceName = entry?.voiceLabels?.[entry.voices.indexOf(chosen)] ?? chosen;
-  const defaultSpeaker = entry?.voiceLabels && entry.voices[0];
-  // 更新千问默认音色后，工作台之前的临时选择不再覆盖新默认值。
-  useEffect(() => {
-    if (defaultSpeaker) setVoice('');
-  }, [defaultSpeaker]);
+  const audio = mode === 'speech' || mode === 'realtime';
+  const picker = useVoicePicker(audio ? entry : undefined, voices, busy);
+  const { chosen } = picker;
+  useLayoutEffect(() => {
+    if (audio && !model && entry && active) setModel(entry.alias);
+  }, [audio, active, model, entry?.alias]);
   const list = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   useLayoutEffect(() => {
@@ -45,9 +56,12 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
       change(preferred.alias);
       return;
     }
+    if (busy) {
+      notify('正在使用当前模型，请结束后再切换');
+      return;
+    }
     if (preferred.alias !== model) setError('');
     setModel(preferred.alias);
-    setVoice('');
   }, [preferred]);
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -65,7 +79,6 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
     if (messages.length && !confirm('切换模型将清空会话，确认继续？')) return;
     setMessages([]);
     setModel(next);
-    setVoice('');
     setError('');
     setUsage('');
   }
@@ -124,6 +137,7 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
               {entries.map((x) => (
                 <option key={x.alias} value={x.alias}>
                   {x.name}
+                  {audio && x.alias !== x.name ? ' · ' + x.alias : ''}
                 </option>
               ))}
             </select>
@@ -133,20 +147,7 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
               配置模型
             </button>
           )}
-          {(mode === 'realtime' || mode === 'speech') && entry && (
-            <select
-              aria-label="选择音色"
-              value={chosen}
-              disabled={busy}
-              onChange={(e) => setVoice(e.target.value)}
-            >
-              {entry.voices.map((id, i) => (
-                <option key={id} value={id}>
-                  {entry.voiceLabels?.[i] ?? id}
-                </option>
-              ))}
-            </select>
-          )}
+          {audio && entry && <VoiceSelect picker={picker} busy={busy} />}
           {text && (
             <>
               <button
@@ -174,18 +175,32 @@ export function Studio({ catalog, mode, active, preferred, setup, notify }: Prop
             </>
           )}
         </div>
+        {audio && entry && (
+          <VoiceFilters
+            picker={picker}
+            busy={busy}
+            refresh={refresh}
+            realtime={mode === 'realtime'}
+          />
+        )}
         {!entry && (
           <div className="notice">
-            尚无可用的{labels[mode]}模型，<button onClick={setup}>去设置</button>
+            {entries.length ? (
+              '原模型已不可用，请重新选择模型。'
+            ) : (
+              <>
+                尚无可用的{labels[mode]}模型，<button onClick={setup}>去设置</button>
+              </>
+            )}
           </div>
         )}
         {mode === 'realtime' ? (
-          active && <Live entry={entry} voice={chosen} lock={lock} />
+          active && <Live entry={chosen ? entry : undefined} voice={chosen?.id ?? ''} lock={lock} />
         ) : mode === 'speech' ? (
           <Synthesizer
             entry={entry}
-            voice={chosen}
-            voiceName={voiceName}
+            choice={chosen?.kind === 'speech' ? chosen : undefined}
+            reject={picker.reject}
             lock={lock}
             active={active}
           />

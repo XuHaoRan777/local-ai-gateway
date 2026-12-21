@@ -1,3 +1,4 @@
+import { voiceEntries } from './voices.ts';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
@@ -27,6 +28,7 @@ import {
   captureStudio,
   checkStudioTarget,
   forget,
+  studioTarget,
   verification,
   withConfiguration,
 } from './verification.ts';
@@ -37,14 +39,37 @@ export function listModels(admin: boolean, view?: 'capabilities' | 'verification
     : catalogView(admin, view);
 }
 
-async function catalogView(admin: boolean, view?: 'capabilities' | 'verification') {
+async function catalogRows(admin: boolean): Promise<ModelRow[]> {
   // 同一条查询内取得默认标记和启停状态。停用项仅用于判断状态，不参与目录投影。
-  const rows: ModelRow[] = await q(
+  return q(
     `select m.cfg, c.cfg->>'base' as base, (c.cfg->>'enabled')::boolean as connected
      from models m join connections c on c.id=m.cid
      where $1 or (m.cfg->>'primary')::boolean or (m.cfg->>'editPrimary')::boolean order by m.alias`,
     [admin],
   );
+}
+
+export function listVoices(admin: boolean) {
+  return withConfiguration(async () => {
+    const rows = await catalogRows(admin);
+    const callable = admin ? undefined : new Set(
+      operations(rows).flatMap(op =>
+        op.status === 'callable' && (op.operation === 'speech' || op.operation === 'realtime')
+          ? [op.alias] : []),
+    );
+    const voices = rows.flatMap(({ cfg, base, connected }) => {
+      if (!enabled(cfg, connected) || (callable && !callable.has(cfg.alias))) return [];
+      const entries = voiceEntries(cfg, base);
+      if (!admin || kindOf(cfg) !== 'speech') return entries;
+      const targetRef = studioTarget(cfg.alias);
+      return entries.map(entry => ({ ...entry, targetRef }));
+    });
+    return { voices };
+  });
+}
+
+async function catalogView(admin: boolean, view?: 'capabilities' | 'verification') {
+  const rows = await catalogRows(admin);
   const visible = rows.filter(({ cfg, connected }) => enabled(cfg, connected));
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));

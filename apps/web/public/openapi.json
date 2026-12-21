@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.2.0",
+    "version": "4.3.0",
     "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。仅图像任务支持幂等键。X-Request-Id 可用于定位请求。"
   },
   "servers": [
@@ -1295,6 +1295,99 @@
             "$ref": "#/components/parameters/VerifyCapability"
           }
         ]
+      }
+    },
+    "/v1/voices": {
+      "get": {
+        "summary": "查询合成和实时音色",
+        "description": "只读，无查询参数。按 alias、kind、id 区分，同组首项为默认。用 id 作为 voice。语言和风格未知时为空数组。limitsSource 为 model 时仅有模型依据，voice 表示已与音色能力取交集。合成按对应操作的 formats 同行组合，缺项不支持。实时音色仅用于领票。",
+        "responses": {
+          "200": {
+            "description": "可调用默认项的音色，缺该用途时省略其条目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceCatalog"
+                },
+                "example": {
+                  "voices": [
+                    {
+                      "alias": "reader",
+                      "kind": "speech",
+                      "id": "Eldric Sage",
+                      "name": "沧明子",
+                      "languages": [
+                        "普通话",
+                        "英语",
+                        "法语",
+                        "德语",
+                        "俄语",
+                        "意大利语",
+                        "西班牙语",
+                        "葡萄牙语",
+                        "日语",
+                        "韩语"
+                      ],
+                      "styles": [
+                        "沉稳",
+                        "睿智"
+                      ],
+                      "limits": {
+                        "maxInputLength": 600,
+                        "speed": null,
+                        "speech": {
+                          "formats": [
+                            {
+                              "format": null,
+                              "sampleRates": []
+                            },
+                            {
+                              "format": "wav",
+                              "sampleRates": []
+                            }
+                          ]
+                        }
+                      },
+                      "limitsSource": "model"
+                    },
+                    {
+                      "alias": "radio",
+                      "kind": "realtime",
+                      "id": "alloy",
+                      "name": "alloy",
+                      "languages": [],
+                      "styles": [],
+                      "limits": {
+                        "realtime": {
+                          "format": "pcm_s16le",
+                          "channels": 1,
+                          "modes": [
+                            "manual",
+                            "auto"
+                          ],
+                          "interrupt": true,
+                          "transcript": "output"
+                        },
+                        "inputRate": 24000,
+                        "outputRate": 24000
+                      },
+                      "limitsSource": "model"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
       }
     }
   },
@@ -3051,6 +3144,169 @@
             }
           ]
         }
+      },
+      "VoiceCatalog": {
+        "type": "object",
+        "properties": {
+          "voices": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "alias": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "const": "speech"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "languages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "styles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "maxInputLength": {
+                          "$ref": "#/components/schemas/SpeechCapabilities/properties/maxInputLength"
+                        },
+                        "speed": {
+                          "$ref": "#/components/schemas/SpeechCapabilities/properties/speed"
+                        },
+                        "speech": {
+                          "$ref": "#/components/schemas/SpeechLimits"
+                        },
+                        "speech_stream": {
+                          "$ref": "#/components/schemas/SpeechLimits"
+                        }
+                      },
+                      "required": [
+                        "maxInputLength",
+                        "speed",
+                        "speech"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "limitsSource": {
+                      "enum": [
+                        "voice",
+                        "model"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "alias",
+                    "kind",
+                    "id",
+                    "name",
+                    "languages",
+                    "styles",
+                    "limits",
+                    "limitsSource"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "alias": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "const": "realtime"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "languages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "styles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "realtime": {
+                          "$ref": "#/components/schemas/RealtimeLimits"
+                        },
+                        "inputRate": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "outputRate": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "realtime",
+                        "inputRate",
+                        "outputRate"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "limitsSource": {
+                      "enum": [
+                        "voice",
+                        "model"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "alias",
+                    "kind",
+                    "id",
+                    "name",
+                    "languages",
+                    "styles",
+                    "limits",
+                    "limitsSource"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "voices"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {

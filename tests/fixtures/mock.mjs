@@ -163,6 +163,11 @@ const server = http
       }
       if (url === '/voice.wav') return res.end(wav);
       const [, , format, rate, scenario] = url.split('/');
+      if (scenario === 'read-again' && !counts.retriedVoice) {
+        counts.retriedVoice = true;
+        res.writeHead(503);
+        return res.end();
+      }
       if (scenario === 'unavailable') {
         res.writeHead(503);
         return res.end();
@@ -303,6 +308,11 @@ const server = http
       });
     }
     if (url === '/v1/audio/speech' && b.voice) {
+      if (b.input === 'preview-denied') {
+        res.writeHead(403);
+        return res.end('should-not-escape');
+      }
+      if (b.input === 'preview-timeout') await new Promise(r => setTimeout(r, 1500));
       if (b.input === 'verify-delayed') await new Promise((r) => setTimeout(r, 800));
       if (b.input === 'wrong-default') return res.end(wav);
       if (b.response_format === 'wav') return res.end(wav);
@@ -390,9 +400,14 @@ const server = http
       if (text === 'bad-envelope') return json({ output: { finish_reason: 'stop', audio: {} } });
       const rate = text === 'wrong-rate' ? 16000 : sample_rate;
       const kind = text === 'wrong-format' ? 'mp3' : format;
-      const cases = ['metadata', 'unavailable', 'truncated', 'range', 'unaligned', 'short-transfer'];
+      if (text === 'read-again' && (b.input.voice !== 'xunanchuan_v3.1' || b.input.instruction !== 'preview-direction')) {
+        res.writeHead(400);
+        return res.end();
+      }
+      const cases = ['read-again', 'metadata', 'unavailable', 'truncated', 'range', 'unaligned', 'short-transfer'];
       const scenario = cases.includes(text) ? text : 'normal';
       return json({
+        ...(text === 'read-again' ? { usage: { total_tokens: 9 } } : {}),
         output: {
           finish_reason: text === 'partial' ? 'null' : 'stop',
           audio: { url: 'http://mock:9090/voice/' + [kind, rate, scenario].join('/') },

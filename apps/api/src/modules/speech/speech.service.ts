@@ -43,18 +43,19 @@ function wave(pcm: Buffer, rate: number) {
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]);
 }
-type Synthesis = { verify?: boolean; signal?: AbortSignal; write?: AudioSink };
+type Synthesis = { targetRef?: string; verify?: boolean; signal?: AbortSignal; write?: AudioSink };
 export async function speech(
   owner: string,
   request: string,
   raw: unknown,
-  { signal, write, verify }: Synthesis = {},
+  { signal, write, verify, targetRef }: Synthesis = {},
 ) {
   const v =
     owner === 'studio'
       ? speechInput.parse(raw)
       : { ...apiInputs.speech.parse(raw), model: undefined };
-  const { c, m, key, credentialVersion, accept } = await resolveModel(v.model, 'speech', verify);
+  const { c, m, key, credentialVersion, accept } = await resolveModel(v.model, 'speech', verify, targetRef);
+  requireThat(targetRef === undefined || v.voice, '试听请指定音色');
   const req = speechPlan(c, m, key, { ...v, model: m.alias }, !!write);
   const stop = acquire(c);
   try {

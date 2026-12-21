@@ -41,6 +41,8 @@ export function App() {
           active={page === mode}
           setup={() => go(`settings-${mode}`)}
           catalog={workspace.configs.catalog}
+          voices={workspace.configs.voices}
+          refresh={workspace.refresh}
           preferred={trial[mode]}
           notify={notify}
         />

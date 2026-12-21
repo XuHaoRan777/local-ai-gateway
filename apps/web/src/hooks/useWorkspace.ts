@@ -4,7 +4,10 @@ import { pending } from '../features/images/status';
 import type { Job, Cap } from '@gateway/contracts';
 import type { Entry } from '@gateway/contracts/catalog';
 
+import type { StudioVoice } from '@gateway/contracts/voices';
+
 type Catalog = {
+  voices: StudioVoice[];
   models: Cap[];
   helpers: { alias: string; name: string; vision: boolean; primary: boolean }[];
   catalog: Entry[];
@@ -21,6 +24,7 @@ export function useWorkspace() {
       models: [],
       helpers: [],
       catalog: [],
+      voices: [],
     }),
     [jobs, setJobs] = useState<Job[]>([]),
     [current, setCurrent] = useState(() => sessionStorage.getItem('job') || ''),
@@ -43,13 +47,25 @@ export function useWorkspace() {
     if (id) sessionStorage.setItem('job', id);
     else sessionStorage.removeItem('job');
   }
+  const catalogVersion = useRef(0);
   function refresh() {
+    const version = ++catalogVersion.current;
     api('models')
-      .then((catalog) => {
-        setConfigs(catalog);
+      .then(async (catalog: Omit<Catalog, 'voices'>) => {
+        if (version !== catalogVersion.current) return;
+        const audio = catalog.catalog.some((m) => m.kind === 'speech' || m.kind === 'realtime');
+        const voices: StudioVoice[] = audio
+          ? await api('voices')
+              .then((r) => r.voices)
+              .catch(() => [])
+          : [];
+        if (version !== catalogVersion.current) return;
+        setConfigs({ ...catalog, voices });
         setCatalogOffline(false);
       })
-      .catch(() => setCatalogOffline(true));
+      .catch(() => {
+        if (version === catalogVersion.current) setCatalogOffline(true);
+      });
     void reload();
   }
   async function reload() {

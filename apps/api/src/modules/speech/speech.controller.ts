@@ -8,6 +8,14 @@ import { speech, transcribe } from './speech.service.ts';
 
 async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: boolean) {
   const verify = wantsVerification(req);
+  const ref = req.admin && !stream ? req.headers['x-studio-target'] : undefined;
+  if (ref !== undefined)
+    requireThat(
+      typeof ref === 'string' && ref && !ref.includes(','),
+      '请刷新音色目录并重新确认发送目标',
+      409,
+      'UNAVAILABLE',
+    );
   const out = reply.raw;
   const aborter = new AbortController();
   const cancel = () => aborter.abort();
@@ -25,6 +33,7 @@ async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: bool
   try {
     const result = await speech(req.owner, req.id, req.body, {
       verify,
+      targetRef: ref,
       signal: aborter.signal,
       write: stream ? write : undefined,
     });

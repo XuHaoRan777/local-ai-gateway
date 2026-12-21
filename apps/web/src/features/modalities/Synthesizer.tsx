@@ -1,15 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, Download, SlidersHorizontal, Square } from 'lucide-react';
+import type { StudioVoice } from '@gateway/contracts/voices';
+import { Headphones, AudioLines, Download, SlidersHorizontal, Square } from 'lucide-react';
 import type { Entry } from '@gateway/contracts/catalog';
 
 type Props = {
   entry?: Entry;
-  voice: string;
-  voiceName: string;
+  choice?: Extract<StudioVoice, { kind: 'speech' }>;
+  reject: () => void;
   active: boolean;
   lock: (v: boolean) => void;
 };
-type Clip = { name: string; voice: string; url: string; file?: string; ext: string };
+type Clip = {
+  preview: boolean;
+  alias: string;
+  id: string;
+  name: string;
+  voice: string;
+  url: string;
+  file?: string;
+  ext: string;
+};
 
 function waitFor(target: EventTarget, event: string, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -54,7 +64,7 @@ async function playStream(response: Response, signal: AbortSignal, show: (url: s
   return new Blob(chunks, { type: 'audio/mpeg' });
 }
 
-export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
+export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
   const [input, setInput] = useState(''),
     [error, fail] = useState(''),
     [clip, setClip] = useState<Clip>();
@@ -69,11 +79,19 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
   const [busy, working] = useState(false);
   const pending = useRef<AbortController>(null);
   const player = useRef<HTMLAudioElement>(null);
+  const voice = choice?.id;
   const caps = entry?.capabilities;
+  const [audition, previewing] = useState(false);
+  const instructionsAllowed = !!choice?.limits.speech.maxInstructionsLength;
+  const [playingClip, setPlaying] = useState(false);
   const max = caps?.maxInputLength ?? 4000;
   const count = [...input].length;
   const canPlay = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/mpeg');
   const streaming = stream && caps?.streaming && canPlay;
+  const disabled = !input.trim() || !entry || !voice || count > max;
+  useEffect(() => {
+    if (!instructionsAllowed) instruct('');
+  }, [instructionsAllowed]);
   useEffect(() => {
     setFormat('');
     setRate('');
@@ -82,8 +100,8 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
     setVolume(50);
     setPitch(1);
     instruct('');
-    fail('');
-  }, [entry?.alias]);
+    if (choice) fail('');
+  }, [entry?.alias, choice?.targetRef]);
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
     const url = clip?.url;
@@ -101,21 +119,39 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
     if (!active) player.current?.pause();
   }, [active, clip?.url]);
 
-  async function submit() {
-    if (!entry || !input.trim() || pending.current || count > max) return;
+  useEffect(() => {
+    if (!clip?.preview) return;
+    if (!active || clip.alias !== entry?.alias || clip.id !== voice) setClip(undefined);
+  }, [active, entry?.alias, voice, clip]);
+
+  async function submit(preview: boolean) {
+    if (disabled || !entry || !choice || pending.current || (preview && !choice.targetRef)) return;
+    const live = streaming && !preview;
     const controller = (pending.current = new AbortController());
     const { signal } = controller;
-    const identity = { name: entry.name, voice: voiceName };
+    const identity = {
+      name: entry.name,
+      alias: entry.alias,
+      voice: choice.name,
+      id: choice.id,
+      preview,
+    };
+    previewing(preview);
+    setPlaying(false);
     let playing = '';
     working(true);
     lock(true);
     fail('');
-    if (streaming) setClip(undefined);
+    setClip(undefined);
     try {
-      const res = await fetch('/studio/audio/speech' + (streaming ? '/stream' : ''), {
+      const res = await fetch('/studio/audio/speech' + (live ? '/stream' : ''), {
         method: 'POST',
         signal,
-        headers: { 'X-Studio': '1', 'Content-Type': 'application/json' },
+        headers: {
+          'X-Studio': '1',
+          'Content-Type': 'application/json',
+          ...(preview ? { 'X-Studio-Target': choice.targetRef } : {}),
+        },
         body: JSON.stringify({
           model: entry.alias,
           input,
@@ -125,11 +161,18 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
           sampleRate: caps?.sampleRates.length && rate ? Number(rate) : undefined,
           volume: caps?.volume && volume !== 50 ? volume : undefined,
           pitch: caps?.pitch && pitch !== 1 ? pitch : undefined,
-          instructions: caps?.instructions && instructions.trim() ? instructions : undefined,
+          instructions: instructionsAllowed && instructions.trim() ? instructions : undefined,
         }),
       });
-      if (!res.ok) throw new Error((await res.json()).message);
-      const blob = streaming
+      if (!res.ok) {
+        if (preview && res.status === 409) {
+          reject();
+          throw new Error('发送目标已变更，请刷新目录并重选音色。');
+        }
+        const { message, code } = await res.json();
+        throw new Error(message + '（' + code + '）');
+      }
+      const blob = live
         ? await playStream(res, signal, (url) => {
             playing = url;
             setClip({ ...identity, url, ext: 'mp3' });
@@ -148,14 +191,17 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
       fail(
         signal.aborted
           ? '已取消合成，厂商可能已受理请求'
-          : e instanceof Error
-            ? e.message
-            : '合成中断，请核对调用记录',
+          : e instanceof TypeError
+            ? '连接中断，请先核对调用记录，避免重复计费'
+            : e instanceof Error
+              ? e.message
+              : '合成中断，请核对调用记录',
       );
       controller.abort();
     } finally {
       pending.current = null;
       working(false);
+      previewing(false);
       lock(false);
     }
   }
@@ -171,6 +217,7 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
         </label>
         <textarea
           aria-label="朗读文本"
+          readOnly={busy}
           placeholder="输入或粘贴需要朗读的内容…"
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -241,7 +288,7 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
               </select>
             </label>
           )}
-          {(caps.instructions || caps.pitch || caps.volume) && (
+          {(instructionsAllowed || caps.pitch || caps.volume) && (
             <button aria-expanded={advanced} onClick={() => toggle(!advanced)}>
               <SlidersHorizontal />
               声音设置
@@ -249,7 +296,7 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
           )}
         </div>
       )}
-      {advanced && caps && (caps.instructions || caps.pitch || caps.volume) && (
+      {advanced && caps && (instructionsAllowed || caps.pitch || caps.volume) && (
         <div className="soundOptions system">
           {caps.pitch && (
             <label>
@@ -280,7 +327,7 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
               {volume}
             </label>
           )}
-          {caps.instructions && (
+          {instructionsAllowed && (
             <label className="direction">
               朗读指令
               <input
@@ -299,35 +346,70 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
         <strong role="alert">{count > max ? '超出当前型号上限，请缩短文本后再合成' : error}</strong>
       )}
       <div className="synth row">
-        <p>音频由 AI 合成，刷新前请下载</p>
+        <p>
+          {choice && entry ? (
+            <>
+              将发送给 {entry.name}（{entry.alias}） · {choice.name}，可能计费
+            </>
+          ) : (
+            '请先选择模型和音色'
+          )}
+          {choice && !choice.targetRef && ' · 缺少试听标识，请刷新目录'}
+        </p>
         <i />
         {busy ? (
           <button onClick={() => pending.current?.abort()}>
             <Square />
-            取消合成
+            {audition ? '取消试听' : '取消合成'}
           </button>
         ) : (
-          <button
-            className="primary"
-            onClick={submit}
-            disabled={!input.trim() || !entry || count > max}
-          >
-            合成语音
-            <AudioLines />
-          </button>
+          <>
+            <button
+              className="ink"
+              title="发送当前文本，整段合成后播放"
+              disabled={disabled || !choice?.targetRef}
+              onClick={(e) => {
+                if (e.detail < 2) void submit(true);
+              }}
+            >
+              <Headphones />
+              试听音色
+            </button>
+            <button className="primary" onClick={() => submit(false)} disabled={disabled}>
+              合成语音
+              <AudioLines />
+            </button>
+          </>
         )}
       </div>
       {clip && (
-        <div className="clip">
+        <div className="clip" aria-label="AI 合成音频">
           <div className="row">
             <b>
+              {clip.preview && '试听 · '}
               {clip.name} · {clip.voice}
+              {clip.preview && '（' + clip.alias + ' / ' + clip.id + '）'}
             </b>
             <i />
+            {clip.preview && playingClip && (
+              <button
+                onClick={() => {
+                  player.current?.pause();
+                  if (player.current) player.current.currentTime = 0;
+                }}
+              >
+                <Square />
+                停止播放
+              </button>
+            )}
             {busy && !clip.file && clip.ext === 'mp3' && streaming ? (
               <small>正在合成</small>
             ) : (
-              <a download={'speech-' + clip.voice + '.' + clip.ext} href={clip.file || clip.url}>
+              <a
+                title="AI 合成音频，刷新前请下载"
+                download={'speech-' + clip.voice + '.' + clip.ext}
+                href={clip.file || clip.url}
+              >
                 <Download />
                 下载音频
               </a>
@@ -337,7 +419,10 @@ export function Synthesizer({ entry, voice, voiceName, active, lock }: Props) {
             ref={player}
             key={clip.url}
             controls
-            autoPlay={!!active && busy && !!streaming}
+            autoPlay={active && (clip.preview || (busy && !!streaming))}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onError={() => fail('浏览器无法播放此音频，请下载后检查')}
             src={clip.url}
           />
         </div>

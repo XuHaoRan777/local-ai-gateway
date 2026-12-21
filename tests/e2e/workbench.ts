@@ -1,3 +1,4 @@
+import { checkVoicePicker } from './voices.ts';
 import { checkSettingsTranscription } from './transcription-check.ts';
 import { checkCancellations, checkDraftSafety, checkTextTrial } from './settings-checks.ts';
 import { checkView, widths } from './visual.ts';
@@ -792,7 +793,10 @@ try {
   await label('实时语音模型').selectOption('live-' + uid);
   const liveVoice = page.getByRole('combobox', { name: '选择音色' });
   assert.equal(await liveVoice.locator('option:checked').innerText(), '龙安灵心');
+  await page.getByRole('combobox', {name:'风格'}).selectOption('治愈');
   await liveVoice.selectOption({ label: '予安' });
+  await page.getByText(/无法用文本试听/).waitFor();
+  assert.equal(await page.getByRole('button', {name:'试听音色'}).count(),0);
   await shot('omni-voice');
   // 只在启用模拟麦克风的 Chrome 中记录轨道状态，不读取音频内容。
   const mic = await page.evaluateHandle(() => {
@@ -912,6 +916,7 @@ try {
   await click('断开');
   await mic.dispose();
   await checkSettingsTranscription(browser);
+  await checkVoicePicker(browser);
   await navigate(page, '语音识别', '工作台');
   const recordingSample = await fetch('http://127.0.0.1:19090/voice.wav');
   await page.locator('input[aria-label="选择录音文件"]').setInputFiles({

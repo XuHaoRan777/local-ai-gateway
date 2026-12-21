@@ -11,7 +11,7 @@ import {
   HttpCode,
 } from '@nestjs/common';
 import type { GatewayRequest } from '@api/common/access.guard.ts';
-import { listModels, deleteModel } from './models.service.ts';
+import { listModels, listVoices, deleteModel } from './models.service.ts';
 import { modelSetup } from './model-setup.ts';
 import { readDocument } from './document.ts';
 
@@ -47,6 +47,11 @@ export class ModelsController {
       req.admin,
       view === 'capabilities' || view === 'verification' ? view : undefined,
     );
+  }
+
+  @Get(['studio/voices', 'v1/voices'])
+  voices(@Req() req: GatewayRequest) {
+    return listVoices(req.admin);
   }
 
   @Post('studio/preview')

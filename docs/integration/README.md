@@ -6,7 +6,7 @@
 - 新请求只使用对应用途的默认配置。该配置缺失或停用时返回 `422`。图像分文生图和图生图，升级后请在「设置 → 图像」单独指定图生图默认模型。已受理的图像任务继续按原配置执行。
 - 本机调用方共享任务、素材和用量，与工作台作品隔离。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
 
-[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [最近验证](#最近验证) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
+[文生图](#文生图) · [图生图](#图生图) · [文本对话](#文本对话) · [音色查询](#音色查询) · [语音合成](#语音合成) · [流式合成](#流式合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [最近验证](#最近验证) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
 
 ## 文生图
 
@@ -153,6 +153,100 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 }
 ```
 
+## 音色查询
+
+`GET http://127.0.0.1:8787/v1/voices`
+
+无需参数。返回 `200`，只列可调用的默认模型。某用途无可用默认项时没有对应条目，都不可用时返回空数组。查询和本地筛选不领票、不调用厂商、不计量。以下仅节选两项。
+
+```json
+{
+  "voices": [
+    {
+      "alias": "reader",
+      "kind": "speech",
+      "id": "Eldric Sage",
+      "name": "沧明子",
+      "languages": [
+        "普通话",
+        "英语",
+        "法语",
+        "德语",
+        "俄语",
+        "意大利语",
+        "西班牙语",
+        "葡萄牙语",
+        "日语",
+        "韩语"
+      ],
+      "styles": [
+        "沉稳",
+        "睿智"
+      ],
+      "limits": {
+        "maxInputLength": 600,
+        "speed": null,
+        "speech": {
+          "formats": [
+            {
+              "format": null,
+              "sampleRates": []
+            },
+            {
+              "format": "wav",
+              "sampleRates": []
+            }
+          ]
+        }
+      },
+      "limitsSource": "model"
+    },
+    {
+      "alias": "radio",
+      "kind": "realtime",
+      "id": "alloy",
+      "name": "alloy",
+      "languages": [],
+      "styles": [],
+      "limits": {
+        "realtime": {
+          "format": "pcm_s16le",
+          "channels": 1,
+          "modes": [
+            "manual",
+            "auto"
+          ],
+          "interrupt": true,
+          "transcript": "output"
+        },
+        "inputRate": 24000,
+        "outputRate": 24000
+      },
+      "limitsSource": "model"
+    }
+  ]
+}
+```
+
+用 `alias + kind + id` 区分条目。同组第一项为省略 `voice` 时的默认音色。只在对应入口传原样的 `id`，保留大小写和内部空格，勿传显示名、别名或 `model`。即使同名或同 ID，也要分别在目标清单里找到。实时音色只能用来[领票](#实时语音)，例如 `{"voice":"alloy","mode":"manual"}`，输入与输出采样率见本条的 `inputRate` 和 `outputRate`。
+
+例如，在本机 Node.js 里找能用普通话、风格沉稳、能整段输出 WAV 的音色。仅运行查询和筛选没有费用，确认后执行最后一行会向当前默认厂商发送文本并可能计费。
+
+```js
+const base = 'http://127.0.0.1:8787'
+const { voices } = await (await fetch(base + '/v1/voices')).json()
+const choice = voices.find(v => v.kind === 'speech' &&
+  v.languages.includes('普通话') && v.styles.includes('沉稳') &&
+  v.limits.speech.formats.some(f => f.format === 'wav'))
+if (!choice) throw new Error('没有匹配音色，请调整条件')
+const body = JSON.stringify({ input: '早上好', voice: choice.id, format: 'wav' })
+const response = await fetch(base + '/v1/audio/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+```
+
+- `languages` 和 `styles` 的空数组表示缺资料，不能命中指定条件。标签来自百炼的 [Qwen-Audio](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)、[非实时 Qwen3 TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list)和 [Omni](https://help.aliyun.com/zh/model-studio/omni-voice-list) 清单，按具体型号和地区取值。标签用于查找，不会自动设置语言或指令。
+- `limitsSource: "model"` 表示仅有模型依据，`"voice"` 表示已与音色限制取交集。合成先核对 `maxInputLength` 和 `speed`（为 `null` 时省略），再按 `speech` 或 `speech_stream` 选同一行格式和采样率。`format: null` 代表省略格式，空采样率列表代表不能传采样率。缺少流式、音调、音量或指令长度字段时不可使用对应选项。例如上面的沧明子不能传语速、采样率或指令，也不能请求流式。
+- 请求时重新按当前默认模型校验。无默认项返回 422，音色不在清单返回 `422 VOICE`，不支持的参数返回 422，输入不合法返回 400。配置可能变化，请重新查询和确认，避免自动改用首项或重发。
+
 ## 语音合成
 
 `POST http://127.0.0.1:8787/v1/audio/speech`
@@ -164,7 +258,7 @@ curl.exe -F "file=@photo.png" http://127.0.0.1:8787/v1/assets
 - `input` 必填，非空文本。按 `catalog` 中 `speech.capabilities.maxInputLength` 限制，经典千问合成型号最多 600 个字符，其他型号网关上限 4000。超过网关上限返回 400，在网关范围内超过型号限制返回 `422 INPUT_LENGTH`，不会自动拆分。
 - `voice` 可选，取[默认配置](#默认配置)中 `speech` 的 `voices` 里的音色 ID，省略用首项。
 - `speed` 可选，仅当该配置的 `speed` 为 `true` 时可传，范围 0.5 至 2。
-- 按[能力查询](#能力查询)中 `speech.limits.formats` 的同一行选择格式和采样率。旧列表分别枚举选项，不保证任意配对可用。仅在对应能力为真时传 `volume`（整数 0 至 100）、`pitch`（0.5 至 2）或 `instructions`（非空朗读指令，最多 4096 字符）。
+- 按[音色查询](#音色查询)中 `limits.speech.formats` 的同一行选择格式和采样率。旧列表分别枚举选项，不保证任意配对可用。仅在对应能力为真时传 `volume`（整数 0 至 100）、`pitch`（0.5 至 2）或 `instructions`（非空朗读指令，最多 4096 字符）。
 - 只有完整的响应可以保存。取消、断线或超时后厂商可能已经受理，保留响应头 `X-Request-Id` 在工作台用量中核对，请勿自动重发。
 
 省略选项时按当前默认配置处理。OpenAI Speech 默认请求 MP3，MiniMax T2A 请求 32000 Hz MP3，Gemini TTS 和经典千问输出 WAV。已匹配的 Qwen-Audio 3.0、3.1 由上游决定未传的选项。以下示例仅用于支持对应组合的合成配置。

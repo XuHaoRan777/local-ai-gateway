@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { voiceEntries } from '../../apps/api/src/modules/models/voices.ts';
 import { speechPlan } from '../../packages/ai-core/src/index.ts';
 import {
   connection,
@@ -146,4 +147,59 @@ test('3.1 Flash expands beyond 64 saved items and omits Beijing-only voices in S
     { code: 'VOICE' },
   );
   assert.equal(speechPlan(c, m, '', input).body.input.voice, 'yuxiaoyun_v3.1');
+});
+
+test('voice metadata is scoped to the exact model, region and purpose', () => {
+  const m = reader(flash, ['yuxiaoyun_v3.1', 'my-custom']);
+  const all = voiceEntries(m, host);
+  assert.deepEqual(
+    all.map((v) => v.id),
+    voiceList(m, host),
+  );
+  assert.deepEqual(all[0].languages, ['普通话']);
+  assert(all[0].styles.includes('亲切'));
+  assert.equal(all[1].name, 'my-custom');
+  assert.deepEqual(all[1].languages, []);
+  assert.deepEqual(all[1].styles, []);
+  assert.equal(all[1].limitsSource, 'model');
+  assert(!voiceEntries(m, singapore).some((v) => v.id === all[0].id));
+  const [unknown] = voiceEntries(reader(flash + '-copy', ['yuxiaoyun_v3.1']), host);
+  assert.equal(unknown.name, unknown.id);
+  assert.deepEqual(unknown.styles, []);
+  assert.deepEqual(unknown.languages, []);
+  const a = voiceEntries(reader(classic), host).find((v) => v.id === 'Mia')!;
+  const b = voiceEntries(
+    { ...reader('qwen3.8-omni-flash-realtime'), protocol: 'Qwen Omni Realtime' },
+    host,
+  ).find((v) => v.id === 'Mia')!;
+  assert.equal(a.name, '乖小妹');
+  assert.equal(b.name, '舒然');
+  assert.notDeepEqual(a.languages, b.languages);
+  assert.notDeepEqual(a.styles, b.styles);
+  assert.equal(
+    voiceEntries(reader(plus), host)[0].name,
+    voiceEntries(reader('qwen-audio-3.0-tts-plus'), host)[0].name,
+  );
+});
+
+test('voice restrictions apply to both output paths, including an implicit voice', () => {
+  for (const id of ['loongmary', 'loongeva_v3.6', 'loongjohn']) {
+    const m = reader('qwen-audio-3.0-tts-flash', [id]);
+    const [v] = voiceEntries(m, host);
+    assert(v.kind === 'speech' && v.limits.speech_stream);
+    assert.equal(v.limitsSource, 'voice');
+    assert.deepEqual(v.languages, ['英语']);
+    assert(!v.limits.speech.maxInstructionsLength && !v.limits.speech_stream.maxInstructionsLength);
+    for (const stream of [true, false]) {
+      const params = { ...input, instructions: '示例' };
+      assert.throws(() => speechPlan(c, m, '', params, stream), { code: 'OPTIONS' });
+      assert.throws(() => speechPlan(c, m, '', { ...params, voice: id }, stream), {
+        code: 'OPTIONS',
+      });
+      assert.equal(
+        speechPlan(c, m, '', { ...params, voice: 'longanfengyue' }, stream).body.input.instruction,
+        '示例',
+      );
+    }
+  }
 });

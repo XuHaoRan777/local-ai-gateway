@@ -34,6 +34,7 @@ import {
   sessions,
 } from './public-helpers.ts';
 import { checkTranscription } from './transcription-check.ts';
+import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voices.ts';
 import { checkVerification } from './verification.ts';
 
 const setImage = await model('illustrator', 'OpenAI');
@@ -86,6 +87,7 @@ async function finished(id: string) {
   }
   assert.fail('job did not finish');
 }
+await checkVoiceAccess();
 const startRecords = records();
 const start = await usage();
 const before = await stats();
@@ -605,6 +607,7 @@ for (const input of ['odd-pcm', 'mp3-as-pcm', 'short-mp3-as-pcm'])
   assert.equal((await request(speech, { input }, 502)).code, 'FORMAT');
 await request(stream, example(stream), 422);
 await setReader(false);
+assert(!(await request('/v1/voices')).voices.some((v: {kind:string}) => v.kind === 'speech'));
 const beforeMissing = await stats();
 const missingUsage = await usage();
 for (const name of ['speech', 'speech_stream'] as const)
@@ -624,7 +627,7 @@ await request(speech, { input: 'broken-audio' }, 502);
 assert.equal((await request(stream, example(stream))).mime, 'audio/mpeg');
 assert.deepEqual([...seen].sort(), Object.keys(api.paths).sort());
 console.log(
-  'PASS expired ticket, 429, model removal, ASR, complete WAV and all 14 HTTP responses against OpenAPI',
+  'PASS expired ticket, 429, model removal, ASR, complete WAV and all 15 HTTP responses against OpenAPI',
 );
 
 async function settled() {
@@ -709,7 +712,13 @@ await model('mini-speech', 'MiniMax T2A');
 const hex = await request(speech, { input: 'test' });
 assert.equal(hex.mime, 'audio/mpeg');
 assert.equal((await request(speech, { input: 'partial' }, 502)).code, 'INCOMPLETE');
+await checkVoicePreview();
 await model('qwen3-tts-flash', 'Qwen TTS');
+const { voices }: { voices: import('../../packages/contracts/voices.ts').VoiceEntry[] } = await request('/v1/voices');
+const choice = voices.find(v => v.kind === 'speech' && v.languages.includes('普通话') &&
+  v.styles.includes('沉稳') && v.limits.speech.formats.some(f => f.format === 'wav'));
+assert.equal(choice?.id, 'Eldric Sage');
+assert.equal((await request(speech, { input: '早上好', voice: choice!.id, format: 'wav' })).mime, 'audio/wav');
 const currentSpeech = async () =>
   (await models()).catalog.find((m: SavedModel) => m.alias.startsWith('qwen'));
 assert.equal((await currentSpeech()).capabilities.maxInputLength, 600);
@@ -786,6 +795,7 @@ assert.equal(full.providerSupport, true);
 assert.deepEqual(full.limits.volume, { min: 0, max: 100 });
 assert.deepEqual(full.limits.pitch, { min: 0.5, max: 2 });
 assert.equal(full.limits.maxInstructionsLength, 4096);
+await checkVoiceDownload();
 const beginAudio = await settled();
 const initialCounts = await stats();
 assert.equal((await request(speech, { input: 'test', sampleRate: 9000 }, 422)).code, 'OPTIONS');
