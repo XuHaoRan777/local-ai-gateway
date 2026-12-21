@@ -216,7 +216,11 @@ const server = http
       counts.sentinel = (counts.sentinel || 0) + 1;
       return json({});
     }
-    if (url === '/stats') return json(counts);
+    if (url === '/stats') {
+      // 计数快照之间会执行同步子进程，避免隔离测试复用上一次读数的空闲连接。
+      res.setHeader('Connection', 'close');
+      return json(counts);
+    }
     if (url === '/vision-body') return json(visionBody);
     if (url === '/finish-text') {
       releaseText?.();
