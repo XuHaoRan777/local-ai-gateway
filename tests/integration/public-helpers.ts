@@ -20,6 +20,8 @@ export async function studio(path: string, body?: object, method = 'POST') {
     method,
     body: JSON.stringify(body),
     headers: {
+      // 每次检查独立连接，避免跨同步子进程复用已失效的 Docker 端口连接。
+      Connection: 'close',
       'Sec-Fetch-Site': 'same-origin',
       'X-Studio': '1',
       ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -96,6 +98,7 @@ export async function request(
   const res = await fetch(baseURL + path, {
     method,
     headers: {
+      Connection: 'close',
       ...(body && !multipart ? { 'Content-Type': 'application/json' } : {}),
       ...(verify ? { 'X-Verify-Capability': '1' } : {}),
       ...(idem ? { 'Idempotency-Key': idem } : {}),

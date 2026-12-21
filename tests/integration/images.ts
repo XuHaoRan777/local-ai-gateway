@@ -33,6 +33,8 @@ async function call(
   const response = await fetch(base + space + '/' + path, {
     method,
     headers: {
+      // 隔离栈的映射端口可能在两次检查间丢弃空闲连接。不要重试已发出的业务请求。
+      Connection: 'close',
       ...(space === 'studio' ? { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' } : {}),
       ...(body && !multi ? { 'Content-Type': 'application/json' } : {}),
       ...(verify ? { 'X-Verify-Capability': '1' } : {}),
