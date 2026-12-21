@@ -1,6 +1,6 @@
 # 文本和语音调用
 
-代码（归档时再生成）见 [文本及助手](../../apps/api/src/modules/chat/)、[语音合成与识别](../../apps/api/src/modules/speech/)、[实时语音](../../apps/api/src/modules/realtime/)、[工作台交互](../../apps/web/src/features/modalities/) 与 [共享输入校验](../../packages/contracts/index.ts)。
+代码（归档时再生成）见 [文本及助手](../../apps/api/src/modules/chat/)、[语音合成与识别](../../apps/api/src/modules/speech/)、[实时语音](../../apps/api/src/modules/realtime/)、[工作台交互](../../apps/web/src/features/modalities/)、[合成协议](../../packages/ai-core/src/speech/index.ts)与[共享输入校验](../../packages/contracts/index.ts)。
 
 ## 对话与助手
 
@@ -33,14 +33,16 @@
 
 ## 语音合成
 
-工作台指定合成模型，本机 API 使用合成默认项。两种入口都要求非空文本，上限为 4000 个 Unicode 码点，已识别的经典千问型号上限为 600。可指定音色 ID，默认取列表第一项。超出网关上限返回 400，超出型号限制或传入不支持的选项返回 422。校验通过前不调用上游。
+工作台指定合成模型，本机 API 使用合成默认项。两种入口都要求非空文本，上限为 4000 个 Unicode 码点，已识别的经典千问型号上限为 600。二进制合成可指定音色 ID，默认取列表第一项。超出网关上限返回 400，超出型号限制或传入不支持的选项返回 422。校验通过前不调用上游。
 
-- [模型目录](gateway.md#数据契约归档时再生成)的 `capabilities` 给出型号范围，实际可用组合按所选音色的 `limits` 核对。可选格式为 MP3 或 WAV。支持调速的型号接受 0.5 至 2。已识别的 Qwen-Audio 3.0、3.1 支持采样率、音量、音调和朗读指令。其中 `qwen-audio-3.0-tts-flash` 的 `loongmary`、`loongeva_v3.6` 和 `loongjohn` 在整段与流式合成中均不接受指令。OpenAI Speech 的 `gpt-4o-mini-tts` 系列也支持朗读指令。
-- [整段合成](../integration/README.md#语音合成)按实际编码返回 `audio/mpeg` 或 `audio/wav`。省略格式时，OpenAI Speech 请求 MP3，MiniMax T2A 请求 32000 Hz MP3，Gemini TTS 和经典千问输出 WAV。已匹配的 Qwen-Audio 3.0、3.1 将未指定的格式或采样率交给上游决定。目录中的 `formats` 和 `sampleRates` 分别列出选项，不能据列表顺序推断默认值或任意配对。采样率列表为空时不可指定。
-- 网关按协议读取二进制、下载地址、Base64 或十六进制数据。Gemini 的单声道小端 PCM16 按声明采样率或协议默认 24000 Hz 封装成 WAV。千问收到 `stop` 后匿名下载，下载不携带厂商认证头，传输失败可重读一次，不重发合成。Gemini 须收到 `STOP`，MiniMax 须返回完成状态 2。
-- 有效 WAV 保留原始字节。仅对 `qwen-audio-3.1-tts-plus` [已知的成对长度占位值](../../apps/api/src/modules/speech/audio.ts)，在 HTTP 200 完整下载、Content-Length 匹配或分块传输正常结束、单声道 PCM16 布局与样本对齐均符合时，按实际长度填写 RIFF 和 data 大小。其他型号和上传录音不适用。
+- [模型目录](gateway.md#数据契约归档时再生成)的 `capabilities` 给出型号范围，实际可用组合按所选音色的 `limits` 核对。工作台与本机 API 共用的整段格式为 MP3 和 WAV。支持调速的型号接受 0.5 至 2。已识别的 Qwen-Audio 3.0、3.1 支持采样率、音量、音调和朗读指令。其中 `qwen-audio-3.0-tts-flash` 的 `loongmary`、`loongeva_v3.6` 和 `loongjohn` 在整段与流式合成中均不接受指令。OpenAI Speech 的 `gpt-4o-mini-tts` 系列也支持朗读指令。
+- [整段合成](../integration/README.md#语音合成)按实际编码返回 `audio/mpeg`、`audio/wav` 或本机 API 专用的裸 PCM。省略格式时，OpenAI Speech 请求 MP3，MiniMax T2A 请求 32000 Hz MP3，Gemini TTS 和经典千问输出 WAV。已匹配的 Qwen-Audio 3.0、3.1 将未指定的格式或采样率交给上游决定。目录中的 `formats` 和 `sampleRates` 分别列出选项，不能据列表顺序推断默认值或任意配对。采样率列表为空时不可指定。
+- 网关按协议读取二进制、下载地址、Base64 或十六进制数据。Gemini 的单声道小端 PCM16 按声明采样率或协议默认 24000 Hz 封装成 WAV。千问整段二进制合成收到 `stop` 后通过 HTTPS 匿名下载，下载不携带厂商认证头，传输失败可重读一次，不重发合成。Gemini 须收到 `STOP`，MiniMax 须返回完成状态 2。
+- 交付整段 WAV 时保留有效文件的原始字节。仅对 `qwen-audio-3.1-tts-plus` [已知的成对长度占位值](../../apps/api/src/modules/speech/audio.ts)，在 HTTP 200 完整下载、Content-Length 匹配或分块传输正常结束、单声道 PCM16 布局与样本对齐均符合时，按实际长度填写 RIFF 和 data 大小。其他型号和上传录音不适用。
 - 返回前检查 WAV 块边界、填充和样本对齐，或逐帧检查 MP3。显式采样率与 WAV 文件头或任一 MP3 帧不符、编码与请求冲突、音频为空或结构损坏时返回 `502 FORMAT`，不重采样。缺少正常结束信号或只收到 HTTP 部分响应返回 `502 INCOMPLETE`。
-- [流式合成](../integration/README.md#流式合成)一次提交完整文本。OpenAI Speech 读取原生 MP3，已识别的 Qwen-Audio 3.0、3.1 从上游 SSE 提取 MP3，须收到 `stop`。网关读到首个完整音频帧才开始返回 200。之前出错返回 JSON，之后出错中断传输，调用方应丢弃残缺文件。客户端取消时停止上游传输，厂商可能已受理，请勿自动重试。
+- 仅本机 API 可按[合成目录](gateway.md#数据契约归档时再生成)扩展参数。须同时匹配 Qwen TTS、上游 ID `qwen-audio-3.1-tts-plus` 和[四个系统音色](../../packages/contracts/qwen-voices.ts)之一（龙安灵心、许南川、龙安欢、龙安风悦）。同名别名、其他型号或自定义音色不能据此使用扩展。`language` 为中英文提示，`emotion` 转为开心或悲伤的朗读指令，与自由指令互斥。提示不保证口音或情绪强度。
+- 这些音色的整段与流式 `pcm` 均从同一次、同采样率的 WAV 提取单声道有符号小端 PCM16，不发送文件头，不重采样。[流式解封装](../../apps/api/src/modules/speech/pcm-stream.ts)按到达顺序检查布局和样本，拒绝嵌套文件头、残缺样本及冲突终态。下载的长度修正规则不用于流式传输。
+- [流式合成](../integration/README.md#流式合成)一次提交完整文本。OpenAI Speech 读取原生 MP3，已识别的 Qwen-Audio 3.0、3.1 从 SSE 提取 MP3 或上述 PCM，须收到正常 `stop`。不提供 WAV 流。首个完整 MP3 帧或有效 PCM 样本通过检查后才开始返回 200。此前出错返回 JSON，此后出错中断传输，调用方应丢弃残缺音频。取消会停止传输并释放并发，厂商可能已受理，请勿自动重试。
 - 工作台可试听或下载，浏览器支持 MediaSource 播放 MP3 时可选边合成边播放。完成后才提供下载，离开工作台暂停播放。按请求记录[用量](billing.md#token-用量)。
 
 工作台在当前模型内按语言、风格和参数能力[组合筛选](../../apps/web/src/features/modalities/VoicePicker.tsx)。所有已选条件须同时满足，未知属性不匹配指定值。可以清除筛选。筛选排除当前音色或刷新后原选择失效时，须重新选择。首次进入或主动切模时展示首项，若跨页修改了发送目标，即使重排后显示新默认音色，也须重新选择或确认。
@@ -87,8 +89,8 @@
 | HTTP 路径 | 结果 |
 | --- | --- |
 | `POST /chat/completions` | 整段响应含 `choices` 和 `usage`，本机 API 还可选 SSE |
-| `POST /audio/speech` | 200 返回完整 MP3 或 WAV |
-| `POST /audio/speech/stream` | 200 返回 MP3 流 |
+| `POST /audio/speech` | 200 返回完整 MP3 或 WAV，本机 API 还可选裸 PCM |
+| `POST /audio/speech/stream` | 200 返回 MP3 流，本机 API 还可选裸 PCM 流 |
 | `POST /audio/transcriptions` | multipart 上传 `file`，200 返回含 `text` 的 JSON 对象 |
 | `POST /realtime/sessions` | 201 返回票据、相对路径、时效、采样率、格式和声道数 |
 
@@ -108,7 +110,11 @@
 - `finish_reason:"tool_calls"` 时，返回及历史 assistant 消息的 content 为字符串或 null，允许空串。`tool_calls` 为 1 至 16 个有序的 `{id,type:"function",function:{name,arguments}}`。ID 是 1 至 128 位 ASCII 字母、数字、下划线或连字符，全段历史和新输出不得重复。arguments 保留通过严格终验的 JSON 对象原文，不补字段、不强转。
 - 结果为 `{role:"tool",tool_call_id,content}`，content 为非空且非纯空白字符串。结果和参数原文计入 64 条历史的单条 48000、合计 96000 个 UTF-16 码元限制，返回正文与调用参数合计也受单条上限限制。
 
-以上 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，流式仅支持 MP3。领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
+以上 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，工作台流式仅支持 MP3。领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
+
+仅 `/v1` 两个合成入口可选 `language`（`zh` 或 `en`）、`emotion`（`happy` 或 `sad`）和 `format: "pcm"`。预设与 `instructions` 同传、PCM 缺 `sampleRate` 或公共请求带 `X-Studio-Target` 返回 400。通过输入校验后按音色检查组合，不支持返回 422。
+
+[二进制响应](../../apps/api/src/modules/speech/speech.controller.ts)用 `X-Audio-Format`、`X-Audio-Codec`、`X-Audio-Sample-Rate`、`X-Audio-Channels`、`X-Audio-Source` 标明成品规格和来源。裸 PCM 的类型为 `application/octet-stream`，网络分块可能截断单个样本。整段另有 `X-Audio-Duration-Ms`，按实际样本或完整 MP3 帧计算，含编码延迟和填充。流开始时不提供总长。
 
 [试转写](../../apps/api/src/modules/speech/speech.controller.ts)仅开放 `POST /studio/audio/transcriptions/test`。multipart 必须各带一份 `model` 和 `file`，成功返回 `200 { text }`。唯一的 `X-Studio-Target` 请求头须带回[设置响应](gateway.md#数据契约归档时再生成)中的 `targetRef`。服务端在选模时核对该别名和目标，受理时复核配置与凭据。标识缺失、重复、错配或失效返回 `409 UNAVAILABLE`，不外发、不计量、不改结论。关闭弹窗刷新后重新确认。标识只在当前进程有效，不授予权限，不含密钥或版本，不进历史、验证样本、公共接口或上游请求。
 
@@ -129,3 +135,4 @@
 - 2026-12-21 · AIG-011 公共文本和图文对话可指定 JSON 对象或严格结构，返回前检查完整性和正文。
 - 2026-12-21 · AIG-012 公共纯文字对话可逐段读取，区分完成、截断、异常与取消。
 - 2026-12-21 · AIG-013 公共对话可声明函数、接收经校验的调用并按 ID 回填多轮结果。
+- 2026-12-21 · AIG-016 本机 API 按音色提供语言、情绪与整段或流式裸 PCM，二进制响应标明实际音频规格。

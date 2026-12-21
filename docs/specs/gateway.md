@@ -75,7 +75,8 @@
 - 仅定位 POST 显式带验证头时更新独立样本。合法空结果也通过，已受理的上游或终验失败记失败，主动取消不覆盖。沿用配置失效和迟到结果规则。协议通过不代表识别精度。
 - [实时会话](conversations.md#实时语音)从一次性票据继承验证意图，握手不可更改。至少一轮有效音频回复正常完成且发送 `close` 控制帧正常结束才通过，打断轮的迟到事件不计。受理后上游拒绝、异常、握手或回复超时记失败。空会话、仅打断、客户端帧错误、直接断开或本机空闲超时不更新。
 - [验证样本](../../apps/api/src/modules/models/verification.ts)由本机 API 调用方共享。每组按受理顺序保留最近一条已有结论的样本。模型、连接或密钥的已提交变更使受影响的组过期，改回不恢复，旧请求不能回填。未修改、同值重填、保存失败或回滚不影响。拆分旧共享连接时，新分配的内部 ID 和同值重加密不影响其他用途。实时票据仍按密钥版本复核。停用或取消默认时隐藏，恢复时旧样本过期，两类图像默认单独切换。删除清除样本，同名新建及进程重启均未验证，恢复的旧任务不补记。
-- [语音合成](../integration/README.md#语音合成)支持完整音频和按型号提供的 MP3 流。两者都一次提交文本。[录音转写](../integration/README.md#语音识别)使用文件上传。[实时语音](../integration/realtime.md)先领票，再对同一主机建立 WebSocket 连接。
+- [语音合成](conversations.md#语音合成)一次提交全文。用 SDK `speechCatalog()` 查询整段与流式组合，再用 `speech()` 或 `speechStream()` 读取二进制内容和 `audio` 规格。目录按当前合成默认项与音色取交集。语言提示和情绪预设查[合成参数](../integration/README.md#合成参数与音频规格)，音色资料不能代替参数声明。原模型目录、通用视图和音色查询保持原形。
+- [录音转写](../integration/README.md#语音识别)使用文件上传。[实时语音](../integration/realtime.md)先领票，再对同一主机建立 WebSocket 连接。
 - [文生图](../integration/README.md#文生图)和[图生图](../integration/README.md#图生图)分别提交，共用素材、任务查询与下载。提交结果不明时按[幂等规则](images.md#任务与幂等)恢复，不要更换幂等键重复提交。
 
 ## 没有的
@@ -95,6 +96,7 @@
 | `GET /v1/models?view=conversation` | 精确单一视图或 SDK `conversation()` 在多模态目录上单列 `chat_stream` 和 `chat_tools`，按操作名查找，旧视图和 Operation 不变 |
 | `GET /v1/models?view=images` | 在 conversation 的 10 项操作上扩展两种生图用途，最多 20 组验证。旧视图不变 |
 | `GET /v1/models?view=detection` | 在 conversation 基础上增加 `image_detect`，共 11 项操作、最多 19 组验证。与 images 视图独立 |
+| `GET /v1/models?view=speech` | 仅返回 `operations` 和 `verification`，操作为整段 `speech` 与流式 `speech_stream` |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
@@ -111,7 +113,7 @@
 
 [设置响应](../../apps/api/src/modules/providers/providers.service.ts)中的 `transcriptionChecks[]` 只列模型与连接均启用的识别项。每个 `alias` 按 `operation: transcription`、`conditions.format`（`mp3` 或 `wav`）分两行。两行共用不透明的 `targetRef`，供[试转写请求](conversations.md#数据契约归档时再生成)核对目标。状态 `status` 及有结论时的 `checkedAt`、`source` 和失败时的 `code` 沿用下方验证条目的格式，样本独立保存。
 
-[扩展响应](../../packages/contracts/operations.ts)按 `operation` 各列一项。先看 `status`，无默认为 `unconfigured`，模型或连接停用为 `disabled`，两者均省略身份。可见默认项由 `alias` 关联。入口未开放或无合法组合为 `unsupported`，存在可发起的组合为 `callable`。`providerSupport` 取布尔值或未知 `null`，`adapted` 表示公共入口是否开放。仅可调用项按需提供 `limits`。
+[通用扩展响应](../../packages/contracts/operations.ts)按 `operation` 各列一项。先看 `status`，无默认为 `unconfigured`，模型或连接停用为 `disabled`，两者均省略身份。可见默认项由 `alias` 关联。入口未开放或无合法组合为 `unsupported`，存在可发起的组合为 `callable`。`providerSupport` 取布尔值或未知 `null`，`adapted` 表示公共入口是否开放。仅可调用项按需提供 `limits`。
 
 - `chat` 与 `vision` 共用文本默认项。网关限制消息条数、单条和总长度（UTF-16 码元）及输出 Token，厂商上下文未知时 `contextTokens` 为 `null`。多模态视图对可调用项分别在 `limits.responseFormats` 中列出 `text` 和支持的 `json_object`、`json_schema`。`vision` 另列 `maxImages`、`formats`、`maxBytes`、`maxPixels`、`maxTotalBytes`，规则见[素材预检](conversations.md#对话与助手)。
 - `chat_stream` 的 limits 沿用文本上限，`responseFormats` 仅 text，`images`、`tools` 均为 false。验证按空条件独立分组。
@@ -119,12 +121,15 @@
 - `image_generate` 和 `image_edit` 分别关联图像参数及默认值。图生图另列静态格式、单张字节与像素上限、合计字节上限。
 - 仅 images 视图的可调用生图项带 `limits.output`。原生参数按 `native` 同一项精确选择，不能拼接。按用途查 `local` 的 `report`、`preserveSize`、`preserveAlpha` 与 `solid`，后者非空时按 `from` 取透明组合。每个可调用用途另有一组 `conditions.output`，未验或过期为 null，有结论时记录公开输出条件及 `count`、`referenceCount`。
 - `image_detect` 的 `providerSupport` 为 null。可调用时由 `limits` 列出 `sources`（仅 vision_estimate）、`modes`、素材、目标、点名和对象上限、裁剪支持、像素坐标与 `maxInputSide`。验证按 `conditions.source` 区分定位来源，有结论时附 `mode` 与 `keypointCount`。外层 `source` 表示 mock 或 upstream，不保存目标、点名和坐标。
-- `speech` 和 `speech_stream` 共用合成默认项，按各自 `limits.formats` 的同一行选择格式和可指定采样率。`format: null` 代表请求省略格式，空采样率列表代表必须省略采样率。音量、音调和指令限制按支持情况提供。
+- 通用视图的 `speech` 和 `speech_stream` 共用合成默认项，按各自 `limits.formats` 的同一行选择格式和可指定采样率。`format: null` 代表请求省略格式，空采样率列表代表必须省略采样率。音量、音调和指令限制按支持情况提供。
 - `transcription` 列文件格式及大小，`realtime` 列编码、声道、断句、打断和回复转录方向。音色与实时采样率按别名查 `catalog`。
+
+[合成专用视图](../../packages/contracts/speech.ts)的操作仅含 `operation`、`status`、可见时的 `alias` 与 `voices`。状态沿用通用视图，不可调用时音色为空。每个音色按 `voice` 查 `formats`、`languages`、`emotions`、`defaults`、`units`、`exclusive` 和参数范围。按同一行选择 `format`、`sampleRates` 和 `sampleRateRequired`，`source` 数组列出可能来源 `native`（原生）、`wrapped`（加 WAV 头）或 `unwrapped`（提取 PCM）。缺省值 `provider` 由厂商决定。
 
 八个公共 POST（文本对话、文生图、图生图、目标定位、整段和流式合成、转写、实时领票）接受可选请求头 `X-Verify-Capability: 1`。非法或重复返回 `400 INVALID`。[验证视图](../../packages/contracts/operations.ts)按 `operation` 分组，合成按各入口的请求 `format`（省略为 `null`）分列，转写按文件内容的 `format` 分列。
 
 - `verification[]` 含 `operation`、`status` 和 `conditions`。未验证 `unverified` 与过期 `stale` 只列分组条件。通过 `verified` 与失败 `failed` 另有 UTC 完成时间 `checkedAt` 和来源 `source`（隔离模拟 `mock`，配置的上游路径 `upstream`），失败另列网关分类 `code`。
+- 带验证头且使用 `language`、`emotion` 或 PCM 的二进制调用只更新 `view=speech` 中对应操作和请求格式组。结论附 `voice`、`sampleRate`、`language`、`emotion` 和 `instructions`，最后一项只标记是否传入自由指令。其他二进制验证仍在原组。
 - 有效样本仅记录公开条件。旧验证视图中文本为空对象，沿用 `chat` 普通文本的结果。多模态视图分别按 `chat` 和 `vision` 的 `conditions.format` 分组，省略格式和显式 `text` 共用样本，`json_object`、`json_schema` 各自独立。有结论的图文样本另有 `imageCount`，不记录 Schema 或名称。多模态视图合计最多 16 组，旧验证视图仍最多 11 组。图像为请求数量 `count` 与参考图数量 `referenceCount`，合成除格式外有音色 `voice` 和请求采样率 `sampleRate`（省略为 `null`），实时为 `mode` 和 `voice`。不保留请求正文、媒体、文件名、素材或任务 ID、错误原文、模板、地址、票据和凭据信息。
 
 目录的 `kind` 为 `image`、`text`、`speech`、`realtime` 或 `transcription`。合成模型的 `capabilities` 包含 `maxInputLength`、`streaming`、`formats`、`sampleRates`、`speed` 范围及 `volume`、`pitch`、`instructions` 支持标记。目录项原有的布尔字段 `speed` 仍可用于判断能否调速。
@@ -158,3 +163,4 @@
 - 2026-12-21 · AIG-013 对话视图新增工具操作与独立验证，SDK 提供 chatTools。
 - 2026-12-21 · 生图模板可分用途声明输出组合，外部可查询条件并单独验证。
 - 2026-12-21 · 新增定位目录和独立验证样本，专业检测不可用时拒绝请求。
+- 2026-12-21 · AIG-016 新增按音色和操作查询的合成视图，扩展参数样本与原验证组隔离。

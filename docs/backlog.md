@@ -18,7 +18,7 @@
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
-| 音频控制、对齐和连续识别 | 部分 | [音色筛选与试听](specs/conversations.md#语音合成)、[转写](specs/conversations.md#语音识别)与[实时对话](specs/conversations.md#实时语音)已有，见[音频扩展](context/multimodal.md#第四阶段--音频与实时交互) |
+| 音频控制、对齐和连续识别 | 部分 | [音色试听与合成控制](specs/conversations.md#语音合成)、[转写](specs/conversations.md#语音识别)与[实时对话](specs/conversations.md#实时语音)已有，见[音频扩展](context/multimodal.md#第四阶段--音频与实时交互) |
 | 用途选择、多项目隔离、限额、追踪和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
@@ -29,12 +29,11 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-016 | [按音色与格式控制整段和流式语音并核对成品](work/AIG-016-speech-controls/spec.md) | `in_progress` | AIG-004、AIG-008 | 已提交 20843da、11ac265、9bcb858，完成部署与听样。交接下游 AIG-017，后续两单由其会话同场验收、分别确认与归档。 |
 | AIG-017 | [在一次合成中取得音频与原生字级时间轴](work/AIG-017-speech-alignment/spec.md) | `in_progress` | AIG-016 | 92068c0、15cc5c5、5a6d458 已提交、补审和部署，七段原配置样本已准备。与 AIG-016 同场验收，在本会话分别确认、回修及归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。15、16 先由 AIG-016、017 同场验收。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。15 已由 AIG-016 归档，16 由 AIG-017 接续归档。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 2026-12-21 核对规划 13、14。本机 `GET /v1/models?view=images` 有识图和图生图，未核实原配置有可返回实例遮罩的服务。[定位框](specs/images.md#目标定位与坐标)不能证明分割能力。[Gemini 分割协议](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)可供核对，但未确认本机有对应可用配置，不自动换服务。后续编排优先复查型号、协议和授权，具备上游后从 13 恢复，14 连同定位至严格保护的组合验收一起做。
 
@@ -64,7 +63,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-016 / T03 | 请打开 `docs/work/AIG-016-speech-controls/evidence/listen.html`，听 01–03 的情绪与换音色、04–05 的语言提示、06 的整段朗读，判断边收边播是否连贯。离线回放按本次收包时间重建，不能代替实际设备体验。与 AIG-017 同场，分别确认。 | [交接](work/AIG-016-speech-controls/plan.md#交接) |
 | AIG-017 / T03 | 请打开 `docs/work/AIG-017-speech-alignment/evidence/listen.html`，先听 01–05，再勾选「显示厂商标注」。重点听慢速 02、03 的「一」尾音、「三」起音、停顿和末字，判断同步能否接受。06、07 可核对多句和长段。与 AIG-016 同场，分别确认。 | [交接](work/AIG-017-speech-alignment/plan.md#交接) |
 
 ## 已归档
@@ -86,3 +84,4 @@
 | AIG-013 | [由调用方执行或拒绝工具并按调用 ID 回传结果](work/AIG-013-chat-tools/spec.md) | 2026-12-21 | `fe70230`、`d8a002e`、`27d023c`、`2619782`（[验收与审查](work/AIG-013-chat-tools/plan.md#证据)） |
 | AIG-014 | [指定生图输出条件并逐张核对实际像素](work/AIG-014-image-output/spec.md) | 2026-12-21 | `9bfa5a4`、`a2a5eee`（[验收与审查](work/AIG-014-image-output/plan.md#证据)） |
 | AIG-015 | [在原图上还原目标框与命名关键点](work/AIG-015-image-detection/spec.md) | 2026-12-21 | `4147eeb`、`3f74383`（[验收与审查](work/AIG-015-image-detection/plan.md#证据)） |
+| AIG-016 | [按音色与格式控制整段和流式语音并核对成品](work/AIG-016-speech-controls/spec.md) | 2026-12-21 | `20843da`、`11ac265`、`9bcb858`（[验收与审查](work/AIG-016-speech-controls/plan.md#证据)） |
