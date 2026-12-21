@@ -454,6 +454,24 @@ async function invalidation() {
   await studio('models/rt-asr-alt', undefined, 'DELETE');
 }
 
+// 在空库路由断言之后、其他模型写入之前，验证不依赖任何备用配置。
+export async function checkAsrAlone() {
+  assert.deepEqual((await settings()).models, []);
+  await studio('models', create());
+  try {
+    const { models } = await settings();
+    assert.deepEqual(models.map((m: SavedModel) => m.alias), [alias]);
+    const legacy = await request('/v1/models?view=capabilities');
+    assert(legacy.operations.every((op: { status: string }) => op.status === 'unconfigured'));
+    await rounds('manual');
+    assert.equal((await usage()).calls, 1);
+  } finally {
+    await studio('models/' + alias, undefined, 'DELETE');
+  }
+  assert.deepEqual((await settings()).models, []);
+  console.log('PASS two public ASR turns with only one model in an otherwise empty gateway');
+}
+
 export async function checkRealtimeAsr() {
   const expired = await preflight();
   await racing();

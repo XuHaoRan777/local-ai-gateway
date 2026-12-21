@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { get, request } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { checkAsrAlone } from './realtime-asr.ts';
 import { api, checkResponse } from '../unit/public-contract.ts';
 
 const base = 'http://127.0.0.1:18787';
@@ -178,3 +179,5 @@ await check('/v1/jobs/bad', 400, 'INVALID');
 console.log(
   'PASS all local routes reject cross-origin and legacy credentials, management routes stay separate',
 );
+
+await checkAsrAlone();
