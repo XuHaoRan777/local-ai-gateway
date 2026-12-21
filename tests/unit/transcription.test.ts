@@ -108,8 +108,11 @@ const read = (raw: unknown, options = applied) =>
 
 test('reject mixed failures and credentials split across returned labels, keep basic text unchanged', () => {
   assert.equal(transcriptionText({ text: 'x\0' }, 'key', false), 'x\0');
-  assert.throws(() => read({ ...transcript, status: 'failed' }), { code: 'REJECTED' });
-  assert.throws(() => read({ ...transcript, status: 'incomplete' }), { code: 'INCOMPLETE' });
+  for (const status of ['failed', ' FAILED ', 'Error', 'CANCELED'])
+    assert.throws(() => read({ ...transcript, status }), { code: 'REJECTED' });
+  for (const status of ['incomplete', ' PARTIAL ', 'IN_PROGRESS'])
+    assert.throws(() => read({ ...transcript, status }), { code: 'INCOMPLETE' });
+  assert.equal(transcriptionText({ text: 'x', status: 'FAILED' }, '', false), 'x');
   const text = 'private key';
   const parts = ['private-', 'key'];
   for (const timestamps of ['segment', 'word'] as const)

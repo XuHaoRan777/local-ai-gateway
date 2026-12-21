@@ -20,18 +20,19 @@ function safeText(value: unknown, key: string): value is string {
 export function transcriptionText(raw: any, key: string, strict: boolean): string {
   if (strict) {
     valid(raw && typeof raw === 'object' && !Array.isArray(raw));
+    const status = typeof raw.status === 'string' ? raw.status.trim().toLowerCase() : raw.status;
     requireThat(
       raw.error == null &&
         !raw.code &&
         !raw.errors &&
         raw.success !== false &&
-        !['failed', 'error', 'rejected', 'cancelled', 'canceled'].includes(raw.status),
+        !['failed', 'error', 'rejected', 'cancelled', 'canceled'].includes(status),
       '厂商拒绝转写或返回错误',
       502,
       'REJECTED',
     );
     requireThat(
-      !['partial', 'incomplete', 'in_progress', 'queued'].includes(raw.status) &&
+      !['partial', 'incomplete', 'in_progress', 'queued'].includes(status) &&
         raw.completed !== false,
       '厂商转写尚未完成',
       502,
