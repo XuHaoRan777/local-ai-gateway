@@ -6,7 +6,7 @@ import { preset } from '../../packages/contracts/index.ts';
 import { qwenFileModel, qwenFileProtocol, qwenFileRoute } from '../../packages/contracts/qwen-file.ts';
 import type { TranscriptionCheck } from '../../packages/contracts/operations.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
-import { jobsBeforeRestart } from './transcription-jobs.ts';
+import { jobsBeforeRestart, rejectUnsupportedJob } from './transcription-jobs.ts';
 import { sql } from './legacy-fixture.ts';
 import {
   baseURL,
@@ -18,6 +18,7 @@ import {
   verifiedView,
   usage,
   marked,
+  expectResult,
   request,
 } from './public-helpers.ts';
 
@@ -394,6 +395,7 @@ export async function checkQwenFile(wav: Buffer, mp3: Buffer) {
   assert.equal(op.status, 'callable');
   for (const view of ['transcription', 'transcription_jobs'])
     assert.equal((await request('/v1/models?view=' + view)).operations[0].status, 'unsupported');
+  await rejectUnsupportedJob(wav);
   const options = form(mp3, '');
   options.set('options', '{"language":"auto"}');
   await request(publicPath, options, 422);
@@ -416,15 +418,50 @@ export async function checkQwenFile(wav: Buffer, mp3: Buffer) {
   assert.equal((await usage()).calls, before.calls + 2);
   assert.equal(Number((await usage()).tokens), Number(before.tokens) + 14);
   assert((await checks(qwenFileModel)).every(c => c.status === 'unverified'));
-  const codes = { PART: 'INCOMPLETE', RANG: 'INCOMPLETE', FAIL: 'REJECTED', MISS: 'FORMAT' };
+  const codes = {
+    PART: 'INCOMPLETE', RANG: 'INCOMPLETE', BUSY: 'INCOMPLETE', TYPE: 'INCOMPLETE',
+    FAIL: 'REJECTED', MISS: 'FORMAT',
+  };
   for (const [flag, code] of Object.entries(codes)) {
     const bytes = Buffer.from(wav);
     bytes.write(flag, bytes.length - 4);
+    const prior = await usage();
     const error = await marked(publicPath, form(bytes, ''), 502);
     assert.equal(error.code, code);
+    await expectResult('transcription', 'failed', 'wav', code);
+    await expectResult('transcription', 'verified', 'mp3');
+    const after = await usage();
+    const known = code === 'INCOMPLETE';
+    assert.equal(after.failed, prior.failed + 1);
+    assert.equal(after.calls, prior.calls + 1);
+    assert.equal(after.reported, prior.reported + Number(known));
+    assert.equal(Number(after.tokens), Number(prior.tokens) + (known ? 7 : 0));
     assert.doesNotMatch(JSON.stringify(error), /should-not-escape|第一句|secret-name|base64/);
   }
-  assert.equal(await sent(), start + 9);
+  assert((await checks(qwenFileModel)).every(c => c.status === 'unverified'));
+  assert((await checks(name)).every(c => c.status === 'verified'));
+  const accounted = await usage();
+  // 旧版已保存的额外头不能取得试转写目标。配置仍可编辑，两个调用入口均在外发前拒绝。
+  sql(`update models set cfg=jsonb_set(cfg,'{template,headers}','{"x-extra":"other"}')
+         where alias='stored-bailian-file'`);
+  try {
+    assert((await settings()).models.some((row: SavedModel) => row.alias === name));
+    assert.deepEqual(await checks(name), []);
+    const catalog = await studio('models', undefined, 'GET');
+    assert(!catalog.catalog.some((row: SavedModel) => row.alias === name));
+    assert.equal((await workbench()).status, 422);
+    sql(`update models set cfg=jsonb_set(cfg,'{template,headers}','{"x-extra":"other"}')
+           where alias='qwen-audio-3.1-asr-flash'`);
+    const unavailable = await verifiedView();
+    assert.equal(unavailable.operations.find(o => o.operation === 'transcription')!.status, 'unsupported');
+    assert(!unavailable.catalog.some(row => row.alias === qwenFileModel));
+    await request(publicPath, form(mp3, ''), 422);
+  } finally {
+    sql(`update models set cfg=jsonb_set(cfg,'{template,headers}','{}')
+           where alias in ('qwen-audio-3.1-asr-flash','stored-bailian-file')`);
+  }
+  assert.deepEqual(await usage(), accounted);
+  assert.equal(await sent(), start + 5 + Object.keys(codes).length);
   assert(!(await stats()).leaked);
   for (const target of [name, qwenFileModel]) await studio('models/' + target, undefined, 'DELETE');
   console.log('PASS Bailian file: native JSON, stored model, studio trial, base API, limits and billing');

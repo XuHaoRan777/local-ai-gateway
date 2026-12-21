@@ -676,6 +676,12 @@ export async function checkTranscriptionJobs(
   );
 }
 
+export async function rejectUnsupportedJob(wav: Buffer) {
+  const key = newKey();
+  await send(route, 422, key, form(file(wav)), mark);
+  await missing(key);
+}
+
 export async function jobsBeforeRestart(wav: Buffer) {
   const success = newKey(),
     active = newKey();

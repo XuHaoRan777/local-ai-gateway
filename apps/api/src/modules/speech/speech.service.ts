@@ -15,6 +15,7 @@ import {
   speechPlan,
   transcriptionPlan,
   transcriptionText,
+  qwenFileText,
   detailedPlan,
   detailedTranscript,
 } from '@gateway/ai-core';
@@ -258,7 +259,7 @@ export function planRecording(
       signal?.throwIfAborted();
       return applied
         ? detailedTranscript(response, applied, info, key)
-        : { text: transcriptionText(response, key, job || qwen, qwen) };
+        : { text: qwen ? qwenFileText(response, key) : transcriptionText(response, key, job) };
     } catch (error) {
       if (signal?.aborted) throw new Fault('转写已取消', 499, 'CANCELLED');
       throw error;

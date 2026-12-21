@@ -10,11 +10,16 @@ export function qwenFileMode(
   c: Pick<Connection, 'base' | 'auth'>,
   mock = false,
 ) {
+  if (m.protocol !== qwenFileProtocol && m.protocol !== 'OpenAI Transcription') return;
+  // 原生路径的一部分或全部可能已经保存在旧连接的 base 中。
+  const { route } = m.template;
+  const url = route ? c.base.replace(/\/$/, '') + route : c.base;
+  const origin = url.endsWith(qwenFileRoute) ? url.slice(0, -qwenFileRoute.length) : '';
   const workspace = mock
-    ? c.base === 'http://mock:9090'
-    : /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(cn-beijing|ap-southeast-1)\.maas\.aliyuncs\.com$/.test(c.base);
-  const match = workspace && m.upstream === qwenFileModel && m.template.route === qwenFileRoute;
-  if (m.protocol !== qwenFileProtocol && !(match && m.protocol === 'OpenAI Transcription')) return;
+    ? origin === 'http://mock:9090'
+    : /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(cn-beijing|ap-southeast-1)\.maas\.aliyuncs\.com$/.test(origin);
+  const match = workspace && m.upstream === qwenFileModel;
+  if (!match && m.protocol !== qwenFileProtocol) return;
   return match && c.auth === 'bearer' && !Object.keys(m.template.headers).length &&
     m.template.method === 'POST' && m.template.format === 'json' && !m.template.poll
     ? 'native' : 'invalid';

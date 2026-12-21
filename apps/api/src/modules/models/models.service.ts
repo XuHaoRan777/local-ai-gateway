@@ -87,7 +87,9 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   if (!admin && view === 'alignment') return alignmentCatalog(rows);
   if (!admin && view === 'transcription_jobs') return transcriptionJobsCatalog(rows);
   if (!admin && view === 'transcription') return transcriptionCatalog(rows);
-  const visible = rows.filter(({ cfg, connected }) => enabled(cfg, connected));
+  const visible = rows.filter(({ cfg, connected, base, auth, keyed }) =>
+    enabled(cfg, connected) &&
+    (purposeOf(cfg) !== 'transcription' || fileAvailable(cfg, { base, auth }, !!keyed)));
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
   const defaults = { catalog, models: models.filter(isImage).map(capabilities) };

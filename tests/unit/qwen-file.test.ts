@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { qwenFileProtocol, qwenFileMode } from '../../packages/contracts/qwen-file.ts';
 import { qwenFormUrl, shownProtocol } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { connection, model, preset } from '../../packages/contracts/index.ts';
-import { transcriptionPlan, transcriptionText } from '../../packages/ai-core/src/index.ts';
+import { transcriptionPlan, qwenFileText } from '../../packages/ai-core/src/index.ts';
 
 const upstream = 'qwen-audio-3.1-asr-flash';
 const route = '/api/v1/services/aigc/multimodal-generation/generation';
@@ -35,13 +35,13 @@ test('existing Bailian file setup selects native JSON, never OpenAI multipart or
 
 test('Bailian reads the whole output instead of the last sentence or a top-level text field', () => {
   const raw = { output: { text: 'First. Second.', sentence: { text: 'Second.', sentence_end: true } } };
-  assert.equal(transcriptionText(raw, 'demo', true, true), raw.output.text);
-  assert.equal(transcriptionText({ output: { text: '' } }, '', true, true), '');
+  assert.equal(qwenFileText(raw, 'demo'), raw.output.text);
+  assert.equal(qwenFileText({ output: { text: '' } }, ''), '');
   for (const bad of [
     { text: 'wrong' }, { ...raw, code: 'Rejected' }, { ...raw, error: { message: 'demo' } },
     { output: { text: 'x', status: 'failed' } }, { output: { text: 'demo' } },
     { output: { text: 'x', sentence: { sentence_end: false } } }, { output: { text: 5 } },
-  ]) assert.throws(() => transcriptionText(bad, 'demo', true, true));
+  ]) assert.throws(() => qwenFileText(bad, 'demo'));
 });
 
 test('Bailian file preset restricts the destination, model and authentication before sending', () => {
@@ -79,4 +79,31 @@ test('Bailian file preset restricts the destination, model and authentication be
   assert.equal(qwenFileMode(m, c, true), 'invalid');
   assert.equal(qwenFormUrl(qwenFileProtocol, upstream, base + '/custom'), base + '/custom');
   assert.equal(qwenFormUrl(qwenFileProtocol, upstream, ''), '');
+});
+
+test('exact Bailian target is independent of how existing base and route are split', () => {
+  for (const prefix of ['', '/', '/api/v1', '/api/v1/', route]) {
+    const tail = route.slice(prefix.replace(/\/$/, '').length);
+    const endpoint = { ...c, base: base + prefix };
+    const m = { ...saved, template: { ...saved.template, route: tail } };
+    assert.equal(shownProtocol({ ...m, endpoint: { ...endpoint, mask: 'stored' } }), qwenFileProtocol);
+    const plan = transcriptionPlan(endpoint, m, 'demo');
+    assert.equal(plan.format, 'json');
+    assert.equal(plan.url, base + route);
+  }
+  for (const prefix of ['/wrong', '/api/v1', '/api/..', '/api//v1'])
+    assert.equal(transcriptionPlan({ ...c, base: base + prefix }, saved, 'demo').format, 'multipart');
+});
+
+test('Bailian unfinished and invalid completion flags cannot verify an interim text', () => {
+  const output = { text: 'half' };
+  for (const status of ['running', 'processing', 'PENDING', 'waiting', 0, {}]) {
+    assert.throws(() => qwenFileText({ status, output }, ''));
+    assert.throws(() => qwenFileText({ output: { ...output, status } }, ''));
+  }
+  for (const value of ['false', 'true', 0, null, []]) {
+    assert.throws(() => qwenFileText({ output: { ...output, sentence: { sentence_end: value } } },
+      ''));
+    assert.throws(() => qwenFileText({ output, completed: value }, ''));
+  }
 });

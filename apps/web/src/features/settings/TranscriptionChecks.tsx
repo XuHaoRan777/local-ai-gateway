@@ -4,12 +4,14 @@ import { Modal } from '../../components/Modal';
 import { Transcription } from '../modalities/Transcription';
 import { enabled, modelUrl, type SavedModel } from './modelConfig';
 
-export function recognitionGuide(rows: SavedModel[]) {
+export function recognitionGuide(rows: SavedModel[], checks: TranscriptionCheck[]) {
   if (!rows.length)
-    return '尚未配置语音识别。新增模型，填写兼容地址、上游模型 ID 和密钥，启用后即可试转写。';
+    return '尚未配置语音识别。新增模型，选择协议预设并填写请求地址、模型和密钥，启用后即可试转写。';
   const primary = rows.find((m) => m.primary);
   if (!primary) return '尚未设置默认模型。启用后可单独试转写，外部调用还需点击「设为默认」。';
   if (!enabled(primary)) return '默认模型或连接已停用。请重新启用，或将其他已启用的模型设为默认。';
+  if (!checks.some(item => item.alias === primary.alias))
+    return '默认模型暂不可用，请核对文件协议、地址和密钥。';
   return '外部调用使用默认模型。可逐行试转写 MP3 和 WAV，配置变更后请重新验证。';
 }
 
@@ -21,6 +23,7 @@ const labels = {
 };
 const failures: Record<string, string> = {
   FORMAT: '响应格式异常',
+  INCOMPLETE: '转写未完成',
   REJECTED: '上游拒绝',
   TRANSPORT: '连接异常或超时',
 };

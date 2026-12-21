@@ -178,7 +178,7 @@ export function Settings({
       </div>
       {recognition ? (
         <p className="recognitionGuide" role="status">
-          文件识别 · {recognitionGuide(rows.filter(m => m.protocol !== asrProtocol))}
+          文件识别 · {recognitionGuide(rows.filter(m => m.protocol !== asrProtocol), transcriptionChecks)}
           <br />实时识别 · {rows.some(m => m.protocol === asrProtocol && m.primary && enabled(m))
             ? '已有独立默认模型。' : '选择 Qwen ASR Realtime 单独配置，启用后可试用，公共调用需设为默认。'}
         </p>
@@ -232,6 +232,7 @@ export function Settings({
               const checks = recognition
                 ? transcriptionChecks.filter((check) => check.alias === m.alias)
                 : [];
+              const unavailable = recognition && !asr && on && !checks.length;
               return (
                 <tr
                   key={m.alias}
@@ -253,7 +254,8 @@ export function Settings({
                   </td>
                   {recognition && (
                     <td>
-                      {asr ? '实时字幕' : <CheckResults checks={checks} />}
+                      {asr ? '实时字幕' : unavailable ? <small>请核对协议与密钥</small>
+                        : <CheckResults checks={checks} />}
                     </td>
                   )}
                   <td>
@@ -300,12 +302,12 @@ export function Settings({
                     ) : m.primary ? (
                       <span className="defaultMark">
                         <Star />
-                        {on ? asr ? '实时默认' : '当前默认' : '默认已停用'}
+                        {unavailable ? '默认不可用' : on ? asr ? '实时默认' : '当前默认' : '默认已停用'}
                       </span>
                     ) : (
                       <button
                         className="makeDefault"
-                        disabled={busy || !on}
+                        disabled={busy || !on || unavailable}
                         onClick={() => update(m, 'primary')}
                       >
                         <Star />
@@ -333,7 +335,7 @@ export function Settings({
                       <button
                         title={image ? '仅测试文生图，可能产生费用' : undefined}
                         className="tryModel"
-                        disabled={!on || busy}
+                        disabled={!on || busy || unavailable}
                         onClick={() => (image ? test(m) : tryModel(m))}
                       >
                         {!recognition && <FlaskConical />}

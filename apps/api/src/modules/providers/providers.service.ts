@@ -7,7 +7,7 @@ import { alias, connection, isImage, type Model, type Connection } from '@gatewa
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { realtimeTargets } from '../models/realtime-catalog.ts';
-import { enabled } from '../models/operations.ts';
+import { enabled, fileAvailable } from '../models/operations.ts';
 import { transcriptionChecks, withConfiguration } from '../models/verification.ts';
 import { q, one, encrypt, decrypt } from '@api/database/db.ts';
 
@@ -25,8 +25,9 @@ export async function settings() {
         model.protocol === asrProtocol && (!keyed || rows.some(other =>
           other.model.alias !== model.alias && other.endpoint.id === endpoint.id))
           ? [] : realtimeTargets(model, endpoint)),
-      transcriptionChecks: rows.flatMap(({ model, endpoint }) =>
-        purposeOf(model) === 'transcription' && enabled(model, endpoint.enabled)
+      transcriptionChecks: rows.flatMap(({ model, endpoint, keyed }) =>
+        purposeOf(model) === 'transcription' && enabled(model, endpoint.enabled) &&
+          fileAvailable(model, endpoint, keyed)
           ? transcriptionChecks(model.alias)
           : [],
       ),

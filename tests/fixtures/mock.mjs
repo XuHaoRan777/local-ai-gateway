@@ -390,6 +390,8 @@ const server = http
       if (flag === 'FAIL') return json({ code: 'BadRequest', message: 'should-not-escape', output });
       if (flag === 'MISS') return json({ text: 'should-not-escape' });
       if (flag === 'RANG') res.statusCode = 206;
+      if (flag === 'BUSY') output.status = 'processing';
+      if (flag === 'TYPE') output.sentence.sentence_end = 'false';
       return json({ output, usage: { input_tokens: 4, output_tokens: 3, total_tokens: 7, duration: 1 } });
     }
     if (
