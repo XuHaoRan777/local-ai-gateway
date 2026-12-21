@@ -8,7 +8,7 @@
 - 归档状态：`active`
 - 当前任务：无
 - 阻塞：无
-- 下一步：等 AIG-016 提交并交接后由其自动开本单。核对上游差异、路径和提交，从 T01 开始。负责两单的验收、回修和归档。
+- 下一步：AIG-016 已交接，核对 20843da、11ac265、9bcb858 后从 T01 开始。负责两单的同场验收、回修和分别归档。
 
 ## 任务表
 
@@ -40,6 +40,9 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 上游交接复核，三条依赖路径均在，无批准冲突。尚未 Promote 的 AIG-016 已用 `operations[].voices[].voice`、`formats[].source` 数组、`languages`、`emotions` 和 `synthesisOptions` 表达音色交集，另有 `speechCatalog()` 和响应 `audio`。对齐复用控制项，独立 `speech_alignment` 操作与验证组优先，不能改二进制视图或误写其样本。公共二进制输入已有 Zod refine，注意严格拆分对齐模式及 SDK。
+- 已实测 Plus 16/24 kHz PCM 流可增量交付。复用 `sseEvents` 解析完整事件并检查终态冲突、保留已知用量，`PcmStream` 检查样本，`audioProduct` 核对整段。SSE 不能套用下载修正。字级事件、时间基准和同次成品仍由本单实证。上游听样在 `docs/work/AIG-016-speech-controls/evidence/listen.html`，最终汇报请同时链接并分别交接。两单各有独立外呼额度，上游按 8 次扣、余 42。
 
 - [规划 16（AUD-03 合成部分）](../../context/multimodal.md#第四阶段--音频与实时交互)。2026-12-21 本机只读 `/v1/models?view=images` 与 `/v1/voices` 显示千问 Plus 两种合成可发起，四个 ID 与[系统音色](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)相符。别名不作型号依据，按已启用默认项的协议、上游 ID 和音色复核。
 - [百炼 HTTP](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)与[型号页](https://help.aliyun.com/zh/model-studio/qwen-audio-3-1-tts-plus)列北京和新加坡，合成按字符收费。文本和控制项发往原配置，厂商[可能存储调用数据](https://help.aliyun.com/zh/model-studio/faq-about-alibaba-cloud-model-studio)，整段下载地址有效 24 小时，不承诺到期即删或中断免单。沿用本机不留正文的规则。

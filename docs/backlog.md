@@ -29,8 +29,8 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-016 | [按音色与格式控制整段和流式语音并核对成品](work/AIG-016-speech-controls/spec.md) | `in_progress` | AIG-004、AIG-008 | 已核对 ed45505、1ada25a 及依赖路径。完成隔离回归、硬线审查和原配置复验后交接给 AIG-017。 |
-| AIG-017 | [在一次合成中取得音频与原生字级时间轴](work/AIG-017-speech-alignment/spec.md) | `approved` | AIG-016 | 等 AIG-016 提交并交接后由其自动开本单。核对上游差异、路径和提交，从 T01 开始。负责两单的验收、回修和归档。 |
+| AIG-016 | [按音色与格式控制整段和流式语音并核对成品](work/AIG-016-speech-controls/spec.md) | `in_progress` | AIG-004、AIG-008 | 已提交 20843da、11ac265、9bcb858，完成部署与听样。交接下游 AIG-017，后续两单由其会话同场验收、分别确认与归档。 |
+| AIG-017 | [在一次合成中取得音频与原生字级时间轴](work/AIG-017-speech-alignment/spec.md) | `approved` | AIG-016 | AIG-016 已交接，核对 20843da、11ac265、9bcb858 后从 T01 开始。负责两单的同场验收、回修和分别归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -64,6 +64,7 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
+| AIG-016 / T03 | 请打开 `docs/work/AIG-016-speech-controls/evidence/listen.html`，听 01–03 的情绪与换音色、04–05 的语言提示、06 的整段朗读，判断边收边播是否连贯。离线回放按本次收包时间重建，不能代替实际设备体验。与 AIG-017 同场，分别确认。 | [交接](work/AIG-016-speech-controls/plan.md#交接) |
 
 ## 已归档
 
