@@ -60,7 +60,8 @@
 
 日常识别在工作台选择已启用的识别模型，选择或拖入一份 MP3 或 WAV，本地试听后点击「开始识别」才上传。本机 API 只用识别默认项，有效文件缺可用默认时返回 `422 UNAVAILABLE`，不调用厂商。两者均不依赖实时会话。
 
-- 网关按文件内容判定格式，拒绝空文件、损坏或伪造的内容、重复文件和未声明字段。同步上限 12 MiB。按 OpenAI Transcription 兼容协议提交 multipart，文件名统一为 `voice.mp3` 或 `voice.wav`。基础 JSON 响应须有字符串 `text`，空串表示未识别出文字，缺失或类型错误按格式异常处理。
+- 网关按文件内容判定格式，拒绝空文件、损坏或伪造的内容、重复文件和未声明字段。同步上限 12 MiB。OpenAI Transcription 兼容模型收到 multipart，文件名统一为 `voice.mp3` 或 `voice.wav`。基础 JSON 响应须有字符串 `text`，空串表示未识别出文字，缺失或类型错误按格式异常处理。
+- 百炼 `qwen-audio-3.1-asr-flash` 仅支持[基础同步转写](../integration/README.md#语音识别)。须能从 WAV 样本或 MP3 帧确定时长，最长 5 分钟。超时长、无法确定时长、增强选项和异步任务均在外发前拒绝。客户端仍提交 multipart，网关按实际格式将录音作为 Base64 Data URI 内联到一次非流式 JSON 请求，无需文件托管。仅取 `output.text` 全文，不能用最后一句代替。拒绝上游错误、部分响应、未完成状态和无效正文。
 - [设置页试转写](../integration/README.md#配置和试转写)可独立测试启用的非默认模型。「试用」仍只跳转选模。试转写弹窗显示文件、发送地址、模型和费用提示，选文件、试听和关闭不触发上传。点击「确认发送并试转写」只提交一次，等待时防重复，不自动重试。关闭释放本地媒体资源，取消不能撤回已发送的录音或保证免计费。
 - 每个模型按实际格式分别保留最近一次有结论的工作台测试。字符串响应算协议通过，不表示识别质量。受理后上游拒绝、超时或响应错误记失败。按受理顺序防止迟到结果覆盖更新的结论。普通识别、公共调用、主动取消、预检拒绝及未受理的请求均不改结果。受理按[工作台转写用量](billing.md#token-用量)记录，不留录音、原文件名或正文。
 - 刷新设置可重读结论。模型、连接或密钥的有效变更提交后，旧结论过期，旧请求不能回填。回滚不影响结论。停用时隐藏，删除后同名重建或进程重启均回到待验证。
@@ -104,9 +105,17 @@
 
 按轮号分别关联输入项和回复。收到提交确认后才请求回复。输入临时稿以当前 text 和 stash 整段替换，模型临时稿按增量追加。只显示厂商实际发来的选定方向，每个方向的非空终稿最多覆盖一次。完成轮须同时满足有效回复音频、回复正常结束和所选终稿到齐。缺稿按提交时开始的等待期限超时。打断即冻结该轮，迟到事件不能更新后续轮次。关闭不提交录音，未决时关闭取消验证，离页、隐藏或断开清空当次字幕，重连不恢复。
 
+## 独立实时识别
+
+「语音识别 → 实时字幕」使用[单独配置的识别模型](gateway.md#连接与模型)。连接前告知发送目标、按时长收费的可能性、厂商留存与停止限制。只转写输入，不请求对话回复、合成或文件识别。工作台开始收音才申请麦克风，停止收音释放设备，隐藏页面、离页或断开时释放设备并清空字幕。
+
+- 未提交音频暂存在本机。手动模式每轮开始后提交，自动模式由本机断句，静音不单独成轮。自动停收只提交有效尾音。两种模式都能再次开始。每轮从提交时独立计时，新录音不延长前轮期限。
+- 提交后按轮显示本人字幕。临时稿用厂商的 text 与 stash 快照整段替换，可直接收到终稿。仅非空终稿完成该轮。按识别项标识归属，待绑定时排队。百炼省略标识时，须有提交确认和创建通知、唯一在途轮及可去重的事件标识，收到终态后再发送下一轮。冲突标识、异常状态和错误帧结束会话。
+- 打断冻结最早仍在等待的轮次，迟到结果不能改写字幕或串到下一轮。打断不能撤回已发录音或保证免计费。结束会话丢弃未提交音频，等已提交轮终结后发 `session.finish`，收到 `session.finished` 才正常收尾。等待和收尾均有时限。断开释放缓存和并发，重新连接须另领票，不恢复或重播。
+
 ## 工作台历史
 
-文本、语音合成、实时语音和语音识别分别展示工作台的对话轮次、合成调用、语音会话和转写请求。按[调用来源](billing.md#token-用量)筛选后分页，不混入助手、本机 API 或旧项目。可按月查看，默认当月。列表含开始时间、模型、状态与用量，存在进行中记录时每两秒更新当前页。
+文本、语音合成、实时语音和语音识别分别展示工作台的对话轮次、合成调用、语音会话和转写请求（含独立实时识别会话）。按[调用来源](billing.md#token-用量)筛选后分页，不混入助手、本机 API 或旧项目。可按月查看，默认当月。列表含开始时间、模型、状态与用量，存在进行中记录时每两秒更新当前页。
 
 点击记录行或「详情」在原地查看厂商、模型别名、上游模型、北京时间的起止时刻、耗时、状态、返回的错误码、Token、调用与请求 ID。已打开的详情随该条记录更新，关闭后保留月份、页码和列表位置。缺失的用量显示「—」，零值正常显示。
 
@@ -122,6 +131,7 @@
 | `POST /audio/speech` | 200 返回完整 MP3 或 WAV。本机 API 还可选裸 PCM，显式请求字级对齐时返回 JSON |
 | `POST /audio/speech/stream` | 200 返回 MP3 流，本机 API 还可选裸 PCM 流 |
 | `POST /audio/transcriptions` | multipart 上传 `file`，200 返回含 `text` 的 JSON 对象。仅本机 API 可加 `options` |
+| `POST /realtime/transcription-sessions` | 201 返回 `ticket`、`path`、`expiresIn`、`inputRate`、`format`、`channels`，无输出采样率 |
 | `POST /realtime/sessions` | 201 返回票据、相对路径、时效、采样率、格式和声道数 |
 
 仅 `POST /v1/chat/completions` 支持 `stream:true`。省略或 false 沿用整段。流式 200 返回 `text/event-stream` 与 `X-Request-Id`，每个 data 是一份 JSON。先发 `{type:"delta",text}`，最终一次发 `{type:"done",finish_reason,usage}` 或 `{type:"error",code,message,requestId,retryable,usage}`。只有 stop 完整，length 表示截断。用量未知时为 `{}`。与图片、非 text 格式或工具组合返回 400，默认项不支持返回 422。
@@ -140,9 +150,13 @@
 - `finish_reason:"tool_calls"` 时，返回及历史 assistant 消息的 content 为字符串或 null，允许空串。`tool_calls` 为 1 至 16 个有序的 `{id,type:"function",function:{name,arguments}}`。ID 是 1 至 128 位 ASCII 字母、数字、下划线或连字符，全段历史和新输出不得重复。arguments 保留通过严格终验的 JSON 对象原文，不补字段、不强转。
 - 结果为 `{role:"tool",tool_call_id,content}`，content 为非空且非纯空白字符串。结果和参数原文计入 64 条历史的单条 48000、合计 96000 个 UTF-16 码元限制，返回正文与调用参数合计也受单条上限限制。
 
-以上 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，工作台流式仅支持 MP3。领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
+以上 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，工作台流式仅支持 MP3。对话领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与对话领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
 
-实时领票可传 `transcription`，值为 `input`、`output` 或 `both`。增强票据响应和 `ready` 回显方向，省略时保留原 `transcript` 追加事件。增强会话用 `turn_started`、`caption`、`done` 和 `interrupted` 共享从 1 递增的 `turnId`。字幕含 `direction`（input 或 output）、`phase`（partial 或 final）、`text` 和 `update`（append 或 replace），终稿只可 replace。控制帧只传 type。领票绑定方向、模式、归属、验证意图与配置版本，握手和帧不得改写。
+[独立识别领票](../integration/realtime.md#独立实时识别)可选 `mode`（默认 manual，也可 auto），不接收音色、指令或转录方向。工作台须提供模型和 `X-Studio-Target`。票据仅用于 `/v1/realtime/transcription`，沿用 30 秒一次性票据、来源和配置复查，与对话路径互斥。握手不能改写用途、空间、模式或验证意图。
+
+收到 `ready` 后用 `start` 开始，发送 16000 Hz 单声道 PCM16LE，每帧非空、按双字节对齐且至多 32000 字节，每轮至少 100 毫秒，累计提交最多 60 秒。`commit` 手动提交或自动停收，`interrupt` 打断，`close` 收尾。按 `turn_started` 的 `turnId` 关联 `caption`、`done` 或 `interrupted`。只发 input 和 replace。空闲 90 秒、就绪后 600 秒或等候超过 `replySeconds` 断开。错误含领票请求 ID。
+
+实时对话领票可传 `transcription`，值为 `input`、`output` 或 `both`。增强票据响应和 `ready` 回显方向，省略时保留原 `transcript` 追加事件。增强会话用 `turn_started`、`caption`、`done` 和 `interrupted` 共享从 1 递增的 `turnId`。字幕含 `direction`（input 或 output）、`phase`（partial 或 final）、`text` 和 `update`（append 或 replace），终稿只可 replace。控制帧只传 type。领票绑定方向、模式、归属、验证意图与配置版本，握手和帧不得改写。
 
 仅 `/v1` 两个合成入口可选 `language`（`zh` 或 `en`）、`emotion`（`happy` 或 `sad`）和 `format: "pcm"`。预设与 `instructions` 同传、PCM 缺 `sampleRate` 或公共请求带 `X-Studio-Target` 返回 400。通过输入校验后按音色检查组合，不支持返回 422。
 
@@ -192,3 +206,4 @@
 - 2026-12-21 · AIG-018 同步转写可按型号选择语言、热词、标点提示、段词时间、说话人和 SRT。
 - 2026-12-21 · AIG-019 长录音可异步提交、断线取回或取消，终态保留十分钟，重启失效。
 - 2026-12-21 · AIG-020 百炼实时对话可在连接前选择转录方向，按轮区分本人和模型的字幕、终稿与打断。
+- 2026-12-21 · AIG-021 语音识别可独立接收实时字幕，手动或自动分轮，支持打断后继续。文件转写增加百炼同步 MP3 和 WAV。

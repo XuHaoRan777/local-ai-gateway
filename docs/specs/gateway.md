@@ -31,8 +31,10 @@
 
 按模型直接管理协议、上游模型 ID、请求地址与密钥，支持新增、编辑、复制、启停和删除。工作台可手选同类已启用模型，[本机 API](#外部项目接入) 按用途使用默认项。两者都要求模型和连接已启用。
 
-- 设置按类别列出模型表格，默认项优先，可从行内试用、设为默认、启停、编辑、复制和删除。文本、合成、实时、识别各自选择默认项。语音识别使用 OpenAI Transcription 预设，不需要音色。合成工作台只提供当前型号支持的选项，见[语音合成](conversations.md#语音合成)。
-- 「设置 → 语音识别」区分未配置、未设默认和默认模型或连接停用，提示新增、设为默认或重新启用。可对任一已启用的识别模型单独[试转写](conversations.md#语音识别)，分别查看 MP3 与 WAV 的结论。测试不改默认项，也不影响[公共验证](#外部项目接入)。
+- 设置按类别列出模型表格，默认项优先，可从行内试用、设为默认、启停、编辑、复制和删除。文本、合成、实时对话、文件转写和独立实时识别分别选默认项。语音识别无需音色。合成工作台只提供当前型号支持的选项，见[语音合成](conversations.md#语音合成)。
+- 「设置 → 语音识别」按用途区分文件和实时。文件可选 OpenAI Transcription 或「阿里百炼 · 文件转写」对应的 `Qwen Audio ASR`。旧 OpenAI Transcription 配置使用标准 Bearer 认证且无额外头，完整目标和型号[精确匹配百炼原生接口](../../packages/contracts/qwen-file.ts)时无需重存，保留地址、密钥及默认项，不按别名或中转地址猜测。
+- `Qwen ASR Realtime` 仅用于[独立实时识别](conversations.md#独立实时识别)，型号固定为 `qwen3-asr-flash-realtime`。新增和复制均默认停用、不设默认，须分别启用和指定公共默认。与其他协议不能原地互转。实时识别项不进入文件转写、音色和原有模型目录。
+- 文件配置区分未配置、未设默认和默认模型或连接停用，提示新增、设为默认或重新启用。可对已启用且通过配置检查的文件模型单独[试转写](conversations.md#语音识别)，分别查看 MP3 与 WAV 的结论。测试不改默认项，也不影响[公共验证](#外部项目接入)。
 - 图像模型的文生图和图生图默认项分别设置，互不顶替。同一模型可兼任，图生图默认要求支持本地参考图。升级时原默认继续用于文生图，图生图须显式指定。停用默认项会保留标记，该用途的外部新请求暂不可用。
 - 手动配置生图时在「基础配置」填写名称、交付方式、模型快照和密钥，在「HTTP 模板」核对请求地址、请求头、请求体、参考图、返回路径和轮询。其他类别按协议填写地址与上游 ID。
 - [千问语音匹配](../../packages/contracts/qwen-audio.ts)按已识别的精确型号匹配路径，保留百炼工作空间域名。自定义中转的非标准路径保持原样。设置用中文下拉选择默认音色，保存该选择与已有的同型号自定义音色。切换型号不沿用原型号的自定义音色。原配置可直接使用匹配的系统音色，未识别的旧型号保留原有地址与音色。详见[语音合成](conversations.md#语音合成)和[实时语音](conversations.md#实时语音)。
@@ -41,6 +43,7 @@
 
 ### 密钥与保存
 
+- 百炼原生文件转写和独立实时识别只接受北京或新加坡业务空间、对应标准路径和 Bearer 认证，不允许额外模板头。实时识别单独配置连接和凭据，不从副本、其他用途或共享连接继承。旧共享异常项禁止调用，编辑或删除另一模型也不能变相将共享凭据留给实时识别。
 - 语音请求在受理时核对配置和密钥版本。仅替换密钥也会让原实时票据失效，已有会话在下一次复核时断开。密钥版本只作内部比较，不进入票据响应、调用日志或目录。
 - 密钥单独填写并加密保存在本机。工作台只返回掩码。编辑时留空沿用原值，替换与清除不能同时操作。改到旧基础路径之外或更换站点也可沿用原密钥。跨站沿用时表单提示新站点，不拦截保存。后续认证请求会把密钥发给该站点。需要认证的模型须有密钥才能启用。复制只带非敏感配置，副本默认停用且不设为默认。
 - 按协议处理认证，模板显式指定的同名头优先，头名不区分大小写。自定义认证头使用 `{{apiKey}}`。旧配置标为自定义认证但模板缺少占位符时，直接调用也按协议补齐认证，无需重新保存。旧免认证模型即使留有密文和占位符，留空编辑仍保持免认证。启用凭据须显式重填密钥。
@@ -76,7 +79,9 @@
 - 通过 SDK `detection()` 查[定位来源](../integration/README.md#目标定位与坐标)，用 `detect()` 请求[原图坐标](images.md#目标定位与坐标)。当前仅支持显式 `vision_estimate`，要求唯一启用的文本默认项为 Chat Completions 或 Responses 的精确型号 `gpt-6.3-astra`，已开启识图且支持 `json_schema`。专业来源 `detector` 未接入，指定它或缺少所需组合时返回 422，不替换来源或模型。
 - 仅定位 POST 显式带验证头时更新独立样本。合法空结果也通过，已受理的上游或终验失败记失败，主动取消不覆盖。沿用配置失效和迟到结果规则。协议通过不代表识别精度。
 - [分轮转录](conversations.md#实时语音)按实时默认项和方向检查。SDK 用 `transcriptCatalog()`、`transcriptTicket()`、`connectTranscript()`，基础会话方法不接收增强票据。工作台只可在已启用的增强目标中选择，领票传模型并以 `X-Studio-Target` 携带确认时的引用，目标变化须重新确认。本机 API 不接收模型或引用。拒绝不支持的方向、音色或目标，不自动降级。
-- [实时会话](conversations.md#实时语音)从一次性票据继承验证意图，握手不可更改。至少一轮有效音频回复正常完成且发送 `close` 控制帧正常结束才通过，打断轮的迟到事件不计。受理后上游拒绝、异常、握手或回复超时记失败。空会话、仅打断、客户端帧错误、直接断开或本机空闲超时不更新。
+- [独立识别](conversations.md#独立实时识别)使用同版本 SDK 的 `asrCatalog()`、`asrTicket()`、`connectAsr()` 或[直接领票](../integration/README.md#独立实时识别)。公共入口只选实时识别默认项，拒绝指定模型或目标引用。工作台按确认的目标领票。配置变更使原票失效，在途会话复核失败即断开。
+- 独立识别显式验证按手动与自动模式分组。至少一轮有效完成且正常收尾才成功。上游故障、握手或识别超时记失败。空会话、仅打断、客户端错误、直接断网或本机空闲到期不更新。与对话、文件和设置试转写样本隔离。
+- [实时对话](conversations.md#实时语音)从一次性票据继承验证意图，握手不可更改。至少一轮有效音频回复正常完成且发送 `close` 控制帧正常结束才通过，打断轮的迟到事件不计。受理后上游拒绝、异常、握手或回复超时记失败。空会话、仅打断、客户端帧错误、直接断开或本机空闲超时不更新。
 - [验证样本](../../apps/api/src/modules/models/verification.ts)由本机 API 调用方共享。每组按受理顺序保留最近一条已有结论的样本。模型、连接或密钥的已提交变更使受影响的组过期，改回不恢复，旧请求不能回填。未修改、同值重填、保存失败或回滚不影响。拆分旧共享连接时，新分配的内部 ID 和同值重加密不影响其他用途。实时票据仍按密钥版本复核。停用或取消默认时隐藏，恢复时旧样本过期，两类图像默认单独切换。删除清除样本，同名新建及进程重启均未验证，恢复的旧任务不补记。
 - [语音合成](conversations.md#语音合成)一次提交全文。用 SDK `speechCatalog()` 查询整段与流式组合，再用 `speech()` 或 `speechStream()` 读取二进制内容和 `audio` 规格。目录按当前合成默认项与音色取交集。语言提示和情绪预设查[合成参数](../integration/README.md#合成参数与音频规格)，音色资料不能代替参数声明。原模型目录、通用视图和音色查询保持原形。
 - 需要[字级时间轴](../integration/README.md#合成与字级时间轴)时，用 `alignmentCatalog()` 选择可用组合，再用 `speechAligned()` 取得同次音频与时间轴。SDK 的两个二进制方法拒绝对齐参数。仅整组检查通过才记对齐验证成功，受理后失败记失败，主动取消不覆盖。
@@ -95,7 +100,7 @@
 | --- | --- |
 | `GET /health` | 服务和数据库健康检查，无需凭据 |
 | `GET /openapi.json` | 本机 HTTP 契约 |
-| `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，图像项分别用 `primary`、`editPrimary` 标记文生图和图生图默认。工作台返回全部启用项及 `helpers` |
+| `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，图像项分别用 `primary`、`editPrimary` 标记文生图和图生图默认。工作台返回可选项及 `helpers`，独立实时识别另查设置 |
 | `GET /v1/models?view=capabilities` | 保留同一份公共目录，在顶层增加 `operations`。视图名须唯一且精确匹配，省略、未知或重复均沿用旧响应。工作台不提供扩展 |
 | `GET /v1/models?view=verification` | 同一配置下返回能力视图的全部字段和 `verification`。仅列当前 `callable` 操作，由 `operation` 关联别名 |
 | `GET /v1/models?view=multimodal` | 单个精确视图名或 SDK `multimodal()` 返回 `catalog`、`models`、`operations` 和 `verification`，开放图文能力。重复或未知视图名仍返回基础目录 |
@@ -106,9 +111,10 @@
 | `GET /v1/models?view=transcription` | 仅返回 `operations` 和 `verification`，操作为 `transcription_detailed`，仅可调用时列格式、字节、语言、热词、标点、时间、分人和字幕限制 |
 | `GET /v1/models?view=transcription_jobs` | 仅返回 `operations` 和 `verification`。操作为 `transcription_job`，可用时按增强组合列出限制，`maxBytes` 为 24000000，另含 `retentionSeconds: 600`、连接的 `timeoutSeconds`、`maxUpstreamCalls: 1` 和 `cancel: "local"` |
 | `GET /v1/models?view=alignment` | 仅返回 `operations` 和 `verification`，操作为 `speech_alignment`，与二进制合成视图独立 |
+| `GET /v1/models?view=realtime_asr` | 仅含 `operations` 和 `verification`。操作 `realtime_asr` 可用时列别名、输入方向、模式、音频限制、时限与提示。无默认、停用、重复默认或配置不合分别为 unconfigured、disabled、unsupported，均隐藏别名且无样本 |
 | `GET /v1/models?view=realtime_transcripts` | 仅返回 `operations` 和 `verification`。操作 `realtime_transcript` 可用时列别名、方向、模式、音色、采样率、时限、内置识别型号和费用提示。缺默认、停用、重复默认或不支持分别按 unconfigured、disabled、unsupported 返回 |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
-| `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
+| `GET /studio/settings` | 返回 `models`、`realtimeTargets` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
 | `POST /studio/connect` | 按生图模型 `alias` 检查生成地址，附带 `id` 时校验归属 |
 | `POST /studio/preview`、`POST /studio/image-models/preview` | 本机预览模型请求，后者限生图 |
@@ -121,9 +127,9 @@
 - `kind: speech` 的 `limits` 含 `maxInputLength`、`speed`、`speech` 和可用时的 `speech_stream`。按对应操作的同一行选择格式和采样率。只有工作台合成条目另含 `targetRef`，供[文本试听](conversations.md#语音合成)核对目标。
 - `kind: realtime` 的 `limits` 含 `inputRate`、`outputRate` 和 `realtime` 操作限制。领票只用所选条目的 `id` 指定音色。
 
-`GET /studio/settings` 在配置锁内生成 `realtimeTargets[]`。增强对话项含 `alias`、`operation: realtime_transcript`、`directions`、`notice` 和不透明的 `targetRef`。公共目录不暴露此引用。增强验证按 `conditions.transcription` 分组，结论附 `mode` 和 `voice`，与普通 realtime 验证隔离。必须至少一轮取得所选终稿和有效音频、正常完成并正常 close 才验证通过。
+`GET /studio/settings` 在配置锁内生成 `realtimeTargets[]`。增强对话项含 `alias`、`operation: realtime_transcript`、`directions`、`notice` 和不透明的 `targetRef`。独立识别项沿用这些字段，操作为 `realtime_asr`，方向仅 input，验证按 `conditions.mode` 分组。公共目录不暴露此引用。增强验证按 `conditions.transcription` 分组，结论附 `mode` 和 `voice`，与普通 realtime 验证隔离。必须至少一轮取得所选终稿和有效音频、正常完成并正常 close 才验证通过。
 
-[设置响应](../../apps/api/src/modules/providers/providers.service.ts)中的 `transcriptionChecks[]` 只列模型与连接均启用的识别项。每个 `alias` 按 `operation: transcription`、`conditions.format`（`mp3` 或 `wav`）分两行。两行共用不透明的 `targetRef`，供[试转写请求](conversations.md#数据契约归档时再生成)核对目标。状态 `status` 及有结论时的 `checkedAt`、`source` 和失败时的 `code` 沿用下方验证条目的格式，样本独立保存。
+[设置响应](../../apps/api/src/modules/providers/providers.service.ts)中的 `transcriptionChecks[]` 只列模型与连接均启用且可用的文件识别项。异常百炼配置仍可在设置中编辑，但不进入可选目录或取得试转写目标。每个 `alias` 按 `operation: transcription`、`conditions.format`（`mp3` 或 `wav`）分两行。两行共用不透明的 `targetRef`，供[试转写请求](conversations.md#数据契约归档时再生成)核对目标。状态 `status` 及有结论时的 `checkedAt`、`source` 和失败时的 `code` 沿用下方验证条目的格式，样本独立保存。
 
 [通用扩展响应](../../packages/contracts/operations.ts)按 `operation` 各列一项。先看 `status`，无默认为 `unconfigured`，模型或连接停用为 `disabled`，两者均省略身份。可见默认项由 `alias` 关联。入口未开放或无合法组合为 `unsupported`，存在可发起的组合为 `callable`。`providerSupport` 取布尔值或未知 `null`，`adapted` 表示公共入口是否开放。仅可调用项按需提供 `limits`。
 
@@ -140,7 +146,7 @@
 
 [对齐视图](../../apps/api/src/modules/models/speech-catalog.ts)复用上述状态和音色控制项，仅列可返回原生标注的音色。音色的 `source` 为 `provider`，`granularities` 为 `["character"]`。格式仅 `wav` 和 `pcm`，均须指定采样率。默认合成可用但无匹配音色时为 `unsupported`。
 
-九个公共 POST（文本对话、文生图、图生图、目标定位、整段和流式合成、同步转写、长录音提交、实时领票）接受可选请求头 `X-Verify-Capability: 1`。非法或重复返回 `400 INVALID`。[验证视图](../../packages/contracts/operations.ts)按 `operation` 分组，合成按各入口的请求 `format`（省略为 `null`）分列，转写按文件内容的 `format` 分列。
+十个公共 POST（文本对话、文生图、图生图、目标定位、整段和流式合成、同步转写、长录音提交、实时对话领票和独立识别领票）接受可选请求头 `X-Verify-Capability: 1`。非法或重复返回 `400 INVALID`。[验证视图](../../packages/contracts/operations.ts)按 `operation` 分组，合成按各入口的请求 `format`（省略为 `null`）分列，转写按文件内容的 `format` 分列。
 
 - `verification[]` 含 `operation`、`status` 和 `conditions`。未验证 `unverified` 与过期 `stale` 只列分组条件。通过 `verified` 与失败 `failed` 另有 UTC 完成时间 `checkedAt` 和来源 `source`（隔离模拟 `mock`，配置的上游路径 `upstream`），失败另列网关分类 `code`。
 - 带验证头且使用 `language`、`emotion` 或 PCM 的二进制调用只更新 `view=speech` 中对应操作和请求格式组。结论附 `voice`、`sampleRate`、`language`、`emotion` 和 `instructions`，最后一项只标记是否传入自由指令。其他二进制验证仍在原组。
@@ -153,7 +159,7 @@
 
 [模型表单](../../apps/api/src/modules/models/model-setup.ts)用 `model` 和 `connection` 一起预览、保存。新建不指定配置 ID。编辑携带 `connection.id` 和 `previous`，后者包含原 `model` 与原 `connection`，不含掩码或密钥。保存时可用 `connection.key` 设置新密钥或用 `connection.clear` 清除。本机 API 不提供这组管理操作。语音模型配置最多保存 64 个音色 ID，目录按已存选择和型号展开系统音色，可超过 64 项。工作台的千问目录还提供与 `voices` 对应的 `voiceLabels`。
 
-[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 18 个本机 HTTP 操作（17 条 `/v1` 路径），包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
+[迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 19 个本机 HTTP 操作（18 条 `/v1` 路径），包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
 
 ## 修订记录
 
@@ -185,3 +191,4 @@
 - 2026-12-21 · AIG-018 增加文件转写增强目录、独立格式验证和 SDK 入口。
 - 2026-12-21 · AIG-019 新增异步转写目录、单任务凭据和按格式、模式分组的独立验证。
 - 2026-12-21 · AIG-020 增加分轮对话转录目录、确认目标和按方向独立验证。
+- 2026-12-21 · AIG-021 文件与实时识别分开配置默认项。新增独立实时识别目录、票据、工作台目标及分模式验证，支持百炼原生文件预设。

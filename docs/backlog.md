@@ -18,7 +18,7 @@
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
-| 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)和[实时对话双向转录](specs/conversations.md#实时语音)。既有音频独立对齐和连续识别见[规划 17、21](context/multimodal.md#第四阶段--音频与实时交互) |
+| 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)、[实时对话双向转录](specs/conversations.md#实时语音)和[独立实时识别](specs/conversations.md#独立实时识别)。既有音频独立对齐见[规划 17](context/multimodal.md#第四阶段--音频与实时交互) |
 | 用途选择、多项目隔离、限额、追踪和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
@@ -29,17 +29,16 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | `in_progress` | AIG-005、AIG-006、AIG-009、AIG-020 | AIG-020 已单独归档。AIG-021 实时字幕已确认可用，百炼文件转写已部署，原配置实测 MP3 和 WAV 均通过。等用户确认文件验收后再归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18、19 对应已归档的 AIG-016 至 AIG-019。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 21 对应已归档的 AIG-016 至 AIG-021。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 2026-12-21 核对规划 13、14。本机 `GET /v1/models?view=images` 有识图和图生图，未核实原配置有可返回实例遮罩的服务。[定位框](specs/images.md#目标定位与坐标)不能证明分割能力。[Gemini 分割协议](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)可供核对，但未确认本机有对应可用配置，不自动换服务。后续编排优先复查型号、协议和授权，具备上游后从 13 恢复，14 连同定位至严格保护的组合验收一起做。
 
 2026-12-21 编排规划 18、19 前复查。本机只读目录仍仅能确认识图、图生图和同次合成的字级时间轴，13、14 的分割前置未变。17 尚未核实可接受既有录音与文本的独立对齐服务、精度及额外转发和费用授权，保留待办。具备目标服务后从 17 单独复核，不把文件转写时间戳当成给定文本的发音对齐。
 
-2026-12-21 编排规划 20、21 时复查本机 `images`、`alignment` 和 `capabilities` 视图。13、14、17 所缺上游仍未核实。实时对话已有可调用默认项，文件识别未配置。用户确认接入百炼并接受可能的额外识别费用，独立识别单独配置，未配置时用隔离 QA 并标明实测缺口。
+2026-12-21 编排规划 20、21 时复查本机 `images`、`alignment` 和 `capabilities` 视图。13、14、17 所缺上游仍未核实。20、21 已分别验收归档。独立实时识别和百炼基础文件转写均已实测，文件模型未设公共默认项。
 
 | 顺序 | 目标 | 前置 | 类型 |
 | --- | --- | --- | --- |
@@ -63,7 +62,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-021 | 刷新工作台，在「语音识别 → 文件转写」选原来的百炼模型，上传一份 12 MiB 以内、最长 5 分钟的 MP3 或 WAV，点击「开始识别」核对全文。文件通过后请确认 AIG-021。 | [交接](work/AIG-021-realtime-asr/plan.md#交接) |
 
 ## 已归档
 
@@ -89,3 +87,4 @@
 | AIG-018 | [按识别模型选择文件转写选项并核对字幕](work/AIG-018-transcription-options/spec.md) | 2026-12-21 | `4f4c70c`、`8c60ab4`、`f340502`（[验收与审查](work/AIG-018-transcription-options/plan.md#证据)） |
 | AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | 2026-12-21 | `822bd35`、`275ddf4`、`2375786`、`463522d`、`ef03db5`、`3e42d14`、`132240b`（[验收与审查](work/AIG-019-transcription-jobs/plan.md#证据)） |
 | AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | 2026-12-21 | `42c64de`、`33f74b6`（[验收与审查](work/AIG-020-realtime-transcripts/plan.md#证据)） |
+| AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | 2026-12-21 | `73269dc`、`d662d46`、`b73f375`、`cd9525f`（[验收与审查](work/AIG-021-realtime-asr/plan.md#证据)） |
