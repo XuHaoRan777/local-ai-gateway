@@ -18,7 +18,7 @@
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
-| 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写](specs/conversations.md#语音识别)和[实时对话](specs/conversations.md#实时语音)。既有音频独立对齐、转写增强和连续识别见[规划 17 至 21](context/multimodal.md#第四阶段--音频与实时交互) |
+| 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)和[实时对话](specs/conversations.md#实时语音)。既有音频独立对齐、长录音任务和连续识别见[规划 17 至 21](context/multimodal.md#第四阶段--音频与实时交互) |
 | 用途选择、多项目隔离、限额、追踪和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
@@ -29,12 +29,11 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-018 | [按识别模型选择文件转写选项并核对字幕](work/AIG-018-transcription-options/spec.md) | `blocked` | AIG-005、AIG-006、AIG-007、AIG-009 | 已交付 `4f4c70c`、`8c60ab4`、`f340502`，由下游 AIG-019 会话接手同场验收，分别确认后 Promote 和归档。 |
 | AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | `blocked` | AIG-018、AIG-006 | 已交付 `822bd35`、`275ddf4`、`2375786`、`463522d`、`ef03db5`，隔离测试补充 `3e42d14`、`132240b`。与 AIG-018 同场验收，分别确认后 Promote 和归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16 对应已归档的 AIG-016、AIG-017。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 对应已归档的 AIG-016 至 AIG-018。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 2026-12-21 核对规划 13、14。本机 `GET /v1/models?view=images` 有识图和图生图，未核实原配置有可返回实例遮罩的服务。[定位框](specs/images.md#目标定位与坐标)不能证明分割能力。[Gemini 分割协议](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)可供核对，但未确认本机有对应可用配置，不自动换服务。后续编排优先复查型号、协议和授权，具备上游后从 13 恢复，14 连同定位至严格保护的组合验收一起做。
 
@@ -64,7 +63,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-018 | 与 AIG-019 同场核对未配置目录和提交拒绝。有对应型号时，用同一份非敏感录音对照文字、停顿、说话人和 SRT，单独确认 AIG-018。 | [增强文件转写](work/AIG-018-transcription-options/plan.md#交接) |
 | AIG-019 | 与 AIG-018 同场核对未配置目录和提交拒绝。有可用型号时，用非敏感长录音核对断线后凭原凭据取回、取消及终态十分钟后失效，单独确认 AIG-019。 | [长录音任务](work/AIG-019-transcription-jobs/plan.md#交接) |
 
 ## 已归档
@@ -88,3 +86,4 @@
 | AIG-015 | [在原图上还原目标框与命名关键点](work/AIG-015-image-detection/spec.md) | 2026-12-21 | `4147eeb`、`3f74383`（[验收与审查](work/AIG-015-image-detection/plan.md#证据)） |
 | AIG-016 | [按音色与格式控制整段和流式语音并核对成品](work/AIG-016-speech-controls/spec.md) | 2026-12-21 | `20843da`、`11ac265`、`9bcb858`（[验收与审查](work/AIG-016-speech-controls/plan.md#证据)） |
 | AIG-017 | [在一次合成中取得音频与原生字级时间轴](work/AIG-017-speech-alignment/spec.md) | 2026-12-21 | `92068c0`、`15cc5c5`、`5a6d458`（[验收与审查](work/AIG-017-speech-alignment/plan.md#证据)） |
+| AIG-018 | [按识别模型选择文件转写选项并核对字幕](work/AIG-018-transcription-options/spec.md) | 2026-12-21 | `4f4c70c`、`8c60ab4`、`f340502`（[验收与审查](work/AIG-018-transcription-options/plan.md#证据)） |

@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`blocked`
-- 归档状态：`active`
+- 工作单元状态：`verified`
+- 归档状态：`archived`
 - 当前任务：无
-- 阻塞：待人工验收。识别默认项未配置，真实识别效果受阻。
-- 下一步：已交付 `4f4c70c`、`8c60ab4`、`f340502`，由下游 AIG-019 会话接手同场验收，分别确认后 Promote 和归档。
+- 阻塞：无
+- 下一步：已归档，同场的 AIG-019 独立归档。
 
 ## 任务表
 
@@ -30,7 +30,7 @@
 | T04 | passed | `python scripts/gate.py workflow types lint unit build` | `f2f5fec001a536f4` | 修正后 187 项流程、120 项单测和类型、lint、构建通过。 |
 | T01、T02、T03、T04 | passed | `python scripts/gate.py qa`、`python scripts/gate.py --status` | `8c60ab4`、`f2f5fec001a536f4` | 最终六门通过。隔离栈 `fe8b34a09444` 已清理容器、卷、网络及标签。复验上述全链路，含 200 失败状态。5 个在传、1 个排队取消只外发 5 次，6 笔失败的已报告次数及 Token 汇总不增加。已收到用量再取消单发、单笔 CANCELLED，保留 7 Token，样本不变。 |
 | T03 | passed | `deploy/package.ps1 gateway`、Compose 重建、`GET /health`、`GET /v1/models?view=transcription` | `f8ee9761011d` | 部署前活动调用 0，保留原配置与卷，127.0.0.1:8787，容器 healthy、健康检查 ok，旧镜像 `6b253ad6f706` 已删除，仅留 latest。目录仅一项 unconfigured，样本为空。未向个人实例上传文件。 |
-| 人工 | blocked | 同场验收，AIG-018 单独确认 | [增强文件转写](../../integration/README.md#增强文件转写) | 无可用默认时可核对目录与拒绝。真实文字、停顿、字幕与分人精度仍受阻。本单外呼 0 次，剩余 50 次。 |
+| 人工 | passed | 2026-12-21 同场验收 | [增强文件转写](../../integration/README.md#增强文件转写) | 用户确认「AIG-018、AIG-019 都通过，归档推送，继续下一批。」本机无识别默认项，未复验真实厂商效果。外呼 0 次，剩余 50 次。 |
 | T04 | failed | `4f4c70c` | 独立 Subagent，分两组按硬线和失败 AC 审查 | 排队取消的工作闭包、取消计量取证、基础字符串兼容、跨标注凭据、时长冲突、说话人标签和错误状态需修。 |
 | T04 | passed | `8c60ab4` | 独立 Subagent，两组补审 | 核对以上修正及新增风险，复现的错配标签、矛盾时长和拼接凭据现拒绝，取消时断开原闭包，恢复基础字符规则，补齐已知和未知用量断言。无遗留阻断。 |
 | T01、T02、T03 | passed | `python scripts/gate.py qa`、`python scripts/gate.py --status`、本机重部署 | `366f48e64dc8`、`ec3263c872c8` | 与 AIG-019 合并复验，六门有效，隔离资源已清理。严格终验拒绝混合大小写的失败状态，普通同步保持兼容，同一录音的文字、时间轴和 SRT 与异步一致。重部署后本机 healthy，默认项仍未配置，外呼 0 次，剩余 50 次。 |
@@ -48,10 +48,12 @@
 
 ## 决策与偏差
 
+- 2026-12-21 按 ASR-01 同步部分更新正式规格和规划。再次核对唯一活动下游 AIG-019 消费的 planRecording，增强组合及严格终验一致，基础分支差异符合两单约定。
+
 - 2026-12-21 同场审查发现严格终验只识别小写状态，`" FAILED "` 带正文时可能误记成功。按本单 AC-06 修正共享终验，去首尾空白并统一大小写后再识别原有拒绝和未完成状态，保留同步基础分支。单测覆盖混合大小写，隔离回归及独立补审与后一个单元合并取证。
 
 - 2026-12-21 `4f4c70c`、`8c60ab4`。目录与预检共用 [detailedLimits](../../../packages/contracts/transcription.ts)，输入前置检查与受理后的实际发送分开。分段、词按秒换算并取最近整数毫秒，先核原始顺序与实际时长，再核正长、不重叠和文字对应。分人标签保留冒号核对，SRT 按段合并换行并转义标记。多 data、压缩 WAV 和变采样率 MP3 不从末段推算时长。静音只判可证实的零幅样本。上游不报告语言时不回填提示值。
-- `python scripts/validate_docs.py --impact AIG-018` 与 `--downstream AIG-018` 复核唯一活动下游 AIG-019，路径和契约齐备，无回修或批准范围冲突。[接手计划](../AIG-019-transcription-jobs/plan.md#决策与偏差)记同步基础响应与异步严格失败处理的区别。语音识别、外部项目接入、两份数据契约和 Token 用量仍待人工确认后 Promote。
+- `python scripts/validate_docs.py --impact AIG-018` 与 `--downstream AIG-018` 复核唯一活动下游 AIG-019，路径和契约齐备，无回修或批准范围冲突。[接手计划](../AIG-019-transcription-jobs/plan.md#决策与偏差)记同步基础响应与异步严格失败处理的区别。共享小节按单元分别同步。
 - 2026-12-21 由未参与讨论的上下文独立只读复核。已明确三种型号的互斥组合、重复字段、部分响应、上游错误与正文混入、排队取消和验证意图隔离，异步与同步共用相同的结果检查。
 - ASR-01 同步部分。基线 `9bf30c9`，从 `6bc4751` 试转写、`5187389` 验证和 `edb77be` SDK 接续。沿用现有 OpenAI Transcription 协议，增强时按上游 ID 选组合，已有文件接口可在缺少本机配置时独立回归。[厂商公告](https://developers.openai.com/api/docs/deprecations/)列出两项兼容型号于 2027-02-26 关闭的计划。示例优先当前型号并提示时间、分人依赖，不能推定其他型号接替。
 - [上传入口](../../../apps/api/src/modules/speech/speech.controller.ts)的校验、[核心协议](../../../packages/ai-core/src/speech/index.ts)及[发送层](../../../apps/api/src/common/http.ts)要对照实际表单。已有发送层将数组转 JSON，重复键只对相应录音参数展开，回归图片模板不变。时间轴用可核实的帧或样本数，注意多 data、非 PCM 和变采样率。分人正文可带说话人前缀，词和正文可能有标点差异，核对规范化对应及 SRT 结构，不能只检查数组存在。

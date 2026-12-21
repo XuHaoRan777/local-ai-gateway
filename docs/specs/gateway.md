@@ -68,7 +68,7 @@
 - [结构化输出](conversations.md#对话与助手)只对 Chat Completions、Responses 的精确上游 ID `gpt-6.3-astra` 开放，含图还须开启识图并通过素材预检。网关按当前默认项复核整个组合，不支持时返回 `422 UNAVAILABLE`。前者发送 `response_format`，后者发送 `text.format`。HTTP 和 [SDK](../integration/sdk.md#结构化输出) 使用相同的公共请求结构。
 - [文本流](conversations.md#对话与助手)只对 Chat Completions 或 Responses 的精确 `gpt-6.3-astra` 开放。SDK 的 [chatStream](../integration/sdk.md#文本流)自行设置流标记，支持取消和提前退出迭代。chat 保持整段。验证仅在收到有效正文并正常 stop 时通过，length 记 `INCOMPLETE`，受理后异常记失败。主动取消不覆盖样本。
 - [工具调用](conversations.md#对话与助手)仅开放给默认 Chat Completions 的精确 `gpt-6.3-astra`，不支持时返回 `422 UNAVAILABLE`。[SDK](../integration/sdk.md#工具调用) 用 chatTools，按结束原因区分纯正文和可能带空正文的调用。三种对话方法发送前检查模式，不能串用。显式工具验证只在有合规调用时通过，合法纯正文不覆盖，已受理失败记失败，主动取消不覆盖。
-- 普通文本返回有效正文即通过，允许因长度限制结束。结构化输出仅在正常完成且终验通过后记验证成功。整段合成须通过音频检查，流式须正常收尾。转写按实际文件格式，返回字符串（含空串）算协议通过。上游拒绝、响应异常、超时、断流记失败。通过只说明该样本通过现行协议检查，不推断质量、其他参数或账号持续可用。
+- 普通文本返回有效正文即通过，允许因长度限制结束。结构化输出仅在正常完成且终验通过后记验证成功。整段合成须通过音频检查，流式须正常收尾。基础转写按实际文件格式，返回字符串（含空串）算协议通过。上游拒绝、响应异常、超时、断流记失败。通过只说明该样本通过现行协议检查，不推断质量、其他参数或账号持续可用。
 - [图像任务](images.md#任务与幂等)只在首次受理时绑定意图，不纳入幂等摘要。完整交付才通过，明确失败或缺图均记验证失败，即使部分成功的任务状态仍为成功。确认全部缺图时，即使任务待核实也记验证失败。排队、轮询、结果不明和幂等恢复不写结论。
 - 用 SDK 的 `images()` 查询各用途的[输出条件和报告](../integration/README.md#输出条件和报告)，再用 `generate()` 或 `edit()` 提交、`output(jobId)` 查询。带 `output`（包括空对象）的显式验证只更新该用途的输出样本，与普通生图和其他视图隔离。中止等待不撤销已受理任务。
 - 通过 SDK `detection()` 查[定位来源](../integration/README.md#目标定位与坐标)，用 `detect()` 请求[原图坐标](images.md#目标定位与坐标)。当前仅支持显式 `vision_estimate`，要求唯一启用的文本默认项为 Chat Completions 或 Responses 的精确型号 `gpt-6.3-astra`，已开启识图且支持 `json_schema`。专业来源 `detector` 未接入，指定它或缺少所需组合时返回 422，不替换来源或模型。
@@ -77,7 +77,8 @@
 - [验证样本](../../apps/api/src/modules/models/verification.ts)由本机 API 调用方共享。每组按受理顺序保留最近一条已有结论的样本。模型、连接或密钥的已提交变更使受影响的组过期，改回不恢复，旧请求不能回填。未修改、同值重填、保存失败或回滚不影响。拆分旧共享连接时，新分配的内部 ID 和同值重加密不影响其他用途。实时票据仍按密钥版本复核。停用或取消默认时隐藏，恢复时旧样本过期，两类图像默认单独切换。删除清除样本，同名新建及进程重启均未验证，恢复的旧任务不补记。
 - [语音合成](conversations.md#语音合成)一次提交全文。用 SDK `speechCatalog()` 查询整段与流式组合，再用 `speech()` 或 `speechStream()` 读取二进制内容和 `audio` 规格。目录按当前合成默认项与音色取交集。语言提示和情绪预设查[合成参数](../integration/README.md#合成参数与音频规格)，音色资料不能代替参数声明。原模型目录、通用视图和音色查询保持原形。
 - 需要[字级时间轴](../integration/README.md#合成与字级时间轴)时，用 `alignmentCatalog()` 选择可用组合，再用 `speechAligned()` 取得同次音频与时间轴。SDK 的两个二进制方法拒绝对齐参数。仅整组检查通过才记对齐验证成功，受理后失败记失败，主动取消不覆盖。
-- [录音转写](../integration/README.md#语音识别)使用文件上传。[实时语音](../integration/realtime.md)先领票，再对同一主机建立 WebSocket 连接。
+- [录音转写](../integration/README.md#语音识别)使用文件上传。SDK 的 `transcribe()` 只传文件。`transcriptionCatalog()` 查询[增强组合](conversations.md#语音识别)，`transcribeDetailed()` 传文件和选项。显式验证只在增强终验后通过，受理后失败记录脱敏分类，不覆盖基础或工作台样本。
+- [实时语音](../integration/realtime.md)先领票，再对同一主机建立 WebSocket 连接。
 - [文生图](../integration/README.md#文生图)和[图生图](../integration/README.md#图生图)分别提交，共用素材、任务查询与下载。提交结果不明时按[幂等规则](images.md#任务与幂等)恢复，不要更换幂等键重复提交。
 
 ## 没有的
@@ -98,6 +99,7 @@
 | `GET /v1/models?view=images` | 在 conversation 的 10 项操作上扩展两种生图用途，最多 20 组验证。旧视图不变 |
 | `GET /v1/models?view=detection` | 在 conversation 基础上增加 `image_detect`，共 11 项操作、最多 19 组验证。与 images 视图独立 |
 | `GET /v1/models?view=speech` | 仅返回 `operations` 和 `verification`，操作为整段 `speech` 与流式 `speech_stream` |
+| `GET /v1/models?view=transcription` | 仅返回 `operations` 和 `verification`，操作为 `transcription_detailed`，仅可调用时列格式、字节、语言、热词、标点、时间、分人和字幕限制 |
 | `GET /v1/models?view=alignment` | 仅返回 `operations` 和 `verification`，操作为 `speech_alignment`，与二进制合成视图独立 |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
@@ -134,6 +136,7 @@
 
 - `verification[]` 含 `operation`、`status` 和 `conditions`。未验证 `unverified` 与过期 `stale` 只列分组条件。通过 `verified` 与失败 `failed` 另有 UTC 完成时间 `checkedAt` 和来源 `source`（隔离模拟 `mock`，配置的上游路径 `upstream`），失败另列网关分类 `code`。
 - 带验证头且使用 `language`、`emotion` 或 PCM 的二进制调用只更新 `view=speech` 中对应操作和请求格式组。结论附 `voice`、`sampleRate`、`language`、`emotion` 和 `instructions`，最后一项只标记是否传入自由指令。其他二进制验证仍在原组。
+- 同步增强样本只在 `view=transcription` 按实际 MP3、WAV 分组。有效结论附 [applied](conversations.md#数据契约归档时再生成) 中的公开条件，不含热词内容。多个默认项或未匹配精确型号为 `unsupported`。
 - 显式验证对齐请求时，只更新 `view=alignment` 的 `speech_alignment` 组，按请求格式分列，结论附 `voice`、`sampleRate` 与 `granularity`。即使指定语言、情绪或 PCM，也不覆盖二进制样本。
 - 有效样本仅记录公开条件。旧验证视图中文本为空对象，沿用 `chat` 普通文本的结果。多模态视图分别按 `chat` 和 `vision` 的 `conditions.format` 分组，省略格式和显式 `text` 共用样本，`json_object`、`json_schema` 各自独立。有结论的图文样本另有 `imageCount`，不记录 Schema 或名称。多模态视图合计最多 16 组，旧验证视图仍最多 11 组。图像为请求数量 `count` 与参考图数量 `referenceCount`，合成除格式外有音色 `voice` 和请求采样率 `sampleRate`（省略为 `null`），实时为 `mode` 和 `voice`。不保留请求正文、媒体、文件名、素材或任务 ID、错误原文、模板、地址、票据和凭据信息。
 
@@ -170,3 +173,4 @@
 - 2026-12-21 · 新增定位目录和独立验证样本，专业检测不可用时拒绝请求。
 - 2026-12-21 · AIG-016 新增按音色和操作查询的合成视图，扩展参数样本与原验证组隔离。
 - 2026-12-21 · AIG-017 新增同次合成对齐目录与按格式独立验证，SDK 可按音色选取原生字级片段。
+- 2026-12-21 · AIG-018 增加文件转写增强目录、独立格式验证和 SDK 入口。

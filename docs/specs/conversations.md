@@ -60,10 +60,24 @@
 
 日常识别在工作台选择已启用的识别模型，选择或拖入一份 MP3 或 WAV，本地试听后点击「开始识别」才上传。本机 API 只用识别默认项，有效文件缺可用默认时返回 `422 UNAVAILABLE`，不调用厂商。两者均不依赖实时会话。
 
-- 网关按文件内容判定格式，拒绝空文件、损坏或伪造的内容、重复文件和额外字段，单份上限 12 MiB。按 OpenAI Transcription 兼容协议提交 multipart，文件名统一为 `voice.mp3` 或 `voice.wav`。JSON 响应须有字符串 `text`，空串表示未识别出文字，缺失或类型错误按格式异常处理。
+- 网关按文件内容判定格式，拒绝空文件、损坏或伪造的内容、重复文件和未声明字段。同步上限 12 MiB。按 OpenAI Transcription 兼容协议提交 multipart，文件名统一为 `voice.mp3` 或 `voice.wav`。基础 JSON 响应须有字符串 `text`，空串表示未识别出文字，缺失或类型错误按格式异常处理。
 - [设置页试转写](../integration/README.md#配置和试转写)可独立测试启用的非默认模型。「试用」仍只跳转选模。试转写弹窗显示文件、发送地址、模型和费用提示，选文件、试听和关闭不触发上传。点击「确认发送并试转写」只提交一次，等待时防重复，不自动重试。关闭释放本地媒体资源，取消不能撤回已发送的录音或保证免计费。
 - 每个模型按实际格式分别保留最近一次有结论的工作台测试。字符串响应算协议通过，不表示识别质量。受理后上游拒绝、超时或响应错误记失败。按受理顺序防止迟到结果覆盖更新的结论。普通识别、公共调用、主动取消、预检拒绝及未受理的请求均不改结果。受理按[工作台转写用量](billing.md#token-用量)记录，不留录音、原文件名或正文。
 - 刷新设置可重读结论。模型、连接或密钥的有效变更提交后，旧结论过期，旧请求不能回填。回滚不影响结论。停用时隐藏，删除后同名重建或进程重启均回到待验证。
+
+### 同步增强转写
+
+只有本机 API 的文件转写接受[增强选项](../integration/README.md#增强文件转写)。只传文件仍可使用未知型号并仅返回文字。工作台识别和试转写均拒绝增强选项。增强请求只用唯一启用的识别默认项，目录和提交共用[精确型号规则](../../packages/contracts/transcription.ts)。
+
+| OpenAI Transcription 型号 | 增强组合 |
+| --- | --- |
+| `gpt-transcribe` | 自动语言省略提示，指定中英文用 `languages[]`。热词按顺序逐个发 `keywords[]`。指定语言后可用同语言 `prompt` 提示恢复标点。返回 json，提示不保证命中 |
+| `whisper-1` | 自动或用 `language` 指定中英文。仅语言取 json。请求时间时用 verbose_json 和 `timestamp_granularities[]` 取分段、词或两者，含分段时可生成字幕 |
+| `gpt-4o-transcribe-diarize` | 必须显式分人，仅自动语言和分段，可加字幕。用 diarized_json 和自动分块，不传参考声音，标签只在单份录音内有效 |
+
+[增强终验](../../packages/ai-core/src/speech/transcript.ts)只接受完整响应。部分正文、错误或失败状态混入成功响应、缺少必要标注、段词与文字错配、时间矛盾和疑似泄露凭据均整单失败。空文字只在可证实静音时标静音，其余归未识别。时间按实际样本或完整音频帧核对，录音起点为零，秒取最近整数毫秒。区间必须正长、顺序、不重叠且不越界。SRT 取自然分段，保留停顿和说话人，不补造时间。兼容型号的可用性须另行核实。
+
+受理时复核连接、模型、凭据和断线。主动取消会尝试中止传输，排队取消不再发送，厂商仍可能计费。同步请求不留录音、热词、文字或字幕。
 
 ## 实时语音
 
@@ -94,7 +108,7 @@
 | `POST /chat/completions` | 整段响应含 `choices` 和 `usage`，本机 API 还可选 SSE |
 | `POST /audio/speech` | 200 返回完整 MP3 或 WAV。本机 API 还可选裸 PCM，显式请求字级对齐时返回 JSON |
 | `POST /audio/speech/stream` | 200 返回 MP3 流，本机 API 还可选裸 PCM 流 |
-| `POST /audio/transcriptions` | multipart 上传 `file`，200 返回含 `text` 的 JSON 对象 |
+| `POST /audio/transcriptions` | multipart 上传 `file`，200 返回含 `text` 的 JSON 对象。仅本机 API 可加 `options` |
 | `POST /realtime/sessions` | 201 返回票据、相对路径、时效、采样率、格式和声道数 |
 
 仅 `POST /v1/chat/completions` 支持 `stream:true`。省略或 false 沿用整段。流式 200 返回 `text/event-stream` 与 `X-Request-Id`，每个 data 是一份 JSON。先发 `{type:"delta",text}`，最终一次发 `{type:"done",finish_reason,usage}` 或 `{type:"error",code,message,requestId,retryable,usage}`。只有 stop 完整，length 表示截断。用量未知时为 `{}`。与图片、非 text 格式或工具组合返回 400，默认项不支持返回 422。
@@ -123,6 +137,12 @@
 
 成功返回 [JSON](../../packages/contracts/speech.ts)，含 `audio`、`durationMs` 和 `alignment`。`audio` 含 `base64`、`format`、`codec: "pcm_s16le"`、`sampleRate`、`channels: 1` 和 `source`（WAV 为 `native`，PCM 为 `unwrapped`）。`durationMs` 按实际样本计算，可含小数。`alignment` 含 `source: "provider"`、`granularity: "character"` 和 `characters[]`，每项为 `text`、`startMs`、`endMs`。响应异常返回 502，区分 `FORMAT`、`INCOMPLETE`、`LIMIT`、`REJECTED` 和 `TRANSPORT`。
 
+`POST /v1/audio/transcriptions` 的可选文本字段 `options` 必须唯一且是非空严格 JSON 对象。[选项和结果类型](../../packages/contracts/transcription.ts)如下。
+
+- `language` 默认 `auto`，可指定 `zh` 或 `en`。`keywords` 为 1 至 32 个互异的非空白单行词，每个最多 64 码点，禁尖括号和控制字符。`punctuation` 仅支持 true。`timestamps` 可为 `segment`、`word` 或 `both`。`diarization:true` 和 `subtitle:"srt"` 均隐含分段，与仅词级冲突。
+- 字段错误、重复、截断或冲突返回 400，文件超限 413。合法组合不受支持、无可用默认或要求时间却无法可靠计时返回 422。不切换型号或丢弃选项。
+- 增强响应含 `text`、`outcome`（`recognized`、`silence`、`unrecognized`）和 `applied`（语言、提示字段、热词数、标点方式及输出选项）。仅上游报告时列 `detectedLanguages`。时间输出含 `durationMs` 和所选 `segments`、`words`，每项含 `text` 与 `[startMs,endMs)`，分人段还有 `speaker`。按需返回 `subtitle` 字符串。
+
 [试转写](../../apps/api/src/modules/speech/speech.controller.ts)仅开放 `POST /studio/audio/transcriptions/test`。multipart 必须各带一份 `model` 和 `file`，成功返回 `200 { text }`。唯一的 `X-Studio-Target` 请求头须带回[设置响应](gateway.md#数据契约归档时再生成)中的 `targetRef`。服务端在选模时核对该别名和目标，受理时复核配置与凭据。标识缺失、重复、错配或失效返回 `409 UNAVAILABLE`，不外发、不计量、不改结论。关闭弹窗刷新后重新确认。标识只在当前进程有效，不授予权限，不含密钥或版本，不进历史、验证样本、公共接口或上游请求。
 
 ## 修订记录
@@ -144,3 +164,4 @@
 - 2026-12-21 · AIG-013 公共对话可声明函数、接收经校验的调用并按 ID 回填多轮结果。
 - 2026-12-21 · AIG-016 本机 API 按音色提供语言、情绪与整段或流式裸 PCM，二进制响应标明实际音频规格。
 - 2026-12-21 · AIG-017 整段合成可显式请求同次 WAV 或 PCM 与原生字级时间轴，整组检查通过后返回 JSON。
+- 2026-12-21 · AIG-018 同步转写可按型号选择语言、热词、标点提示、段词时间、说话人和 SRT。
