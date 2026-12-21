@@ -13,13 +13,13 @@
 | 按模型配置地址、模板与凭据，复用独立调用核心 | 有 | [模型配置](specs/gateway.md#连接与模型)和[文档生成草稿](specs/gateway.md#生图配置与验证) |
 | 文生图与图生图独立默认和调用入口、任务恢复与图像历史 | 有 | [创作与图库](specs/images.md#创作与图库)和[任务恢复](specs/images.md#任务与幂等) |
 | 文本、提示词助手、语音合成、实时语音、录音转写、设置页试转写与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
-| 按厂商和模型查看 Token 用量与调用日志 | 有 | [Token 用量](specs/billing.md#token-用量) |
+| 按厂商和模型查看 Token 用量，按 ID 追踪失败与重复计费风险 | 有 | [调用详情](specs/billing.md#token-用量)、[请求诊断](specs/gateway.md#数据契约归档时再生成) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
 | 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)、[实时对话双向转录](specs/conversations.md#实时语音)和[独立实时识别](specs/conversations.md#独立实时识别)。既有音频独立对齐见[规划 17](context/multimodal.md#第四阶段--音频与实时交互) |
-| 用途选择、多项目隔离、限额、追踪和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
+| 用途选择、多项目隔离、限额和音色管理 | 部分 | 现行[共享空间](specs/gateway.md#项目权限)和[用量口径](specs/billing.md#token-用量)继续有效，见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
 
@@ -29,11 +29,10 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-022 | [按请求追踪调用失败和重复计费风险](work/AIG-022-call-diagnostics/spec.md) | `in_progress` | AIG-005、AIG-009、AIG-012、AIG-014、AIG-019、AIG-020、AIG-021 | 有无输出报告、空数组与带警告的部分交付均已验证，按差异补审。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 21 对应已归档的 AIG-016 至 AIG-021。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 22 对应已归档的 AIG-016 至 AIG-022。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 2026-12-21 核对规划 13、14。本机 `GET /v1/models?view=images` 有识图和图生图，未核实原配置有可返回实例遮罩的服务。[定位框](specs/images.md#目标定位与坐标)不能证明分割能力。[Gemini 分割协议](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)可供核对，但未确认本机有对应可用配置，不自动换服务。后续编排优先复查型号、协议和授权，具备上游后从 13 恢复，14 连同定位至严格保护的组合验收一起做。
 
@@ -88,3 +87,4 @@
 | AIG-019 | [断线后凭任务凭据取回或取消长录音转写](work/AIG-019-transcription-jobs/spec.md) | 2026-12-21 | `822bd35`、`275ddf4`、`2375786`、`463522d`、`ef03db5`、`3e42d14`、`132240b`（[验收与审查](work/AIG-019-transcription-jobs/plan.md#证据)） |
 | AIG-020 | [在实时对话中按轮区分本人和模型的转录](work/AIG-020-realtime-transcripts/spec.md) | 2026-12-21 | `42c64de`、`33f74b6`（[验收与审查](work/AIG-020-realtime-transcripts/plan.md#证据)） |
 | AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | 2026-12-21 | `73269dc`、`d662d46`、`b73f375`、`cd9525f`（[验收与审查](work/AIG-021-realtime-asr/plan.md#证据)） |
+| AIG-022 | [按请求追踪调用失败和重复计费风险](work/AIG-022-call-diagnostics/spec.md) | 2026-12-22 | `94a7feb`、`a59f048`、`c0dedb2`（[验收与审查](work/AIG-022-call-diagnostics/plan.md#证据)） |

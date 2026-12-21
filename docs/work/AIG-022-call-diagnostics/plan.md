@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`in_progress`
-- 归档状态：`active`
-- 当前任务：T06
+- 工作单元状态：`verified`
+- 归档状态：`archived`
+- 当前任务：无
 - 阻塞：无
-- 下一步：有无输出报告、空数组与带警告的部分交付均已验证，按差异补审。
+- 下一步：本单元已完成。归档门通过且工作树干净后，按分批授权衔接下一批编排。
 
 ## 任务表
 
@@ -19,7 +19,7 @@
 | T03 | 从生图和长录音任务查回原受理及失败诊断 | `done` | AC-06、AC-07、AC-11、AC-13、AC-14。提交与轮询分别模拟 503，对照两种视图和日志。检查重放、排队、取消、重启、部分交付、越权与原任务计量 |
 | T04 | 在已有工作台调用详情按 ID 核对失败和风险 | `done` | AC-09、AC-11 至 AC-13。复用[升级演练](../../../tests/fixtures/upgrade.mjs)验证 004 到 005 旧调用不变和可空诊断，再验重启清算、日志范围和实际浏览器渲染，核对公共用量不变 |
 | T05 | 用直连与同版本 SDK 复验请求关联、诊断和兼容行为 | `done` | AC-01、AC-03、AC-05 至 AC-08、AC-10、AC-11。OpenAPI 和原严格结构、帧协议、示例及仓库外消费对照，异常不触发重发 |
-| T06 | 最终代码审查 | `in_progress` | B 全部 AC、硬线差异与行为证据，由未参与实现的上下文按[审查范围](../../howto/final-review.md)独立只读审查 |
+| T06 | 最终代码审查 | `done` | B 全部 AC、硬线差异与行为证据，由未参与实现的上下文按[审查范围](../../howto/final-review.md)独立只读审查 |
 
 ## 证据
 
@@ -34,6 +34,7 @@
 | T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py workflow`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | `ff08109f68c0f970` 六门同指纹通过，187 项工作流、163 项单测、63 组 QA 通过记录。AC-01 至 AC-15 全部复验。隔离栈 `f25d90a5431f` 升级回滚，容器、卷、网络和镜像清理完成，18787、19090 无监听。外呼 0，余 50。补审涉及的观察见下。 |
 | T06 | failed | `94a7feb..a59f048` | [审查范围](../../howto/final-review.md) | 原独立 Subagent 确认首次四组问题均已修复，发现 AC-03、04、06 的回归。空错误数组在 JS 中为真，带合格图片的同步部分交付可能降为未知。改按实际提取的结果保留接收证据，补验带空数组和带警告两种情况。 |
 | T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py workflow`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | `05125208df805c25` 六门通过，工作流 187 项、单测 163 项、QA 63 组通过记录。AC-01 至 AC-15 全部重验。AC-03、04、06 在 [图像任务](../../../tests/integration/images.ts) 分别携带空的 errors 数组或警告，带和不带 output 共四种组合。一张保存成功、一张下载失败，普通和输出查询与日志均为 result/received，保留成品和缺图提示，不含上游警告原文。QA `5e3096daad9b` 迁移演练回滚，容器、卷、网络及镜像已清理，两个端口无监听。外呼 0，余 50。 |
+| T06 | passed | `a59f048..c0dedb2` | [审查范围](../../howto/final-review.md) | 原独立 Subagent 补审 6 个差异文件及 AC-03、04、06 的新增风险。四种部分交付均保留合格图、缺图提示及已收结果的证据，拒绝、排队及异步查询未受影响。前次四组修复已在上轮核对。AC-01 至 AC-15 及硬线独立审查闭合，无遗留阻断。 |
 
 ## 回修
 
@@ -69,5 +70,10 @@
 - 现有 [HTTP 错误](../../../apps/api/src/common/errors.filter.ts)与[早期拒绝](../../../apps/api/src/main.ts)分开处理。[OpenAPI](../../../apps/web/public/openapi.json)限制错误体、任务体与 SSE 字段，[SDK](../../../packages/sdk/chat.ts)对错误事件还校验字段数与重复键。保留默认结构。核对同码不同阶段、恶意字段名、异常上游原文、配置变更与发送竞态，不能只按错误码、HTTP 状态或有无调用行判断是否外发。
 - [调用记录](../../../apps/api/src/modules/billing/billing.ts)在外发前建立，[重启清算](../../../apps/api/src/database/db.ts)不补发。保持 [Token 口径](../../adr/0002-token-usage.md)。按失败点传递证据，只有实际推理请求影响重复计费风险，轮询、匿名下载、文档抓取和本地结算均不当成新推理。区分本次 HTTP 和原任务，任务查无结果、流失联及无证据的历史行均不可推断免费重试。
 - 验证沿用[隔离 QA](../../howto/verification.md#隔离-qa)与机器门 `python scripts/gate.py`。交审前按门指纹核对全量结果，记录每条 AC 的实际观察、相关文件、模拟外发次数与测试数据清理。用浏览器检查既有详情。审查通过并验证后按[本机重部署](../../../deploy/deploy.md#本机重部署)处理运行变更。不得直接操作个人库和卷。
-- 外部调用额度按[项目协议第 14 节](../../../AGENTS.md#14-项目专属)计，本单已用 0 次，剩余 50 次。编排只查本机目录。预计仅用隔离模拟，验证网关行为，不推断真实厂商是否扣费。若需外呼，先复核授权与余量，限次并逐批记账。
+- 外部调用额度按[项目协议第 14 节](../../../AGENTS.md#14-项目专属)计，本单已用 0 次，剩余 50 次。编排只查本机目录。实际仅用隔离模拟，验证网关行为，不推断真实厂商是否扣费。若需外呼，先复核授权与余量，限次并逐批记账。
 - 接手对象为同一项目主目录的 AIG-022 本地执行会话。B 验收取得全证据、独立审查后自行 Promote 和归档，不推送。批尾在归档门通过、工作树干净后，依[自动衔接](../../howto/multimodal-batches.md#自动衔接)检查后继会话并自动新开下一批编排。先复查 13、14、17，仍缺上游时按 23、29 同场验收的前置和方式复核。
+
+### 交付与对账
+
+- 2026-12-22 代码提交 `94a7feb`、`a59f048`、`c0dedb2`。独立审查发现均在 B 验收前修复，无用户回修、延后或另需验收的事项。按 `python scripts/validate_docs.py --impact AIG-022` 复核 SYS-04 的六个目标。产品定位、计量口径、语音及长录音留存边界不变，沿用 ADR 0002、0006、0007。无待同步修正，`--downstream AIG-022` 未发现依赖本单元的活动单元。
+- 按[本机重部署](../../../deploy/deploy.md#本机重部署)运行 Compose 配置与实例检查、`.\package.ps1 gateway`，导出 `deploy/codexu-ai-gateway.tar`。活动调用数为 0 后仅重建 gateway。容器和 latest 均为 `32f015c34462`，与最终 QA 使用的镜像 ID 相同。健康为 healthy，`127.0.0.1:8787/health` 返回 `{"ok":true}`，OpenAPI 4.14.0 包含四个诊断字段。原镜像 `9a57c06fefbf` 已确认无引用并删除，仅保留本项目 latest，复查健康正常。未直接操作个人库和卷，未推送。
