@@ -12,4 +12,4 @@ export * from './speech/transcription.ts';
 export * from './speech/transcript.ts';
 export * from './realtime/index.ts';
 export { OmniCaptions } from './realtime/captions.ts';
-export { asrEvent, asrPlan } from './realtime/asr.ts';
+export { asrEvent, asrPlan, checkAsrHandshake } from './realtime/asr.ts';

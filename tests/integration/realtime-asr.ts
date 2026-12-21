@@ -75,7 +75,7 @@ async function check(
 ) {
   const req = http(baseURL + url, {
     method,
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
   });
   const result = once(req, 'response');
   req.end(JSON.stringify(body));
@@ -189,6 +189,10 @@ async function preflight() {
   await s.next('ready');
   await s.end();
   await refuse(t, { Origin: baseURL });
+  await quiet();
+  const report = await studio('billing?source=transcription&alias=' + alias, undefined, 'GET');
+  assert.equal(report.logs[0].vendor, '阿里百炼');
+  assert.equal(report.logs[0].connection, '百炼实时识别');
   return ticket;
 }
 
@@ -232,9 +236,9 @@ async function rounds(mode: 'manual' | 'auto') {
   await quiet();
   assert.equal(
     sql(
-      `select source,owner,units->>'total',status from calls where request='${ticket.xRequestId}'`,
+      `select source,owner,units->>'total',status,vendor,connection from calls where request='${ticket.xRequestId}'`,
     ),
-    'transcription|local|12|succeeded',
+    'transcription|local|12|succeeded|阿里百炼|百炼实时识别',
   );
   assert.equal(
     (await catalog()).verification.find((v) => v.conditions.mode === mode)?.status,
@@ -316,6 +320,12 @@ async function localFailures() {
 async function failures() {
   for (const [fixture, code] of [
     ['reject', 'UPSTREAM_CLOSED'],
+    ['redirect', 'UPSTREAM'],
+    ['status', 'UPSTREAM_RESPONSE'],
+    ['opus', 'UPSTREAM_RESPONSE'],
+    ['rate', 'UPSTREAM_RESPONSE'],
+    ['shape', 'UPSTREAM_RESPONSE'],
+    ['error', 'UPSTREAM_RESPONSE'],
     ['failed', 'UPSTREAM_RESPONSE'],
     ['empty', 'UPSTREAM_RESPONSE'],
     ['binary', 'UPSTREAM_RESPONSE'],
@@ -330,9 +340,19 @@ async function failures() {
     ['handshake', 'HANDSHAKE_TIMEOUT'],
   ]) {
     await edit(alias, { key: 'test-' + fixture });
+    const before = await stats();
     const t = await sdk.asrTicket({}, { verify: true });
     const s = open(t.data);
-    if (fixture !== 'reject' && fixture !== 'handshake') {
+    const handshake = [
+      'reject',
+      'redirect',
+      'handshake',
+      'status',
+      'opus',
+      'rate',
+      'shape',
+    ].includes(fixture);
+    if (!handshake) {
       await s.next('ready');
       s.say();
       s.send('close');
@@ -343,12 +363,17 @@ async function failures() {
       assert(!JSON.stringify(event).includes('test-' + fixture));
     } while (event.type !== 'error');
     assert.equal(event.code, code, fixture);
+    if (handshake) assert.equal((await stats()).asrAppend, before.asrAppend);
+    if (fixture === 'redirect') {
+      assert.equal((await stats()).asrRedirect, 1);
+      assert(!(await stats()).asrRedirectLeak);
+    }
     assert.equal(event.requestId, t.xRequestId);
     assert.equal((await s.close)[0], 1011);
     const result = await sample();
     if (code !== 'CONGESTION') assert(result.status === 'failed' && result.code === code, fixture);
     await quiet();
-    if (['failed', 'empty', 'no-finish'].includes(fixture))
+    if (['failed', 'error', 'empty', 'no-finish'].includes(fixture))
       assert.equal(
         sql(`select units->>'total',status from calls where request='${t.xRequestId}'`),
         '6|failed',
@@ -391,6 +416,9 @@ async function isolation() {
   shareEndpoint('asr-file', 'shared-asr');
   const shared = await saved('shared-asr');
   await check('/studio/models', 400, admin, { ...shared, previous: shared }, 'PUT');
+  await check('/studio/models', 400, admin, { ...file, previous: file }, 'PUT');
+  await check('/studio/models/asr-file', 400, admin, undefined, 'DELETE');
+  assert.deepEqual(await saved('shared-asr'), shared);
   assert.deepEqual(await saved('asr-file'), file);
   assert(!(await settings()).realtimeTargets.some((x: SavedModel) => x.alias === 'shared-asr'));
   await studio('models/shared-asr', undefined, 'DELETE');
@@ -429,6 +457,20 @@ async function invalidation() {
 export async function checkRealtimeAsr() {
   const expired = await preflight();
   await racing();
+  const oldTicket = await issue();
+  const baseline = await state();
+  // 隔离库内交换两条加密记录，模拟受理前凭据无法读取。交换回原值后再继续。
+  const swap = () =>
+    sql(`update connections c set secret=other.secret
+    from models a, models b, connections other where a.cid=c.id and b.cid=other.id
+    and a.alias in ('rt-asr','rt-asr-alt') and b.alias in ('rt-asr','rt-asr-alt') and a.alias<>b.alias`);
+  swap();
+  try {
+    assert.equal((await open(oldTicket).next('error')).code, 'START_FAILED');
+    assert.deepEqual(await state(), baseline);
+  } finally {
+    swap();
+  }
   await edit(alias, { key: 'test-handshake' });
   const early = open(await issue());
   await once(early.socket, 'open');

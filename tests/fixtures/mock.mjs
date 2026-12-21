@@ -1103,7 +1103,14 @@ const server = http
   })
   .listen(9090, '0.0.0.0');
 
-new WebSocketServer({ server }).on('connection', (ws, req) => {
+new WebSocketServer({ server, verifyClient({req}, done) {
+  if (req.url === '/asr-redirect-target') counts.asrRedirectLeak = true;
+  if (req.headers.authorization === 'Bearer test-redirect') {
+    counts.asrRedirect = (counts.asrRedirect ?? 0) + 1;
+    return done(false, 302, 'Found', { Location:'ws://mock:9090/asr-redirect-target' });
+  }
+  done(true);
+} }).on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://mock:9090');
   if ('x-verify-capability' in req.headers) counts.leaked = true;
   const route = 'WS ' + url.pathname;
@@ -1126,7 +1133,7 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
     const fixture = req.headers.authorization.slice(7);
     if (fixture === 'test-reject') return ws.close();
     if (fixture === 'test-handshake') return;
-    send({ type: 'session.created' });
+    send({ type: 'session.created', session: {model} });
     let n = 0, bytes = 0, configured = false;
     const ids = new Set();
     ws.on('message', (data, binary) => {
@@ -1142,6 +1149,10 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
         if (configured || x.session.turn_detection !== null || x.session.input_audio_format !== 'pcm' ||
             x.session.sample_rate !== 16000 || Object.keys(x.session).length !== 3) return ws.close();
         configured = true;
+        if (fixture === 'test-status') return send({ type: 'session.updated', session: x.session, status: 'failed' });
+        if (fixture === 'test-opus') return send({ type: 'session.updated', session: { ...x.session, input_audio_format: 'opus' } });
+        if (fixture === 'test-rate') return send({ type: 'session.updated', session: { ...x.session, sample_rate: 0 } });
+        if (fixture === 'test-shape') return send({ type: 'session.updated', session: [] });
         return send({ type: 'session.updated', session: x.session });
       }
       if (!configured) return ws.close();
@@ -1168,6 +1179,7 @@ new WebSocketServer({ server }).on('connection', (ws, req) => {
       const final = { type: prefix + 'completed', item_id, transcript: '识别终稿' + turn, usage };
       send(ack);
       send(ack);
+      if (fixture === 'test-error') return send({ type:'error', item_id, usage, error: { message:'private' } });
       if (fixture === 'test-failed') return send({ type: prefix + 'failed', item_id, error: { message: 'private' }, usage });
       if (fixture === 'test-empty') return send({ ...final, transcript: ' ' });
       if (fixture === 'test-binary') return ws.send(Buffer.alloc(20));

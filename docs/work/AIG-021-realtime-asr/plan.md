@@ -8,7 +8,7 @@
 - 归档状态：`active`
 - 当前任务：T04
 - 阻塞：无
-- 下一步：前序 8323269 已交接，无回修。分开文件和实时识别默认项，复用字幕事件，独立处理收尾。
+- 下一步：实现已提交 73269dc，完整机器门和独立审查中，按证据补测。
 
 ## 任务表
 
@@ -25,6 +25,9 @@
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
 | T01 至 T04 | passed | `python scripts/gate.py types lint unit build` | `1460bcdf624a2777` | 初步检查通过，补齐专项用例后按最终差异全量验证。 |
+| T03 | failed | `python scripts/gate.py` | `73269dc` | workflow 187 项、lint、unit 145 项和 build 通过。types 报测试中对可变帧数组的断言将后续事件类型缩窄。已改为断言帧快照，待复验。 |
+| T04 | failed | `python scripts/gate.py` | `77f0a4ca14363555` | 首轮 QA 通用多模态夹具用 sample 型号预览实时识别被 400 拒绝，已使用专用型号并验证旧目录隔离，未放宽校验。隔离栈清理完成。 |
+| T05 | failed | `73269dc` | 独立 Subagent | 初审指出反向拆分、连接名入账、异常握手、错误帧用量和两条失败路径覆盖，修订后补审。 |
 
 ## 交接
 
@@ -37,6 +40,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 · 复核 AIG-020 至 8323269，无待合回修。两者复用本机断句、票据池、字幕事件与用量基础设施，按路径、操作、配置及验证组隔离。独立识别在本机暂存未提交轮，提交后分块上送，每次只允许一个尚无 item_id 的提交。关联后可交错回稿，等待从各轮提交开始。打断冻结最早的未决轮，close 丢弃未提交录音，已提交轮全部终结后才发送 session.finish 并等 session.finished。累计 60 秒封顶。未使用真实厂商。运行 `--impact AIG-021`、`--downstream AIG-021`，无活动下游，重叠目标按两单分别确认后同步。
 
 - 2026-12-21 · 规划 21 · RT-02。外呼已用 0 次，剩余 50 次。仅已配置厂商和非敏感测试样本，先限制本轮次数，按批记消耗。失败、重连、未知结果和回修都计，每次建连计入，保守预留每轮识别或对话请求。隔离模拟不占额度。不读取个人配置或卷，不代开服务。
 - 核对[百炼识别与地区费用](https://help.aliyun.com/zh/model-studio/qwen3-asr-flash-realtime)、[Manual 交互](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-interaction-process)、[客户端](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-client-events)及[服务端事件](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-server-events)。本机断句，上游显式提交，session.finish 用于会话收尾。单连接多轮提交、增量到达时机和停止行为需区分模拟与真实证据。没有已配置的独立识别协议，按授权用隔离 QA，记录实测缺口，不能借对话配置验证。

@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { kindOf } from '@gateway/contracts/catalog.ts';
+import { asrProtocol, kindOf } from '@gateway/contracts/catalog.ts';
 import type { Connection, Model } from '@gateway/contracts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { Fault, requireThat } from '@gateway/ai-core';
@@ -52,13 +52,15 @@ export async function recordCall(
   );
   // 兼容旧表中非空的 project 快照列，现有记录保持原样。
   const space = owner === 'studio' ? '个人工作台' : '本机 API';
-  const vendor = c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
+  // 实时识别的自定义连接名通常包含业务空间域名，不能进入历史。
+  const asr = m.protocol === asrProtocol;
+  const vendor = asr ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(
     `insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
                        started,month,status,units)
      select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,t,to_char(t at time zone 'Asia/Shanghai','YYYY-MM'),'active','{}'
      from (select clock_timestamp() as t) s returning id`,
-    [request, job, owner, space, vendor, c.name, m.alias, m.upstream, kindOf(m), source],
+    [request, job, owner, space, vendor, asr ? '百炼实时识别' : c.name, m.alias, m.upstream, kindOf(m), source],
   );
   return rows[0].id as string;
 }

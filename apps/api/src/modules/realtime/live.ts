@@ -15,6 +15,7 @@ import {
   parseUniqueObject,
   livePlan,
   asrPlan,
+  checkAsrHandshake,
   requireThat,
   selectVoice,
 } from '@gateway/ai-core';
@@ -388,19 +389,11 @@ async function bridge(client: WebSocket, t: Ticket) {
         if (!('gem' in plan)) {
           requireThat(!binary && msg && typeof msg.type === 'string', '识别帧异常');
           if (asr) return asr.receive(msg);
-          requireThat(
-            !msg.error && msg.type === (configured ? 'session.updated' : 'session.created'),
-            '识别握手异常',
-          );
+          checkAsrHandshake(msg, configured);
           if (!configured) {
             configured = true;
             return push({ ...plan.setup, event_id: 'setup' });
           }
-          requireThat(
-            msg.session?.turn_detection == null &&
-              (!msg.session?.sample_rate || msg.session.sample_rate === plan.inputRate),
-            '断句或采样率不匹配',
-          );
           const notify = (event: any) => {
             requireThat(!event.text || !key || !event.text.includes(key), '识别响应异常');
             sendLiveFrame(client, 'client', JSON.stringify(event));

@@ -8,7 +8,7 @@ import { requireThat } from '@gateway/ai-core';
 import { transaction } from '@api/database/db.ts';
 import { parseConnection, writeConnection } from '../providers/providers.service.ts';
 import { invalidate, withConfiguration } from './verification.ts';
-import { preview, writeModel } from './models.service.ts';
+import { checkAsrDetach, preview, writeModel } from './models.service.ts';
 
 const setup = z.strictObject({
   connection: z.unknown(),
@@ -66,10 +66,7 @@ export async function modelSetup(
           'CONFLICT',
         );
       }
-      if (edit && m.protocol === asrProtocol) {
-        const other = await db.query('select 1 from models where cid=$1 and alias<>$2', [c.id, m.alias]);
-        requireThat(!other.rowCount, '共享连接不能用于实时识别，请单独新增');
-      }
+      if (edit) await checkAsrDetach(db, c.id!, m.alias, m.protocol === asrProtocol);
       const saved = await writeConnection(db, { ...parsed, auth: c.auth });
       const displaced = await writeModel(db, { ...m, connection: saved.id }, edit);
       return { ...saved, displaced };

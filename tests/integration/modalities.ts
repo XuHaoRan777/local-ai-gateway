@@ -5,7 +5,7 @@ import WebSocket from 'ws';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { preset } from '../../packages/contracts/index.ts';
 import {
-  protocols,
+  asrModel, asrProtocol, protocols,
   providers,
   kindOf,
   specs,
@@ -69,7 +69,7 @@ async function add(protocol: Protocol, vendor: Vendor = '自定义') {
     primary: true,
     name: protocol + ' ' + uid,
     alias,
-    upstream: omni ? 'qwen3.5-omni-plus-realtime' : 'sample',
+    upstream: protocol === asrProtocol ? asrModel : omni ? 'qwen3.5-omni-plus-realtime' : 'sample',
     protocol,
     system: '',
     template: omni
@@ -95,6 +95,10 @@ async function add(protocol: Protocol, vendor: Vendor = '自定义') {
 }
 for (const p of protocols)
   if (kindOf({ protocol: p }) !== 'image' || p === 'Seedream' || p === 'Qwen Image') await add(p);
+const recognition = aliases.get(asrProtocol)!;
+assert.equal((await call('models?view=realtime_asr', undefined, 'v1')).operations[0].alias, recognition);
+assert(!(await call('models', undefined, 'v1')).catalog.some((m: SavedModel) => m.alias === recognition));
+await call('models/' + recognition, undefined, 'studio', 200, 'DELETE');
 const form = new FormData();
 form.append('file', await (await fetch('http://127.0.0.1:19090/image')).blob(), 'a.png');
 const { assetId } = (await (

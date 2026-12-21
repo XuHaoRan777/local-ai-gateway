@@ -83,7 +83,7 @@ test('ASR local VAD ignores silence and restarts with a valid tail while an earl
   s.pcm(Buffer.alloc(32000));
   s.control('commit');
   assert.deepEqual(sent, []);
-  assert.deepEqual(frames, [{ type: 'capture_stopped', waiting: false }]);
+  assert.deepEqual([...frames], [{ type: 'capture_stopped', waiting: false }]);
   s.control('start');
   s.pcm(Buffer.alloc(3200, 8));
   s.pcm(Buffer.alloc(19200));

@@ -286,6 +286,15 @@ export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   return displaced;
 }
 
+// 反向拆分也不能把其他用途的原密钥留给独立识别。调用方已锁定配置表。
+export async function checkAsrDetach(db: PoolClient, cid: string, alias: string, asr: boolean) {
+  const other = await db.query(
+    `select 1 from models where cid=$1 and alias<>$2 and ($3 or cfg->>'protocol'=$4) limit 1`,
+    [cid, alias, asr, asrProtocol],
+  );
+  requireThat(!other.rowCount, '实时识别不能继承共享连接，请先删除共享的实时识别项再单独新增');
+}
+
 export function deleteModel(id: string) {
   return withConfiguration(async () => {
     const result = await removeModel(id);
@@ -297,7 +306,7 @@ export function deleteModel(id: string) {
 async function removeModel(id: string) {
   return transaction(async (db) => {
     await db.query('lock table connections, models in share row exclusive mode');
-    const row = (await db.query('select cid from models where alias=$1 for update', [id])).rows[0];
+    const row = (await db.query('select cid,cfg from models where alias=$1 for update', [id])).rows[0];
     if (!row) return {};
     requireThat(
       !(
@@ -309,6 +318,7 @@ async function removeModel(id: string) {
       409,
       'CONFLICT',
     );
+    if (row.cfg.protocol !== asrProtocol) await checkAsrDetach(db, row.cid, id, false);
     await db.query('delete from models where alias=$1', [id]);
     await db.query(
       `delete from connections c where c.id=$1 and not exists(select 1 from models where cid=c.id)

@@ -173,14 +173,15 @@ export class AsrTurns {
     }
     // 只在匹配的终态取一次用量，终稿异常也保留已知数字，不能用秒数推算。
     if (
-      known &&
-      [
-        'conversation.item.input_audio_transcription.completed',
-        'conversation.item.input_audio_transcription.failed',
-      ].includes(msg.type)
+      (msg.type === 'error' && (!known || this.pending.has(known))) ||
+      (known &&
+        [
+          'conversation.item.input_audio_transcription.completed',
+          'conversation.item.input_audio_transcription.failed',
+        ].includes(msg.type))
     ) {
       const units = reportedTokens(readTokenUsage(msg));
-      if (Object.keys(units).length || (msg.type.endsWith('.completed') && !known.interrupted))
+      if (Object.keys(units).length || (msg.type.endsWith('.completed') && !known?.interrupted))
         this.units = sessionTokens(this.units, units);
     }
     const event = asrEvent(msg);
@@ -196,13 +197,8 @@ export class AsrTurns {
       this.awaiting = undefined;
       return this.pump();
     }
-    if (event.type === 'failure') {
-      if (!known?.interrupted) {
-        const units = reportedTokens(readTokenUsage(msg));
-        if (!known && Object.keys(units).length) this.units = sessionTokens(this.units, units);
-        requireThat(false, '上游识别失败');
-      }
-    }
+    if (event.type === 'failure')
+      requireThat(msg.type !== 'error' && known?.interrupted, '上游识别失败');
     requireThat(known, '识别结果未关联已确认轮次');
     if (!known.interrupted && event.type !== 'failure') {
       this.io.notify({
