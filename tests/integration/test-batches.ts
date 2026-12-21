@@ -50,15 +50,21 @@ export async function send(
   data?: object,
   headers: Record<string, string> = origin,
 ) {
-  const multi = data instanceof FormData;
+  // 已停止的批次可在读文件前返回 409。把短样本完整编码后一次写入，
+  // 避免 Connection: close 的拒绝响应和 undici 异步写下一段争用连接。
+  const form = data instanceof FormData ? new Response(data) : undefined;
+  const type = form?.headers.get('content-type') ?? 'application/json';
   const res = await fetch(baseURL + url, {
     method,
     headers: {
       ...headers,
       Connection: 'close',
-      ...(multi || !data ? {} : { 'Content-Type': 'application/json' }),
+      ...(data && { 'Content-Type': type }),
     },
-    body: multi ? data : JSON.stringify(data),
+    body: form ? await form.arrayBuffer() : JSON.stringify(data),
+  }).catch((cause) => {
+    const stage = url.includes('/items/') ? 'execute ' + url.split('/').at(-1) : 'batch';
+    throw new Error(`QA 18787 ${method} ${stage} ${form ? 'multipart' : 'json'}`, { cause });
   });
   assert(!res.headers.has('x-original-request-id'));
   return {
