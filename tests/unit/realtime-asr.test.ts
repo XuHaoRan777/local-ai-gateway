@@ -242,6 +242,27 @@ test('ASR ack without an item waits for the matching result and never reassigns 
   assert.equal(frames.at(-1), 'finish');
 });
 
+test('ASR creation notifications may omit their id or precede the commit acknowledgement', () => {
+  const created = (id?: string) => ({ type: 'conversation.item.created', item: { id } });
+  const committed = { type: 'input_audio_buffer.committed' };
+  const { s, say, final, frames, sent } = session();
+  say();
+  say();
+  s.receive(committed);
+  s.receive(created());
+  s.receive(created(''));
+  assert.deepEqual(sent, [3200]);
+  final('a', 'first');
+  s.receive(created('b'));
+  assert.throws(() => final('b', 'too early'), /提交确认前/);
+  assert.throws(() => s.receive(created('x')), /不匹配/);
+  assert.throws(() => s.receive({ ...committed, item_id: 'x' }), /不匹配/);
+  s.receive(committed);
+  assert.throws(() => final('x', 'wrong'), /不匹配/);
+  final('b', 'second');
+  assert.deepEqual(frames.filter((f) => f.type === 'caption').map((f) => f.text), ['first', 'second']);
+});
+
 test('ASR never lets an unsent second turn claim a conflicting created item', () => {
   for (const deferred of [true, false]) {
     const { s, say, ack, sent, frames } = session();

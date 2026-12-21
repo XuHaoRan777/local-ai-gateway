@@ -180,11 +180,11 @@ export class AsrTurns {
     if (
       !known && waiting?.deferredId && !waiting.id &&
       typeof id === 'string' && id.trim() && id.length <= 256 &&
-      (created || [
+      [
         'conversation.item.input_audio_transcription.text',
         'conversation.item.input_audio_transcription.completed',
         'conversation.item.input_audio_transcription.failed',
-      ].includes(msg.type))
+      ].includes(msg.type)
     ) {
       waiting.id = id;
       this.items.set(id, waiting);
@@ -209,19 +209,31 @@ export class AsrTurns {
       return this.io.complete();
     }
     if (event.type === 'created') {
-      // 不忽略冲突的创建事件，避免该标识的迟到终稿被尚未上送的下一轮认领。
-      requireThat(known, '百炼创建的识别项与本轮不匹配', 502, 'ASR_EVENT');
+      // 创建通知可能不带标识，或先于提交确认。它本身不放行字幕、用量或下一轮。
+      if (known) return;
+      requireThat(waiting && this.sent, '百炼创建的识别项与本轮不匹配', 502, 'ASR_EVENT');
+      if (id === undefined || id === null || id === '') return;
+      requireThat(
+        typeof id === 'string' && id.trim() && id.length <= 256,
+        '百炼创建的识别项标识无效',
+        502,
+        'ASR_EVENT',
+      );
+      requireThat(!waiting.id || waiting.id === id, '百炼创建的识别项与本轮不匹配', 502, 'ASR_EVENT');
+      waiting.id = id;
+      if (waiting.deferredId) this.items.set(id, waiting);
       return;
     }
     if (event.type === 'committed') {
       if (known) return;
-      requireThat(this.awaiting && this.sent, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');
+      requireThat(waiting && this.sent, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');
       if (event.id === undefined) {
-        this.awaiting.deferredId = true;
+        waiting.deferredId = true;
+        if (waiting.id) this.items.set(waiting.id, waiting);
         return;
       }
-      requireThat(!this.awaiting.id, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');
-      this.items.set(event.id, this.awaiting);
+      requireThat(!waiting.id || waiting.id === event.id, '百炼提交确认与当前轮次不匹配', 502, 'ASR_EVENT');
+      this.items.set(event.id, waiting);
       this.awaiting = undefined;
       return this.pump();
     }

@@ -1190,8 +1190,9 @@ new WebSocketServer({ server, verifyClient({req}, done) {
         return send({ type: 'conversation.item.created', item: { id: 'other' } });
       }
       if (fixture === 'test-unlabelled' || fixture === 'test-browser') {
-        send({ type: 'input_audio_buffer.committed' });
         if (turn === 2) send({ type: 'conversation.item.created', item: { id: item_id } });
+        send({ type: 'input_audio_buffer.committed' });
+        if (turn === 1) send({ type: 'conversation.item.created', item: {} });
       } else {
         send(ack);
         send(ack);
