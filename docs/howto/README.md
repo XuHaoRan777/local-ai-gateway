@@ -13,6 +13,7 @@
 
 ## 项目操作
 
+- 多模态规划 06 至 31 的编排、自动开会话和批尾归档按[分批开发与验收](multimodal-batches.md)衔接。
 - [接入厂商](providers.md)与[生图 HTTP 模板](image-templates.md)介绍工作台配置。查用量、排查调用或升级旧脚本见[用量与调用日志](usage.md)。
 - 从其他项目调用网关时看[本机 HTTP 接口](../integration/README.md)和[实时语音 WebSocket](../integration/realtime.md)。
 - 安装依赖、设置 Git 钩子与检查本机资源时看[开发环境](../context/dev-environment.md)。
