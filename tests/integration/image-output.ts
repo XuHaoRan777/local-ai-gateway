@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { expected, logFor } from './diagnostics.ts';
 import { randomUUID } from 'node:crypto';
 import { request as http } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -259,6 +260,13 @@ export async function checkImageOutput(
   const initial = await request(output(recovered.jobId));
   assert.equal(initial.reports.length, 2);
   assert.equal(initial.reports[1].assetId, initial.results[0]);
+  // 第二个任务也已交付一张。重启后查询 503，已保存的结果仍是上次收到成品的证据。
+  const recheck = await sdk.generate({ prompt: 'resume-unavailable', count: 2, output: {} });
+  const interrupted = recheck.data.jobId;
+  for (let i = 0; i < 60 && !(await stats()).recheckBlocked; i++) await wait(100);
+  assert((await stats()).recheckBlocked);
+  const partial = await request(output(interrupted));
+  assert.equal(partial.results.length, 1);
   const restore = await saved(original);
   await studio('models', { ...previous, previous: restore }, 'PUT');
   assert.equal((await sdk.generate(body, { idempotencyKey: key })).data.jobId, jobId);
@@ -271,7 +279,15 @@ export async function checkImageOutput(
     );
     assert.equal(after.results.length, 2);
     assert.equal(after.usage.input, 9);
-    assert.equal((await stats())['/output-submit'], 1);
+    const retried = await finish(interrupted);
+    assert.equal(retried.status, 'needs_review');
+    assert.deepEqual(retried.results, partial.results);
+    const diagnostic = expected('polling', 'received');
+    assert.deepEqual((await sdk.output(interrupted)).diagnostic, diagnostic);
+    assert.deepEqual((await sdk.job(interrupted)).diagnostic, diagnostic);
+    assert.deepEqual((await logFor(interrupted)).diagnostic, diagnostic);
+    assert.equal((await stats())['/poll/recheck'], 3);
+    assert.equal((await stats())['/output-submit'], 2);
     assert.equal((await finish(queued)).reports.length, 1);
     assert.equal((await sample()).status, 'unverified');
     await studio('models/' + alias, undefined, 'DELETE');

@@ -244,6 +244,8 @@ export async function assist(request: string, raw: unknown) {
   await safe(system);
   const stop = acquire(c);
   try {
+    if (photos.length && !m.vision)
+      attachFailure(new Fault('该模型不支持识图'), diagnostic('selection', 'not_sent'));
     const plan = assistant(
       c,
       m,

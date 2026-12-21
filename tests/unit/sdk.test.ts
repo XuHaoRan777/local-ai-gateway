@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { getEventListeners, once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import { test, type TestContext } from 'node:test';
@@ -267,7 +267,12 @@ test('diagnostics require four single headers, without losing actual request IDs
 
 test('invalid or duplicate SSE and realtime fields cannot turn a failure into success', async (t) => {
   let frame = '';
+  let sendReady = false;
   const server = createServer((req, res) => {
+    if (req.method === 'GET') {
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ operations: [{ operation: 'chat_stream', status: 'callable' }] }));
+    }
     assert.equal(req.headers['x-error-details'], '1');
     if (req.url?.includes('chat')) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Request-Id': 'current' });
@@ -279,6 +284,8 @@ test('invalid or duplicate SSE and realtime fields cannot turn a failure into su
   });
   const ws = new WebSocketServer({ server });
   ws.on('connection', (socket) => {
+    if (sendReady)
+      socket.send(JSON.stringify({ type: 'ready', inputRate: session.inputRate, outputRate: session.outputRate }));
     if (frame) socket.send(frame);
     socket.close(1011);
   });
@@ -287,7 +294,8 @@ test('invalid or duplicate SSE and realtime fields cannot turn a failure into su
   t.after(() => { ws.close(); server.close(); });
   const addr = server.address();
   assert(addr && typeof addr === 'object');
-  const api = createGateway('http://127.0.0.1:' + addr.port);
+  const origin = 'http://127.0.0.1:' + addr.port;
+  const api = createGateway(origin);
   for (const live of [false, true]) {
     const raw = JSON.stringify(live ? errorFrame : { ...errorFrame, retryable: false, usage: {} });
     for (frame of [
@@ -313,6 +321,36 @@ test('invalid or duplicate SSE and realtime fields cannot turn a failure into su
         return true;
       });
     }
+    sendReady = true;
+    const contradictory = raw.replace('"upstream"', '"selection"').replace('"possible"', '"not_sent"')
+      .replace('"duplicateChargeRisk":true', '"duplicateChargeRisk":false');
+    frame = contradictory;
+    const options = { errorDetails: true };
+    const run = async () => {
+      if (live) return api.connect((await api.ticket({}, options)).data, () => {});
+      const result = await api.chatStream({ messages: [{ role: 'user', content: 'go' }] }, options);
+      await result.data.next();
+      return result.data.next();
+    };
+    await assert.rejects(run(), (e) => {
+      assert(e instanceof GatewayError && e.kind === 'protocol');
+      assert.equal(live ? e.details.originalRequestId : e.details.xRequestId, live ? 'original' : 'current');
+      assert.equal(e.details.diagnostic, undefined);
+      return true;
+    });
+    for (frame of [raw, contradictory, raw.replace('"diagnostic"', '"diagnostic":{},"diagnostic"'),
+      raw.replace('"stage"', '"stage":"gateway","stage"')]) {
+      const stderr = await new Promise<string>((resolve, reject) => {
+        execFile(process.execPath, ['examples/direct.ts', origin, live ? 'live' : 'text-stream'],
+          { timeout: 5000 }, (error, _, output) => {
+            if (error?.code !== 1) return reject(error ?? new Error('示例误报成功'));
+            resolve(output);
+          });
+      });
+      assert.equal(stderr.includes('duplicateChargeRisk'), frame === raw);
+      assert(!/private|not_sent/.test(stderr));
+    }
+    sendReady = false;
   }
 });
 

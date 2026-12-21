@@ -69,7 +69,7 @@ export function readDiagnostic(raw: unknown): CallDiagnostic | undefined {
     duplicateChargeRisk !== (upstreamState !== 'not_sent') ||
     (retryable && duplicateChargeRisk) ||
     (stage === 'result' && upstreamState === 'not_sent') ||
-    (stage === 'polling' && upstreamState !== 'possible') ||
+    (stage === 'polling' && upstreamState !== 'possible' && upstreamState !== 'received') ||
     (upstreamState === 'rejected' && stage !== 'upstream' && stage !== 'gateway')
   ) return;
   return { stage, upstreamState, retryable, duplicateChargeRisk };

@@ -29,7 +29,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-022 | [按请求追踪调用失败和重复计费风险](work/AIG-022-call-diagnostics/spec.md) | `in_progress` | AIG-005、AIG-009、AIG-012、AIG-014、AIG-019、AIG-020、AIG-021 | 以已通过验证的代码和逐项证据进行 T06 独立只读审查，处理发现后再部署、同步规格和归档。 |
+| AIG-022 | [按请求追踪调用失败和重复计费风险](work/AIG-022-call-diagnostics/spec.md) | `in_progress` | AIG-005、AIG-009、AIG-012、AIG-014、AIG-019、AIG-020、AIG-021 | `94a7feb` 初审发现的四组问题已修复，完整复验通过，交原独立审查者按差异补审。 |
 
 ## 待开单元（未批准，按建议顺序）
 

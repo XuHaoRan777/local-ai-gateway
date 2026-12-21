@@ -20,7 +20,23 @@ function trace(response: Response) {
     retryable: flag('x-retryable'), duplicateChargeRisk: flag('x-duplicate-charge-risk') });
 }
 
-function show(data?: Record<string, unknown>) {
+// 直连示例可单文件运行。JSON.parse 会折叠同名键，核对字符串外的键数再使用事件。
+function readEvent(raw: string) {
+  let keys = 0, quoted = false;
+  for (let i = 0; i < raw.length; i++) {
+    if (quoted && raw[i] === '\\') i++;
+    else if (raw[i] === '"') quoted = !quoted;
+    else if (!quoted && raw[i] === ':') keys++;
+  }
+  const event = JSON.parse(raw, (_, value) => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) keys -= Object.keys(value).length;
+    return value;
+  });
+  if (keys) throw new Error();
+  return event;
+}
+
+function show(data?: Record<string, unknown>, started = false) {
   if (!data || Object.keys(data).length !== 4) return;
   const { stage, upstreamState, retryable, duplicateChargeRisk } = data;
   if (typeof stage === 'string' && typeof upstreamState === 'string' &&
@@ -28,7 +44,8 @@ function show(data?: Record<string, unknown>) {
       ['not_sent','possible','received','rejected'].includes(upstreamState) &&
       typeof retryable === 'boolean' && duplicateChargeRisk === (upstreamState !== 'not_sent') &&
       (stage !== 'result' || upstreamState !== 'not_sent') &&
-      (stage !== 'polling' || upstreamState === 'possible') &&
+      (stage !== 'polling' || upstreamState === 'possible' || upstreamState === 'received') &&
+      (!started || upstreamState !== 'not_sent') &&
       (upstreamState !== 'rejected' || stage === 'upstream' || stage === 'gateway') &&
       (!retryable || !duplicateChargeRisk))
     console.error(stage, upstreamState, { retryable, duplicateChargeRisk });
@@ -95,6 +112,7 @@ async function live(captions = false) {
       if (retry) socket.send('{"type":"interrupt"}');
     }
     let finished = false;
+    let ready = false;
     const stop = () => socket.close();
     signal.addEventListener('abort', stop, { once: true });
     socket.onmessage = ({ data }) => {
@@ -104,8 +122,9 @@ async function live(captions = false) {
         return;
       }
       try {
-        const event = JSON.parse(data);
+        const event = readEvent(data);
         if (event.type === 'ready') {
+          ready = true;
           if (captions && !asr && event.transcription !== direction) throw new Error();
           say(event.inputRate);
         } else if (event.type === 'caption') {
@@ -119,7 +138,7 @@ async function live(captions = false) {
           finished = true;
           socket.send('{"type":"close"}');
         } else if (event.type === 'error') {
-          show(event.diagnostic);
+          if (!event.diagnostic?.retryable) show(event.diagnostic, ready);
           reject();
         }
       } catch {
@@ -185,9 +204,9 @@ try {
       pending = frames.pop()!;
       for (const frame of frames) {
         if (done || !frame.startsWith('data:')) throw new Error();
-        const event = JSON.parse(frame.slice(5));
+        const event = readEvent(frame.slice(5));
         if (event.type === 'error') {
-          show(event.diagnostic);
+          if (event.retryable === event.diagnostic?.retryable) show(event.diagnostic, true);
           throw new Error();
         }
         if (event.type === 'done' && started && ['stop', 'length'].includes(event.finish_reason)) {

@@ -304,6 +304,10 @@ const server = http
       if (counts.blocked === 1) return;
       return res.end(pic);
     }
+    if (url === '/recheck-block') {
+      counts.recheckBlocked = true;
+      return;
+    }
     if (url === '/image') {
       if (req.headers.authorization) {
         res.writeHead(403);
@@ -631,6 +635,7 @@ const server = http
       return res.end(fakeMP3);
     }
     if (url === '/v1/t2a_v2' && b.voice_setting.voice_id && b.output_format === 'hex') {
+      if (b.text === 'envelope-failure') return json({ base_resp: { status_code: 1004 } });
       const mono = Buffer.alloc(576); // MPEG-1, 128 kbps, 32 kHz
       mono.set([0xff, 0xfb, 0x98, 0xc0]);
       const file = Buffer.concat(Array(40).fill(mono));
@@ -935,6 +940,14 @@ const server = http
       });
     if (url === '/v1/messages' || url.endsWith('/chat/completions')) {
       const message = b.messages?.at(-1)?.content;
+      if (message === 'only-receipt') {
+        res.statusCode = 202;
+        return json({ id: 'upstream-private' });
+      }
+      if (message === 'no-product') {
+        res.statusCode = 204;
+        return res.end();
+      }
       if (message === 'verify-delayed') await new Promise((r) => setTimeout(r, 1500));
       if (message === 'verify-reject') {
         res.statusCode = 403;
@@ -1073,6 +1086,16 @@ const server = http
                           },
             },
       );
+    }
+    if (b.prompt === 'envelope-denied') return json({ status: 'rejected', error: {} });
+    if (b.prompt === 'envelope-queued') return json({ status: 'in_progress', id: 'job' });
+    if (url === '/output-submit' && b.prompt === 'resume-unavailable') return json({ id: 'recheck' });
+    if (url === '/poll/recheck') {
+      if (counts.recheckBlocked) {
+        res.statusCode = 503;
+        return json({ error: 'private' });
+      }
+      return json({ status: 'done', data: [{url: 'http://mock:9090/image'}, {url: 'http://mock:9090/recheck-block'}] });
     }
     if (url === '/output-submit') return json({ id: 'recovery', usage: { input_tokens: 9 } });
     if (url === '/poll/recovery' && !raw)

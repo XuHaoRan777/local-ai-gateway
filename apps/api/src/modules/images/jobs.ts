@@ -167,7 +167,10 @@ async function execute(j: any) {
     t = m.template,
     p = t.poll;
   const progress = new CallProgress();
-  if (j.upstream) progress.sent();
+  if (j.upstream) {
+    // 结果与逐张报告只能在上次轮询完成后写入。重启后的查询不能抹掉该证据。
+    progress.state = j.results.length || j.output?.reports?.length ? 'received' : 'possible';
+  }
   let saved = j.results.length,
     issue = '';
   const units: Units = tokenUnits(j.usage ?? {});
@@ -241,6 +244,7 @@ async function execute(j: any) {
           '上游未返回有效任务 ID，请人工核实',
         );
         j.upstream = String(id);
+        progress.sent();
       }
       if (j.output) await checkpoint(true);
       else
@@ -263,15 +267,13 @@ async function execute(j: any) {
           diagnostics,
           'poll',
         );
+        const status = String(get(response, p.status)[0]);
+        if (status === p.done) progress.received();
         if (j.output && Object.keys(imageUsage(t, response)).length) {
           observe(response);
           await checkpoint();
         }
-        const status = String(get(response, p.status)[0]);
-        if (status === p.done) {
-          progress.received();
-          break;
-        }
+        if (status === p.done) break;
         if (status === p.failed)
           return await done(
             'failed',

@@ -791,7 +791,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 
 布尔头为小写 `true` 或 `false`，事件中为 JSON 布尔值。缺项、重复或矛盾时按风险未知处理。HTTP 408、5xx、无 Token、取消、断线都不能证明厂商没受理。比如本机不支持格式会报 `FORMAT` 且未发出，收到音频后解码失败也会报 `FORMAT`，此时可能已经计费。网关不自动重发推理。按受理月份在「用量 → 调用日志」用请求、调用或图像任务 ID 查询。未受理的预检失败没有调用记录。
 
-- 图像提交和同键同体恢复的成功响应，以及普通或 `view=output` 单任务查询，若能关联调用，`X-Original-Request-Id` 均指向首次受理。提交遇 503 后先查任务。轮询遇 503 只说明查询失败，不能据此新建任务。部分成功先用已交付的图并核对缺图提示。
+- 图像提交和同键同体恢复的成功响应，以及普通或 `view=output` 单任务查询，若能关联调用，`X-Original-Request-Id` 均指向首次受理。提交遇 503 后先查任务。轮询遇 503 只说明查询失败，不能据此新建任务。只有任务号时进度为 `possible`。重启前已经保存成图或逐张报告时，恢复查询再失败也保留 `received`。部分成功先用已交付的图并核对缺图提示。
 - 长录音以响应体 `requestId` 指向首次受理。仅用原 `X-Transcription-Key` 查询，重放和取消只返回摘要。查询或取消本身失败不附原任务诊断。过期或重启后查不到时也不要自动重传。
 - 文本流及两种[实时领票](realtime.md#建立连接)可选单个 `X-Error-Details: 1`，其他值或重复头均返回 400。默认事件不变。选择后只有 `error` 事件增加例如 `"diagnostic":{"stage":"upstream","upstreamState":"possible","retryable":false,"duplicateChargeRisk":true}`。没有收到事件时保留已知的请求 ID。
 

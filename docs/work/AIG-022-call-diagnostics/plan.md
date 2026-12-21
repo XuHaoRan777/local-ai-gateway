@@ -8,7 +8,7 @@
 - 归档状态：`active`
 - 当前任务：T06
 - 阻塞：无
-- 下一步：以已通过验证的代码和逐项证据进行 T06 独立只读审查，处理发现后再部署、同步规格和归档。
+- 下一步：`94a7feb` 初审发现的四组问题已修复，完整复验通过，交原独立审查者按差异补审。
 
 ## 任务表
 
@@ -29,7 +29,9 @@
 | T03 | failed | `python scripts/gate.py qa` | `.git/workflow/qa.log` | 隔离栈 `c05bce8a8267` 的新增跨空间检查占用了既有工作台用例的同一幂等键，异体再次提交按契约返回 409。将原 ID、跨空间输出拒绝并入既有用例，栈和卷已清理。 |
 | T01～T05 | failed | `python scripts/gate.py workflow types lint unit build qa` | `.git/workflow/qa.log` | `3df4db9a4c02` 升级演练、图像重启恢复、Chrome 详情及两类实时会话通过，公共接口检查将模型不支持的比例一概按 400 输入错误判断。按实际选择后的能力检查，比例、分辨率及超额参考图显式断言 selection。选模前拒绝的对齐 MP3、无法计时的布局另验 validation。隔离栈、镜像与卷已清理。 |
 | T02～T05 | failed | `python scripts/gate.py types lint unit build qa` | `.git/workflow/qa.log` | `5b3a2a30fd66` 通过新增实时握手 403、十个并发同键生图及长录音凭据、重放、排队取消与发送后取消。新断言遗漏音频已收到的 HTTP 200，深比较失败。按实际兼容契约同时核对 200 和 ID，握手 403 另核对客户端已有领票 ID。栈和卷已清理。 |
-| T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | 代码指纹 `8744c5c92413f225`。门记录见 `gate.json`，workflow 沿用 `005174e05ab655dd` 的同命令同输入（187 项），其余五门按最终输入重验，单测 163 项。QA `30ac7d01bb8d` 写入仅限本轮隔离栈，升级演练回滚，运行结束后删容器、卷、网络和 QA 镜像。厂商外呼 0，剩余 50。逐项观察见下。 |
+| T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | 代码指纹 `8744c5c92413f225`。门记录见 `gate.json`，提交后 `python scripts/gate.py workflow` 也在同一指纹通过（187 项），其余五门按本次输入重验，单测 163 项。QA `30ac7d01bb8d` 写入仅限本轮隔离栈，升级演练回滚，运行结束后删容器、卷、网络和 QA 镜像。厂商外呼 0，剩余 50。逐项观察见下。 |
+| T06 | failed | `7228933..94a7feb` | [审查范围](../../howto/final-review.md) | 独立 Subagent 按 AC-01 至 AC-15 审查 62 个文件和行为证据。发现四组问题。就绪后的实时错误可声称未发，直连示例可折叠重复键。空响应、回执和部分厂商错误响应误报成品，生图诊断受输出选项影响。恢复轮询丢失已落盘结果证据。助手不支持识图归类错误。修正后按差异补审。 |
+| T01～T05 | passed | `python scripts/gate.py types lint unit build qa`、`python scripts/gate.py workflow`、`python scripts/gate.py --status` | `.git/workflow/`、`.local/reports/billing-diagnostic.png` | `ff08109f68c0f970` 六门同指纹通过，187 项工作流、163 项单测、63 组 QA 通过记录。AC-01 至 AC-15 全部复验。隔离栈 `f25d90a5431f` 升级回滚，容器、卷、网络和镜像清理完成，18787、19090 无监听。外呼 0，余 50。补审涉及的观察见下。 |
 
 ## 回修
 
@@ -48,6 +50,13 @@
 - AC-08、15 见 [握手](../../../tests/integration/live-fixture.ts)、[分轮转录](../../../tests/integration/realtime-transcripts.ts)、[独立识别](../../../tests/integration/realtime-asr.ts)与 [SDK](../../../tests/integration/sdk.ts)。仅领票不计量，无效、过期、跨路径、已用、异源和业务认证握手未泄露原 ID。选择跟随票据，握手不能改写。旧目标、失效配置与占满并发在连接上游前拒绝。核对厂商 403、握手超时、轮中失败、打断、迟到帧及断连。受理后每会话一条，错误帧和日志按领票 ID 关联。
 - AC-09、13 见 [迁移演练](../../../tests/fixtures/upgrade.mjs)、[用量](../../../tests/integration/billing.ts)及 [Chrome](../../../tests/e2e/billing-ui.ts)。004 到 005 旧调用保留且无回填。按调用、请求或图像任务 ID 定位。工作台来源先限空间与来源再分页，公共汇总不含诊断。跨月、零和缺失 Token 口径不变。实看 `/` 的「用量 → 调用日志」按请求 ID 打开的 1440×900 详情，显示厂商调用、明确拒绝、直接重试否及先核对账单，未显示输入标记或厂商原文。
 - AC-01、10、11 见 [OpenAPI](../../../tests/unit/openapi.test.ts)、[异常输入](../../../tests/unit/sdk.test.ts)及 [仓库外消费](../../../tests/integration/sdk.ts)。原严格结构和默认帧兼容，选择头非法或重复时 400 且不领票。缺项、重复、畸形及矛盾扩展不产生安全重试判断。连接无帧时保留可得 ID。两种示例均可运行，排障只使用分类和 ID，不输出工具参数、票据或任务凭据。
+
+### 初审修复复验
+
+- AC-02、04 [助手与生图](../../../tests/integration/images.ts)用合法图片搭配未开放识图的助手，保持 400 INVALID，明确为 selection/not_sent，模拟收包、受理数不变。
+- AC-03、04、06 [直连](../../../tests/integration/public-api.ts)收到 202 仅任务号、204 空正文和 MiniMax 非零错误码时均为 possible。[生图](../../../tests/integration/images.ts)的 200 拒绝、排队按有无 output 两种提交及两种查询核对，分别为 rejected 和 possible。异步提交明确拒绝时亦保留证据。没有改原错误体、用量或成功判据。
+- AC-06、09、10 [重启](../../../tests/integration/image-output.ts)并排验证两个已收到结果的任务，恢复后一个继续下载，另一个查询 503。后一笔首次查到成品、重启后查询含重读共查 3 次，已保存图片保留。SDK 两种查询与日志同为 polling/received，各只提交一次。
+- AC-05、08、10 [异常流](../../../tests/unit/sdk.test.ts)在文本首段或实时 ready 后伪造未发送，SDK 报协议错误，保留已知 ID。两种流的直连示例分别对照正常风险、矛盾、重复对象或重复内部字段，只有有效诊断输出风险。
 
 ### 验证范围和约束
 

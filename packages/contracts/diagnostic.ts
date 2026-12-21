@@ -20,7 +20,7 @@ export function isDiagnostic(value: unknown): value is CallDiagnostic {
     duplicateChargeRisk === (upstreamState !== 'not_sent') &&
     (!retryable || upstreamState === 'not_sent') &&
     (stage !== 'result' || upstreamState !== 'not_sent') &&
-    (stage !== 'polling' || upstreamState === 'possible') &&
+    (stage !== 'polling' || upstreamState === 'possible' || upstreamState === 'received') &&
     (upstreamState !== 'rejected' || stage === 'upstream' || stage === 'gateway')
   );
 }

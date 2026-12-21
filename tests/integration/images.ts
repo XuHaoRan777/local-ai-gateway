@@ -79,6 +79,10 @@ async function call(
   } else {
     assert.equal(request, null);
     if (path.startsWith('jobs/') || path.startsWith('assets/')) noDetails(response.headers);
+    if (!response.ok && path === 'assist' && body.text === 'vision-mismatch') {
+      assert.equal(obj.code, 'INVALID');
+      assert.deepEqual(details(response.headers), expected('selection', 'not_sent'));
+    }
     if (!response.ok && path === 'assist' && body.text === 'INVALID_IMAGE_CONFIG') {
       assert.deepEqual(details(response.headers), expected('result', 'received'));
       assert.deepEqual((await logFor(current)).diagnostic, details(response.headers));
@@ -248,6 +252,17 @@ assert.equal((await stats())['/v1/images/edits'], before + 1);
 assert((await call('assets/' + edit.results[0] + '/content', undefined, 'v1')).byteLength > 16);
 console.log('PASS external multipart, isolation, idempotency, download');
 const gen = (prompt: string, extra = {}) => create({ model: def.alias, prompt, ...extra });
+for (const [prompt, state] of [['envelope-denied', 'rejected'], ['envelope-queued', 'possible']] as const) {
+  for (const options of [{}, { output: {} }]) {
+    const { jobId } = await call('images/generations', { prompt, ...options }, 'v1', undefined, 202);
+    await poll(jobId, 'v1', 'needs_review');
+    await call('jobs/' + jobId + '?view=output', undefined, 'v1');
+    assert.deepEqual((await logFor(jobId)).diagnostic, expected('upstream', state));
+  }
+}
+const denied = await gen('envelope-denied', { model: asyncModel.alias });
+await poll(denied.jobId, 'studio', 'needs_review');
+assert.deepEqual((await logFor(denied.jobId)).diagnostic, expected('upstream', 'rejected'));
 const oldPath = sql(`select path from assets where id='${assetId}'`);
 assert.match(oldPath, /^[a-zA-Z0-9./_-]+$/);
 try {
@@ -494,6 +509,18 @@ assert.equal(
     .usage.total,
   10,
 );
+{
+  const alias = 'text-only-' + suffix;
+  const protocol = 'Chat Completions';
+  await call('models', setup({ ...def, alias, protocol, template: preset(protocol) }));
+  const image = Buffer.from(await (await fetch(mock + 'image')).arrayBuffer()).toString('base64');
+  const snapshot = async () => [await stats(), sql('select count(*) from calls')];
+  const prior = await snapshot();
+  await call('assist', { alias, mode: '自由识图', text: 'vision-mismatch',
+    images: ['data:image/png;base64,' + image] }, 'studio', undefined, 400);
+  assert.deepEqual(await snapshot(), prior);
+  await call('models/' + alias, undefined, undefined, undefined, 200, 'DELETE');
+}
 for (const protocol of ['Chat Completions', 'Anthropic Messages'] as const) {
   const alias = (protocol === 'Chat Completions' ? 'chat-' : 'anth-') + suffix;
   await call(

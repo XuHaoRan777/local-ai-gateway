@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { expected, logFor } from './diagnostics.ts';
 import { checkSpeechControls, unsupportedSpeech } from './speech-controls.ts';
 import { checkAlignment, unsupportedAlignment } from './speech-alignment.ts';
 import { checkRealtimeAsr } from './realtime-asr.ts';
@@ -484,6 +485,10 @@ assert.equal(
 );
 console.log('PASS same-key recovery after a default change, conflict and one usage record');
 
+for (const content of ['only-receipt', 'no-product']) {
+  const err = await request(chat, { messages: [{role: 'user', content}] }, 502);
+  assert.deepEqual((await logFor(err.requestId)).diagnostic, expected('upstream', 'possible'));
+}
 const prior = await usage();
 const reply = await request(chat, { ...example(chat), max_tokens: text.limits.maxOutputTokens });
 assert.equal(reply.model, 'writer');
@@ -737,6 +742,9 @@ await model('mini-speech', 'MiniMax T2A');
 const hex = await request(speech, { input: 'test' });
 assert.equal(hex.mime, 'audio/mpeg');
 assert.equal((await request(speech, { input: 'partial' }, 502)).code, 'INCOMPLETE');
+const envelopeError = await request(speech, { input: 'envelope-failure' }, 502);
+assert.equal(envelopeError.code, 'FORMAT');
+assert.deepEqual((await logFor(envelopeError.requestId)).diagnostic, expected('upstream', 'possible'));
 await checkVoicePreview();
 await model('qwen3-tts-flash', 'Qwen TTS');
 const { voices }: { voices: import('../../packages/contracts/voices.ts').VoiceEntry[] } = await request('/v1/voices');

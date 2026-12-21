@@ -274,7 +274,8 @@ async function transfer(
       } else {
         resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline, audio?.reportOnInterruption)
           .then((bytes) => {
-            if (res.complete && !partial && !submittingJob && !chat?.partial && !audio?.partial)
+            if (res.complete && bytes.length && code !== 202 && code !== 204 &&
+                !partial && !submittingJob && !chat?.partial && !audio?.partial)
               progress?.received();
             return bytes;
           }));
@@ -387,11 +388,15 @@ export function send(
         (chat?.report ?? audio?.report)?.(body);
         throw new Fault('上游只返回了部分响应', 502, 'INCOMPLETE');
       }
-      // 明确标为失败、未完成或仍在排队的 2xx 响应不能作成品证据。
-      if (mode === 'result' && (audio || chat)) {
+      // 只按原推理响应判定，与是否传入用量回调、是否请求输出报告无关。
+      if (!poll) {
         const status = typeof body?.status === 'string' ? body.status.trim().toLowerCase() : undefined;
-        if (body?.error || body?.code || body?.errors || body?.success === false ||
-            ['failed', 'error', 'cancelled', 'canceled', 'partial', 'incomplete', 'queued',
+        const receipt = body?.id != null && Object.keys(body).every((k) =>
+          ['id', 'status', 'usage', 'created', 'model', 'object'].includes(k));
+        const errorCode = body?.code && ![200, '200', '0', 'ok', 'success'].includes(body.code);
+        if (receipt || body?.error || errorCode || body?.errors || body?.success === false ||
+            (audio && body?.base_resp?.status_code) ||
+            ['failed', 'error', 'cancelled', 'canceled', 'partial', 'incomplete', 'queued', 'pending',
               'in_progress', 'rejected'].includes(status) || body?.completed === false) {
           progress.sent();
           if (status === 'rejected') progress.state = 'rejected';

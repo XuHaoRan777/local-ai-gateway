@@ -53,7 +53,8 @@ export function connect<E extends LiveEvent | TranscriptEvent | AsrEvent>(
               typeof event.requestId !== 'string' || !event.requestId ||
               typeof event.code !== 'string' || !event.code ||
               typeof event.message !== 'string' || !event.message ||
-              ('diagnostic' in event && (!diagnostic || diagnostic.retryable)))
+              ('diagnostic' in event && (!diagnostic || diagnostic.retryable ||
+                (ready && diagnostic.upstreamState === 'not_sent'))))
             return stop(new GatewayError('protocol', known));
           failure = new GatewayError('realtime', { ...known, ...fields(event), diagnostic });
           return;
