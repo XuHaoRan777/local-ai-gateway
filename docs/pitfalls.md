@@ -248,3 +248,8 @@
 
 - 连接已经 ready，提交短句后立即失败。实测 `input_audio_buffer.committed` 与临时稿都可能没有可用的 `item_id`，按[服务端事件样例](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-server-events)总是回传标识的模拟服务覆盖不到。
 - [轮次关联](../apps/api/src/modules/realtime/asr-turns.ts)遇到无标识确认时保留唯一待绑定轮，不把下一轮发出去。后续识别项只能绑定一次，迟到的已知标识仍属于原轮。提交确认和创建通知都没有标识时，只允许唯一在途轮接收带独立事件标识的结果。保留去重，等终态再发下一轮。不能按最新录音覆盖上一轮的归属。用 `python scripts/gate.py unit qa` 对照[两种确认、打断和迟到](../tests/unit/realtime-asr.test.ts)及[连续两轮的验证与计量](../tests/integration/realtime-asr.ts)。首次记录于 AIG-021。
+
+### 百炼文件识别不能照搬兼容转写表单
+
+- 用户的工作空间、`qwen-audio-3.1-asr-flash` 和请求路径均正确，旧的 OpenAI Transcription 预设却生成 multipart，且只取顶层 `text`。[百炼原生接口](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api)要求 JSON 内联音频，完整文字在 `output.text`，`output.sentence.text` 只有最后一句。用单句样本容易漏检。
+- [文件协议匹配](../packages/contracts/qwen-file.ts)按旧配置拼合后的完整目标和精确型号判断，保持原地址、凭据和默认项。用 `python scripts/gate.py unit qa` 复验[地址拆分与全文](../tests/unit/qwen-file.test.ts)及[双格式、计量和拒绝路径](../tests/integration/transcription-check.ts)。首次记录于 AIG-021。

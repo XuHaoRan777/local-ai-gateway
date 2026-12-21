@@ -482,6 +482,10 @@ Content-Type: audio/mpeg
 
 使用 `multipart/form-data`，基础转写只上传一个 `file` 字段，支持 MP3 或 WAV，最多 12 MiB。使用 `transcription` 的独立默认模型，录音发送给所选厂商。不要附带模型、密钥或自定义字段。
 
+用阿里百炼时，在「设置 → 语音识别」选择「阿里百炼 · 文件转写」并设为文件默认模型。已用 OpenAI Transcription 填写相同业务空间原生地址、型号及标准 Bearer 认证的配置无需重存。工作台可直接选用已启用的模型，实时字幕另设默认项。
+
+[百炼 Qwen-Audio-ASR](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api) 的 `qwen-audio-3.1-asr-flash` 在本机支持可确定时长且不超过 5 分钟的基础转写，仍限 12 MiB。网关将录音内联在单次请求中发送给厂商，无需公网文件地址。增强选项、异步任务和超时长录音在转发前返回 `422 UNAVAILABLE`。
+
 ```powershell
 curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/transcriptions
 ```
