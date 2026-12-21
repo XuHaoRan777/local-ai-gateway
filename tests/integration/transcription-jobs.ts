@@ -145,7 +145,9 @@ async function raw(
 async function stalledUploads(wav: Buffer) {
   const before = await counters();
   const started = Date.now();
-  const pending = Array.from({ length: 8 }, () => {
+  const pending = Array.from({ length: 8 }, (_, index) => {
+    // 先断开已经触发 file limit、却没有结束边界的一路。
+    const partial = index === 0 ? Buffer.alloc(24_001_024) : wav;
     const key = newKey();
     const req = http(baseURL + route, {
       method: 'POST',
@@ -159,7 +161,7 @@ async function stalledUploads(wav: Buffer) {
     const sent = new Promise<void>((resolve, reject) => {
       req.write(
         '--slow\r\nContent-Disposition: form-data; name="file"; filename="voice.wav"\r\n\r\n',
-        () => req.write(wav, (error) => (error ? reject(error) : resolve())),
+        () => req.write(partial, (error) => (error ? reject(error) : resolve())),
       );
     });
     return { req, closed, sent, key };

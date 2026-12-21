@@ -204,6 +204,11 @@
 
 ## 文件转写
 
+### 文件超限后断开可能卡住上传
+
+- `@fastify/multipart` 9.4.0 自动抛出超限错误时会清空当前文件引用。遇到超过上限又没有结束边界的上传，Busboy 3.2.7 仍需等分段结束才结束文件流。此时请求断开，插件清理已无法销毁该文件流，`toBuffer()` 可能一直等待。
+- [录音解析](../apps/api/src/modules/speech/recording.ts)关闭自动超限抛错，按 `file.truncated` 返回 413。升级解析器时用 `python scripts/gate.py qa` 核对[长录音上传](../tests/integration/transcription-jobs.ts)的完整超限、超限后停写断线、上传窗口恢复和超时释放。首次记录于 AIG-019。
+
 ### 已读完录音仍可能缺少最后一个表单字段
 
 - `@fastify/multipart` 9.4.0 将部分意外结束当成迭代完成。录音先到而后续选项被截断时，仅凭读到了文件就可能按基础请求发送。

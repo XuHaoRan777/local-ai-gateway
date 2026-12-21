@@ -35,7 +35,9 @@ export async function readRecording(req: GatewayRequest, maxBytes = uploadBytes)
     model: string | undefined,
     options: TranscriptionOptions | undefined;
   try {
-    for await (const part of req.parts({ limits: { fileSize: maxBytes } })) {
+    // 由下方 truncated 判断统一返回 413。插件自动抛错会在 limit 时清空 currentFile，
+    // 若此时未收到结束边界就断线，清理逻辑将无法销毁文件流，toBuffer 也无法退出。
+    for await (const part of req.parts({ limits: { fileSize: maxBytes }, throwFileSizeLimit: false })) {
       if (part.type === 'file') {
         requireThat(part.fieldname === 'file' && !bytes, '只允许上传一份录音');
         bytes = await part.toBuffer();
