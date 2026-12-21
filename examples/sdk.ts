@@ -246,6 +246,28 @@ async function run() {
       }
       await wait(500, undefined, { signal });
     }
+  } else if (action === 'alignment') {
+    const { operations } = (await gateway.alignmentCatalog({ signal })).data;
+    const choice = operations.find(op => op.operation === 'speech_alignment' && op.status === 'callable')
+      ?.voices.find(v => v.voice === 'xunanchuan_v3.1' && v.granularities.includes('character') &&
+        v.formats.some(f => f.format === 'pcm' && f.sampleRates.includes(24000)));
+    if (!choice) throw new Error();
+    const { xRequestId, data: { audio, alignment, durationMs } } = await gateway.speechAligned({
+      input: '一，二。三，四。', voice: choice.voice, format: 'pcm', sampleRate: 24000,
+      speed: 1.2, language: 'zh', emotion: 'happy', alignment: {granularity:'character'},
+    }, {signal});
+    const bytes = Buffer.from(audio.base64, 'base64');
+    if (audio.format !== 'pcm' || audio.codec !== 'pcm_s16le' || audio.source !== 'unwrapped' ||
+        audio.sampleRate !== 24000 || audio.channels !== 1 || bytes.length % 2 ||
+        durationMs !== bytes.length * 500 / audio.sampleRate || alignment.source !== 'provider' ||
+        alignment.granularity !== 'character' || !alignment.characters.length) throw new Error();
+    let end = 0;
+    for (const {text, startMs, endMs} of alignment.characters) {
+      if (!text.trim() || !(startMs >= end && startMs < endMs && endMs <= durationMs)) throw new Error();
+      console.log(text, startMs, endMs);
+      end = endMs;
+    }
+    console.log(xRequestId, alignment.source, audio.source, bytes.length / 2, 'samples', durationMs, 'ms');
   } else if (action === 'pcm' || action === 'pcm-stream') {
     const { operations } = (await gateway.speechCatalog({ signal })).data;
     const operation = action === 'pcm' ? 'speech' : 'speech_stream';

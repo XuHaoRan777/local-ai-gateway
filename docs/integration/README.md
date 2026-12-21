@@ -409,6 +409,12 @@ const wav = await response.arrayBuffer()
 {"input":"早上好"}
 ```
 
+不传 `alignment` 时返回二进制。显式请求[字级时间轴](#合成与字级时间轴)时，成功返回 `200 application/json`。下例只演示响应结构，用 16 个静音样本表示 1 ms。
+
+```json
+{"audio":{"base64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","format":"pcm","codec":"pcm_s16le","sampleRate":16000,"channels":1,"source":"unwrapped"},"durationMs":1,"alignment":{"source":"provider","granularity":"character","characters":[{"text":"一","startMs":0,"endMs":1}]}}
+```
+
 - `input` 必填，非空文本。按 `catalog` 中 `speech.capabilities.maxInputLength` 限制，经典千问合成型号最多 600 个字符，其他型号网关上限 4000。超过网关上限返回 400，在网关范围内超过型号限制返回 `422 INPUT_LENGTH`，不会自动拆分。
 - `voice` 可选，取[默认配置](#默认配置)中 `speech` 的 `voices` 里的音色 ID，省略用首项。
 - `speed` 可选，仅当该配置的 `speed` 为 `true` 时可传，范围 0.5 至 2。
@@ -435,6 +441,22 @@ Content-Type: audio/mpeg
 
 <MP3 二进制数据>
 ```
+
+## 合成与字级时间轴
+
+`GET http://127.0.0.1:8787/v1/models?view=alignment`
+
+查 `operations` 中状态为 `callable` 的 `speech_alignment`，选同一个 `voices[]` 下的 `voice`、`granularities`、`formats[].format` 和该行的 `sampleRates`。来源 `provider` 代表厂商字级片段。仅千问 3.1 Plus 的龙安灵心、许南川、龙安欢、龙安风悦开放。其余控制项沿用[合成参数](#合成参数与音频规格)。只读查询不发起合成。
+
+向[整段合成](#语音合成)提交以下请求。每次都必须指定音色、格式、采样率和粒度。流式和工作台入口、音频上传或 URL 参数、非法或缺失字段返回 400。无可用默认项或不支持的组合（如 MP3）返回 422。
+
+```json
+{"input":"一，二。三，四。","voice":"xunanchuan_v3.1","format":"pcm","sampleRate":24000,"speed":1.2,"language":"zh","emotion":"happy","alignment":{"granularity":"character"}}
+```
+
+- 一次 [SSE 合成](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)取得字级时间和同次 WAV，无额外下载。完整收尾后一次返回 JSON。解码 `audio.base64` 得到单声道小端 PCM16 的 WAV（`native`，未定长流收齐后填写长度）或无损取出的裸 PCM（`unwrapped`）。首样本为 0，包含首尾静音，`durationMs` 按实际样本计算，可能有小数。
+- 按顺序读取 `alignment.characters[]` 的 `text` 和毫秒区间 `[startMs, endMs)`。厂商可能合并标点、规范化文本或返回整词，勿用数组下标定位原文。片段可有间隔。时间轴缺失、冲突、重叠、越界或音频不合格返回 `502 FORMAT`，缺少正常结束返回 `502 INCOMPLETE`。音频上限 32 MiB，SSE 合计 64 MiB、单事件及字级列表各 4 MiB，超限返回 `502 LIMIT`。失败不交付部分音频，不自动重发。
+- [显式验证](#最近验证)只更新本视图的对应请求格式，结论附音色、采样率与粒度。取消不覆盖，配置变化和迟到规则同其他操作。受理后断开停止传输，厂商仍可能计费。按 `speech` 记一次，保留已知累计 Token，凭请求 ID 查询。本机日志不保存声音、原文和时间轴。
 
 ## 流式合成
 

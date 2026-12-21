@@ -19,7 +19,9 @@ export type {
   VerificationEntry,
 } from '../contracts/operations.ts';
 export type { VoiceEntry };
-export type { SpeechCatalog, SpeechSample, AudioMetadata, AudioFormat } from '../contracts/speech.ts';
+export type {
+  AlignmentCatalog, AlignmentSample, AlignedSpeech, SpeechCatalog, SpeechSample, AudioMetadata, AudioFormat,
+} from '../contracts/speech.ts';
 export type {
   DetectionCatalog, DetectionOperation, DetectionSample, DetectionInput, DetectionResult,
   DetectionFrame, PixelBox, Keypoint,
@@ -107,10 +109,12 @@ export type ImageJob = Job & {
   params: { operation: 'generate' | 'edit'; count: number };
 };
 type SynthesisBody = z.input<typeof apiInputs.speech>;
-export type SpeechInput = Omit<SynthesisBody,'format'> & (
+type ControlChoice = { emotion?: never } | { instructions?: never };
+export type SpeechAlignedInput = z.input<typeof apiInputs.speechAligned> & { format: 'wav' | 'pcm' } & ControlChoice;
+export type SpeechInput = Omit<SynthesisBody,'format'> & { alignment?: never } & (
   | { format?: 'mp3' | 'wav' }
   | { format: 'pcm'; sampleRate: number }
-) & ({emotion?: never} | {instructions?: never});
+) & ControlChoice;
 export type StreamInput = SpeechInput & { format?: 'mp3' | 'pcm' };
 export type LiveInput = z.input<typeof apiInputs.realtime>;
 export type LiveSession = Readonly<{

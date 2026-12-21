@@ -3,6 +3,8 @@ import { binary, json, localOrigin, stream } from './http.ts';
 import { chatBody, textStream } from './chat.ts';
 import { connect } from './realtime.ts';
 import type {
+  AlignedSpeech,
+  AlignmentCatalog,
   CallOptions,
   CapabilityCatalog,
   ChatInput,
@@ -28,6 +30,7 @@ import type {
   Options,
   Send,
   SpeechInput,
+  SpeechAlignedInput,
   SpeechCatalog,
   StreamInput,
   Usage,
@@ -46,6 +49,19 @@ function id(value: string) {
 
 const read = ({ signal }: Options = {}) => ({ signal });
 const call = ({ signal, verify }: CallOptions = {}) => ({ signal, verify });
+
+// 固定实际发送的 JSON，避免变量、getter 或 toJSON 让调用进入另一种付费模式。
+function synthesisBody(input: object, aligned = false) {
+  try {
+    const body = JSON.parse(JSON.stringify(input));
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        (aligned ? body.alignment?.granularity !== 'character' : 'alignment' in body))
+      throw new GatewayError('invalid');
+    return body;
+  } catch {
+    throw new GatewayError('invalid');
+  }
+}
 
 export function createGateway(baseUrl: string) {
   const origin = localOrigin(baseUrl);
@@ -80,9 +96,14 @@ export function createGateway(baseUrl: string) {
       json<{ text: string }>(origin, '/v1/audio/transcriptions', call(options), file),
     speechCatalog: (options?: Options) =>
       json<SpeechCatalog>(origin, '/v1/models?view=speech', read(options)),
-    speech: (body: SpeechInput, options?: CallOptions) =>
-      binary(origin, '/v1/audio/speech', call(options), body),
-    speechStream: (body: StreamInput, options?: CallOptions) => stream(origin, body, call(options)),
+    alignmentCatalog: (options?: Options) =>
+      json<AlignmentCatalog>(origin, '/v1/models?view=alignment', read(options)),
+    speechAligned: async (body: SpeechAlignedInput, options?: CallOptions) =>
+      json<AlignedSpeech>(origin, '/v1/audio/speech', call(options), synthesisBody(body, true)),
+    speech: async (body: SpeechInput, options?: CallOptions) =>
+      binary(origin, '/v1/audio/speech', call(options), synthesisBody(body)),
+    speechStream: async (body: StreamInput, options?: CallOptions) =>
+      stream(origin, synthesisBody(body), call(options)),
     upload: (file: File, options?: Options) =>
       json<{ assetId: string; mime: string }>(origin, '/v1/assets', read(options), file),
     generate: (body: GenerateInput, options: ImageOptions = {}) =>

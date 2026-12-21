@@ -20,7 +20,7 @@ import {
   recordingMime,
 } from '../../apps/api/src/modules/speech/audio.ts';
 import { PcmStream } from '../../apps/api/src/modules/speech/pcm-stream.ts';
-import { synthesisOptions } from '../../packages/contracts/speech.ts';
+import { alignmentOptions, synthesisOptions } from '../../packages/contracts/speech.ts';
 import { LiveTurns } from '../../apps/api/src/modules/realtime/turns.ts';
 
 const base = { enabled: true, primary: false, name: 'audio' };
@@ -430,6 +430,34 @@ test('Plus options are scoped to the protocol, exact model and system voice for 
         );
     }
   }
+});
+
+test('only explicit alignment on the four Plus system voices asks for SSE timestamps', () => {
+  const upstream = 'qwen-audio-3.1-tts-plus';
+  const plus = { ...create('Qwen TTS', upstream), voices: ['kept-custom'] };
+  const body = {model:plus.alias,input:'一，二。三，四。',format:'wav',sampleRate:16000,
+    alignment:{granularity:'character'}} as const;
+  for (const voice of ['longanlingxin_v3.1','longanhuan_v3.1','longanfengyue_v3.1','xunanchuan_v3.1']) {
+    const options = alignmentOptions(plus,voice)!;
+    for (const {format,sampleRates} of options.formats) for (const sampleRate of sampleRates) {
+      const req = speechPlan(conn,plus,'',{...body,voice,format,sampleRate});
+      assert.equal(req.headers['X-DashScope-SSE'],'enable');
+      assert.deepEqual(JSON.parse(JSON.stringify(req.body.input)),{
+        text:body.input,voice,format:'wav',sample_rate:sampleRate,word_timestamp_enabled:true,
+      });
+    }
+    assert.throws(()=>speechPlan(conn,plus,'',{...body,voice},true),{status:400});
+    for (const stream of [true,false]) {
+      const req = speechPlan(conn,plus,'',{model:plus.alias,input:'一',voice},stream);
+      assert(!('word_timestamp_enabled' in req.body.input));
+    }
+  }
+  for (const m of [plus,create('Qwen TTS','qwen-audio-3.1-tts-flash'),create('OpenAI Speech',upstream)]) {
+    const voice = m===plus?'kept-custom':'xunanchuan_v3.1';
+    assert.equal(alignmentOptions(m,voice),undefined);
+    assert.throws(()=>speechPlan(conn,m,'',{...body,voice}),{status:422});
+  }
+  assert.throws(()=>new PcmStream(16000).feed(Buffer.alloc(32*1024*1024+1)),{code:'LIMIT'});
 });
 
 test('PCM excludes padded metadata on both sides and handles every split including half samples', () => {

@@ -112,7 +112,7 @@ async function preflight() {
   }
   assert.deepEqual(await state(), before);
 }
-async function accepted(
+export async function accepted(
   run: () => Promise<void>,
   failed: boolean,
   downloads: number,

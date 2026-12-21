@@ -50,6 +50,71 @@ const pic = await sharp({ create: { width: 768, height: 480, channels: 3, backgr
 const data = pic.toString('base64');
 const counts = {};
 let releaseAudio;
+function alignmentStream(res, input) {
+  const {text, sample_rate:rate} = input;
+  if (text === '一，二。三，四。' && (input.voice !== 'xunanchuan_v3.1' ||
+      input.language_hints?.[0] !== 'zh' || input.instruction !== '请用开心的语气朗读。' ||
+      ![0.8,1.2].includes(input.rate) || ![16000,24000].includes(rate))) {
+    res.statusCode = 400;
+    return res.end();
+  }
+  // 固定的样本位置独立于字级事件。首尾留静音，第二句与第一句之间有长停顿。
+  const fast = input.rate === 1.2;
+  const ranges = rate === 16000
+    ? fast ? [[480,1760],[2560,4000],[7520,8480],[9600,12000]]
+      : [[800,2240],[3200,5120],[8640,10240],[11200,14240]]
+    : fast ? [[720,2640],[3840,6000],[11280,12720],[14400,18000]]
+      : [[1200,3360],[4800,7680],[12960,15360],[16800,21360]];
+  let file = Buffer.from(voiceFile('wav',rate,text).subarray(0,44+2*rate));
+  file.fill(0,44);
+  for (const [a,b] of ranges) file.fill(1,44+2*a,44+2*b);
+  if (text === 'align-rate') file.writeUInt32LE(8000,24);
+  if (text === 'align-format') file = fakeMP3;
+  if (text === 'align-empty') file = file.subarray(0,44);
+  if (text === 'align-odd') file = file.subarray(0,-1);
+  if (text === 'align-nested') file.write('RIFF',44);
+  const times = fast ? [[30,110],[160,250],[470,530],[600,750]]
+    : [[50,140],[200,320],[540,640],[700,890]];
+  const words = ['一','二。','三','四。'].map((s,i)=>({
+    text:s,begin_index:i%2,end_index:i%2+1,begin_time:times[i][0],end_time:times[i][1],
+  }));
+  if (text === 'align-overrun') words[3].end_time=1001;
+  if (text === 'align-overlap') words[2].begin_time=249;
+  if (text === 'align-order') words.reverse();
+  if (text === 'align-zero') words[0].end_time=words[0].begin_time;
+  if (text === 'align-blank') words[0].text='  ';
+  if (text === 'align-missing') words.length=2;
+  const event = (output,total_tokens=4) => 'event:result\ndata:'+JSON.stringify({
+    output,usage:{total_tokens},
+  })+'\n\n';
+  const sentence = (type,index,words,bytes) => event({
+    type:'sentence-'+type, sentence:{index,words}, finish_reason:'null',
+    audio:{data:bytes?.toString('base64')??''},
+  });
+  res.setHeader('Content-Type','text/event-stream');
+  const split = Math.min(44+rate*0.8,file.length-1);
+  for (const index of [0,1]) {
+    const list = words.slice(2*index,2*index+2);
+    const bytes = index ? file.subarray(split) : file.subarray(0,split);
+    res.write(sentence('begin',index,list.slice(0,1)));
+    if (text === 'align-large') return res.end('x'.repeat(4194305));
+    if (text === 'align-conflict' && !index) list[0].end_time++;
+    if (!index) res.write(sentence('synthesis',index,list.slice(0,1),bytes.subarray(0,3)));
+    res.write(sentence('synthesis',index,list,index ? bytes : bytes.subarray(3)));
+    res.write(sentence('end',index,list));
+  }
+  const finish = () => res.end(event({finish_reason:'stop',audio:{data:'',url:'http://mock:9090/unused'}},11));
+  if (text === 'align-cut') return setTimeout(()=>res.destroy(),100);
+  if (text === 'align-missing-stop') return res.end();
+  if (text === 'align-error') return res.end(event({finish_reason:'stop'},11)+'event:error\ndata:[DONE]\n\n');
+  if (text === 'align-hold') {
+    releaseAudio = finish;
+    counts.alignReady = (counts.alignReady||0)+1;
+    res.once('close',()=>{if (!res.writableEnded) counts.alignClosed = (counts.alignClosed||0)+1;});
+    return;
+  }
+  finish();
+}
 let releaseText;
 async function textStream(req, res, b, raw) {
   const responses = req.url === '/v1/responses';
@@ -474,6 +539,7 @@ const server = http
         return res.end();
       }
       if (req.headers['x-dashscope-sse'] === 'enable' && b.input.format === 'wav') {
+        if (b.input.word_timestamp_enabled === true) return alignmentStream(res,b.input);
         const bytes = voiceFile(test === 'pcm-mp3' ? 'mp3' : 'wav',
           test === 'pcm-rate' ? 16000 : b.input.sample_rate, test);
         res.setHeader('Content-Type', 'text/event-stream');

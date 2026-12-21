@@ -263,6 +263,11 @@ export const sessionInput = z.strictObject({
 
 // /v1 只接受业务参数。工作台和调用核心仍使用带别名的完整输入。
 const publicImage = input.omit({ model: true }).extend({ output: imageOutput.optional() });
+const publicSpeech = speechInput.omit({ model: true }).extend({
+  language: z.enum(['zh', 'en']).optional(),
+  emotion: z.enum(['happy', 'sad']).optional(),
+  format: z.enum(['mp3', 'wav', 'pcm']).optional(),
+});
 export const apiInputs = {
   // 沿用原解析顺序和默认空数组，升级前受理的任务仍能按原摘要恢复。
   image: publicImage.refine((v) => !v.referenceAssetIds.length && v.operation !== 'edit' &&
@@ -270,10 +275,9 @@ export const apiInputs = {
   edit: publicImage.refine((v) => v.referenceAssetIds.length > 0 && v.operation !== 'generate'),
   text: chatBody,
   tools: z.strictObject({ ...chatFields, ...toolFields }),
-  speech: speechInput.omit({ model: true }).extend({
-    language: z.enum(['zh', 'en']).optional(),
-    emotion: z.enum(['happy', 'sad']).optional(),
-    format: z.enum(['mp3', 'wav', 'pcm']).optional(),
-  }).refine(v => !(v.emotion && v.instructions) && (v.format !== 'pcm' || !!v.sampleRate)),
+  speech: publicSpeech.refine(v => !(v.emotion && v.instructions) && (v.format !== 'pcm' || !!v.sampleRate)),
+  speechAligned: publicSpeech.required({ voice: true, format: true, sampleRate: true }).extend({
+    alignment: z.strictObject({ granularity: z.literal('character') }),
+  }).refine(v => !(v.emotion && v.instructions)),
   realtime: sessionInput.omit({ model: true }),
 };

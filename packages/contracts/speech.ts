@@ -5,6 +5,7 @@ import { voiceCapabilities } from './voices.ts';
 import { speechLimits } from './operations.ts';
 
 export type SynthesisInput = z.infer<typeof apiInputs.speech>;
+export type AlignedInput = z.infer<typeof apiInputs.speechAligned> & { format: 'wav' | 'pcm' };
 export type AudioFormat = NonNullable<SynthesisInput['format']>;
 export type AudioMetadata = {
   format: AudioFormat;
@@ -78,6 +79,57 @@ export function synthesisOptions(model: Model, voice: string, stream: boolean) {
   } as const;
 }
 export type SpeechOperation = 'speech' | 'speech_stream';
+export function alignmentOptions(model: Model, voice: string) {
+  if (!plusVoice(model, voice)) return;
+  const { formats, defaults, ...controls } = synthesisOptions(model, voice, false);
+  return {
+    ...controls,
+    defaults: { controls: defaults.controls },
+    source: 'provider',
+    granularities: ['character'],
+    formats: formats.flatMap(({ format, sampleRates, source }) =>
+      format === 'wav' || format === 'pcm'
+        ? [{ format, sampleRates, source, sampleRateRequired: true as const }]
+        : [],
+    ),
+  } as const;
+}
+export type AlignmentSample = {
+  operation: 'speech_alignment';
+  conditions: Pick<AlignedInput, 'voice' | 'format' | 'sampleRate'> & AlignedInput['alignment'];
+};
+export type AlignmentCatalog = {
+  operations: {
+    operation: 'speech_alignment';
+    status: SpeechCatalog['operations'][number]['status'];
+    alias?: string;
+    voices: NonNullable<ReturnType<typeof alignmentOptions>>[];
+  }[];
+  verification: (
+    | {
+        operation: 'speech_alignment';
+        conditions: { format: AlignedInput['format'] };
+        status: 'stale' | 'unverified';
+      }
+    | (AlignmentSample & { checkedAt: string; source: 'mock' | 'upstream' } & (
+          { status: 'verified' } | { status: 'failed'; code: string }
+        ))
+  )[];
+};
+export type AlignedSpeech = {
+  audio: {
+    base64: string;
+    codec: 'pcm_s16le';
+    sampleRate: number;
+    channels: 1;
+  } & ({ format: 'wav'; source: 'native' } | { format: 'pcm'; source: 'unwrapped' });
+  durationMs: number;
+  alignment: {
+    source: 'provider';
+    granularity: 'character';
+    characters: { text: string; startMs: number; endMs: number }[];
+  };
+};
 export type SpeechSample = {
   operation: SpeechOperation;
   conditions: {

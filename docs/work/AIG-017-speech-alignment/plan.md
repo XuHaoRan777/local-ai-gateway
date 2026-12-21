@@ -4,18 +4,18 @@
 
 ## 当前状态
 
-- 工作单元状态：`approved`
+- 工作单元状态：`in_progress`
 - 归档状态：`active`
-- 当前任务：无
+- 当前任务：T02
 - 阻塞：无
-- 下一步：AIG-016 已交接，核对 20843da、11ac265、9bcb858 后从 T01 开始。负责两单的同场验收、回修和分别归档。
+- 下一步：上游 20843da、11ac265、9bcb858 与三条依赖路径均已核对。已接通目录、入参、整组交付和两种客户端，正在全量验证与硬线审查。隔离 QA 通过后核对真实批次与波形。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 按音色声明原生字级能力并校验请求 | `pending` | AC-01、02、05–07，目录与两种入口、越权和拒绝零外发 |
-| T02 | 从同次合成还原字级边界并终验音频 | `pending` | AC-02–04、08、09，夹具、异常、超时、断开、验证与用量 |
+| T01 | 按音色声明原生字级能力并校验请求 | `in_progress` | AC-01、02、05–07，目录与两种入口、越权和拒绝零外发 |
+| T02 | 从同次合成还原字级边界并终验音频 | `in_progress` | AC-02–04、08、09，夹具、异常、超时、断开、验证与用量 |
 | T03 | 直连与 SDK 组合复验，准备音频与标注 | `pending` | AC-01、04、10，隔离对照与原配置听标 |
 | T04 | 最终代码审查 | `pending` | 按硬线独立审查或记录免审依据 |
 
@@ -23,6 +23,7 @@
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
+| T01、T02 | passed | `python scripts/gate.py types lint unit` | `5c8220f2723d473e` | 首轮 111 项单测通过，覆盖两种 SDK 模式错用与序列化替换零发送、OpenAPI 和 HTTP 示例。新增集成与音色组合测试后全量重验。 |
 
 ### 外部调用
 
@@ -40,6 +41,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- [HTTP 事件](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)的句号从 0 起，字级时间为毫秒。参考[同型号事件样例](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-server-events)按句核对重复前缀，不从字符数推断位置。SSE 合计 64 MiB、单事件与输出字级列表各 4 MiB，音频 32 MiB。只在完整 stop、精确的 PCM 流布局和样本校验后填入未定长 WAV 的实际长度。真实起点与事件形态待复核。
 
 - 2026-12-21 上游交接复核，三条依赖路径均在，无批准冲突。尚未 Promote 的 AIG-016 已用 `operations[].voices[].voice`、`formats[].source` 数组、`languages`、`emotions` 和 `synthesisOptions` 表达音色交集，另有 `speechCatalog()` 和响应 `audio`。对齐复用控制项，独立 `speech_alignment` 操作与验证组优先，不能改二进制视图或误写其样本。公共二进制输入已有 Zod refine，注意严格拆分对齐模式及 SDK。
 - 已实测 Plus 16/24 kHz PCM 流可增量交付。复用 `sseEvents` 解析完整事件并检查终态冲突、保留已知用量，`PcmStream` 检查样本，`audioProduct` 核对整段。SSE 不能套用下载修正。字级事件、时间基准和同次成品仍由本单实证。上游听样在 `docs/work/AIG-016-speech-controls/evidence/listen.html`，最终汇报请同时链接并分别交接。两单各有独立外呼额度，上游按 8 次扣、余 42。

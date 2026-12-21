@@ -16,7 +16,7 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
     },
     body: form ? body : JSON.stringify(body),
   });
-  if (action === 'tools' && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
+  if ((action === 'tools' || action === 'alignment') && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
   const data = await response.json();
   if (!response.ok) {
     console.error(
@@ -325,6 +325,29 @@ try {
       }
       await wait(500, undefined, { signal });
     }
+  } else if (action === 'alignment') {
+    const { operations } = await json('/v1/models?view=alignment');
+    const op = operations.find((item: {operation:string}) => item.operation === 'speech_alignment');
+    const voice = op?.voices.find((item: {voice:string}) => item.voice === 'xunanchuan_v3.1');
+    if (op?.status !== 'callable' || !voice?.granularities.includes('character') ||
+        !voice.formats.some((f: {format:string; sampleRates:number[]}) =>
+          f.format === 'pcm' && f.sampleRates.includes(24000))) throw new Error();
+    const { audio, alignment, durationMs } = await json('/v1/audio/speech', {
+      input: '一，二。三，四。', voice: voice.voice, format: 'pcm', sampleRate: 24000,
+      speed: 1.2, language: 'zh', emotion: 'happy', alignment: {granularity:'character'},
+    });
+    const bytes = Buffer.from(audio.base64, 'base64');
+    if (audio.format !== 'pcm' || audio.codec !== 'pcm_s16le' || audio.source !== 'unwrapped' ||
+        audio.sampleRate !== 24000 || audio.channels !== 1 || bytes.length % 2 ||
+        durationMs !== bytes.length * 500 / audio.sampleRate || alignment.source !== 'provider' ||
+        alignment.granularity !== 'character' || !alignment.characters.length) throw new Error();
+    let end = 0;
+    for (const {text, startMs, endMs} of alignment.characters) {
+      if (!text.trim() || !(startMs >= end && startMs < endMs && endMs <= durationMs)) throw new Error();
+      console.log(text, startMs, endMs);
+      end = endMs;
+    }
+    console.log(alignment.source, audio.source, bytes.length / 2, 'samples', durationMs, 'ms');
   } else if (action === 'pcm' || action === 'pcm-stream') {
     const { operations } = await json('/v1/models?view=speech');
     const operation = action === 'pcm' ? 'speech' : 'speech_stream';

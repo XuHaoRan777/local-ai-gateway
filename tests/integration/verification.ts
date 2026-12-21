@@ -47,7 +47,7 @@ async function saved(alias: string) {
   const { models } = await studio('settings', undefined, 'GET');
   return snapshot(models.find((m: SavedModel) => m.alias === alias));
 }
-async function edit(alias: string, connection: object, model: object = {}) {
+export async function edit(alias: string, connection: object, model: object = {}) {
   const previous = await saved(alias);
   await studio(
     'models',

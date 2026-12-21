@@ -41,6 +41,21 @@ async function listen(t: TestContext, handle: RequestListener) {
   assert(addr && typeof addr !== 'string');
   return 'http://127.0.0.1:' + addr.port;
 }
+test('speech methods reject a different serialized mode without sending', async (t) => {
+  let hits = 0;
+  const api = createGateway(await listen(t, (_req, res) => { hits++; res.end(); }));
+  const pcm = { input:'一', voice:'voice', format:'pcm', sampleRate:16000 } as const;
+  const aligned = { ...pcm, alignment:{granularity:'character'} } as const;
+  // @ts-expect-error no alignment even through a variable
+  await assert.rejects(api.speech(aligned), {kind:'invalid'});
+  // @ts-expect-error no alignment in streams
+  await assert.rejects(api.speechStream(aligned), {kind:'invalid'});
+  // @ts-expect-error this method requires explicit alignment
+  await assert.rejects(api.speechAligned(pcm), {kind:'invalid'});
+  await assert.rejects(api.speech({...pcm, toJSON:()=>aligned} as typeof pcm), {kind:'invalid'});
+  await assert.rejects(api.speechAligned({...aligned, toJSON:()=>pcm} as typeof aligned), {kind:'invalid'});
+  assert.equal(hits,0);
+});
 test('text stream validates the actual mode before send, event sequence and both error IDs', async (t) => {
   let hits = 0,
     body = '';

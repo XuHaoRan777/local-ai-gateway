@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { checkSpeechControls, unsupportedSpeech } from './speech-controls.ts';
+import { checkAlignment, unsupportedAlignment } from './speech-alignment.ts';
 import { checkChatTools } from './chat-tools.ts';
 import { checkChatStream } from './chat-stream.ts';
 import { randomUUID } from 'node:crypto';
@@ -627,8 +628,10 @@ assert.equal((await request(speech, { input: 'test' }, 422)).code, 'UNAVAILABLE'
 assert.deepEqual(await stats(), beforeMissing);
 assert.deepEqual(await usage(), missingUsage);
 await unsupportedSpeech();
+await unsupportedAlignment('unconfigured');
 await model('public-speaker', 'OpenAI Speech');
 await unsupportedSpeech();
+await unsupportedAlignment('unsupported');
 const binaryWave = await marked(speech, { input: 'sample', format: 'wav' });
 assert.equal(binaryWave.mime, 'audio/wav');
 assert.deepEqual(binaryWave.bytes, wav.bytes);
@@ -899,6 +902,7 @@ console.log(
 );
 
 await checkSpeechControls(wav.bytes.subarray(44));
+await checkAlignment();
 
 function queue(ws: WebSocket) {
   const messages = on(ws, 'message', { signal: AbortSignal.timeout(10000), close: ['close'] });

@@ -281,10 +281,24 @@ test('upload, idempotency, download parameters and media types are explicit', ()
     );
   }
   assert.deepEqual(Object.keys(api.paths['/v1/audio/speech'].post.responses[200].content).sort(), [
+    'application/json',
     'application/octet-stream',
     'audio/mpeg',
     'audio/wav',
   ]);
+});
+
+test('only whole speech accepts a strict explicit character alignment request', () => {
+  const post = (suffix: string) => api.paths['/v1/audio/speech'+suffix].post.requestBody.content[json].schema;
+  const aligned = {input:'一', voice:'xunanchuan_v3.1', format:'pcm', sampleRate:16000, alignment:{granularity:'character'}};
+  for (const change of [{}, {format:'wav'}, {format:'mp3'}, {voice:null}, {format:null},
+    {sampleRate:null}, {alignment:null}, {alignment:{granularity:'word'}}, {alignment:{granularity:'character',extra:true}},
+    {emotion:'happy', instructions:'x'}, {audio:'x'}, {model:'x'}]) {
+    const data = {...aligned,...change};
+    assert.equal(matches(post(''), data), apiInputs.speechAligned.safeParse(data).success);
+    assert(!matches(post('/stream'),data));
+    assert(!apiInputs.speech.safeParse(data).success);
+  }
 });
 
 test('both catalog examples select a closed schema, including hidden and unavailable operations', () => {

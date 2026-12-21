@@ -53,6 +53,7 @@ async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: bool
       write: stream ? write : undefined,
     });
     if (result) {
+      if ('alignment' in result) return reply.type('application/json').send(result);
       describe(result.metadata);
       return reply.type(result.mime).send(result.bytes);
     }

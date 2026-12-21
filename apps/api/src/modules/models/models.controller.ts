@@ -51,6 +51,7 @@ export class ModelsController {
         view === 'conversation' ||
         view === 'images' ||
         view === 'detection' ||
+        view === 'alignment' ||
         view === 'speech'
         ? view
         : undefined,

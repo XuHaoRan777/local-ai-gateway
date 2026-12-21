@@ -82,6 +82,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/SpeechCatalog"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlignmentCatalog"
                     }
                   ]
                 },
@@ -363,7 +366,7 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 capabilities、multimodal、conversation、images、detection、speech、alignment 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
@@ -890,13 +893,20 @@
     "/v1/audio/speech": {
       "post": {
         "summary": "合成语音，直接返回音频字节",
-        "description": "使用可用的合成默认项，缺失时返回 422 UNAVAILABLE。省略格式时 OpenAI Speech 和 MiniMax T2A 请求 MP3，Gemini TTS 和经典千问输出 WAV，Qwen-Audio 按上游默认处理。请按实际 Content-Type 保存完整文件。不支持的选项在调用前返回 422。损坏或与请求格式、采样率不符返回 502 FORMAT，未正常完成返回 502 INCOMPLETE。请勿自动重发。 PCM 从同采样率 WAV 数据区解封装，单声道有符号 16 位小端。MP3 时长按完整帧计，含编码延迟与填充。",
+        "description": "使用可用的合成默认项，缺失时返回 422 UNAVAILABLE。省略格式时 OpenAI Speech 和 MiniMax T2A 请求 MP3，Gemini TTS 和经典千问输出 WAV，Qwen-Audio 按上游默认处理。请按实际 Content-Type 保存完整文件。不支持的选项在调用前返回 422。损坏或与请求格式、采样率不符返回 502 FORMAT，未正常完成返回 502 INCOMPLETE。请勿自动重发。 PCM 从同采样率 WAV 数据区解封装，单声道有符号 16 位小端。MP3 时长按完整帧计，含编码延迟与填充。 仅显式传 alignment 时改为一次 SSE 合成并在整组终验通过后返回 JSON。必选 voice、format（wav 或 pcm）、sampleRate。按 view=alignment 选择控制项。",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SpeechInput"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SpeechInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SpeechAlignedInput"
+                  }
+                ]
               },
               "example": {
                 "input": "早上好"
@@ -924,6 +934,33 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlignedSpeech"
+                },
+                "example": {
+                  "audio": {
+                    "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                    "format": "pcm",
+                    "codec": "pcm_s16le",
+                    "sampleRate": 16000,
+                    "channels": 1,
+                    "source": "unwrapped"
+                  },
+                  "durationMs": 1,
+                  "alignment": {
+                    "source": "provider",
+                    "granularity": "character",
+                    "characters": [
+                      {
+                        "text": "一",
+                        "startMs": 0,
+                        "endMs": 1
+                      }
+                    ]
+                  }
                 }
               }
             },
@@ -7246,6 +7283,491 @@
         "required": [
           "operations",
           "verification"
+        ],
+        "additionalProperties": false
+      },
+      "SpeechAlignedInput": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/SpeechInput/properties/input"
+          },
+          "voice": {
+            "$ref": "#/components/schemas/SpeechInput/properties/voice"
+          },
+          "speed": {
+            "$ref": "#/components/schemas/SpeechInput/properties/speed"
+          },
+          "format": {
+            "$ref": "#/components/schemas/SpeechInput/properties/format"
+          },
+          "sampleRate": {
+            "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
+          },
+          "volume": {
+            "$ref": "#/components/schemas/SpeechInput/properties/volume"
+          },
+          "pitch": {
+            "$ref": "#/components/schemas/SpeechInput/properties/pitch"
+          },
+          "instructions": {
+            "$ref": "#/components/schemas/SpeechInput/properties/instructions"
+          },
+          "language": {
+            "$ref": "#/components/schemas/SpeechInput/properties/language"
+          },
+          "emotion": {
+            "$ref": "#/components/schemas/SpeechInput/properties/emotion"
+          },
+          "alignment": {
+            "type": "object",
+            "properties": {
+              "granularity": {
+                "const": "character"
+              }
+            },
+            "required": [
+              "granularity"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "input",
+          "voice",
+          "format",
+          "sampleRate",
+          "alignment"
+        ],
+        "additionalProperties": false,
+        "not": {
+          "required": [
+            "emotion",
+            "instructions"
+          ]
+        },
+        "description": "按 view=alignment 指定所有条件。mp3 是合法格式，但此模式不支持，返回 422。"
+      },
+      "AlignmentVoiceOptions": {
+        "type": "object",
+        "properties": {
+          "voice": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/voice"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "format": {
+                  "enum": [
+                    "wav",
+                    "pcm"
+                  ]
+                },
+                "sampleRates": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
+                  },
+                  "minItems": 1
+                },
+                "sampleRateRequired": {
+                  "const": true
+                },
+                "source": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "native",
+                      "unwrapped"
+                    ]
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "format",
+                "sampleRates",
+                "sampleRateRequired",
+                "source"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "speed": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/speed"
+          },
+          "maxInputLength": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/maxInputLength"
+          },
+          "languages": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/languages"
+          },
+          "emotions": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/emotions"
+          },
+          "defaults": {
+            "type": "object",
+            "properties": {
+              "controls": {
+                "const": "provider"
+              }
+            },
+            "required": [
+              "controls"
+            ],
+            "additionalProperties": false
+          },
+          "units": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/units"
+          },
+          "exclusive": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/exclusive"
+          },
+          "volume": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/volume"
+          },
+          "pitch": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/pitch"
+          },
+          "maxInstructionsLength": {
+            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/maxInstructionsLength"
+          },
+          "source": {
+            "const": "provider"
+          },
+          "granularities": {
+            "const": [
+              "character"
+            ]
+          }
+        },
+        "required": [
+          "voice",
+          "formats",
+          "speed",
+          "maxInputLength",
+          "languages",
+          "emotions",
+          "defaults",
+          "units",
+          "exclusive",
+          "volume",
+          "pitch",
+          "maxInstructionsLength",
+          "source",
+          "granularities"
+        ],
+        "additionalProperties": false
+      },
+      "AlignmentConditions": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "enum": [
+              "wav",
+              "pcm"
+            ]
+          },
+          "voice": {
+            "type": "string"
+          },
+          "sampleRate": {
+            "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
+          },
+          "granularity": {
+            "const": "character"
+          }
+        },
+        "required": [
+          "format",
+          "voice",
+          "sampleRate",
+          "granularity"
+        ],
+        "additionalProperties": false
+      },
+      "AlignmentVerification": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "speech_alignment"
+              },
+              "status": {
+                "enum": [
+                  "stale",
+                  "unverified"
+                ]
+              },
+              "conditions": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "wav",
+                      "pcm"
+                    ]
+                  }
+                },
+                "required": [
+                  "format"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "operation",
+              "status",
+              "conditions"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "speech_alignment"
+              },
+              "conditions": {
+                "$ref": "#/components/schemas/AlignmentConditions"
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "enum": [
+                  "upstream",
+                  "mock"
+                ]
+              },
+              "status": {
+                "const": "verified"
+              }
+            },
+            "required": [
+              "operation",
+              "conditions",
+              "checkedAt",
+              "source",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "const": "speech_alignment"
+              },
+              "conditions": {
+                "$ref": "#/components/schemas/AlignmentConditions"
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "enum": [
+                  "upstream",
+                  "mock"
+                ]
+              },
+              "status": {
+                "const": "failed"
+              },
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "conditions",
+              "checkedAt",
+              "source",
+              "status",
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "AlignmentCatalog": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "const": "speech_alignment"
+                },
+                "status": {
+                  "enum": [
+                    "unconfigured",
+                    "disabled",
+                    "unsupported",
+                    "callable"
+                  ]
+                },
+                "alias": {
+                  "type": "string"
+                },
+                "voices": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlignmentVoiceOptions"
+                  }
+                }
+              },
+              "required": [
+                "operation",
+                "status",
+                "voices"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "verification": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlignmentVerification"
+            },
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "operations",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "AlignedSpeech": {
+        "type": "object",
+        "properties": {
+          "audio": {
+            "type": "object",
+            "properties": {
+              "base64": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "minLength": 4
+              },
+              "format": {
+                "enum": [
+                  "wav",
+                  "pcm"
+                ]
+              },
+              "codec": {
+                "const": "pcm_s16le"
+              },
+              "sampleRate": {
+                "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
+              },
+              "channels": {
+                "const": 1
+              },
+              "source": {
+                "enum": [
+                  "native",
+                  "unwrapped"
+                ]
+              }
+            },
+            "required": [
+              "base64",
+              "format",
+              "codec",
+              "sampleRate",
+              "channels",
+              "source"
+            ],
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "properties": {
+                  "format": {
+                    "const": "wav"
+                  },
+                  "source": {
+                    "const": "native"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "format": {
+                    "const": "pcm"
+                  },
+                  "source": {
+                    "const": "unwrapped"
+                  }
+                }
+              }
+            ]
+          },
+          "durationMs": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "alignment": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "const": "provider"
+              },
+              "granularity": {
+                "const": "character"
+              },
+              "characters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "startMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "endMs": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "startMs",
+                    "endMs"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "description": "逐项保留厂商文本，毫秒区间左闭右开，以首个样本为零点，有序、不重叠、不越过 durationMs。"
+              }
+            },
+            "required": [
+              "source",
+              "granularity",
+              "characters"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "audio",
+          "durationMs",
+          "alignment"
         ],
         "additionalProperties": false
       }

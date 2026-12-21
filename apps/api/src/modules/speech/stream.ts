@@ -1,14 +1,14 @@
 import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import { PcmStream } from './pcm-stream.ts';
 import type { IncomingMessage } from 'node:http';
-import { Fault, parseUniqueObject, readTokenUsage, requireThat, sseEvents } from '@gateway/ai-core';
+import { Fault, parseUniqueObject, readTokenUsage, requireThat, sseEvents, type SpeechTimeline } from '@gateway/ai-core';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reportedTokens } from '../billing/billing.ts';
 import { decodeAudio, Mp3Frames } from './audio.ts';
 
 export type AudioSink = (chunk: Buffer, metadata: AudioMetadata) => Promise<void>;
 
-async function* dashScope(response: IncomingMessage, units: Units) {
+export async function* dashScope(response: IncomingMessage, units: Units, timeline?: SpeechTimeline) {
   let stopped = false,
     done = false;
   for await (const frame of sseEvents(response, 64 * 1024 * 1024)) {
@@ -40,17 +40,25 @@ async function* dashScope(response: IncomingMessage, units: Units) {
       502,
       'FORMAT',
     );
-    const { audio, finish_reason: reason } = event.output as {
+    const output = event.output as {
       audio?: { data?: string };
       finish_reason?: unknown;
+      sentence?: unknown;
+      type?: unknown;
     };
+    const { audio, finish_reason: reason } = output;
     requireThat(
       reason == null || reason === 'null' || reason === 'stop',
       '合成提前结束',
       502,
       'INCOMPLETE',
     );
-    if (audio?.data != null && audio.data !== '') yield decodeAudio(audio.data);
+    const chunk = audio?.data != null && audio.data !== '' ? decodeAudio(audio.data) : undefined;
+    if (timeline) {
+      requireThat(!Array.isArray(event.output), '合成事件内容异常', 502, 'FORMAT');
+      timeline.observe(output, !!chunk);
+    }
+    if (chunk) yield chunk;
     stopped = reason === 'stop';
   }
   requireThat(stopped, '流式合成提前结束', 502, 'INCOMPLETE');

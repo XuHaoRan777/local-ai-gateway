@@ -1,4 +1,4 @@
-import type { AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
+import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
 import { randomUUID } from 'node:crypto';
 import { requireThat } from '@gateway/ai-core';
@@ -23,6 +23,7 @@ import { testOnly } from '@api/common/http.ts';
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
 type CatalogEntry =
+  | AlignmentCatalog['verification'][number]
   | SpeechCatalog['verification'][number]
   | DetectionCatalog['verification'][number]
   | VerificationEntry
@@ -100,6 +101,7 @@ function captureScope(alias: string, scope: Scope) {
       | ConversationSample
       | OutputSample
       | DetectionSample
+      | AlignmentSample
       | SpeechSample,
     cancelled?: () => boolean,
   ) => {
@@ -117,6 +119,18 @@ function captureScope(alias: string, scope: Scope) {
       groups.set(id, { order, entry });
     };
   };
+}
+
+export function alignmentVerification(
+  alias: string,
+  format: AlignmentSample['conditions']['format'],
+): AlignmentCatalog['verification'][number] {
+  const operation = 'speech_alignment';
+  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const id = group(operation, format);
+  const sample = groups?.get(id)?.entry;
+  if (sample?.operation === operation) return sample;
+  return { operation, conditions: { format }, status: groups?.has(id) ? 'stale' : 'unverified' };
 }
 
 export function speechVerification(

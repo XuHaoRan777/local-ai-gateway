@@ -1,4 +1,5 @@
-import type { SynthesisInput } from '@gateway/contracts/speech.ts';
+import type { AlignedInput, AlignedSpeech, SynthesisInput } from '@gateway/contracts/speech.ts';
+import { alignedProduct } from './alignment.ts';
 import { apiInputs, speechInput } from '@gateway/contracts';
 import { speechCapabilities } from '@gateway/contracts/catalog.ts';
 import { audioProduct, decodeAudio, isEncodedMp3, qwenDownload, recordingMime } from './audio.ts';
@@ -50,16 +51,24 @@ type Synthesis = {
   signal?: AbortSignal;
   write?: AudioSink;
 };
+function parseSpeech(owner: string, raw: unknown, stream: boolean):
+  (SynthesisInput | AlignedInput) & { model?: string } {
+  if (owner === 'studio') return speechInput.parse(raw);
+  if (!stream && raw && typeof raw === 'object' && Object.hasOwn(raw, 'alignment')) {
+    const value = apiInputs.speechAligned.parse(raw);
+    requireThat(value.format !== 'mp3', '字级时间轴仅支持 WAV 或 PCM', 422, 'FORMAT');
+    return { ...value, format: value.format };
+  }
+  return apiInputs.speech.parse(raw);
+}
+
 export async function speech(
   owner: string,
   request: string,
   raw: unknown,
   { signal, write, verify, targetRef }: Synthesis = {},
 ) {
-  const v: SynthesisInput & { model?: string } =
-    owner === 'studio'
-      ? speechInput.parse(raw)
-      : { ...apiInputs.speech.parse(raw), model: undefined };
+  const v = parseSpeech(owner, raw, !!write);
   const { c, m, key, credentialVersion, accept } = await resolveModel(
     v.model,
     'speech',
@@ -85,6 +94,18 @@ export async function speech(
           const report = (body: unknown) => {
             Object.assign(units, reportedTokens(readTokenUsage(body)));
           };
+          if ('alignment' in v) {
+            let result: AlignedSpeech | undefined;
+            await synthesizeBinary(req, c.timeout, {
+              signal,
+              report,
+              stream: async (res) => {
+                result = await alignedProduct(res, units, v, key);
+              },
+            });
+            requireThat(result, '缺少完整合成结果', 502, 'INCOMPLETE');
+            return result;
+          }
           const pcm = v.format === 'pcm';
           if (write) {
             await synthesizeBinary(req, c.timeout, {
@@ -141,6 +162,14 @@ export async function speech(
       },
       () => {
         if (!accept) return;
+        if ('alignment' in v)
+          return accept({
+            operation: 'speech_alignment',
+            conditions: {
+              voice: v.voice, format: v.format, sampleRate: v.sampleRate,
+              granularity: v.alignment.granularity,
+            },
+          }, () => !!signal?.aborted);
         const common = {
           voice: selectVoice(m, v.voice, c.base),
           sampleRate: v.sampleRate ?? null,
