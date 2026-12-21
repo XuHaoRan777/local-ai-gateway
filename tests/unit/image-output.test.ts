@@ -56,6 +56,25 @@ test('full-canvas alpha after all EXIF rotations and reflections, including low 
   );
 });
 
+test('equivalent 8-bit and 16-bit alpha must match exactly across bit depths', async () => {
+  const ref = await pixels(await rgba([1, 128, 255]).png().toBuffer());
+  const deep = (middle: number) =>
+    sharp(new Uint16Array([0, 0, 0, 257, 0, 0, 0, middle, 0, 0, 0, 65535]), {
+      raw: { width: 3, height: 1, channels: 4 },
+    })
+      .toColourspace('rgb16')
+      .png()
+      .toBuffer();
+  for (const n of [32896, 32895, 32768]) {
+    const { report } = await evaluate(await deep(n), 0, { preserveAlpha: true }, ref);
+    assert.deepEqual(report.violations, n === 32896 ? [] : ['alpha']);
+  }
+  for (const space of ['b-w', 'grey16']) {
+    const gray = await rgba([1, 128, 255]).toColourspace(space).png().toBuffer();
+    assert.deepEqual((await evaluate(gray, 0, { preserveAlpha: true }, ref)).report.violations, []);
+  }
+});
+
 test('actual codecs, false transparency, damaged data, composition and size mismatch', async () => {
   const source = await rgba([0, 128, 255]).png().toBuffer();
   const ref = await pixels(source);
@@ -137,5 +156,16 @@ test('unmatched alternatives, missing children and bad entries retain source pos
     const body = { prompt: 'qa', output };
     assert(!apiInputs.image.safeParse(body).success);
     assert(!matches(api.components.schemas.Input, body));
+  }
+});
+
+test('a sibling of an inline image array can be mapped without overwriting its contents', () => {
+  const t = preset('Qwen Image');
+  for (const outputFormat of ['input.format', 'input', 'input.messages', 'input.messages.format']) {
+    const edit = { outputFormat, combinations: [{ outputFormat: 'png' }] };
+    assert.equal(
+      template.safeParse({ ...t, output: { edit } }).success,
+      outputFormat === 'input.format',
+    );
   }
 });

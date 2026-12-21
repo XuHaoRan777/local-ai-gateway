@@ -96,13 +96,14 @@ export function validOutputPaths(t: OutputTemplate) {
     const used = [...reserved];
     for (const path of [mapping.background, mapping.outputFormat]) {
       if (!path) continue;
+      // 不能把已有数组当对象写入，但数组所在对象仍可接受其他同级字段。
       if (
         used.some((key) => {
-          const a = key.split(/[.\[]/),
-            b = path.split('.');
+          const reservedPath = key.split('[', 1)[0];
           return (
-            a.slice(0, Math.min(a.length, b.length)).every((part, i) => part === b[i]) ||
-            (key.includes('[') && a[0] === b[0])
+            path === reservedPath ||
+            path.startsWith(reservedPath + '.') ||
+            reservedPath.startsWith(path + '.')
           );
         })
       )

@@ -23,24 +23,28 @@ export async function pixels(data: Buffer): Promise<Canvas> {
       failOn: 'warning',
       limitInputPixels: editLimits.maxPixels,
     }).timeout({ seconds: 10 });
-    const { format, hasAlpha } = await image.metadata();
+    const { format, hasAlpha, depth, space } = await image.metadata();
     requireThat(format === 'png' || format === 'jpeg' || format === 'webp', '图片无效');
-    // rgb16 将 8 位 Alpha 精确展开为 n * 257，16 位 PNG 不降位。即使没有 Alpha 也完整解码。
+    // 保持原色彩空间及位深。libvips 转 rgb16 时对 Alpha 的缩放不一定精确。
+    const deep = depth === 'ushort';
     const {
       data: channel,
       info: { width, height },
     } = await image
       .autoOrient()
-      .toColourspace('rgb16')
-      .extractChannel(hasAlpha ? 3 : 0)
-      .raw({ depth: 'ushort' })
+      .toColourspace(space)
+      .extractChannel(hasAlpha ? 'alpha' : 0)
+      .raw({ depth: deep ? 'ushort' : 'uchar' })
       .toBuffer({ resolveWithObject: true });
     const total = width * height;
     let transparent = 0,
       semi = 0;
+    let alpha: Buffer | undefined;
     if (hasAlpha) {
-      const samples = new Uint16Array(channel.buffer, channel.byteOffset, total);
+      alpha = deep ? channel : Buffer.allocUnsafe(total * 2);
+      const samples = new Uint16Array(alpha.buffer, alpha.byteOffset, total);
       for (let i = 0; i < total; i++) {
+        if (!deep) samples[i] = channel[i] * 257;
         if (!samples[i]) transparent++;
         else if (samples[i] < 65535) semi++;
       }
@@ -54,7 +58,7 @@ export async function pixels(data: Buffer): Promise<Canvas> {
         transparentRatio: transparent / total,
         semiTransparentRatio: semi / total,
       },
-      alpha: hasAlpha ? channel : undefined,
+      alpha,
     };
   });
 }
@@ -182,6 +186,16 @@ export async function deliver(
               reports.push({ ...report, assetId });
               continue;
             } catch {
+              // COMMIT 可能已经生效而回执丢失。等待原事务释放行锁，以落库的报告为准。
+              const row = await one(
+                "select output->'reports' as reports from jobs where id=$1 for update",
+                [job.id],
+              );
+              const persisted = row.reports.find((entry: ImageReport) => entry.index === index);
+              if (persisted) {
+                reports.push(persisted);
+                continue;
+              }
               report.violations.push('storage');
             }
           }
