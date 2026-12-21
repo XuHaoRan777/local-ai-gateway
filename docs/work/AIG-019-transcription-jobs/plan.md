@@ -4,20 +4,20 @@
 
 ## 当前状态
 
-- 工作单元状态：`in_progress`
+- 工作单元状态：`blocked`
 - 归档状态：`active`
-- 当前任务：T01、T02、T03、T04
-- 阻塞：无
-- 下一步：复验最终版隔离栈与慢上传，确认补审、重部署、同场交接。
+- 当前任务：无
+- 阻塞：待人工验收。识别默认项未配置，真实长录音转写和取消体验受阻。
+- 下一步：已交付 `822bd35`、`275ddf4`、`2375786`、`463522d`、`ef03db5`，隔离测试补充 `3e42d14`、`132240b`。与 AIG-018 同场验收，分别确认后 Promote 和归档。
 
 ## 任务表
 
 | ID | 任务 | 状态 | 交付的 AC 与证据 |
 | --- | --- | --- | --- |
-| T01 | 凭独立任务凭据提交一次长录音 | `in_progress` | AC-01、02、05、07、09、10，路由限额、凭据、重放、配置和并发竞态 |
-| T02 | 断线查询、取回、取消和清理 | `in_progress` | AC-03 至 11，断线窗口、迟到、超时、过期、越权、重启与计量 |
-| T03 | 验证异步目录和客户端组合 | `in_progress` | AC-01 至 12，独立样本、HTTP 与 SDK 长短录音对照，真实条件 |
-| T04 | 最终代码审查 | `in_progress` | 全部 AC，审查任务凭据、结果留存、硬线与失败测试 |
+| T01 | 凭独立任务凭据提交一次长录音 | `done` | AC-01、02、05、07、09、10，路由限额、凭据、重放、配置和并发竞态 |
+| T02 | 断线查询、取回、取消和清理 | `done` | AC-03 至 11，断线窗口、迟到、超时、过期、越权、重启与计量 |
+| T03 | 验证异步目录和客户端组合 | `done` | AC-01 至 12，独立样本、HTTP 与 SDK 长短录音对照，真实条件 |
+| T04 | 最终代码审查 | `done` | 全部 AC，审查任务凭据、结果留存、硬线与失败测试 |
 
 ## 证据
 
@@ -28,16 +28,32 @@
 | T01、T02、T03 | failed | `python scripts/gate.py types lint unit` | `79ad25ba4964fdde` | 初版 lint、时钟和竞态单测通过。测试用了 ES2024 Promise 方法，OpenAPI 缺成功示例，已改用本地 Promise 辅助及补齐三个示例，重跑全量。 |
 | T01、T02、T03 | passed | `python scripts/gate.py` 中 workflow、types、lint、unit、build | `17c280599fe20f72` | 187 项工作流、126 项单测及类型、lint、构建通过。可控时钟测试终态前等待不扣有效期、599999 毫秒重读、到时主动清理、读时失效、可重用凭据、64 项满额与 8 个占位失败释放。 |
 | T01、T02、T03 | failed | `python scripts/gate.py` 中 qa | `50e8c1d7fe43` | 原全路由测试把所有非素材 POST 当成可验证调用，未为异步提交带必需凭据。改按契约区分支持验证的操作，保留逐入口来源检查，测试栈已清理。 |
-
+| T01、T02、T03 | passed | `python scripts/gate.py types lint unit build qa` | `9caa427afae5eb91` | 隔离栈 `621f4a4fa5ae` 完整通过后脚本已清理。确认首次应答丢失及查询断开不重发，24,000,000 字节 WAV 异步取回，同步 413。五路同键并发提交只外发、计量一次。前台基础、增强、试转写与异步验证隔离。取消在途和排队时分别保留有效及未知用量。初轮后又修正慢上传和严格状态判定，最终证据另记。 |
+| T01、T04 | failed | `python scripts/gate.py workflow types lint unit build` | `53de9cb5cc1060a3` | workflow 187 项通过。类型检查发现 parts 的 Busboy 参数类型未声明插件的 throwFileSizeLimit，改用插件完整选项类型。 |
+| T01、T02、T03、T04 | passed | `python scripts/gate.py types lint unit build` | `7670c3e85cff9364`、[时钟和竞态](../../../tests/unit/transcription-jobs.test.ts)、[SDK](../../../tests/unit/sdk.test.ts) | 类型、lint、127 项单测和构建通过。首次结算回滚时只重试本机记账，仍是一笔外呼、一次并发释放、一次验证。凭据非规范或目标重定向均无法外发到其他地址。 |
+| T01、T02、T03 | passed | `python scripts/gate.py qa` 的转写回归 | [隔离用例](../../../tests/integration/transcription-jobs.ts)、`00f359109e4d` | 8 路停写占满时第 9 路及时 429。超限未闭合的一路断开，余 7 路占用时可再次读入，其余停写约 30 秒后断开，未计量或转发。逐入口核对授权头、Origin、站点标记、缺失、重复、非规范和错误凭据、请求 ID、图像任务 ID、实时票据及仅 URL 或正文携带的凭据，均不会读取或取消有效任务。受理前换模型、连接、密文或断开均回滚。 |
+| T01、T02、T03 | passed | `python scripts/gate.py qa` 的转写回归 | [同步对照](../../../tests/integration/transcription-options.ts)、[重启](../../../tests/integration/transcription-check.ts)、`00f359109e4d` | 上限 WAV 先 202，丢应答和断开查询后只读取回。三型号基础只取文字，分人型号额外自动分块。相同样本同步及异步文字、SRT 与时间一致，第二段起点 620 ms、末词终点 940 ms。独立示例各提交和取消，五路同体一次受理，改选项冲突、换默认重放、满并发重放符合预期。重启后成功和活动凭据的查询及取消均 404，无补发，原活动调用 interrupted/RESTART。 |
+| T02、T03 | passed | `python scripts/gate.py qa` 的转写回归 | [用量、样本和权限](../../../tests/integration/transcription-jobs.ts)、`00f359109e4d` | 在传 5 个和排队 1 个取消只转发 5 次。403 与 200 已收完整 JSON 后取消均保留 7 Token，残缺 JSON 未知，取消不写验证。超时、拒绝、206、Content-Range、大小写失败状态、终验异常与结果超限不发布正文。工作台历史无对应记录，图像查询不可取，计量按原请求一笔且无任务内容。 |
+| T03 | failed | `python scripts/gate.py qa` | `00f359109e4d` | 本轮转写回归已通过。既有语音合成回归在 WAV、MP3 解码通过后，控制参数用例完成前出现 fetch failed / read ECONNRESET，日志未指向具体请求。隔离栈已清理，保持代码不变另起隔离栈重跑完整 QA。 |
+| T03 | failed | `python scripts/gate.py qa` | `507d3b3a3417`、`18e300c3b9cc`、`5836f3765999` | 同版重跑在图像回归发生 ECONNRESET。临时诊断初次因 Windows 路径转义加载失败，修正后仅观察隔离端口。定位到 [图像计数读取](../../../tests/integration/images.ts) 第 266 行，GET 19090 的 /stats 第六次使用该连接，空闲 1609 ms 后发起读取，4395 ms 后对端关闭，报 UND_ERR_SOCKET。无法断定前两次为同一原因。三组资源均已清理。 |
+| T01、T02、T03 | passed | `python scripts/gate.py` 中 workflow、types、lint、unit、build | `8931d9aed302f584`、`3e42d14` | 187 项工作流、127 项单测、类型、lint 与构建通过。 |
+| T03 | failed | `python scripts/gate.py` 中 qa、`python scripts/gate.py qa` | `37efa96e0687`、`9b32494b4b72` | 调整隔离计数后图像回归仍报连接重置。再次诊断发现 [图像用例](../../../tests/integration/images.ts) 在延迟拒绝后恢复配置时 GET studio/settings，用到 18787 端口同一条连接的第 46 次请求，空闲 1171 ms 后读，18955 ms 后 ECONNRESET。两次均清理隔离栈。 |
+| T03 | failed | `python scripts/gate.py types lint qa` | `6ff277576309a8cf`、`33ae19596320` | 类型、lint、全部集成和首组浏览器回归通过。工作台模拟麦克风首轮回复已显示，第二次点击开始说话后 7 秒未等到结束发言按钮，未见浏览器脚本错误。隔离栈已清理，原代码、超时与断言不变复验。 |
+| T03 | failed | `python scripts/gate.py qa` | `4c7660f80aa3` | 工作台二次发言与导航释放复验通过，转写增强、长录音任务和 Chrome 解码通过。原有[语音合成取消](../../../tests/integration/speech-controls.ts)在 SDK 已取消后等待 mock.pcmClosed 增加超时，未判明是哪个取消分支。隔离栈已清理，保留原断言和等待时间，加只读时序观察复验。 |
+| T01、T02、T03 | passed | `python scripts/gate.py types lint qa` 中 types、lint，`python scripts/gate.py qa`、`python scripts/gate.py --status` | `6ff277576309a8cf`、`132240b` | 隔离栈 `366f48e64dc8` 全套通过，清理容器、卷、网络和标签。复验上述长录音、凭据隔离、同步对照、工作台、SDK 和示例，图像恢复、第二轮发言、合成在传与排队取消全通过。仅观察 QA 连接时序，未放宽超时或跳过断言。按输入未变沿用 `3e42d14` 的 workflow、unit 和 build，六门有效。 |
+| T03 | passed | `deploy/package.ps1 gateway`、Compose 重建、`GET /health`、两份识别目录及 OpenAPI | `ec3263c872c8` | 两类活动数均为 0 后只重建 gateway。配置、数据库和卷不变，127.0.0.1:8787，容器 healthy、健康检查 ok，旧镜像 `f8ee9761011d` 已删除，仅留 latest。OpenAPI 4.12.0，两目录均 unconfigured，未向个人实例上传文件。 |
+| 人工 | blocked | 同场验收，AIG-019 单独确认 | [长录音任务](../../integration/README.md#长录音任务) | 未配置时可看目录和拒绝，真实长录音效果与取消体验受阻。本单外呼 0 次，剩余 50 次。 |
 | T04 | failed | `822bd35` | 独立 Subagent，两组按硬线及失败 AC 审查 | 200 混入大写错误状态可能被误判，取消时完整收到的 HTTP 200 用量可能漏记，结算事务临时错误需要有界恢复。 |
 | T04 | failed | `f340502`、`275ddf4` | 独立 Subagent，两组补审 | 前述三项关闭。新增上传并行限制的等待队列可能被慢上传无限堵塞，改为独立的有限上传窗口，超额立即拒绝和超时断开。 |
-
 | T04 | failed | `2375786` | 独立 Subagent，两组补审 | 一般慢上传已修。解析器在超限后清空当前文件，若未发结束边界就断开可能无法释放名额。改用已有的 truncated 检查，补超限断连和七路停写时恢复的组合回归。 |
+| T04 | passed | `463522d`、`ef03db5` | 独立 Subagent，两组补审及类型修正复核 | 已关闭超限未闭合表单名额泄漏风险，原 12 MiB 和新路由上限继续分别执行，完整超限均按截断检查拒绝。无遗留阻断。 |
+| T04 | passed | `3e42d14` | 独立 Subagent，计数接口补审 | 只调整模拟 /stats 的连接复用，未改变计数内容、凭据泄漏检测、业务接口或失败断言，无重试或吞错。 |
+| T04 | passed | `132240b` | 独立 Subagent，隔离 HTTP 辅助函数补审 | 三处请求仅增加 Connection: close。鉴权和验证头、原正文、状态码、脱敏、计量和契约断言保留，断线用例未删减，未增加重试或吞错。 |
 
 ## 交接
 
-- 和讨论时不一样的：
-- 需要你测的：
+- 和讨论时不一样的：无。当前没有识别默认项，真实长录音转写和取消体验仍受阻。
+- 需要你测的：与 AIG-018 同场核对未配置目录和提交拒绝。有可用型号时，用非敏感长录音核对断线后凭原凭据取回、取消及终态十分钟后失效，单独确认 AIG-019。
 
 ## 回修
 
@@ -45,6 +61,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 `3e42d14` 仅让隔离[模拟服务](../../../tests/fixtures/mock.mjs)的 /stats 计数快照发送 Connection: close，避免下一次快照依赖前次连接。`132240b` 让隔离 images.call、studio 和 request 辅助函数也在响应后关闭连接。AC-07 至 12 的计数与拒绝断言、业务请求和真实厂商传输不变。未增加自动重试。临时诊断只在本次进程内观察隔离请求时序，不记录头和正文，不改变请求、断言与重试规则。
 
 - `python scripts/validate_docs.py --impact AIG-019` 与 `--downstream AIG-019` 无直接下游。共享严格终验的大写失败状态按上游 AC-06 在 `f340502` 修正，不改变基础同步宽松处理。异步传输中止时仅从已完整收到的严格 JSON 读取 Token，残缺正文不推算。本机结算临时失败时仅按原调用 ID 和 active 约束重试一次，不重发转写；持续数据库故障时任务报 INTERNAL，按原有重启清算处理遗留活动记录。
 

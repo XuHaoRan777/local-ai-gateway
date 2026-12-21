@@ -26,6 +26,16 @@
 
 ## 陷阱清单
 
+### 隔离 QA 在读取计数或恢复配置时断连
+
+- 触发条件：Windows 的 Node.js 24.19.0 通过 Docker 映射端口 18787、19090 运行集成测试，交错执行同步子进程和 HTTP 请求。
+- 现象：`fetch failed`，读取模拟厂商 /stats 时出现 `UND_ERR_SOCKET`，恢复配置前读取 /studio/settings 时出现 `ECONNRESET`。
+- 根因：两次取证都在复用空闲连接后未收到响应，随后连接关闭。无法仅凭这两个错误判断哪一层断开，也不能推断业务请求未受理。
+- 规避方式：[模拟计数](../tests/fixtures/mock.mjs)返回后关闭连接，[图像检查](../tests/integration/images.ts)和[公共 HTTP 辅助函数](../tests/integration/public-helpers.ts)为每次检查使用独立连接。不重放业务请求或放宽计量断言。
+- 验证方式：`python scripts/gate.py qa` 核对延迟拒绝后恢复配置、损坏图片、重启和异步转写外呼次数。诊断只记录端口、方法、用例行号和时序，勿打印请求头或正文。
+- 失效条件：改用不经过 Docker 映射端口的测试方式，或更换测试客户端并确认不再复用失效连接。
+- 首次记录：`AIG-019`
+
 ### 按 UTF-16 码元限长时单用 max 可能放行超长输入
 
 - 触发条件：Zod 4.6.7 的字符串 `max` 或 OpenAPI 3.1 `maxLength` 用于按 UTF-16 码元限长的输入，字符含增补平面码点。
