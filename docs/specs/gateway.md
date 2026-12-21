@@ -61,7 +61,7 @@
 - HTTP 结果区分状态、内容类型、响应头对应的 `xRequestId` 与响应数据。错误按实际响应保留诊断字段，握手拒绝和会话错误分开。可用取消信号停止等待或读取。中断的流须丢弃，已受理的任务和用量仍须核实。
 - [音色查询](../integration/README.md#音色查询)只返回当前可调用的合成与实时默认项，不能通过查询参数列出其他模型。工作台可见全部启用的同类项。目录查询不读密钥、不外发、不计量。公开条目不含上游模型 ID、请求地址、凭据或工作台目标标识。调用方按用途选取原始 ID 传给合成或领票接口，保留大小写和空格。实际调用按当前默认项重新检查。
 - 新调用由服务端选用对应默认模型。请求体指定 `model` 返回 400。缺少可用默认项返回 422，即使只有一个可用模型也不自动替代。外部目录只列已启用的默认项，兼任两个图像用途时仅列一次，按标记选择参数范围。
-- [公共能力查询](../integration/README.md#能力查询)按操作区分型号声明、公共输入是否开放和当前默认项可调用性。只按已有精确型号表提供声明，未匹配或没有依据时为未知。兼容协议、助手的 `vision` 开关和一次调用结果均不能代替型号声明。公共对话仍仅接收文本。
+- [公共能力查询](../integration/README.md#能力查询)按操作区分型号声明、公共输入是否开放和当前默认项可调用性。只按已有精确型号表提供声明，未匹配或没有依据时为未知。兼容协议、助手的 `vision` 开关和一次调用结果均不能代替型号声明。旧能力和验证视图仍将 `vision` 列为未适配。公共[多轮图文](conversations.md#对话与助手)查 `view=multimodal`，仅 Chat Completions、Responses 的精确上游 ID `gpt-6.3-astra` 且识图开启时可用。缺少唯一启用的默认项或组合不支持时返回 422，不切换模型。
 - 可发起只说明至少一种组合通过本机预检。目录查询与健康检查不调用上游，不创建票据、任务、验证样本或计量。新请求重新核对默认配置和参数，已受理的图像任务、幂等恢复和实时票据仍按各自规则处理。
 - 本机调用方可用[一次正常请求](../integration/README.md#最近验证)验证所选条件。验证不改变协议、计量、幂等和选模，不额外探测或重试。未标记、工作台、预览、测连通、本机预检未过、未受理或主动取消均不覆盖。标记不发给厂商，调用方不能自报结果。
 - 文本返回有效正文即通过，允许因长度限制结束。整段合成须通过音频检查，流式须正常收尾。转写按实际文件格式，返回字符串（含空串）算协议通过。上游拒绝、响应异常、超时、断流记失败。通过只说明该样本通过现行协议检查，不推断质量、其他参数或账号持续可用。
@@ -84,6 +84,7 @@
 | `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，图像项分别用 `primary`、`editPrimary` 标记文生图和图生图默认。工作台返回全部启用项及 `helpers` |
 | `GET /v1/models?view=capabilities` | 保留同一份公共目录，在顶层增加 `operations`。视图名须唯一且精确匹配，省略、未知或重复均沿用旧响应。工作台不提供扩展 |
 | `GET /v1/models?view=verification` | 同一配置下返回能力视图的全部字段和 `verification`。仅列当前 `callable` 操作，由 `operation` 关联别名 |
+| `GET /v1/models?view=multimodal` | 单个精确视图名或 SDK `multimodal()` 返回 `catalog`、`models`、`operations` 和 `verification`，开放图文能力。重复或未知视图名仍返回基础目录 |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
@@ -102,7 +103,7 @@
 
 [扩展响应](../../packages/contracts/operations.ts)按 `operation` 各列一项。先看 `status`，无默认为 `unconfigured`，模型或连接停用为 `disabled`，两者均省略身份。可见默认项由 `alias` 关联。入口未开放或无合法组合为 `unsupported`，存在可发起的组合为 `callable`。`providerSupport` 取布尔值或未知 `null`，`adapted` 表示公共入口是否开放。仅可调用项按需提供 `limits`。
 
-- `chat` 与 `vision` 共用文本默认项。网关限制消息条数、单条和总长度（UTF-16 码元）及输出 Token，厂商上下文未知时 `contextTokens` 为 `null`。
+- `chat` 与 `vision` 共用文本默认项。网关限制消息条数、单条和总长度（UTF-16 码元）及输出 Token，厂商上下文未知时 `contextTokens` 为 `null`。多模态视图对可调用项列出 `limits.responseFormats`。`vision` 另列 `maxImages`、`formats`、`maxBytes`、`maxPixels`、`maxTotalBytes`，规则见[素材预检](conversations.md#对话与助手)。
 - `image_generate` 和 `image_edit` 分别关联图像参数及默认值。图生图另列静态格式、单张字节与像素上限、合计字节上限。
 - `speech` 和 `speech_stream` 共用合成默认项，按各自 `limits.formats` 的同一行选择格式和可指定采样率。`format: null` 代表请求省略格式，空采样率列表代表必须省略采样率。音量、音调和指令限制按支持情况提供。
 - `transcription` 列文件格式及大小，`realtime` 列编码、声道、断句、打断和回复转录方向。音色与实时采样率按别名查 `catalog`。
@@ -110,7 +111,7 @@
 七个公共 POST（文本对话、文生图、图生图、整段和流式合成、转写、实时领票）接受可选请求头 `X-Verify-Capability: 1`。非法或重复返回 `400 INVALID`。[验证视图](../../packages/contracts/operations.ts)按 `operation` 分组，合成按各入口的请求 `format`（省略为 `null`）分列，转写按文件内容的 `format` 分列。
 
 - `verification[]` 含 `operation`、`status` 和 `conditions`。未验证 `unverified` 与过期 `stale` 只列分组条件。通过 `verified` 与失败 `failed` 另有 UTC 完成时间 `checkedAt` 和来源 `source`（隔离模拟 `mock`，配置的上游路径 `upstream`），失败另列网关分类 `code`。
-- 有效样本仅记录公开条件。文本为空对象，图像为请求数量 `count` 与参考图数量 `referenceCount`，合成除格式外有音色 `voice` 和请求采样率 `sampleRate`（省略为 `null`），实时为 `mode` 和 `voice`。不保留请求正文、媒体、文件名、素材或任务 ID、错误原文、模板、地址、票据和凭据信息。
+- 有效样本仅记录公开条件。旧验证视图中文本为空对象，沿用 `chat` 普通文本的结果。多模态视图分别按 `chat` 和 `vision` 的 `conditions.format` 分组，普通输出为 `text`，有结论的图文样本另有 `imageCount`。图像为请求数量 `count` 与参考图数量 `referenceCount`，合成除格式外有音色 `voice` 和请求采样率 `sampleRate`（省略为 `null`），实时为 `mode` 和 `voice`。不保留请求正文、媒体、文件名、素材或任务 ID、错误原文、模板、地址、票据和凭据信息。
 
 目录的 `kind` 为 `image`、`text`、`speech`、`realtime` 或 `transcription`。合成模型的 `capabilities` 包含 `maxInputLength`、`streaming`、`formats`、`sampleRates`、`speed` 范围及 `volume`、`pitch`、`instructions` 支持标记。目录项原有的布尔字段 `speed` 仍可用于判断能否调速。
 
@@ -137,3 +138,4 @@
 - 2026-12-21 · AIG-007 语音识别设置新增配置指引和按模型、格式分列的试转写结论，启用的非默认项也能单独测试。
 - 2026-12-21 · AIG-008 新增公共与工作台只读音色目录，分用途提供原始 ID、语言、风格与实际可用参数。
 - 2026-12-21 · AIG-009 提供同提交的 Node.js 24 TypeScript SDK，保留独立 HTTP、WebSocket 接入及原计量方式。
+- 2026-12-21 · AIG-010 新增多模态目录，按操作列出图文限制和验证样本，保留原有目录响应。

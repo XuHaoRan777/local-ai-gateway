@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`in_progress`
-- 归档状态：`active`
-- 当前任务：无，已交接，下游 AIG-011
-- 阻塞：待人工验收，允许 AIG-011 继续。
-- 下一步：由 AIG-011 会话接手两单同场验收、回修和归档。AIG-010 实现 `48b68d0` 已部署，待单独确认后 Promote。
+- 工作单元状态：`verified`
+- 归档状态：`archived`
+- 当前任务：无
+- 阻塞：无
+- 下一步：已同步图文行为，结构化输出由 AIG-011 接续归档。
 
 ## 任务表
 
@@ -30,7 +30,7 @@
 | T01 至 T03 | passed | `python scripts/gate.py types lint unit build` | `19e991a0ff23a082` | 82 项单测，覆盖 UTF-16 边界、非法块和角色、精确型号、协议与旧助手。workflow 输入未变，沿用首轮记录。 |
 | T01 至 T03 | passed | `python scripts/gate.py qa`、`python scripts/gate.py --status` | `19e991a0ff23a082` | AC-01 至 13 机器部分通过。Chat Completions 与 Responses 逐轮核对 4 次引用的原图字节，纯文字拼接和旧目录兼容，直连与 SDK 各发两轮。跨空间、隐藏、缺失、损坏、超限、默认项冲突、停用及来源拦截均零调用。阻塞写入后断连回滚，受理后取消只计一次且不改验证。拒绝及空输出保留 13 Token 和输出零值，未知用量为空。隔离项目 `66286eba10ef` 容器、卷、网络及标签已清理。 |
 | T03 | passed | `deploy/package.ps1 gateway`、Compose 重建、`GET /health`、`GET /v1/models?view=multimodal` | `05c159a48b99` | 在途 0，保留原有配置和卷，回环端口 8787，容器 healthy，健康 ok。只读目录 chat 和 vision 均 callable，格式 text。旧镜像 `7b9818d83a14` 已删除，仅留 latest。未用个人实例做业务回归。 |
-| T03 | blocked | 同场人工验收 | [双图追问](../../integration/sdk.md#双图追问) | 等待真实图像对应关系和跨轮语义确认。未调用真实厂商，已用 0，剩余 50。 |
+| T03 | passed | 同场人工验收 | [双图追问](../../integration/sdk.md#双图追问) | 2026-12-21 用户确认「010、011 都通过」。Agent 未调用真实厂商，人工调用次数未提供。 |
 | T04 | passed | `48b68d0` | [最终审查](../../howto/final-review.md) | 独立 Subagent 复核硬线、失败路径实现和测试。内存复验大错误正文用量、部分正文失败、PNG CRC 和 JPEG 结束标记，未见遗留问题。主会话复核差异和最终机器门。 |
 
 ## 交接
@@ -44,6 +44,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 交接后无回修。复核 AIG-011 八处消费路径，图文顺序、素材与受理边界不变，验证按格式拆分。最终代码指纹 `daa185a55d5edabf` 六门通过，覆盖图文回归，隔离栈已清理。
 
 - 2026-12-21 交接核对 `--impact AIG-010` 和 `--downstream AIG-010`。AIG-011 八处消费路径都存在，未发现待同步修正或回修。两单共享对话、外部接入和契约小节，尚未 Promote。AIG-011 继续按格式扩展 `TextSample`、`verification` 的 text 分组和 OpenAPI 上限，纯字符串结构请求也需覆盖受理前检查。普通文本可按长度结束，结构模式须另核对完整 HTTP 及协议终态，不能沿用缺少结束标记即按 stop 返回的规则。批准范围无变化。
 
