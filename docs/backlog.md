@@ -30,7 +30,7 @@
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
 | AIG-016 | [按音色与格式控制整段和流式语音并核对成品](work/AIG-016-speech-controls/spec.md) | `in_progress` | AIG-004、AIG-008 | 已提交 20843da、11ac265、9bcb858，完成部署与听样。交接下游 AIG-017，后续两单由其会话同场验收、分别确认与归档。 |
-| AIG-017 | [在一次合成中取得音频与原生字级时间轴](work/AIG-017-speech-alignment/spec.md) | `in_progress` | AIG-016 | 上游 20843da、11ac265、9bcb858 与三条依赖路径均已核对。已接通目录、入参、整组交付和两种客户端，正在全量验证与硬线审查。隔离 QA 通过后核对真实批次与波形。 |
+| AIG-017 | [在一次合成中取得音频与原生字级时间轴](work/AIG-017-speech-alignment/spec.md) | `in_progress` | AIG-016 | 92068c0、15cc5c5、5a6d458 已提交、补审和部署，七段原配置样本已准备。与 AIG-016 同场验收，在本会话分别确认、回修及归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
@@ -65,6 +65,7 @@
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
 | AIG-016 / T03 | 请打开 `docs/work/AIG-016-speech-controls/evidence/listen.html`，听 01–03 的情绪与换音色、04–05 的语言提示、06 的整段朗读，判断边收边播是否连贯。离线回放按本次收包时间重建，不能代替实际设备体验。与 AIG-017 同场，分别确认。 | [交接](work/AIG-016-speech-controls/plan.md#交接) |
+| AIG-017 / T03 | 请打开 `docs/work/AIG-017-speech-alignment/evidence/listen.html`，先听 01–05，再勾选「显示厂商标注」。重点听慢速 02、03 的「一」尾音、「三」起音、停顿和末字，判断同步能否接受。06、07 可核对多句和长段。与 AIG-016 同场，分别确认。 | [交接](work/AIG-017-speech-alignment/plan.md#交接) |
 
 ## 已归档
 

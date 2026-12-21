@@ -157,6 +157,11 @@
 - 2026-12-20 实测 `qwen-audio-3.1-tts-plus` 默认与 WAV 24000 Hz 各一次，收到 stop 且完成下载，RIFF 与 data 仍分别声明为 `0x7fffffbf` 和 `0x7fffff9b`。直接按 RIFF 声明长度校验会返回 502 FORMAT。
 - 仅在[下载完成](../apps/api/src/common/http.ts)且命中[已知头部结构](../apps/api/src/modules/speech/audio.ts)时按实际长度修正这两个值。禁止对任意截断文件或上传录音套用。用 `python scripts/gate.py unit qa` 检查[实测布局与反例](../tests/unit/audio.test.ts)及[传输截断](../tests/integration/public-api.ts)。厂商更改封装或结束信号时复核。首次记录于 `AIG-004`。
 
+### 多句 SSE 中的 WAV 头不能计作样本
+
+- 将两句独立的 100 ms 未定长 WAV 拼接时，第二个文件头会落进第一段的 data 区。只查文件首部、总长度和样本对齐会多出 22 个样本，24 kHz 下被误报为 200.9167 ms。只检查每句收到非空音频块还会把仅有文件头的一句判为成功。
+- 对齐模式统计每句实际收到的样本字节，完整拼接后检查数据区的额外 RIFF/WAVE 头。用 `python scripts/gate.py unit qa` 复验[跨片文件头、跨句缺样本](../tests/unit/speech-alignment.test.ts)和[整组失败与计量](../tests/integration/speech-alignment.ts)。这是模拟反例，未认定厂商会这样返回。首次记录于 AIG-017。
+
 ### 同值重加密导致验证样本误过期
 
 - 重填相同密钥仍会生成新密文。旧共享连接在单独编辑时也会分配新 ID，保留的密钥须重新加密。如果用密文或新 ID 判断验证失效，单独切换图生图默认项也会误清文生图结论。
