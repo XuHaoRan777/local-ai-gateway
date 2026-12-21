@@ -12,7 +12,7 @@
 | 本机 HTTP 直连、默认模型调用与只读自检 | 有 | [本机接入](specs/gateway.md#外部项目接入) |
 | 按模型配置地址、模板与凭据，复用独立调用核心 | 有 | [模型配置](specs/gateway.md#连接与模型)和[文档生成草稿](specs/gateway.md#生图配置与验证) |
 | 文生图与图生图独立默认和调用入口、任务恢复与图像历史 | 有 | [创作与图库](specs/images.md#创作与图库)和[任务恢复](specs/images.md#任务与幂等) |
-| 文本、提示词助手、语音合成、实时语音、录音转写与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
+| 文本、提示词助手、语音合成、实时语音、录音转写、设置页试转写与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
 | 按厂商和模型查看 Token 用量与调用日志 | 有 | [Token 用量](specs/billing.md#token-用量) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 | 公共能力发现、按项验证与可选客户端 | 部分 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)已可用，待[可选 SDK 评审](context/multimodal.md#第一阶段--已接入能力与公共契约) |
@@ -29,12 +29,11 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-007 | [在设置页查看识别状态并独立试转写](work/AIG-007-transcription-check/spec.md) | `blocked` | AIG-006 | 已交接 6bc4751，下游 AIG-008 接手两单同场验收、回修与归档，分别确认。 |
 | AIG-008 | [按用途和参数筛选音色并用自选文本试听](work/AIG-008-voice-catalog/spec.md) | `blocked` | AIG-004、AIG-005、AIG-006、AIG-007 | 已交接 394f701，和 AIG-007 在本会话同场验收，分别确认、回修和归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 03 对应已归档的 AIG-004 至 AIG-006，04、05 对应 AIG-007、AIG-008。其余仅排队，正式编号开单时分配。前置列写直接依赖，数字指规划顺序。各阶段可按依赖和上游就绪情况调整。A、B 为建议验收方式，开单批准时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 04 对应已归档的 AIG-004 至 AIG-007，05 对应 AIG-008。其余仅排队，正式编号开单时分配。前置列写直接依赖，数字指规划顺序。各阶段可按依赖和上游就绪情况调整。A、B 为建议验收方式，开单批准时确定。
 
 | 顺序 | 目标 | 前置 | 类型 |
 | --- | --- | --- | --- |
@@ -71,7 +70,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-007 | 在「设置 → 语音识别」看配置指引是否清楚。有可用配置时，用非敏感录音核对试听、发送对象、费用提示和结果反馈。 | [交接](work/AIG-007-transcription-check/plan.md#交接) |
 | AIG-008 | 在「工作台 → 语音合成 / 实时语音」看筛选和切换是否顺手。用非敏感短句试听，核对音色、停止和本地重播。 | [交接](work/AIG-008-voice-catalog/plan.md#交接) |
 
 ## 已归档
@@ -84,3 +82,4 @@
 | AIG-004 | [修复默认语音合成与 WAV 输出](work/AIG-004-speech-output/spec.md) | 2026-12-20 | `bf77fd2`、`2bc3476`（[真实复验](work/AIG-004-speech-output/plan.md#真实复验)） |
 | AIG-005 | [只读查询公共能力并按相同规则校验调用](work/AIG-005-capability-catalog/spec.md) | 2026-12-21 | `4aea86f`、`7efa077`（[验收与审查](work/AIG-005-capability-catalog/plan.md#证据)） |
 | AIG-006 | [按公共操作查看最近一次能力验证结果](work/AIG-006-capability-verification/spec.md) | 2026-12-21 | `5187389`、`63cc9c2`（[验收与审查](work/AIG-006-capability-verification/plan.md#证据)） |
+| AIG-007 | [在设置页查看识别状态并独立试转写](work/AIG-007-transcription-check/spec.md) | 2026-12-21 | `6bc4751`（[验收与审查](work/AIG-007-transcription-check/plan.md#证据)） |

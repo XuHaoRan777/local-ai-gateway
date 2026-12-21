@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`blocked`
-- 归档状态：`active`
+- 工作单元状态：`verified`
+- 归档状态：`archived`
 - 当前任务：无
-- 阻塞：待人工验收，未 Promote。
-- 下一步：已交接 6bc4751，下游 AIG-008 接手两单同场验收、回修与归档，分别确认。
+- 阻塞：无
+- 下一步：无，已归档。
 
 ## 任务表
 
@@ -32,7 +32,7 @@
 | T01、T02、T04 | passed | `python scripts/gate.py qa`、`python scripts/gate.py --status` | `987ad8034915706c`，workflow 沿用 `eeb4b118e1b0cdfd` | 六门有效。AC-01 至 09、18 见[识别回归](../../../tests/integration/transcription-check.ts)、[公共调用](../../../tests/integration/public-api.ts)和[指南](../../integration/README.md#配置和试转写)。无默认 422，非默认试验不改公共目录。误标文件按内容送出，两个样本记工作台 2 次、14 Token。覆盖拒绝、超时、非字符串、空串、取消、逆序、回滚、换密钥、换上游、同名重建及重启。QA 项目 `884f0e6f44a9` 容器、网络、卷和镜像标签已由脚本清理。 |
 | T01、T02 | passed | `python scripts/gate.py qa`、`unit` | `987ad8034915706c` | AC-10 至 14、16、17 逐条核对设置读取、试转写、公共转写和验证视图。Authorization、非法 Host、跨源含同主机不同端口、cross-site 与 same-site、工作台缺头或错误值及 none 均 403。AC-15 见 [AccessGuard 行为测试](../../../tests/unit/openapi.test.ts)。私有路径不挂公共前缀，拒绝组的上游次数、调用总数和双方样本不变。 |
 | T04 | passed | `deploy/package.ps1 gateway`、Compose 重建 gateway、`GET /health` | `9320d50dde4e` | 重建前活动数 0。本机仅映射 127.0.0.1:8787，容器 healthy，健康响应 ok 为 true，原镜像 `ad270a64c899` 已清理，仅保留 latest。 |
-| 人工 | blocked | 等用户确认 AIG-007 | [交接](#交接) | 与 AIG-008 同场，未代用户验收。 |
+| 人工 | passed | 2026-12-21 用户确认 AIG-007 | [交接](#交接) | 用户原话「两单都通过」，同场确认 AIG-007 和 AIG-008。 |
 | T05 | passed | `b2b9344..6bc4751` | 独立 Subagent 初审和补审 | 审查控制器、设置投影、选模锁、计量事务、隐私、访问拒绝及测试。扩展 WAV、409 后重选、默认状态及上游 ID 变化用例已补审通过。 |
 
 ## 交接
@@ -47,6 +47,7 @@
 
 ## 决策与偏差
 
+- 2026-12-21 归档复核。AIG-008 已复用工作台目标校验，转写控制器、设置投影和公共验证隔离经下游全量回归，未改变本单要求。本机缺识别配置，真实上游仍未验证。交接后无回修或延后项。最终代码指纹 `9401029017e0abb3` 六门通过。
 - 目标标识按进程、别名保存随机 UUID，只在 `withConfiguration` 内签发及核对。提交配置变更时废弃，重启必失效。试转写必须给唯一头，`resolveModel` 在读取配置同一临界区核对，计量事务继续核对模型、连接和凭据快照。工作台和公共样本各用独立作用域。AIG-008 可在工作台音色查询的配置锁内调用 `apps/api/src/modules/models/verification.ts` 的 `studioTarget(alias)`。仅工作台整段合成带头时校验唯一值并传给 `resolveModel(alias, 'speech', false, targetRef)`，缺头保留普通合成语义。不要为试听启用公共验证。
 - 独立审查发现上传 WAV 的扩展头缺失可通过原检查，另有 409 后选择文件会清掉失效提示。已将扩展长度和结构检查复用于上传，保留合成特有编码限制，失效时停用重选并保留关闭刷新指引。补无默认、停用、失败分类和同别名替换上游 ID 的复验。
 

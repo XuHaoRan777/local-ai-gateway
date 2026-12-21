@@ -30,6 +30,7 @@
 按模型直接管理协议、上游模型 ID、请求地址与密钥，支持新增、编辑、复制、启停和删除。工作台可手选同类已启用模型，[本机 API](#外部项目接入) 按用途使用默认项。两者都要求模型和连接已启用。
 
 - 设置按类别列出模型表格，默认项优先，可从行内试用、设为默认、启停、编辑、复制和删除。文本、合成、实时、识别各自选择默认项。语音识别使用 OpenAI Transcription 预设，不需要音色。合成工作台只提供当前型号支持的选项，见[语音合成](conversations.md#语音合成)。
+- 「设置 → 语音识别」区分未配置、未设默认和默认模型或连接停用，提示新增、设为默认或重新启用。可对任一已启用的识别模型单独[试转写](conversations.md#语音识别)，分别查看 MP3 与 WAV 的结论。测试不改默认项，也不影响[公共验证](#外部项目接入)。
 - 图像模型的文生图和图生图默认项分别设置，互不顶替。同一模型可兼任，图生图默认要求支持本地参考图。升级时原默认继续用于文生图，图生图须显式指定。停用默认项会保留标记，该用途的外部新请求暂不可用。
 - 手动配置生图时在「基础配置」填写名称、交付方式、模型快照和密钥，在「HTTP 模板」核对请求地址、请求头、请求体、参考图、返回路径和轮询。其他类别按协议填写地址与上游 ID。
 - [千问语音匹配](../../packages/contracts/qwen-audio.ts)按已识别的精确型号匹配路径，保留百炼工作空间域名。自定义中转的非标准路径保持原样。设置用中文下拉选择默认音色，保存该选择与已有的同型号自定义音色。切换型号不沿用原型号的自定义音色。原配置可直接使用匹配的系统音色，未识别的旧型号保留原有地址与音色。详见[语音合成](conversations.md#语音合成)和[实时语音](conversations.md#实时语音)。
@@ -79,13 +80,15 @@
 | `GET /v1/models`、`GET /studio/models` | `catalog` 提供各能力目录，`models` 保留图像模型列表，图像项分别用 `primary`、`editPrimary` 标记文生图和图生图默认。工作台返回全部启用项及 `helpers` |
 | `GET /v1/models?view=capabilities` | 保留同一份公共目录，在顶层增加 `operations`。视图名须唯一且精确匹配，省略、未知或重复均沿用旧响应。工作台不提供扩展 |
 | `GET /v1/models?view=verification` | 同一配置下返回能力视图的全部字段和 `verification`。仅列当前 `callable` 操作，由 `operation` 关联别名 |
-| `GET /studio/settings` | 返回 `models`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
+| `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
 | `POST /studio/connect` | 按生图模型 `alias` 检查生成地址，附带 `id` 时校验归属 |
 | `POST /studio/preview`、`POST /studio/image-models/preview` | 本机预览模型请求，后者限生图 |
 | `POST /studio/models`、`PUT /studio/models` | 按模型新建、编辑完整配置，成功返回 `id` 与 `alias` |
 | `POST /studio/image-models`、`PUT /studio/image-models` | 生图表单专用，沿用同一保存契约 |
 | `DELETE /studio/models/:alias` | 删除模型 |
+
+[设置响应](../../apps/api/src/modules/providers/providers.service.ts)中的 `transcriptionChecks[]` 只列模型与连接均启用的识别项。每个 `alias` 按 `operation: transcription`、`conditions.format`（`mp3` 或 `wav`）分两行。两行共用不透明的 `targetRef`，供[试转写请求](conversations.md#数据契约归档时再生成)核对目标。状态 `status` 及有结论时的 `checkedAt`、`source` 和失败时的 `code` 沿用下方验证条目的格式，样本独立保存。
 
 [扩展响应](../../packages/contracts/operations.ts)按 `operation` 各列一项。先看 `status`，无默认为 `unconfigured`，模型或连接停用为 `disabled`，两者均省略身份。可见默认项由 `alias` 关联。入口未开放或无合法组合为 `unsupported`，存在可发起的组合为 `callable`。`providerSupport` 取布尔值或未知 `null`，`adapted` 表示公共入口是否开放。仅可调用项按需提供 `limits`。
 
@@ -121,3 +124,4 @@
 - 2026-12-20 · 外部调用只用默认项，移除 SDK 与下载脚本，改用 HTTP 指南。配置使用分类表格，新增识别模型和合成能力目录，密钥更换会使旧实时票据和会话失效。
 - 2026-12-21 · AIG-005 通过显式查询提供八项公共操作、默认配置状态与参数组合限制，原目录保持兼容。
 - 2026-12-21 · AIG-006 支持在一次公共调用上显式验证，按操作和格式读取本进程最近结论，配置变更后过期。
+- 2026-12-21 · AIG-007 语音识别设置新增配置指引和按模型、格式分列的试转写结论，启用的非默认项也能单独测试。
