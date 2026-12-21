@@ -75,6 +75,7 @@
 - 用 SDK 的 `images()` 查询各用途的[输出条件和报告](../integration/README.md#输出条件和报告)，再用 `generate()` 或 `edit()` 提交、`output(jobId)` 查询。带 `output`（包括空对象）的显式验证只更新该用途的输出样本，与普通生图和其他视图隔离。中止等待不撤销已受理任务。
 - 通过 SDK `detection()` 查[定位来源](../integration/README.md#目标定位与坐标)，用 `detect()` 请求[原图坐标](images.md#目标定位与坐标)。当前仅支持显式 `vision_estimate`，要求唯一启用的文本默认项为 Chat Completions 或 Responses 的精确型号 `gpt-6.3-astra`，已开启识图且支持 `json_schema`。专业来源 `detector` 未接入，指定它或缺少所需组合时返回 422，不替换来源或模型。
 - 仅定位 POST 显式带验证头时更新独立样本。合法空结果也通过，已受理的上游或终验失败记失败，主动取消不覆盖。沿用配置失效和迟到结果规则。协议通过不代表识别精度。
+- [分轮转录](conversations.md#实时语音)按实时默认项和方向检查。SDK 用 `transcriptCatalog()`、`transcriptTicket()`、`connectTranscript()`，基础会话方法不接收增强票据。工作台只可在已启用的增强目标中选择，领票传模型并以 `X-Studio-Target` 携带确认时的引用，目标变化须重新确认。本机 API 不接收模型或引用。拒绝不支持的方向、音色或目标，不自动降级。
 - [实时会话](conversations.md#实时语音)从一次性票据继承验证意图，握手不可更改。至少一轮有效音频回复正常完成且发送 `close` 控制帧正常结束才通过，打断轮的迟到事件不计。受理后上游拒绝、异常、握手或回复超时记失败。空会话、仅打断、客户端帧错误、直接断开或本机空闲超时不更新。
 - [验证样本](../../apps/api/src/modules/models/verification.ts)由本机 API 调用方共享。每组按受理顺序保留最近一条已有结论的样本。模型、连接或密钥的已提交变更使受影响的组过期，改回不恢复，旧请求不能回填。未修改、同值重填、保存失败或回滚不影响。拆分旧共享连接时，新分配的内部 ID 和同值重加密不影响其他用途。实时票据仍按密钥版本复核。停用或取消默认时隐藏，恢复时旧样本过期，两类图像默认单独切换。删除清除样本，同名新建及进程重启均未验证，恢复的旧任务不补记。
 - [语音合成](conversations.md#语音合成)一次提交全文。用 SDK `speechCatalog()` 查询整段与流式组合，再用 `speech()` 或 `speechStream()` 读取二进制内容和 `audio` 规格。目录按当前合成默认项与音色取交集。语言提示和情绪预设查[合成参数](../integration/README.md#合成参数与音频规格)，音色资料不能代替参数声明。原模型目录、通用视图和音色查询保持原形。
@@ -105,6 +106,7 @@
 | `GET /v1/models?view=transcription` | 仅返回 `operations` 和 `verification`，操作为 `transcription_detailed`，仅可调用时列格式、字节、语言、热词、标点、时间、分人和字幕限制 |
 | `GET /v1/models?view=transcription_jobs` | 仅返回 `operations` 和 `verification`。操作为 `transcription_job`，可用时按增强组合列出限制，`maxBytes` 为 24000000，另含 `retentionSeconds: 600`、连接的 `timeoutSeconds`、`maxUpstreamCalls: 1` 和 `cancel: "local"` |
 | `GET /v1/models?view=alignment` | 仅返回 `operations` 和 `verification`，操作为 `speech_alignment`，与二进制合成视图独立 |
+| `GET /v1/models?view=realtime_transcripts` | 仅返回 `operations` 和 `verification`。操作 `realtime_transcript` 可用时列别名、方向、模式、音色、采样率、时限、内置识别型号和费用提示。缺默认、停用、重复默认或不支持分别按 unconfigured、disabled、unsupported 返回 |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
@@ -118,6 +120,8 @@
 
 - `kind: speech` 的 `limits` 含 `maxInputLength`、`speed`、`speech` 和可用时的 `speech_stream`。按对应操作的同一行选择格式和采样率。只有工作台合成条目另含 `targetRef`，供[文本试听](conversations.md#语音合成)核对目标。
 - `kind: realtime` 的 `limits` 含 `inputRate`、`outputRate` 和 `realtime` 操作限制。领票只用所选条目的 `id` 指定音色。
+
+`GET /studio/settings` 在配置锁内生成 `realtimeTargets[]`。增强对话项含 `alias`、`operation: realtime_transcript`、`directions`、`notice` 和不透明的 `targetRef`。公共目录不暴露此引用。增强验证按 `conditions.transcription` 分组，结论附 `mode` 和 `voice`，与普通 realtime 验证隔离。必须至少一轮取得所选终稿和有效音频、正常完成并正常 close 才验证通过。
 
 [设置响应](../../apps/api/src/modules/providers/providers.service.ts)中的 `transcriptionChecks[]` 只列模型与连接均启用的识别项。每个 `alias` 按 `operation: transcription`、`conditions.format`（`mp3` 或 `wav`）分两行。两行共用不透明的 `targetRef`，供[试转写请求](conversations.md#数据契约归档时再生成)核对目标。状态 `status` 及有结论时的 `checkedAt`、`source` 和失败时的 `code` 沿用下方验证条目的格式，样本独立保存。
 
@@ -180,3 +184,4 @@
 - 2026-12-21 · AIG-017 新增同次合成对齐目录与按格式独立验证，SDK 可按音色选取原生字级片段。
 - 2026-12-21 · AIG-018 增加文件转写增强目录、独立格式验证和 SDK 入口。
 - 2026-12-21 · AIG-019 新增异步转写目录、单任务凭据和按格式、模式分组的独立验证。
+- 2026-12-21 · AIG-020 增加分轮对话转录目录、确认目标和按方向独立验证。

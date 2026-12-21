@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`in_progress`
-- 归档状态：`active`
+- 工作单元状态：`verified`
+- 归档状态：`archived`
 - 当前任务：无
 - 阻塞：无
-- 下一步：已交接，待人工验收。下游 AIG-021 接手两单，同场验收、分别确认。
+- 下一步：本单已单独验收归档。AIG-021 仍独立处理。
 
 ## 任务表
 
@@ -31,7 +31,8 @@
 | T03 | passed | `python scripts/gate.py qa` | `.local/reports/omni-both.png`、`.local/reports/omni-captions.png` | Chrome 1440×900 工作台实时语音，核对费用提示、锁定选择、第一轮打断与第二轮双方终稿，历史、断开清空、离页与隐藏释放模拟音轨。 |
 | T03 | passed | `python scripts/gate.py types lint qa`、`python scripts/gate.py --status` | `e9c5f43f05042c83` | types、lint、qa 通过，QA 556.7 秒，隔离容器、卷、网络及标签已清理。输入未变沿用 workflow（`a38c4f97a92d8bed`）、unit 和 build（`9e2ce636eaa0aeb1`）。六门有效。 |
 | T03 | passed | `deploy/package.ps1 gateway`、Compose 强制重建、`GET /health` | `086f65ed80b4` | 空闲时仅重建 gateway，镜像与 latest 一致，healthy、重启 0 次、健康返回 ok。已移除无引用旧镜像 ec3263c872c8，仅留最新镜像。 |
-| 人工 | blocked | 同场验收 | 等待用户 | 默认项的 realtime_transcript 状态为 unsupported，未代配。真实语音、字幕和播放待验，外呼已用 0，余 50。 |
+| T03 | passed | `python scripts/gate.py unit build`、`python scripts/gate.py --status` | `e9c5f43f05042c83` | 按 020 交接版本复核六门，类型、lint、QA 沿用同指纹，workflow 输入不变。 |
+| 人工 | passed | 同场验收 | 用户确认 | 2026-12-21 原话「AIG-020验收通过，021完全不行，你需要仔细检测」。只确认本单，Agent 外呼 0 次。 |
 | T04 | passed | `42c64de` | 独立 Subagent | 只读审查选模与绑定、票据握手、受理、失败路径、用量、协议与桌面。初审指出终态名与错误混合、跨轮缺列、失败样本断言和拥塞证据问题。已修复并补审，无新增阻塞。验证结果另列。 |
 | T04 | passed | `33f74b6` | 独立 Subagent | 补审确认仅在改址失效取证后恢复测试地址，AC-08 未弱化。 |
 
@@ -46,6 +47,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-21 · 单独归档 RT-01，交接后无 020 回修。复核 AIG-021 消费的实时文档、转录方向和终态契约未变。独立识别握手问题留在 AIG-021，未同步到本次现行规格。为不推送未验收的下游实现，按 8323269 单独归档。
 
 - 2026-12-21 · `42c64de`、`33f74b6`。已运行 `python scripts/validate_docs.py --impact AIG-020` 及 `--downstream AIG-020`。下游 AIG-021 的文档依赖在，未发现待同步修正或回修冲突。共享 [分轮转录](../../integration/realtime.md#分轮转录) 的 turn_started、caption、done 和 interrupted 及轮号，独立识别须按自己的路径隔离票据、仅 input、无回复音频并单独等 session.finished，不能照搬对话未决时的 close 取消。五处现行目标待用户确认后 Promote。
 

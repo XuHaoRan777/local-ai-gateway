@@ -100,6 +100,10 @@
 
 [Qwen Omni Realtime](../../packages/contracts/qwen-omni.ts) 已知型号保留工作空间域名，匹配 `/api-ws/v1/realtime`，按上游 ID 设置一次 `model` 查询参数。工作台可在连接前临时选中文音色，切换音色需断开重连。本机 API 按同一型号目录选音。`qwen3.8-omni-flash-realtime` 使用嵌套音频配置，指定 16 kHz 输入、24 kHz 输出和输出音色，其他已支持型号在会话层设置音色。
 
+[分轮转录](../integration/realtime.md#分轮转录)只对百炼北京或新加坡业务空间的 Qwen Omni Realtime 精确型号 `qwen3.8-omni-flash-realtime` 开放，须用 Bearer 认证且没有额外请求头。工作台默认沿用回复文本，连接前可改选仅本人、仅模型或双向。仅本人也会播放模型回复。选本人或双向时，在同一会话启用百炼内置识别，连接前提示去向、可能额外收费和厂商留存。连接后不能改向，不另建识别或合成连接。
+
+按轮号分别关联输入项和回复。收到提交确认后才请求回复。输入临时稿以当前 text 和 stash 整段替换，模型临时稿按增量追加。只显示厂商实际发来的选定方向，每个方向的非空终稿最多覆盖一次。完成轮须同时满足有效回复音频、回复正常结束和所选终稿到齐。缺稿按提交时开始的等待期限超时。打断即冻结该轮，迟到事件不能更新后续轮次。关闭不提交录音，未决时关闭取消验证，离页、隐藏或断开清空当次字幕，重连不恢复。
+
 ## 工作台历史
 
 文本、语音合成、实时语音和语音识别分别展示工作台的对话轮次、合成调用、语音会话和转写请求。按[调用来源](billing.md#token-用量)筛选后分页，不混入助手、本机 API 或旧项目。可按月查看，默认当月。列表含开始时间、模型、状态与用量，存在进行中记录时每两秒更新当前页。
@@ -137,6 +141,8 @@
 - 结果为 `{role:"tool",tool_call_id,content}`，content 为非空且非纯空白字符串。结果和参数原文计入 64 条历史的单条 48000、合计 96000 个 UTF-16 码元限制，返回正文与调用参数合计也受单条上限限制。
 
 以上 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，工作台流式仅支持 MP3。领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
+
+实时领票可传 `transcription`，值为 `input`、`output` 或 `both`。增强票据响应和 `ready` 回显方向，省略时保留原 `transcript` 追加事件。增强会话用 `turn_started`、`caption`、`done` 和 `interrupted` 共享从 1 递增的 `turnId`。字幕含 `direction`（input 或 output）、`phase`（partial 或 final）、`text` 和 `update`（append 或 replace），终稿只可 replace。控制帧只传 type。领票绑定方向、模式、归属、验证意图与配置版本，握手和帧不得改写。
 
 仅 `/v1` 两个合成入口可选 `language`（`zh` 或 `en`）、`emotion`（`happy` 或 `sad`）和 `format: "pcm"`。预设与 `instructions` 同传、PCM 缺 `sampleRate` 或公共请求带 `X-Studio-Target` 返回 400。通过输入校验后按音色检查组合，不支持返回 422。
 
@@ -185,3 +191,4 @@
 - 2026-12-21 · AIG-017 整段合成可显式请求同次 WAV 或 PCM 与原生字级时间轴，整组检查通过后返回 JSON。
 - 2026-12-21 · AIG-018 同步转写可按型号选择语言、热词、标点提示、段词时间、说话人和 SRT。
 - 2026-12-21 · AIG-019 长录音可异步提交、断线取回或取消，终态保留十分钟，重启失效。
+- 2026-12-21 · AIG-020 百炼实时对话可在连接前选择转录方向，按轮区分本人和模型的字幕、终稿与打断。
