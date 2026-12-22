@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { request } from 'node:http';
 import { preset } from '../../packages/contracts/index.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import {
@@ -10,7 +12,7 @@ import { limits, saveLimits } from './project-limits.ts';
 import { setProject } from './project-defaults.ts';
 import { beforeAcceptance, waitUntil } from './vision.ts';
 import { baseURL, mock, standard, stats } from './public-helpers.ts';
-import { sql } from './legacy-fixture.ts';
+import { disconnectedRequest, sql } from './legacy-fixture.ts';
 
 const root = '/v1/voice-designs';
 const desk = '/studio/voice-designs';
@@ -260,11 +262,16 @@ export async function designSpaces() {
   await edit(user, {}, { parallel: 1 });
   const beforeCancel = await send('/v1/usage', 200, a);
   const controller = new AbortController();
+  const disconnect = randomUUID();
+  const closed = await count('pcmClosed');
   const previous = await count('/api/v1/services/audio/tts/SpeechSynthesizer');
-  const call = fetch(baseURL + root + '/' + id + '/speech', {
-    method: 'POST', body: JSON.stringify({ input: 'pcm-wait' }), signal: controller.signal,
-    headers: { ...a, 'Content-Type': 'application/json' },
-  }).catch(() => undefined);
+  const call = request(baseURL + root + '/' + id + '/speech', {
+    method: 'POST', agent: false, signal: controller.signal,
+    headers: { ...a, 'Content-Type': 'application/json', 'X-QA-Disconnect': disconnect },
+  });
+  const response = once(call, 'response');
+  response.catch(() => {});
+  call.end(JSON.stringify({ input: 'pcm-wait' }));
   await waitUntil(async () => await count('/api/v1/services/audio/tts/SpeechSynthesizer') > previous);
   const busy = randomUUID();
   assert.equal((await create(a, busy, undefined, 429)).code, 'BUSY');
@@ -272,7 +279,10 @@ export async function designSpaces() {
   assert.equal((await refresh(a, id, 429)).code, 'BUSY');
   assert.equal((await remove(a, id)).remoteDeletion, 'not_sent');
   controller.abort();
-  await call;
+  await assert.rejects(response, { code: 'ABORT_ERR' });
+  // 客户端中止、网关收到断连、模拟厂商停止发送和项目释放并发槽分别取证。
+  await waitUntil(async () => disconnectedRequest() === disconnect);
+  await waitUntil(async () => await count('pcmClosed') === closed + 1);
   await waitUntil(async () => (await limits(user, p.id)).active === 0);
   const cancelled = await send('/v1/usage', 200, a);
   assert.equal(cancelled.failed, beforeCancel.failed + 1);
