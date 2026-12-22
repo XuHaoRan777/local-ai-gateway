@@ -1,6 +1,6 @@
 # 文本和语音调用
 
-代码（归档时再生成）见 [文本及助手](../../apps/api/src/modules/chat/)、[语音合成与识别](../../apps/api/src/modules/speech/)、[实时语音](../../apps/api/src/modules/realtime/)、[工作台交互](../../apps/web/src/features/modalities/)、[合成协议](../../packages/ai-core/src/speech/index.ts)与[共享输入校验](../../packages/contracts/index.ts)。
+代码（归档时再生成）见 [文本及助手](../../apps/api/src/modules/chat/)、[语音合成与识别](../../apps/api/src/modules/speech/)、[音色设计](../../apps/api/src/modules/voice-designs/)、[实时语音](../../apps/api/src/modules/realtime/)、[工作台交互](../../apps/web/src/features/modalities/)、[合成协议](../../packages/ai-core/src/speech/index.ts)与[共享输入校验](../../packages/contracts/index.ts)。
 
 ## 对话与助手
 
@@ -57,6 +57,15 @@
 - 试听沿用工作台合成计量，不写公共验证结论。结果标明原模型和音色，可停止或本地重播。换音、切模、离页或替换试听时释放旧试听资源。选择、筛选和回放均不调用厂商。
 
 [Qwen TTS](../../packages/contracts/qwen-tts.ts) 按[模型设置](gateway.md#连接与模型)匹配地址和音色。已识别的 Qwen Audio 3.0 与 3.1 合成型号走 `/api/v1/services/audio/tts/SpeechSynthesizer`，已识别的旧版合成型号走 `/api/v1/services/aigc/multimodal-generation/generation`。3.1 Flash 按域名区分地域音色。工作台可在合成前用中文名临时选音，本机 API 从同一型号目录取音色 ID。请求前按型号与已有自定义音色校验。
+
+### 文字设计音色
+
+在[语音合成工作台](../../apps/web/src/features/modalities/VoiceDesigns.tsx)选择「设计音色」和符合条件的[百炼北京目标](gateway.md#连接与模型)。确认创建前说明发送对象、文字留存与费用。百炼会保存描述和试听文本，创建免费，另行合成按厂商计费。只提交文字，不接收录音、文件或外部素材。取消确认不外发。
+
+- **创建与预览**。同一[空间](gateway.md#项目权限)的创建 ID 在数据库中串行判重，先核对是否已占用，再核对容量与项目限额。受理与创建记录一并提交，至多外发一次。已占用返回 409，删除或重启也不复用。受理后即使离页仍处理原回执。只在本次成功响应附带 24 kHz WAV 预览，预览损坏时仍保留可核实的厂商 ID 供查询和清理。
+- **审核与使用**。列表和详情只读本地。手动刷新仅核对原目标的单条资源，不枚举账号、不自动轮询、不推算有效期。预览成功仍须等审核。刷新同时确认型号、厂商 ID 和通过状态后，才能按原 ID 换句试听或下载整段 WAV。每次合成重查可用性，不回退到默认音色。允许取消合成。切换目标、退出或离页释放播放资源，迟到结果不覆盖新选择。
+- **停用与删除**。确认后先提交本地永久停用，再尝试删除原资源。停用后拒绝新合成，已受理的合成仍可能完成并计费。迟到的创建或刷新结果不能复活音色。只有原绑定上的有效删除回执才确认远端已删。缺 ID、原目标不可用或容量不足时不发，明确拒绝记失败，传输、回执或重启导致的未决删除记未知。进行中、已删除和未知均不补发。未知且有厂商 ID 时可手动核对，只有证实资源仍存在才转为失败。未发或失败后可在条件恢复时显式再删。
+- **中断与隐私**。断线或结果不明时用原创建 ID 查详情。重启将创建中和远端删除中的未决结果置为未知。网关不保存描述、试听或合成文本、音频和厂商响应原文，不生成能力验证样本。用量及历史见[计量口径](billing.md#token-用量)。
 
 ## 语音识别
 
@@ -144,6 +153,21 @@
 - 只有公共流式对话 POST 和两种公共实时领票 POST 可用单个 `X-Error-Details: 1`（SDK 的 `errorDetails: true`）选择扩展错误事件。重复或其他值返回 400，不外发或签票。默认事件字段不变。选中时仅 SSE 与实时 `error` 增 `diagnostic`，文本流保留已知用量。实时使用领票 ID，选择与票据绑定，握手不能覆盖。实时繁忙可稍后重新领票，不能重用旧票。
 - 长录音响应体的 `requestId` 为原受理 ID，提交、重放和取消只返回摘要。用原任务凭据 GET 取得终态诊断。排队取消且确定未发与外发后取消分开记录。过期、重启或无效凭据导致的查询失败不能用于判断原调用是否计费。
 
+[音色设计控制器](../../apps/api/src/modules/voice-designs/controller.ts)在 `/v1/voice-designs` 和 `/studio/voice-designs` 下提供相同的六项操作，成功返回 200。下表路径相对于各自入口，字段见[共享类型](../../packages/contracts/voice-designs.ts)。不接受查询串、额外字段、自报归属或能力验证标记。
+
+| 方法和相对路径 | 输入和返回 |
+| --- | --- |
+| `GET` 根路径 | 返回 `targets[]`（别名、输入及输出限制）和本空间的 `designs[]`。没有可用目标仍可查看记录 |
+| `POST` 根路径 | 调用方生成 UUID v4 `id`，`prompt` 1 至 500、`previewText` 15 至 200 个 Unicode 码点，均不许全为空白。工作台另传 `model`。返回 `design` 和 `preview`（`base64,format,sampleRate`） |
+| `GET /{id}` | 条目另附创建请求的 `originalRequestId` 与可空 `diagnostic`，查询本身有独立的 `X-Request-Id` |
+| `POST /{id}/refresh` | 无正文，返回核对后的条目 |
+| `POST /{id}/speech` | 只传非空白 `input`，最多 4000 个码点。返回整段 `audio/wav`，采样率 24000 Hz |
+| `DELETE /{id}` | 无正文，返回条目，分别看本地 `status` 和 `remoteDeletion` |
+
+条目含 `id,alias,createdAt,checkedAt,status,available,remoteDeletion`。`checkedAt` 未核实时为空。`status` 取 `creating,pending,ready,rejected,unavailable,failed,unknown,deleted`，其中 `unavailable` 表示已过期或不存在。`available` 还要求当前选择与原绑定一致。`remoteDeletion` 取 `not_requested,not_sent,pending,deleted,failed,unknown`。仅工作台的可用目标和仍可向原目标发送的记录带 `targetRef`，确认规则见[网关契约](gateway.md#数据契约归档时再生成)。
+
+[百炼适配](../../packages/ai-core/src/speech/design.ts)使用 `voice-enrollment` 的 `create_voice`、`query_voice`、`delete_voice`。成功回执须有请求标识、单条用量及无冲突的结果。创建先核对 ID 中的完整型号、`-vd-` 和本次随机前缀。只有创建回执完全缺少 `output.target_model` 时，才允许以完整型号、此次十位小写十六进制前缀及 32 位十六进制后缀核实身份。显式空值或错配拒绝。查询必须另回显准确型号和完整 ID，只有 `OK` 可用。删除成功要求空 `output`，查无记录不能替代删除回执。
+
 | HTTP 路径 | 结果 |
 | --- | --- |
 | `POST /chat/completions` | 整段响应含 `choices` 和 `usage`，本机 API 还可选 SSE |
@@ -169,7 +193,7 @@
 - `finish_reason:"tool_calls"` 时，返回及历史 assistant 消息的 content 为字符串或 null，允许空串。`tool_calls` 为 1 至 16 个有序的 `{id,type:"function",function:{name,arguments}}`。ID 是 1 至 128 位 ASCII 字母、数字、下划线或连字符，全段历史和新输出不得重复。arguments 保留通过严格终验的 JSON 对象原文，不补字段、不强转。
 - 结果为 `{role:"tool",tool_call_id,content}`，content 为非空且非纯空白字符串。结果和参数原文计入 64 条历史的单条 48000、合计 96000 个 UTF-16 码元限制，返回正文与调用参数合计也受单条上限限制。
 
-以上 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，工作台流式仅支持 MP3。对话领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与对话领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
+本表 HTTP 接口支持 `/v1` 与 `/studio` 前缀。本机 API 不接受 `model`，工作台必须传同类模型别名。合成可选 `speed`、`format`、`sampleRate`、`volume`、`pitch` 和 `instructions`，工作台流式仅支持 MP3。对话领票可选 `mode`（`manual` 或 `auto`）和 `instructions`。语音合成与对话领票均可传 `voice`，含空格的 ID 仅接受对应类别的千问系统音色清单中的完整值，选模后再检查型号是否匹配。助手专用 `POST /studio/assist`，配置草稿使用 `alias`、`mode: 配置草稿` 和 `text`，返回可编辑的 `template` 及可选的 `base`、`upstream`、`notice`。实时 WebSocket 使用 `gateway.v1` 和票据两个子协议。同步请求不进入图像任务队列，不能复用图像幂等键。会话票据仅在进程内有效，重启后需重新领取。
 
 [独立识别领票](../integration/realtime.md#独立实时识别)可选 `mode`（默认 manual，也可 auto），不接收音色、指令或转录方向。工作台须提供模型和 `X-Studio-Target`。公共票据仅用于 `/v1/realtime/transcription`，隔离时工作台票仅用于 `/studio/realtime/transcription`，沿用 30 秒一次性票据、来源和配置复查，与对话路径互斥。握手不能改写用途、空间、模式或验证意图。
 
@@ -232,3 +256,4 @@
 - 2026-12-22 · AIG-025 隔离模式按项目过滤音色、核对长录音归属和实时票据，撤权即时断开实时连接。
 - 2026-12-22 · AIG-026 项目对话、合成、文件、长录音和三类实时请求按用途独立选模，改绑只使相关票据及会话失效。
 - 2026-12-22 · AIG-027 对话、长录音和实时连接按项目限额受理，已有长录音可继续取回。
+- 2026-12-22 · AIG-029 工作台和本机 API 可用文字创建音色、查看预览、主动核实审核结果、按 ID 合成，分别查看本地停用和远端删除状态。

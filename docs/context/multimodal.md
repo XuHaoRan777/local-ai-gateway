@@ -73,10 +73,10 @@
 | --- | --- | --- | --- |
 | SYS-04 | P1 | 已交付。[按请求追踪](../specs/gateway.md#外部项目接入)、[HTTP 诊断](../specs/gateway.md#数据契约归档时再生成)、[图像任务](../specs/images.md#任务与幂等)、[事件和长录音](../specs/conversations.md#数据契约归档时再生成)、[调用详情](../specs/billing.md#token-用量)与[留存字段](../specs/billing.md#数据契约归档时再生成)。 | 22 已核对同一请求的失败阶段、上游进度与重复计费风险。保留默认事件和脱敏边界，实际扣费须查厂商账单。 |
 | SYS-02 | P1 | 23 已交付[全局用途默认项](../specs/gateway.md#连接与模型)、[选模与兼容](../specs/gateway.md#外部项目接入)和[用途目录](../specs/gateway.md#数据契约归档时再生成)。 | 已核对[对话](../specs/conversations.md#对话与助手)、[合成](../specs/conversations.md#语音合成)、[文件识别](../specs/conversations.md#语音识别)、[同步增强](../specs/conversations.md#同步增强转写)、[长录音](../specs/conversations.md#长录音任务)和[实时会话](../specs/conversations.md#实时语音)的组合与改绑边界。25 已交付[按项目独立指定、继承或停用](../specs/gateway.md#连接与模型)，[项目目录](../specs/gateway.md#数据契约归档时再生成)与实际调用一致。 |
-| SYS-03 | P1 | 24 已交付[项目权限](../specs/gateway.md#项目权限)、[资源隔离](../specs/images.md#任务与幂等)、[用量归属](../specs/billing.md#token-用量)及工作台单独解锁。保留[厂商管理花费](../adr/0002-token-usage.md)。 | 25 已交付[项目默认项管理权限](../specs/gateway.md#项目权限)。26 已交付[项目月次数和并发限额](../specs/gateway.md#项目权限)及[受理、拦截与释放](../specs/billing.md#token-用量)。27 已交付[按项目核对用量](../specs/billing.md#token-用量)。28 仅按可核实的价格、币种与计量执行金额预算。30、31 纳入自定义音色归属。 |
+| SYS-03 | P1 | 24 已交付[项目权限](../specs/gateway.md#项目权限)、[资源隔离](../specs/images.md#任务与幂等)、[用量归属](../specs/billing.md#token-用量)及工作台单独解锁。保留[厂商管理花费](../adr/0002-token-usage.md)。 | 25 已交付[项目默认项管理权限](../specs/gateway.md#项目权限)。26 已交付[项目月次数和并发限额](../specs/gateway.md#项目权限)及[受理、拦截与释放](../specs/billing.md#token-用量)。27 已交付[按项目核对用量](../specs/billing.md#token-用量)。28 仅按可核实的价格、币种与计量执行金额预算。30 已交付[按创建空间管理设计音色](../specs/gateway.md#项目权限)。31 的声音授权和录音仍待单独评审。 |
 | SYS-05 | P1 | 27 已交付[四维用量与调用追踪](../specs/billing.md#token-用量)，保留旧响应，可显式读取增强汇总。 | [用量字段](../specs/billing.md#用量字段)区分受理、外呼、成功率、失败、拦截、Token、图片、音频和各阶段耗时。各项独立列样本，缺失不补零，实际费用不可核实。 |
 | DEV-02 | P1 | 29 已交付。[设置选模](../specs/gateway.md#连接与模型)、[生图专项](../specs/gateway.md#生图配置与验证)、[工作台能力测试](../specs/gateway.md#工作台能力测试)与[批次契约](../specs/gateway.md#数据契约归档时再生成)。 | 已核对预览、逐项限次、停止、重启与过期，见[输入与票据](../specs/conversations.md#数据契约归档时再生成)、[内容留存边界](../specs/conversations.md#没有的)和[调用核对](../specs/billing.md#token-用量)。隔离模拟覆盖 24 种测试，未接入的三种仍受阻。 |
-| AUD-04 | P2 | 部分已有。可[查询和试听现有音色](../specs/conversations.md#语音合成)，缺创建、管理与删除协议及已核实服务。 | 30 从文本设计音色，查询、列表、试听、按 ID 使用和删除，覆盖异步失败、过期、删除、不兼容与越权。网关与厂商删除结果分列，不确定时不能报远端已删。31 参考录音创建先核声音授权、去向、保留、删除和费用，无授权不发送。 |
+| AUD-04 | P2 | 30 已交付[语音合成与文字设计音色](../specs/conversations.md#语音合成)、[接口和状态](../specs/conversations.md#数据契约归档时再生成)及[分项计量](../specs/billing.md#token-用量)。 | 百炼北京 Plus 已用非敏感文字完成创建、审核、按 ID 合成、下载及删除。31 仍缺参考录音创建，须先核实声音授权、用途、接收方、费用、录音保留和删除。文字设计授权不包含录音。 |
 
 ### 必须独立评审的边界
 
@@ -92,6 +92,6 @@
 | 26 | [项目限额回归](../../tests/integration/project-limits.ts)已核对并发抢占、触顶、跨月、失败、取消、结果未知和重复结算。 |
 | 28 | 金额预算仍须逐项验证并发抢占、达到上限、跨周期、失败、取消、结果未知和重复结算，不能超放、重复扣减或错误释放。 |
 | 27 | [用量回归](../../tests/integration/usage-metrics.ts)已核对候选、明细、分组、汇总与授权范围，验证身份失效、越权筛选和切回共享。 |
-| 30、31 | 音色查询、试听、调用、创建和删除均核对归属。无授权录音不得上送，厂商删除失败或不可核实须如实呈现。 |
+| 30、31 | 30 已通过[四空间同 ID 与撤权回归](../../tests/integration/design-spaces.ts)、[创建、审核与删除回执验证](../../tests/integration/voice-designs.ts)。31 须复核全流程归属、声音授权和录音留存，无授权不得上送，厂商删除失败或不可核实须如实呈现。 |
 
 27 已在隔离 QA 完成组合验收。两项目用不同默认项和相同幂等键并发提交，跨项目读取与引用素材被拒，甲触顶时乙仍可用，甲解除后恢复。已核对匿名入口、各自直连和 SDK 汇总与工作台四维报表。28 仍须扩充金额用例。

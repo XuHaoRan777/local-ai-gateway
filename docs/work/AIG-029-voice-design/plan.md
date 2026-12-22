@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`blocked`
-- 归档状态：`active`
+- 工作单元状态：`verified`
+- 归档状态：`archived`
 - 当前任务：无
-- 阻塞：A 人工验收，待用户确认 AIG-029 整单。
-- 下一步：桌面试听并核对操作提示。整单确认后 Promote、归档、推送，按批次指南复核后续单元。
+- 阻塞：无
+- 下一步：无
 
 ## 任务表
 
@@ -60,7 +60,7 @@
 | T01 至 T04 | `passed` | `python scripts/gate.py workflow types lint unit build`、`python scripts/gate.py qa`、`python scripts/gate.py --status` | `387aaeb`，`31021fdfef89c8be`，916f3a0fb2dd | 六门全部通过，188 项单测。QA 784.1 秒，AC-01 至 17。新加首屏共享模式响应检查，原导航及删除断言保留。实测回执形态、型号冲突、并发、断连、撤权、四空间同 ID、取消后断连传递及容量释放、重启、示例及 Chrome 均通过。隔离栈、卷、网络和镜像已清理。前面随机的主机端口和桌面超时不能全部归因于同一故障，未修改 WSL 或登记已知红门 |
 | T04 | `passed` | 原验证镜像专网观察、部署目录 Compose 核验、`.\package.ps1 gateway`、`up -d --wait --no-deps --force-recreate gateway` | 2026-12-22 17:02:57 至 17:25:41、最终镜像 `2ce62b6ba726` | 切专网后原实例同一会话持锁 1363 秒，跨过宿主转发下 22 分钟的断连时点，46 次健康探测均成功、零重启。无活动调用后换版，沿用原配置和卷，最新镜像与最终 QA 一致。专网只有网关和本机 PG，实际 TCP 直连 5432。工作台只映射 127.0.0.1:8787，容器 healthy，/health 返回 ok。已单独清理旧镜像 `5a4fc461d3ee`，仅留 latest |
 | T04 | `passed` | 真实第 3 轮，按创建记录核对后显式刷新、合成、下载、删除，最后 GET 本地详情 | 创建请求 `97845f18-8f53-4c87-a8eb-97462bcd9ddb`，合成请求 `8ea7cbb5-08a8-4823-bdb3-1e74dd81eeb8` | 上限 6，实际创建、刷新、合成、下载、删除各 1，合计 5，累计 12/50，剩余 38。无录音。创建 pending，预览 WAV 24 kHz、248624 字节，刷新 ready。按 ID 合成 WAV 24 kHz、84524 字节，1760 毫秒，输入 9 输出 22 Token。删除及本地复查均为 deleted、不可用、remoteDeletion=deleted。三轮涉及的三条远端资源均获确认删除回执，第 1 轮原本地记录保留当时的 unknown，未改写 |
-| T04 | `blocked` | A 人工验收 | [待人工验收](../../backlog.md#待人工验收) | 待用户判断听感、提示和操作体验，未推定整单通过 |
+| T04 | `passed` | A 人工验收 | 2026-12-22 | 用户原话「AIG-029 整单验收通过，继续归档、推送并执行下一批。」后续指令将本次收尾限定为归档、提交和推送。 |
 | T04 | `passed` | 补审 `bbfbd79..183e2da`、`183e2da..4a52917`、`4a52917..61acc4b`、`61acc4b..51daa9a`、`51daa9a..387aaeb` | 独立 Subagent | AC-17 仅缺字段时按完整型号、随机前缀及严格后缀判定，显式错配拒绝且刷新双核验。逐段复核实时连接、取消断连和计量、专网与备份网络限制、首屏访问模式及设置加载，未弱化断言或改变权限语义，未发现待修问题 |
 
 ## 交接
@@ -82,7 +82,7 @@
 - 用户要求“排查一下 Docker 网络和网关反复重启的原因，解决后继续执行 AIG-029，直到交付验收。” 用户另授权只读查询 PostgreSQL 网关会话空闲时长、锁归属及超时。保留单执行器和失锁退出语义，启用 TCP 保活，持锁连接每 20 秒心跳，仅此会话空闲 90 秒回收。初次修复未改部署拓扑，后续专网变更另获授权。
 - Promote `specs/gateway.md#运行边界`
 
-- 2026-12-22 规划 30 单独执行。按[本批指南](../../howto/multimodal-batches.md)由主目录新会话接手本单，交接后等 A 人工验收。整单明确确认后 Promote、归档、推送。归档门通过且工作树干净后查是否已有后继，有待办且未启动才按指南开下一次编排，复核 13、14、17、28、31 的恢复条件。31 另审，禁止发送录音。无就绪项时记录阻塞，不开空执行会话。
+- 2026-12-22 规划 30 单独执行，整单人工验收通过，交接后无回修，无活动下游。按用户最新指令只归档、提交和推送 AIG-029，暂停后续编排。本单未授权发送参考录音。
 - [百炼音色设计](https://help.aliyun.com/zh/model-studio/voice-design-user-guide)创建免费，使用按[北京目标型号原价](https://help.aliyun.com/zh/model-studio/qwen-audio-3-1-tts-plus)每万字符 1.4 元计，实际以厂商账单为准。账号音色配额共用，不能删除旧音色腾名额。[HTTP 协议](https://help.aliyun.com/zh/model-studio/voice-design-api-references)创建返回 ID 和预览，主动查询区分 `DEPLOYING / OK / UNDEPLOYED`。列表或详情可含原文，网关只从本地列自己的记录。原配置保存的路径与生效路径可能不同，按[精确型号及地址规则](../../../packages/contracts/qwen-audio.ts)核对，禁止改写用户配置。
 - 首次受理可复用[计量](../../../apps/api/src/modules/billing/billing.ts)。注意限额判定前的检查也可能走到拦截提交，音色不能提早落库。[调用路由](../../../apps/api/src/common/diagnostic.ts)影响项目断开检测与失败诊断。临时工作台引用不能充当跨重启归属。旧音色可手填，须验证原始 ID 不能绕开纳管；用量报表需识别设计用途，旧合成历史不混入创建操作。
 - 协议复核要点。`create_voice` 用 1 至 10 位英数字 `prefix`，按本次型号和前缀核对返回的 `voice_id`。`query_voice` 回显音色与目标型号。`delete_voice` 成功示例返回 `request_id`、空 `output` 与 `usage.count=1`，不回显音色 ID，须绑定本次请求核对，不能套用查询解析器。
