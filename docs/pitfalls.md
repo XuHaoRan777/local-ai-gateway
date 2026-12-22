@@ -26,6 +26,12 @@
 
 ## 陷阱清单
 
+### 协议下线后健康检查正常，多个目录却同时返回 500
+
+- AIG-030 删去协议时，数据库仍可存有当前协议表之外的模型。若把存储的 JSON 直接当作当前模型，分类时查不到协议，模型、用途、合成与音色目录会一起失败。`/health` 不经过这条查询。
+- [目录读取](../apps/api/src/modules/models/purpose-settings.ts)和[实际选模](../apps/api/src/modules/models/models.service.ts)按当前协议和配置契约校验，[用途读取](../apps/api/src/modules/models/purpose-routing.ts)限定现行用途。不清库，不自动改写数据，不把不可用的显式绑定转交给其他模型。
+- 用 `python scripts/gate.py qa` 复核[异常配置与正常模型共存](../tests/integration/purposes.ts)及[项目覆盖](../tests/integration/project-defaults.ts)。部署后在授权范围内复核只读目录，不能只看健康状态。模型配置不再以 JSON 保存或目录读取方式变化时复核。首次记录于 AIG-030。
+
 ### 北京 Plus 创建音色不一定单独回显型号
 
 - 百炼北京 `qwen-audio-3.1-tts-plus` 的 `create_voice` 实测可返回标准完整的音色 ID 及预览，省略[接口示例](https://help.aliyun.com/zh/model-studio/voice-design-api-references)中的 `output.target_model`。直接要求独立字段会丢失核对与清理依据。回执未核实时不要重建、遍历账号或推断已删除。
@@ -62,7 +68,7 @@
 - 现象：`fetch failed`，读取模拟厂商 /stats 时出现 `UND_ERR_SOCKET`，恢复配置前读取 /studio/settings 时出现 `ECONNRESET`。
 - 根因：两次取证都在复用空闲连接后未收到响应，随后连接关闭。无法仅凭这两个错误判断哪一层断开，也不能推断业务请求未受理。
 - 规避方式：[模拟计数](../tests/fixtures/mock.mjs)返回后关闭连接，[图像检查](../tests/integration/images.ts)、[计量检查](../tests/integration/billing.ts)和[公共 HTTP 辅助函数](../tests/integration/public-helpers.ts)为每次检查使用独立连接。不重放业务请求或放宽计量断言。
-- 验证方式：`python scripts/gate.py qa` 核对延迟拒绝后恢复配置、损坏图片、重启和异步转写外呼次数。诊断只记录端口、方法、用例行号和时序，勿打印请求头或正文。
+- 验证方式：`python scripts/gate.py qa` 核对延迟拒绝后恢复配置、损坏图片、重启和文件转写外呼次数。诊断只记录端口、方法、用例行号和时序，勿打印请求头或正文。
 - 失效条件：改用不经过 Docker 映射端口的测试方式，或更换测试客户端并确认不再复用失效连接。
 - 首次记录：`AIG-019`
 
