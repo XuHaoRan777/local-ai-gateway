@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`blocked`
-- 归档状态：`active`
+- 工作单元状态：`verified`
+- 归档状态：`archived`
 - 当前任务：无
-- 阻塞：等待用户单独确认 AIG-023。
-- 下一步：交接给下游 AIG-024，由其会话接管两单的同场验收、回修和分别归档。
+- 阻塞：无
+- 下一步：无
 
 ## 任务表
 
@@ -28,7 +28,7 @@
 | T01、T02、T03 | passed | `python scripts/gate.py workflow` | `0e3c738b2cc406a0` | 文档校验及 187 项工作流测试通过。 |
 | T01、T02、T03 | passed | `python scripts/gate.py qa` | `0e3c738b2cc406a0`、`.local/reports/settings-purposes.png` | AC-01 至 13。隔离库执行迁移，重启后绑定仍在，停用保留、删除同名重建不复用。Chrome 桌面 `/` → 设置 → 文本实测纯文本 JSON 单独停用再跟随，图文选择未变。模拟上游与请求 ID、用量核对纯文本和图文 JSON、流式、工具、定位、合成、转写与实时目标。直连、SDK、严格旧视图通过。跨源、鉴权、越权及非法组合拒绝，并发同版本仅一写成功，受理前改绑 409 无外发或计量，切回及迟到结果不恢复验证。复验跨空间、重放、错误凭据、失效票据、断连、取消和拒绝路径。测试库、容器、卷与测试镜像由 QA 脚本清理。 |
 | T01、T02、T03 | passed | `python scripts/gate.py --status`、`deploy\package.ps1 gateway`、Compose 重建 `gateway`、`GET /health` | `b97a22d`、`dff0366c4b48` | 同一代码指纹六门通过。全来源活动调用 0，沿用配置和卷重建。本机镜像与隔离 QA 镜像 ID 一致，容器 healthy，`127.0.0.1:8787/health` 返回 `ok=true`。删除无引用的旧镜像 `32f015c34462` 并复查，仅留本项目 latest。 |
-| T01、T02 | blocked | 人工验收 | [同场验收](../../howto/relay.md#同场验收) | 等待用户在 AIG-024 会话中单独确认本单的设置交互和选模说明。 |
+| T01、T02 | passed | 人工验收 | [同场验收](../../howto/relay.md#同场验收) | 2026-12-22 用户原话「023、024 都通过，归档推送后。告诉我还剩多少东西要实现」。本行记录 AIG-023 整单通过。 |
 | T04 | failed | `1807d97` 以来的实施差异（提交前） | 独立 Subagent | 审查迁移、选模锁与受理、实时票据和会话、计量、权限拒绝及跨空间隔离。指出指定识图模型变为不支持后，旧视图隐藏别名仍残留 `providerSupport`。 |
 | T04 | passed | 补审 `b97a22d` | 独立 Subagent | 已同步清空旧视图对应的支持信息。复查修复及新增测试，覆盖三个旧视图、切换竞态、验证隔离、非默认模型、重启后绑定和长录音重放计量。无遗留发现。 |
 
@@ -43,6 +43,8 @@
 | --- | --- | --- | --- | --- |
 
 ## 决策与偏差
+
+- 2026-12-22 同场验收后无回修。仅有代码提交 `b97a22d`，已补审。复核下游 AIG-024 按用途取有效目标，单独确认并在受理时复查，不以编辑快照代替发送确认。九处现行规格已同步，项目级覆盖仍属规划 25。最终代码的六门通过，隔离 QA 无残留，个人网关运行正常。
 
 - 2026-12-22 按 `python scripts/validate_docs.py --impact AIG-023` 和 `--downstream AIG-023` 核对 9 处待同步目标，唯一活动下游是 AIG-024。其依赖的 `packages/contracts/purposes.ts`、`apps/api/src/modules/models/models.service.ts` 与 `apps/web/src/features/settings/Settings.tsx` 均已交付。无回修或待同步修正影响批准内容。按用途取 `PurposeViews.entry` 的 `source` 和可调用 `alias`。设置里的 `configuredAlias` 可能已停用，`revision` 只用于防止旧编辑覆盖，不能充当发送确认。目标和用途映射都须在受理前复核，改绑后不可仅凭同名恢复。持有 `withConfiguration` 时直接用 `readModel`，避免重复进入配置锁。
 - 2026-12-22 本单通过模型与连接原快照、锁内专项映射和进程内改绑版本复核受理。无行即跟随，行锁不足以阻止首次写入，故专项受理在事务末共享锁定仅十个键的映射表。提交后按专项分区淘汰旧验证，基础标记变更只连带仍跟随的专项。对话 JSON 验证沿用既有操作与条件形状，按 `structured` 或 `vision` 区分用途。
