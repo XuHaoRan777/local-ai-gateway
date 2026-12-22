@@ -13,14 +13,14 @@
 | 按模型配置地址、模板与凭据，复用独立调用核心 | 有 | [模型配置](specs/gateway.md#连接与模型)和[文档生成草稿](specs/gateway.md#生图配置与验证) |
 | 文生图与图生图独立默认和调用入口、任务恢复与图像历史 | 有 | [创作与图库](specs/images.md#创作与图库)和[任务恢复](specs/images.md#任务与幂等) |
 | 文本、提示词助手、语音合成、实时语音、录音转写、设置页试转写与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
-| 按项目、用途、厂商和模型核对 Token、资源量和耗时，按 ID 追踪失败与重复计费风险 | 有 | [调用详情](specs/billing.md#token-用量)、[统计口径](specs/billing.md#用量字段)、[请求诊断](specs/gateway.md#数据契约归档时再生成) |
+| 按用途、厂商和模型核对 Token、资源量和耗时，按 ID 追踪失败与重复计费风险 | 有 | [调用详情](specs/billing.md#token-用量)、[统计口径](specs/billing.md#用量字段)、[请求诊断](specs/gateway.md#数据契约归档时再生成) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
 | 按用途或指定模型预览、限次测试与停止 | 有 | [工作台能力测试](specs/gateway.md#工作台能力测试)、[调用核对](specs/billing.md#token-用量) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
 | 整段合成、文件转写、实时对话和独立对齐 | 部分 | 已有[合成与参数控制](specs/conversations.md#语音合成)、[同步文件转写](specs/conversations.md#语音识别)和[实时语音对话](specs/conversations.md#实时语音)。缺[既有音频与文本的独立对齐](context/multimodal.md#第四阶段--音频与实时交互) |
-| 用途选择、多项目隔离、限额和音色管理 | 部分 | 已支持[全局与项目用途默认项](specs/gateway.md#连接与模型)、[选模原因](specs/gateway.md#外部项目接入)和可选[项目隔离、月受理次数及并发限制](specs/gateway.md#项目权限)。已有[分组统计](specs/billing.md#token-用量)。工作台和本机 API 已支持[文字设计音色与按 ID 合成](specs/conversations.md#文字设计音色)。金额预算与参考录音创建音色见[第五阶段](context/multimodal.md#第五阶段--多项目与音色扩展) |
+| 全局选模、共享接入、用量和音色管理 | 部分 | 已有[全局用途默认项](specs/gateway.md#连接与模型)、[选模原因](specs/gateway.md#外部项目接入)、[本机共享直连](specs/gateway.md#项目权限)、[分组统计](specs/billing.md#token-用量)及[文字设计音色与按 ID 合成](specs/conversations.md#文字设计音色)。金额预算与参考录音创建音色见[第五阶段](context/multimodal.md#第五阶段--多项目与音色扩展) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
 
@@ -30,17 +30,16 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-031 | [移除项目隔离，统一为本机共享直连](work/AIG-031-shared-local-access/spec.md) | `blocked` | AIG-030 | 用户分别确认 AIG-030 与 AIG-031，按确认范围同步规格、归档并推送 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 22 对应已归档的 AIG-016 至 AIG-022。顺序 23、29 分别对应已归档的 AIG-023、AIG-024。顺序 24 至 27 对应已归档的 AIG-025 至 AIG-028。顺序 30 对应已归档的 AIG-029。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 22 对应已归档的 AIG-016 至 AIG-022。顺序 23、29 分别对应已归档的 AIG-023、AIG-024。顺序 24 至 27 对应已归档的 AIG-025 至 AIG-028。顺序 30 对应已归档的 AIG-029。AIG-030 和 AIG-031 分别精简语音与移除项目隔离，独立于上述顺序。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
-2026-12-22 规划 26、27 归档后复核本机 `images`、`detection`、`alignment`、`capabilities`、`purposes`、音色目录与型号地域，未调用厂商。继续从以下位置恢复。
+2026-12-22 复核剩余目标。已撤下的语音扩展、项目隔离与限额不再列入待办，未新增厂商调用。以下目标仍缺服务或单独授权。
 
 - 13、14 仍缺实例遮罩服务。[定位](specs/images.md#目标定位与坐标)只有 `vision_estimate`。未核实本机有可用的 [Gemini 分割](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)配置。[百炼人物分割](https://help.aliyun.com/zh/model-studio/image-instance-segmentation-api-reference)要求公网可读的输入 URL，不能擅自托管本机素材。核实分割和编辑服务、数据去向及授权后从 13 恢复，14 组合验收保护区像素。
 - 17 [文件转写](specs/conversations.md#语音识别)无法证明给定文本与录音的发音边界。核实独立对齐服务、误差、录音转发和额外费用后单独开单。
-- 28 用户决定「继续由厂商管金额，28 保留待办，先推进其他就绪项」。沿用[厂商管花费](adr/0002-token-usage.md)和[项目限额](specs/gateway.md#项目权限)。有可核实的价格、币种、计费周期、单次最大可扣量和未决处置方案后再单审。
+- 28 用户决定「继续由厂商管金额，28 保留待办，先推进其他就绪项」。沿用[厂商管花费](adr/0002-token-usage.md)。有可核实的价格、币种、计费周期、单次最大可扣量和未决处置方案后再单审。
 - 30 已完成[文字设计音色](specs/conversations.md#文字设计音色)。用户决定「同意，先单独做 30，不发送录音」。31 仍须单审声音授权、用途、接收方、费用、录音留存及删除，不能沿用文字设计授权。
 
 | 顺序 | 目标 | 前置 | 类型 |
@@ -48,7 +47,7 @@
 | 13 | IMG-02 分割目标，下载遮罩与可复位的透明素材 | 12 的坐标约定，分割服务 | P0 · A |
 | 14 | IMG-03、IMG-04 按遮罩重绘并逐像素验收保护区 | 11、13，编辑服务 | P0 · A |
 | 17 | AUD-03 为既有音频和文本单独请求发音对齐 | 时间基准、误差约定、对齐服务与转发授权 | P1 · A |
-| 28 | SYS-03 按可核实口径执行金额预算 | 26、27，价格、币种、计费依据与未知结果策略单审 | P1 · A |
+| 28 | SYS-03 按可核实口径执行金额预算 | 价格、币种、计费依据与未知结果策略单审 | P1 · A |
 | 31 | AUD-04 在授权范围内用参考录音创建音色 | 30，声音授权与录音留存评审 | P2 · A |
 
 ## 待人工验收
@@ -57,7 +56,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-031 | 打开工作台确认无需解锁，检查全局用途默认项和用量页。常用应用去掉旧认证头，使用本机地址直连，核对默认模型和调用记录。 | [交接](work/AIG-031-shared-local-access/plan.md#交接) |
 
 ## 已归档
 
@@ -93,3 +91,4 @@
 | AIG-028 | [按项目、用途、厂商和模型核对用量与耗时](work/AIG-028-usage-metrics/spec.md) | 2026-12-22 | `1da69d9`、`655d8ec`、`ed8b534`、`ac99a2d`、`51968c2`、`38ef006`（[验收与审查](work/AIG-028-usage-metrics/plan.md#证据)） |
 | AIG-029 | [用文字设计音色并在创建空间内试听、合成和删除](work/AIG-029-voice-design/spec.md) | 2026-12-22 | `9712ee9`、`f1a7699`、`9bc6f7d`、`e34e706`、`324b3bd`、`59593f5`、`183e2da`、`4a52917`、`82ce1ea`、`61acc4b`、`51daa9a`、`387aaeb`（[验收与审查](work/AIG-029-voice-design/plan.md#证据)） |
 | AIG-030 | [精简语音合成、实时对话和语音识别](work/AIG-030-voice-simplification/spec.md) | 2026-12-22 | `269c702`、`b809dce`、`9b22b21`、`a71eb27`（[验收与审查](work/AIG-030-voice-simplification/plan.md#证据)） |
+| AIG-031 | [移除项目隔离，统一为本机共享直连](work/AIG-031-shared-local-access/spec.md) | 2026-12-22 | `a0ed25e`、`005209c`、`88f25a5`（[验收与审查](work/AIG-031-shared-local-access/plan.md#证据)） |

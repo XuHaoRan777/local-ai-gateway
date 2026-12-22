@@ -205,7 +205,7 @@ data: {"type":"done","finish_reason":"stop","usage":{"total_tokens":23}}
 
 ## 工具调用
 
-先查 `GET /v1/models?view=conversation`，按名称找 `chat_tools`。此视图共 10 项操作、最多 18 组验证，保留 `chat_stream` 和旧样本。只有默认 Chat Completions 且上游 ID 为 `gpt-6.3-astra` 才开放。兼容中转仍可能拒绝参数。用[直连或 SDK 示例](sdk.md#工具调用)复验。
+先查 `GET /v1/models?view=conversation`，按名称找 `chat_tools`。此视图共 9 项操作、最多 16 组验证，保留 `chat_stream` 和旧样本。只有默认 Chat Completions 且上游 ID 为 `gpt-6.3-astra` 才开放。兼容中转仍可能拒绝参数。用[直连或 SDK 示例](sdk.md#工具调用)复验。
 
 向[文本对话](#文本对话)提交非空的 `tools`，只允许纯文字、整段和 `text` 格式。这里声明一个函数并指定调用它。
 

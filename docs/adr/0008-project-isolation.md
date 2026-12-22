@@ -1,6 +1,6 @@
 # 0008. 本机默认共享，可启用项目隔离并单独解锁工作台
 
-- 状态为 `accepted`
+- 状态为 `superseded`，由 [0010](0010-shared-local-access.md) 取代。
 - 日期为 2026-12-22
 - 来源工作单元为 `AIG-025`
 - 取代 [0004](0004-local-access.md) 将共享作为唯一本机模式的决定，补充 [0007](0007-transcription-jobs.md) 在隔离模式下的访问条件。
