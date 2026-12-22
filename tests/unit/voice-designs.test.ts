@@ -35,6 +35,22 @@ test('design follows only the effective native Beijing Plus endpoint with standa
   assert(!JSON.stringify(plan.body).includes(input.id));
 });
 
+test('a missing creation model requires the exact embedded model, nonce and hex suffix', () => {
+  const prefix = '01234abcde';
+  const voice = upstream + '-vd-' + prefix + '-' + 'a'.repeat(32);
+  const receipt = (output: object) => ({ usage: { count: 1 }, request_id: 'qa', output });
+  const item = { voice_id: voice };
+  assert.equal(createdVoice(receipt(item), prefix), voice);
+  for (const target_model of [null, '', 'other', undefined, false])
+    assert.throws(() => createdVoice(receipt({ ...item, target_model }), prefix));
+  for (const voice_id of [voice.slice(0, -1), voice + '0', voice.slice(0, -1) + 'z',
+    voice.replace(upstream, upstream + '-latest'), voice.replace('-vd-', '-vc-'), voice.replace(prefix, '0000000000')])
+    assert.throws(() => createdVoice(receipt({ voice_id }), prefix));
+  assert.throws(() => createdVoice(receipt({ voice_id: voice.replace(prefix, 'abc') }), 'abc'));
+  assert.throws(() => checkedVoice(receipt({ ...item, status: 'OK' }), voice));
+  assert.equal(checkedVoice(receipt({ ...item, status: 'OK', target_model: upstream }), voice), 'ready');
+});
+
 test('only consistent, single-resource replies can grant access or confirm deletion', () => {
   const voice = upstream + '-vd-abc-123';
   const item = { target_model: upstream, voice_id: voice, status: 'OK' };

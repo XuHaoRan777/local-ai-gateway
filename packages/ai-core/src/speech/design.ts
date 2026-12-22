@@ -50,10 +50,15 @@ function output(body: any) {
 
 // 先验明身份，再检查预览。损坏的音频不能抹掉清理依据。
 export function createdVoice(body: unknown, prefix: string): string {
-  const { target_model, voice_id } = output(body);
+  const item = output(body);
+  const { voice_id } = item;
   const start = plus + '-vd-' + prefix + '-';
-  valid(target_model === plus && typeof voice_id === 'string' && voice_id.startsWith(start) &&
-    /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(voice_id.slice(start.length)));
+  valid(typeof voice_id === 'string' && voice_id.startsWith(start));
+  const suffix = voice_id.slice(start.length);
+  // 北京 Plus 创建有时只在 ID 中回显型号。显式空值或错配不能走缺字段分支。
+  if (Object.hasOwn(item, 'target_model'))
+    valid(item.target_model === plus && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(suffix));
+  else valid(/^[a-f0-9]{10}$/.test(prefix) && /^[a-fA-F0-9]{32}$/.test(suffix));
   return voice_id;
 }
 export function designPreview(body: unknown): string {

@@ -223,11 +223,12 @@ function customization(req, res, body, json) {
       return denied('BadParameters');
     if (scenario === 'denied') return denied('Forbidden', 403);
     if (scenario === 'timeout') return;
-    const voice = model + '-vd-' + prefix + '-' + crypto.randomUUID();
+    const voice = model + '-vd-' + prefix + '-' + crypto.randomUUID().replaceAll('-', '');
     const fail = scenario.startsWith('qa-') ? scenario : '';
     designed.set(voice, { fail, attempts: 0 });
     const create = () => reply({
-      target_model: fail === 'qa-wrong-model' ? 'other' : model,
+      // 常规创建复现北京 Plus 的省略字段回执，单条查询再独立回显型号。
+      ...(fail ? { target_model: fail === 'qa-wrong-model' ? 'other' : model } : {}),
       voice_id: fail === 'qa-prefix' ? voice.replace(prefix, 'xyz') :
         fail === 'qa-existing' ? designed.keys().next().value :
         fail === 'qa-system' ? 'longanlingxin_v3.1' : voice,
