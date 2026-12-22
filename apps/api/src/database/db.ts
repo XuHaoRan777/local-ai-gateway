@@ -25,6 +25,32 @@ export async function transaction<T>(
     client.release();
   }
 }
+function lostExecutorLock(): never {
+  console.error('任务执行锁连接中断或超时，停止网关');
+  process.exit(1);
+}
+
+async function acquireExecutorLock() {
+  const lock = await db.connect();
+  lock.on('error', lostExecutorLock);
+  if (!(await lock.query('select pg_try_advisory_lock(8787001) ok')).rows[0].ok)
+    throw new Fault('任务执行锁仍被占用，请检查已有进程或等待旧连接释放');
+  // 专用会话不归还连接池。转发链路半断时由数据库回收孤立锁，网关失联先退出。
+  await lock.query("set idle_session_timeout = '90s'");
+  async function heartbeat() {
+    const deadline = setTimeout(lostExecutorLock, 10_000);
+    try {
+      await lock.query('select 1');
+    } catch {
+      lostExecutorLock();
+    } finally {
+      clearTimeout(deadline);
+    }
+    setTimeout(heartbeat, 20_000).unref();
+  }
+  await heartbeat();
+}
+
 export async function init() {
   const { PGHOST: host, PGDATABASE: database, PGUSER: user, PGPASSWORD: password } = process.env;
   const port = Number(process.env.PGPORT);
@@ -38,15 +64,14 @@ export async function init() {
     user,
     password,
     max: 16,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 15_000,
     connectionTimeoutMillis: 10000,
     application_name: 'codexu-ai-gateway',
     options: '-c search_path=public',
   });
   db.on('error', () => console.error('数据库连接异常'));
-  const lock = await db.connect();
-  lock.on('error', () => process.exit(1));
-  if (!(await lock.query('select pg_try_advisory_lock(8787001) ok')).rows[0].ok)
-    throw new Error('已有任务执行进程');
+  await acquireExecutorLock();
   // Never initialize a different database against a previous deployment's image/key volumes.
   const file = '/keys/master';
   await chmod('/keys', 0o700);

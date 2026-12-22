@@ -109,6 +109,14 @@ async function finished(id: string) {
   }
   assert.fail('job did not finish');
 }
+const executor = () => {
+  const result = sql(`select a.pid, extract(epoch from a.state_change)
+    from pg_stat_activity a join pg_locks l on l.pid=a.pid
+    where l.locktype='advisory' and l.objid=8787001 and l.granted`);
+  assert.match(result, /^\d+\|\d+\.\d+$/);
+  return result.split('|').map(Number);
+};
+const [executorPid, lastActive] = executor();
 await checkVoiceAccess();
 const startRecords = records();
 const start = await usage();
@@ -562,6 +570,9 @@ console.log(
 
 await setRadio(true);
 await wait(Math.max(0, issuedAt + 30500 - Date.now()));
+const [currentPid, activeAt] = executor();
+assert.equal(currentPid, executorPid);
+assert.ok(activeAt > lastActive, '持锁会话应持续发送心跳');
 const expired = connect(issued);
 expired.on('error', () => {});
 const [, res] = await once(expired, 'unexpected-response', { signal: AbortSignal.timeout(3000) });
