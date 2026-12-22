@@ -62,7 +62,6 @@ import {
   job,
   body,
   sdk,
-  file,
 } from './project-resources.ts';
 import { waitUntil } from './vision.ts';
 
