@@ -338,7 +338,8 @@ async function congestion() {
 
 async function interrupts() {
   for (const instructions of ['slow-ack', 'hold-first', 'slow-final']) {
-    const s = open(await issue({ instructions }));
+    const ticket = await sdk.transcriptTicket({ ...body, instructions }, { verify: true });
+    const s = open(ticket.data);
     await s.next('ready');
     s.say();
     await s.next('turn_started');
@@ -367,6 +368,15 @@ async function interrupts() {
     }
     assert.equal(cuts, last - 1);
     await s.end();
+    await waitUntil(async () => !(await usage()).active);
+    const { metrics } = await metricFor(ticket.xRequestId!);
+    // slow-ack 的中间发言还在本机缓冲时被丢弃，另外两种场景要计打断前已传的首轮。
+    const first = instructions === 'slow-ack' ? 0 : instructions === 'hold-first' ? 240000 : 6400;
+    assert.equal(metrics.upstreamCalls, 1);
+    assert.equal(metrics.inputAudioMs, 400, instructions);
+    assert.equal(metrics.outputAudioMs, (first + 6400) / 48, instructions);
+    assert.notEqual(metrics.firstAudioMs, null);
+    assert.notEqual(metrics.firstTextMs, null);
   }
   const slow = open(await issue({ instructions: 'slow-final' }));
   await slow.next('ready');

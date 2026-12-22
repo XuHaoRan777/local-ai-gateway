@@ -160,7 +160,8 @@ export async function deliver(
   },
   template: Template,
   response: unknown,
-  countTransfer?: import('@api/common/diagnostic.ts').TransferCounter,
+  progress: import('@api/common/diagnostic.ts').CallProgress,
+  confirmed: () => void,
 ) {
   const { request, reports } = job.output;
   const slots = resultSlots(template, response);
@@ -176,12 +177,13 @@ export async function deliver(
     if (raw != null && raw !== '') {
       report.violations = ['invalid'];
       if (typeof raw === 'string') {
-        const bytes = await download(raw, countTransfer).catch((e: Fault) => {
+        const bytes = await download(raw, progress).catch((e: Fault) => {
           if (/^https?:/i.test(raw) && e.code !== 'LIMIT') report.violations = ['download'];
         });
         if (bytes) {
           const checked = await evaluate(bytes, index, request, ref);
           report = checked.report;
+          if (report.format) confirmed();
           if (!report.violations.length) {
             try {
               const { assetId } = await save(checked.data, job.owner, job.id, report);

@@ -218,6 +218,7 @@ export function recorder(id: string, started: Date, previous?: Measurements) {
     }).catch(() => {
       console.error('调用计量快照未保存');
     });
+    return pending;
   }, previous);
 }
 

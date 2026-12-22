@@ -8,7 +8,7 @@
 - 归档状态：`active`
 - 当前任务：T04
 - 阻塞：无
-- 下一步：执行全量机器门、隔离 QA 和独立硬线审查，按证据复核计量与权限。
+- 下一步：复核计量与权限修复，重跑隔离 QA，核对四维报表和两项目业务证据。
 
 ## 任务表
 
@@ -24,11 +24,11 @@
 
 | 任务 | status | command | artifact | 备注 |
 | --- | --- | --- | --- | --- |
-
 | T01–T02 | passed | `python scripts/gate.py types lint unit` | `8f67b627ad63b46e` | 初步检查通过。实际时长、重启及失败需结合隔离 QA 取证。 |
 | T03 | failed | `python scripts/gate.py types lint unit build` | `ab18c83d19819efe` | lint、unit、build 通过。types 报增强分页 Zod 管线输入类型不符，改为先校验单个十进制字符串再转换和检查上限。 |
-
 | T03 | passed | `python scripts/gate.py types lint unit build` | `a9623fcb6099e5bf` | 分页管线修复，增强用量契约、SDK、示例和页面构建通过。随后新增行为测试需重验。 |
+| T01–T04 | failed | `python scripts/gate.py` | `c03c364fb43cf840` | workflow、types、lint、unit、build 通过。隔离 QA 进入图像草稿恢复时 `image-studio.ts` 的 reload 等整页 load 超出统一的 5 秒。单独给该页导航 15 秒，保留 5 秒交互、恢复和提交次数断言。栈、卷和本轮镜像已自动清理。 |
+| T05 | failed | `a0e1b6f..1da69d9` | 四个独立 Subagent 只读审查 | 覆盖迁移、计量、音频与实时、公共契约、授权投影、用量页及失败路径。发现重启可能使用落后读数、无效图像或终验失败整段音频误计、详情未标已传口径，取消、打断、会话失效与退出后迟到响应需补证。 |
 
 ## 交接
 

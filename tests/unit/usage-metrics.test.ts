@@ -7,7 +7,7 @@ import type { Measurements } from '../../packages/contracts/billing.ts';
 test('only real dispatches count, queue time excludes preparation, first content survives interruption', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1000 });
   const snapshots: Measurements[] = [];
-  const meter = new MeasurementsRecorder(980, (m) => snapshots.push(m));
+  const meter = new MeasurementsRecorder(980, (m) => { snapshots.push(m); });
   let calls = 0;
   const progress = new CallProgress(() => calls++, meter);
   meter.images = 4;
@@ -81,4 +81,28 @@ test('image observation starts on dispatch, survives recovery, unknown previous 
   legacy.transfer('polls');
   legacy.imageReady();
   assert.deepEqual(legacy.finish(), { outputAudioMs: 0 });
+});
+
+test('recovery during an unflushed read never treats a stale counter as complete', async () => {
+  for (const kind of ['polls', 'downloads'] as const) {
+    let durable: Measurements = {};
+    let blocked = false;
+    const meter = new MeasurementsRecorder(0, async (snapshot) => {
+      await Promise.resolve();
+      if (!blocked) durable = snapshot;
+    });
+    meter.transfer('calls');
+    meter.transfer('polls');
+    await meter.beforeRead(kind);
+    blocked = true;
+    meter.transfer(kind);
+    await Promise.resolve();
+    const resumed = new MeasurementsRecorder(0, undefined, measurements(durable));
+    resumed.transfer(kind);
+    const other = kind === 'polls' ? 'downloads' : 'polls';
+    assert.equal(resumed.finish()[kind], undefined);
+    assert.equal(resumed.finish()[other], meter.finish()[other]);
+    assert.equal(resumed.finish().upstreamCalls, 1);
+    assert.equal(meter.finish()[kind], kind === 'polls' ? 2 : 1);
+  }
 });

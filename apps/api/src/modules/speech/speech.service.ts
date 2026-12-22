@@ -154,7 +154,7 @@ export async function speech(
             requireThat(!response?.code && !response?.error, '合成请求被拒绝', 502, 'REJECTED');
             const source = progress.parse(() => audioSource(m, response));
             if (source.kind === 'url') {
-              const file = await downloadAudio(source.data, signal, progress.count);
+              const file = await downloadAudio(source.data, signal, progress);
               bytes = qwenDownload(m.upstream, file.bytes, file.framed);
             } else if (source.kind === 'hex') bytes = Buffer.from(source.data, 'hex');
             else {
@@ -178,9 +178,9 @@ export async function speech(
             502,
             'FORMAT',
           );
+          await test?.validate(product);
           progress.meter.audio();
           progress.meter.values.outputAudioMs = product.metadata.durationMs;
-          await test?.validate(product);
           return product;
         } catch (e) {
           if (signal?.aborted) throw new Fault('合成已取消', 499, 'CANCELLED');

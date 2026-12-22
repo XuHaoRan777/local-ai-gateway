@@ -277,6 +277,9 @@ async function execute(j: any) {
     const row = await one('select secret from connections where id=$1', [c.id]);
     const key = c.auth === 'none' ? '' : decrypt(row.secret, c.id!);
     let response: any;
+    // 用响应到达时间计时，只有对应槽位通过图片校验后才采纳这次观测。
+    let observed: number;
+    const confirmed = () => meter?.imageReady(observed);
     let direct: ReturnType<typeof results> | undefined;
     if (!j.upstream) {
       response = await submit(
@@ -292,11 +295,9 @@ async function execute(j: any) {
       );
       if (!p) {
         // 部分交付可同时带有错误列表。模板实际提取到的成品优先于通用响应标记。
+        observed = Date.now();
         direct = results(t, response);
-        if (direct.images.length) {
-          progress.received();
-          meter?.imageReady();
-        }
+        if (direct.images.length) progress.received();
       }
       if (j.output) observe(response);
       if (p) {
@@ -332,7 +333,7 @@ async function execute(j: any) {
         const status = String(get(response, p.status)[0]);
         if (status === p.done) {
           progress.received();
-          if (results(t, response).images.length) meter?.imageReady();
+          observed = Date.now();
         }
         if (j.output && Object.keys(imageUsage(t, response)).length) {
           observe(response);
@@ -349,7 +350,7 @@ async function execute(j: any) {
       }
     }
     if (j.output) {
-      const result = await deliver(j, t, response, progress.count);
+      const result = await deliver(j, t, response, progress, confirmed);
       return await done(
         result.status,
         result.message,
@@ -367,7 +368,7 @@ async function execute(j: any) {
     requireThat(images.length, '未提取到图片，请核实上游结果和图片路径');
     for (const raw of images.slice(saved)) {
       try {
-        await save(await download(raw, progress.count), j.owner, j.id);
+        await save(await download(raw, progress), j.owner, j.id, undefined, confirmed);
         saved++;
       } catch (e: any) {
         issue = e.code === 'ENOSPC' ? '磁盘空间不足' : '下载或解码失败，链接可能过期';

@@ -29,7 +29,7 @@ export class MeasurementsRecorder {
 
   constructor(
     private readonly started = Date.now(),
-    private readonly checkpoint?: (values: Measurements) => void,
+    private readonly checkpoint?: (values: Measurements) => void | Promise<void>,
     previous?: Measurements,
   ) {
     this.values = previous ?? { ...noTransfers, queueMs: 0 };
@@ -57,17 +57,23 @@ export class MeasurementsRecorder {
     this.save();
   };
 
-  private save() {
+  // 先持久化单项未知，避免重启时用上次读数覆盖刚发出但尚未落盘的请求。
+  beforeRead(kind: 'polls' | 'downloads') {
+    if (this.values[kind] !== undefined) return this.save(kind);
+  }
+
+  private save(pending?: 'polls' | 'downloads') {
     // 正在增长的音频不构成完整样本，只有正常结算时才保存。
     const snapshot = { ...this.values };
     delete snapshot.outputAudioMs;
     if (this.inputBytes || this.values.inputAudioMs === 0) delete snapshot.inputAudioMs;
-    this.checkpoint?.(measurements(snapshot));
+    if (pending) delete snapshot[pending];
+    return this.checkpoint?.(measurements(snapshot));
   }
 
-  imageReady() {
+  imageReady(observed = Date.now()) {
     if (this.sentAt === undefined || this.values.imageGenerationMs !== undefined) return;
-    this.values.imageGenerationMs = Math.max(0, Date.now() - this.sentAt);
+    this.values.imageGenerationMs = Math.max(0, observed - this.sentAt);
     this.save();
   }
 

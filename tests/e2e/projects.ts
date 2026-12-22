@@ -281,13 +281,51 @@ export async function projectDesktop() {
     assert.equal(await detail.locator('dt').filter({ hasText: '总耗时' })
       .locator('xpath=following-sibling::dd[1]').innerText(), '—');
     await screenshot(p, 'limit-log');
-    await p.reload();
-    await p.getByRole('heading', { name: '解锁工作台' }).waitFor();
-    assert.equal(await p.locator('.app').count(), 0);
+    const locked = async () => {
+      await p.getByRole('heading', { name: '解锁工作台' }).waitFor();
+      assert.equal(await p.locator('.app, dialog, .feeTable, .feeFilters').count(), 0);
+      assert(!(await p.locator('body').textContent())?.includes(denied));
+      assert(!(await p.locator('body').textContent())?.includes('甲 · 图像制作'));
+    };
+    const unlock = async () => {
+      await p.locator('.pairForm input').fill(code('unlock'));
+      await button(p, '解锁工作台').click();
+      await button(p, '退出工作台').waitFor();
+    };
+    // 在详情打开时从服务端撤掉当前会话，原页面的权限复查必须自动清空详情。
+    await p.route('**/studio/access', async route => {
+      const headers = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+      assert.equal((await route.fetch({ method: 'DELETE', headers })).status(), 200);
+      const expired = await route.fetch({ headers });
+      assert.equal(expired.status(), 403);
+      await route.fulfill({ response: expired });
+    }, { times: 1 });
+    await p.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+    await locked();
     await screenshot(p, 'locked');
-    await p.locator('.pairForm input').fill(code('unlock'));
-    await button(p, '解锁工作台').click();
-    await button(p, '退出工作台').waitFor();
+    await unlock();
+    await navigate(p, '用量');
+    await p.locator('.metrics').waitFor();
+    let arrived!: () => void, release!: () => void, completed!: () => void;
+    const ready = new Promise<void>(resolve => { arrived = resolve; });
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const finished = new Promise<void>(resolve => { completed = resolve; });
+    await p.route('**/studio/billing?**', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'sec-fetch-site': 'same-origin' } });
+      assert.equal(response.status(), 200);
+      assert((await response.text()).includes('甲 · 图像制作'));
+      arrived();
+      await wait;
+      await route.fulfill({ response }).finally(completed);
+    }, { times: 1 });
+    await button(p, '按项目').click();
+    await ready;
+    await button(p, '退出工作台').click();
+    await locked();
+    release();
+    await finished;
+    await locked();
+    await unlock();
     await navigate(p, '图像', '历史');
     await p.getByPlaceholder('搜索提示词').fill('隔离图库验证');
     const loaded = (selector: string) =>

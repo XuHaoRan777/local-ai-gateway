@@ -22,12 +22,15 @@ const value = (key: Metric, n: number | null) => {
 export function callMetrics(call: MetricCall) {
   const project = call.projectId ? call.projectName + ' · ' + call.projectId
     : call.space === 'studio' ? '工作台' : call.space === 'local' ? '共享' : '旧记录';
+  const streamed = ['speech_stream', 'realtime', 'realtime_transcript'].includes(call.purpose);
   const time = (date: string) => new Date(date).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
   return [
     ['项目与空间', project], ['主用途', names[call.purpose]],
     [call.status === 'blocked' ? '判定时间' : '受理时间', time(call.started) + ' 北京时间'],
     ['完成时间', call.ended && call.status !== 'blocked' ? time(call.ended) : '—'],
-    ...[...latencyKeys, ...resourceKeys].map((k) => [labels[k], value(k, call.metrics[k])]),
+    ...[...latencyKeys, ...resourceKeys].map((k) => [
+      k === 'outputAudioMs' && streamed ? '已传输出音频' : labels[k], value(k, call.metrics[k]),
+    ]),
     ['实际费用', '不可核实，请查厂商账单'],
   ];
 }

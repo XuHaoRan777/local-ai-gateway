@@ -78,10 +78,13 @@ export async function inspect(data: Buffer, strict = false) {
     }
   });
 }
-export async function save(data: Buffer, owner: string, job?: string, report?: ImageReport) {
+export async function save(
+  data: Buffer, owner: string, job?: string, report?: ImageReport, confirmed?: () => void,
+) {
   const id = randomUUID(),
     { mime, thumb } = await inspect(data),
     path = (job ? 'result/' : 'original/') + id;
+  confirmed?.();
   if (!job) access();
   try {
     for (const [file, bytes] of [

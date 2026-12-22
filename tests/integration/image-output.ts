@@ -181,6 +181,12 @@ export async function checkImageOutput(
   assert(!('reports' in ordinary || 'output' in ordinary.params));
   const generate = async (prompt: string, output = {}) =>
     finish((await sdk.generate({ prompt, output }, { verify: true })).data.jobId);
+  const corrupt = await generate('output-corrupt');
+  assert.equal(corrupt.status, 'failed');
+  assert.deepEqual(corrupt.reports.map((r: any) => r.violations), [['invalid'], ['invalid']]);
+  const invalid = (await metricFor(corrupt.jobId)).metrics;
+  assert.equal(invalid.imageGenerationMs, null);
+  assert.equal(invalid.outputImages, 0);
   const failed = await generate('disguise', { outputFormat: 'jpeg' });
   assert.equal(failed.status, 'failed');
   assert.deepEqual(failed.results, []);

@@ -632,6 +632,15 @@ const server = http
       if (b.input === 'project-default' && b.voice !== 'nova') return json({error:'voice'});
       if (b.input === 'verify-delayed') await new Promise((r) => setTimeout(r, 800));
       if (b.input === 'wrong-default') return res.end(wav);
+      if (b.response_format === 'wav' && b.model === 'invalid-float') {
+        const invalid = Buffer.from(wav);
+        invalid.writeUInt16LE(3, 20);
+        invalid.writeUInt32LE(96000, 28);
+        invalid.writeUInt16LE(4, 32);
+        invalid.writeUInt16LE(32, 34);
+        invalid.writeFloatLE(NaN, 44);
+        return res.end(invalid);
+      }
       if (b.response_format === 'wav') return res.end(wav);
       if (b.response_format !== 'mp3') return json({ error: 'format' });
       if (b.input === 'broken-audio') return res.end(wav.subarray(0, 50));
@@ -1153,6 +1162,7 @@ const server = http
       res.statusCode = 422;
       return json({ usage: { total_tokens: 71 }, error: 'private' });
     }
+    if (b.prompt === 'output-corrupt') return json({ data: [{ b64_json: 'bad!' }, { b64_json: 'corrupt' }] });
     if (b.prompt === 'output-empty') return json({ data: [] });
     if (b.prompt === 'output-mixed')
       return json({ data: [{}, {b64_json:data}, {b64_json:''}, {b64_json:'corrupt'}],usage:{total_tokens:44} });

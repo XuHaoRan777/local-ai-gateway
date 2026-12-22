@@ -464,6 +464,13 @@ export async function checkCapabilities() {
   await configuration();
   await failures();
   await pictures();
+  await add('check-float', 'OpenAI Speech', 'invalid-float');
+  const invalid = await batch('check-float', 'speech');
+  await invalid.start();
+  const rejected = await invalid.end(0, 'failed');
+  assert.equal(rejected.code, 'FORMAT');
+  const { metrics } = await metricFor(rejected.requestId!);
+  assert.deepEqual([metrics.upstreamCalls, metrics.firstAudioMs, metrics.outputAudioMs], [1, null, null]);
   await add('check-speech', 'OpenAI Speech');
   await runGroup('check-speech', 'speech', 'speech_stream');
   await add('check-align', 'Qwen TTS', 'qwen-audio-3.1-tts-plus', { voices: ['xunanchuan_v3.1'] });

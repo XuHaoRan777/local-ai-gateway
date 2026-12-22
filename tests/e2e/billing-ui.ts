@@ -157,6 +157,11 @@ try {
   assert.equal(await label('筛选状态').inputValue(), 'succeeded');
   await click('重置');
   await click('调用日志');
+  await label('筛选用途').selectOption('realtime');
+  await click('详情');
+  await modal.getByText('已传输出音频', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await click('重置');
   const next = page.getByTitle('下一页');
   await page.locator('.feeTable tr').nth(25).waitFor();
   await next.click();

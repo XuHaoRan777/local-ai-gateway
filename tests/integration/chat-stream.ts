@@ -347,6 +347,11 @@ async function cancel() {
         action === 'timeout' ? 'TRANSPORT' : 'CANCELLED',
         action === 'snapshot' ? { total: 3 } : {},
       );
+    const requestId = id ?? sql("select request from calls where owner='local' and purpose='chat_stream' order by started desc limit 1");
+    const { metrics } = await metricFor(requestId);
+    assert.equal(metrics.upstreamCalls, 1, action);
+    if (action === 'headers') assert.equal(metrics.firstTextMs, null);
+    if (['snapshot', 'blocked', 'timeout'].includes(action)) assert.notEqual(metrics.firstTextMs, null, action);
     if (action !== 'timeout') assert.deepEqual(await sample(), prior);
   }
 }

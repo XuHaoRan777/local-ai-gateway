@@ -42,6 +42,7 @@ export async function imageStudio(browser: Browser) {
     reducedMotion: 'reduce',
   });
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(15000);
   const body = previousImageConfig.request.body;
   const models = [
     capability('writer', 'OpenAI', {
