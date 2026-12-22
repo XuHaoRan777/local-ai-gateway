@@ -9,10 +9,12 @@ function value(n: number | null) {
 
 export function LimitEditor({
   id,
-  onSaved,
+  saving,
+  onSave,
 }: {
   id: string;
-  onSaved: (id: string, previous: string, revision: string) => void;
+  saving: boolean;
+  onSave: (id: string, input: ProjectLimitEdit) => Promise<ProjectLimits>;
 }) {
   const path = 'projects/' + id + '/limits';
   const [limits, display] = useState<ProjectLimits>();
@@ -20,7 +22,6 @@ export function LimitEditor({
   const [monthly, setMonthly] = useState('');
   const [concurrent, setConcurrent] = useState('');
   const [error, warn] = useState('');
-  const [saving, wait] = useState(false);
   const [saved, confirm] = useState(false);
   function load(data: ProjectLimits) {
     display(data);
@@ -47,16 +48,11 @@ export function LimitEditor({
       monthlyCalls: monthly === '' ? null : Number(monthly),
       concurrentCalls: concurrent === '' ? null : Number(concurrent),
     };
-    wait(true);
     try {
-      const result: ProjectLimits = await api(path, input, 'PUT');
-      load(result);
-      onSaved(id, revision, result.revision);
+      load(await onSave(id, input));
       confirm(true);
     } catch (e) {
       warn((e instanceof Error ? e.message : '未确认保存结果') + '，请刷新核对。');
-    } finally {
-      wait(false);
     }
   }
   return (

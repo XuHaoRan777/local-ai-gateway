@@ -175,6 +175,7 @@ async function receipts(user: Headers, id: string, a: Headers) {
     await send(chat, 200, a, body());
     admissionFixture('settle');
     await send(chat, 200, a, body());
+    assert.equal(admissionFixture('reset'), 'reset', '未触发文本结算回执丢失');
     assert.equal((await read()).used, 2);
     assert.equal((await read()).active, 0);
     assert.equal((await stats())[chat], before[chat] + 2);
@@ -190,6 +191,7 @@ async function receipts(user: Headers, id: string, a: Headers) {
     admissionFixture('settle');
     const task = await send(images, 202, a, { prompt: 'receipt' });
     assert.equal((await job(a, task.jobId)).status, 'succeeded');
+    assert.equal(admissionFixture('reset'), 'reset', '未触发图像结算回执丢失');
     assert.equal((await read()).active, 0);
     assert.equal((await stats())[images], before[images] + 1);
   } finally {
@@ -296,20 +298,31 @@ export async function projectLimits(user: Headers) {
   await setProject(user, id, 'speech_stream', 'project-speech');
   await setProject(user, id, 'transcription_job', 'project-file');
   await setProject(user, id, 'realtime_transcript', 'project-live');
-  // 原模型并发为 6。已受理的流持续占位，连接已满先返回 BUSY，不能误记项目拦截。
+  // 原连接并发为 6，传输并发为 5。第六个受理后排队，不能等它也收到首段。
   await set(null, 6);
+  const sent = (await stats())[chat];
   const streams = await Promise.all(
-    Array.from({ length: 6 }, () => client.chatStream(body('sse-wait'))),
+    Array.from({ length: 5 }, () => client.chatStream(body('sse-wait'))),
   );
+  const control = new AbortController();
+  const queued = client.chatStream(body('sse-before'), { signal: control.signal });
+  queued.catch(() => {});
+  await waitUntil(async () => (await read()).active === 6);
   const full = await read();
   assert.equal(full.active, 6);
+  assert.equal((await stats())[chat], sent + 5);
   const busy = await snapshot();
   assert.equal((await send(chat, 429, a, body())).code, 'BUSY');
   assert.deepEqual(await snapshot(), busy);
   await rejected(a, speech, { input: 'sample' }, concurrent);
+  control.abort();
+  await assert.rejects(queued, { kind: 'cancelled' });
+  await waitUntil(async () => (await read()).active === 5);
   for (const stream of streams) stream.cancel();
   await waitUntil(async () => !(await read()).active);
   assert.equal((await read()).used, full.used);
+  assert.equal((await stats())[chat], sent + 5);
+  console.log('PASS six occupied, five sent, BUSY before limit, queued and active cancellation');
   await set(null, null);
   await send(chat, 200, { ...a, 'X-Verify-Capability': '1' }, body());
   const verified = await send(view, 200, a);

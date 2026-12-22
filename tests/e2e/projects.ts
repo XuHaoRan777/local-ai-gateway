@@ -40,11 +40,16 @@ async function limitPanel(p: Page, clients: Headers[]) {
       await save.click();
     }
     await ready;
+    const option = current.locator('option[value="' + a + '"]');
+    if (method === 'PUT') assert(await dialog.getByText('刷新').isDisabled());
     await current.selectOption(b);
     await monthly.fill('12');
+    assert.equal(await option.isDisabled(), method === 'PUT');
+    assert(await save.isEnabled());
     const response = p.waitForResponse(url);
     finish();
     await response;
+    await current.locator('option[value="' + a + '"]:enabled').waitFor({ state: 'attached' });
     assert.equal(await monthly.inputValue(), '12');
     assert.equal(await active.inputValue(), '');
     assert.equal(await dialog.getByText('限额已保存').count(), 0);

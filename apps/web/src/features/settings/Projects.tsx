@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, Gauge, KeyRound, Pencil, Plus, RefreshCw, Route, ShieldCheck, X } from 'lucide-react';
 import { ProjectDefaults, ProjectPanel } from './ProjectDefaults';
 import { LimitEditor } from './ProjectLimits';
-import type { Project, IssuedProject } from '@gateway/contracts/projects';
+import type { Project, IssuedProject, ProjectLimitEdit, ProjectLimits } from '@gateway/contracts/projects';
 import { api } from '../../api/studio';
 import { Modal } from '../../components/Modal';
 
@@ -14,6 +14,8 @@ export function Projects({ disable }: { disable: () => void }) {
   const [limits, limit] = useState<string>();
   const [name, input] = useState('');
   const [editing, edit] = useState<Project>();
+  const [pending, saving] = useState<string[]>([]);
+  const waitingForName = !!editing && pending.includes(editing.id);
   const [busy, wait] = useState(false);
   const [error, warn] = useState('');
   const [issued, show] = useState<IssuedProject>();
@@ -46,12 +48,20 @@ export function Projects({ disable }: { disable: () => void }) {
   function update(p: Project, name: string, enabled: boolean) {
     return api('projects/' + p.id, { name, enabled, revision: p.revision }, 'PUT');
   }
-  function savedLimits(id: string, previous: string, revision: string) {
-    // 只衔接本次保存的版本，不能让旧草稿覆盖其他管理员的修改。
-    const advance = (p: Project) =>
-      p.id === id && p.revision === previous ? { ...p, revision } : p;
-    edit((current) => current && advance(current));
-    list((current) => current.map(advance));
+  async function saveLimits(id: string, input: ProjectLimitEdit) {
+    // 切换项目或关闭弹窗后仍跟踪保存，避免同一项目两次写入的回执颠倒。
+    saving((ids) => [...ids, id]);
+    try {
+      const result: ProjectLimits = await api('projects/' + id + '/limits', input, 'PUT');
+      // 只衔接本次保存的版本，不能让旧草稿覆盖其他管理员的修改。
+      const advance = (p: Project) =>
+        p.id === id && p.revision === input.revision ? { ...p, revision: result.revision } : p;
+      edit((current) => current && advance(current));
+      list((current) => current.map(advance));
+      return result;
+    } finally {
+      saving((ids) => ids.filter((item) => item !== id));
+    }
   }
   return (
     <div className="projectSettings">
@@ -76,7 +86,7 @@ export function Projects({ disable }: { disable: () => void }) {
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && name.trim())
+          if (!busy && !waitingForName && name.trim())
             void run(() =>
               editing ? update(editing, name, editing.enabled) : api('projects', { name }),
             );
@@ -90,7 +100,7 @@ export function Projects({ disable }: { disable: () => void }) {
           onChange={(e) => input(e.target.value)}
           placeholder="输入项目名称"
         />
-        <button className="primary" disabled={busy || !name.trim()}>
+        <button className="primary" disabled={busy || waitingForName || !name.trim()}>
           {editing ? (
             <>
               <Check />
@@ -129,8 +139,8 @@ export function Projects({ disable }: { disable: () => void }) {
           <button disabled={busy} onClick={() => select(p.id)}>
             <Route />用途默认项
           </button>
-          <button disabled={busy} onClick={() => limit(p.id)}>
-            <Gauge />限额
+          <button disabled={busy || pending.includes(p.id)} onClick={() => limit(p.id)}>
+            <Gauge />{pending.includes(p.id) ? '正在保存' : '限额'}
           </button>
           <button
             title="改名"
@@ -191,8 +201,8 @@ export function Projects({ disable }: { disable: () => void }) {
           limit(undefined);
           void run();
         }}>
-          <ProjectPanel projects={projects} id={limits} select={limit}>
-            {(id) => <LimitEditor id={id} onSaved={savedLimits} />}
+          <ProjectPanel projects={projects} id={limits} select={limit} pending={pending}>
+            {(id) => <LimitEditor id={id} saving={pending.includes(id)} onSave={saveLimits} />}
           </ProjectPanel>
         </Modal>
       )}

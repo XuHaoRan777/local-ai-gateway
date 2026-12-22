@@ -10,11 +10,13 @@ export function ProjectPanel({
   projects,
   id,
   select,
+  pending = [],
   children,
 }: {
   projects: Project[];
   id: string;
   select: (id: string) => void;
+  pending?: string[];
   children: (id: string) => React.ReactNode;
 }) {
   const [refresh, reload] = useState(0);
@@ -24,12 +26,12 @@ export function ProjectPanel({
         <label htmlFor="purposeProject">当前项目</label>
         <select id="purposeProject" value={id} onChange={(e) => select(e.target.value)}>
           {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} · {p.id}
+            <option key={p.id} value={p.id} disabled={pending.includes(p.id)}>
+              {p.name} · {p.id}{pending.includes(p.id) ? ' · 正在保存' : ''}
             </option>
           ))}
         </select>
-        <button onClick={() => reload((n) => n + 1)}>
+        <button disabled={pending.includes(id)} onClick={() => reload((n) => n + 1)}>
           <RefreshCw />
           刷新
         </button>
