@@ -444,7 +444,13 @@ try {
   page.on('dialog', accept);
   await automatic.filter({ hasText: 'docs-image ' + uid }).waitFor({ state: 'attached' });
   await label('生图模型').selectOption('');
-  await navigate(page, '图像', '设置');
+  // 已在图像工作台，直接回到对应设置，分别核对加载结果与渲染。
+  const [imageSettings] = await Promise.all([
+    page.waitForResponse('**/studio/settings'),
+    navigate(page, '设置'),
+  ]);
+  assert.equal(imageSettings.status(), 200);
+  assert((await imageSettings.json()).models.some((m: { name: string }) => m.name === 'docs-image ' + uid));
   await imported.getByTitle('删除', { exact: true }).click();
   await imported.waitFor({ state: 'detached' });
   const models = [
