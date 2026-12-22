@@ -712,23 +712,27 @@ const afterTestRestart = await queueTest(def.alias);
 const queuedOutput = await call('images/generations', { prompt: 'queue-output', output: {} }, 'v1', 'q-output', 202, 'POST', true);
 assert.deepEqual(await generation(), verified);
 assert.equal((await call('jobs/'+queued.jobId,undefined,'v1')).status,'queued');
-execFileSync('docker', [
-  'compose',
-  '-p',
-  project,
-  '-f',
-  'tests/compose.yaml',
-  'restart',
-  '-t',
-  '0',
-  'app',
-]);
-for (let i = 0; i < 40; i++) {
-  try {
-    if ((await fetch(base + 'health')).ok) break;
-  } catch {}
-  await wait(500);
+async function restartQa() {
+  execFileSync('docker', [
+    'compose',
+    '-p',
+    project,
+    '-f',
+    'tests/compose.yaml',
+    'restart',
+    '-t',
+    '0',
+    'app',
+  ]);
+  for (let i = 0; i < 40; i++) {
+    try {
+      if ((await fetch(base + 'health')).ok) return;
+    } catch {}
+    await wait(500);
+  }
+  assert.fail('QA 网关重启超时');
 }
+await restartQa();
 await verifyReset();
 await afterTestRestart();
 await resumed(queuedOutput.jobId);
@@ -753,6 +757,36 @@ for (const [job, status] of [
 }
 assert((await call('assets/' + j.results[0] + '/content')).byteLength);
 console.log('PASS timeout, interrupted submission, queued and polling recovery, decryption');
+
+// 第一次在已确认结果后下载中断，第二次在续查响应到达前中断。
+{
+  const before = (await stats())['/async'];
+  const { jobId } = await gen('resume-twice', { model: asyncModel.alias, count: 2 });
+  const observed = async (key: string, count: number) => {
+    for (let i = 0; i < 80; i++) {
+      if ((await stats())[key] === count) return;
+      await wait(100);
+    }
+    assert.fail(key);
+  };
+  await observed('twiceDownloads', 1);
+  const initial = (await metricFor(jobId)).metrics;
+  assert.equal(initial.polls, 1);
+  assert.notEqual(initial.imageGenerationMs, null);
+  await restartQa();
+  await observed('/poll/twice', 2);
+  assert.equal((await metricFor(jobId)).metrics.polls, null);
+  await restartQa();
+  const completed = await poll(jobId);
+  assert.equal(completed.results.length, 2);
+  const { metrics, request } = await metricFor(jobId);
+  assert.equal(request, original.get(jobId));
+  assert.equal(metrics.imageGenerationMs, initial.imageGenerationMs);
+  assert.deepEqual([metrics.upstreamCalls, metrics.polls, metrics.downloads, metrics.outputImages], [1, null, null, 2]);
+  const actual = await stats();
+  assert.deepEqual([actual['/async'] - before, actual['/poll/twice'], actual.twiceDownloads], [1, 3, 2]);
+  console.log('PASS double restart: one submission, uncertain reads and preserved generation time');
+}
 
 async function checkDocumentImport() {
   const path = 'image-models/document';

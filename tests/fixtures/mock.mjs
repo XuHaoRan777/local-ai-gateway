@@ -300,6 +300,11 @@ const server = http
       if (url === '/docs/invalid') return res.end(Buffer.from([255]));
       return res.end('## POST');
     }
+    if (url === '/twice-download') {
+      counts.twiceDownloads = (counts.twiceDownloads ?? 0) + 1;
+      if (counts.twiceDownloads === 1) return;
+      return res.end(pic);
+    }
     if (url === '/output-block') {
       counts.blocked = (counts.blocked || 0) + 1;
       if (counts.blocked === 1) return;
@@ -1144,6 +1149,11 @@ const server = http
         (url === '/async' && ['submit-503', 'submit-408'].includes(b.prompt))) {
       res.statusCode = Number((b.prompt || url).slice(-3));
       return json({ error: { message: 'private-upstream?signature=hidden' } });
+    }
+    if (url === '/async' && b.prompt === 'resume-twice') return json({ id: 'twice' });
+    if (url === '/poll/twice') {
+      if (counts[url] === 2) return;
+      return json({ status: 'done', data: [{url: 'http://mock:9090/image'}, {url: 'http://mock:9090/twice-download'}] });
     }
     if (url === '/poll/check-empty') return json({ status: 'done', data: [] });
     if (url === '/poll/check') return json({ status: 'done', data: [{ url: 'http://mock:9090/check-download' }] });
