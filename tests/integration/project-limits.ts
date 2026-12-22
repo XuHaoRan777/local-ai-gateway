@@ -128,7 +128,7 @@ async function cutoff(user: Headers, a: Headers, id: string) {
     await blocked(
       'calls',
       () => send(chat, 200, a, body()),
-      async () => admissionFixture('after'),
+      async () => { admissionFixture('after'); },
     );
     const current = await read();
     assert.equal(current.month, '2031-02');
@@ -200,6 +200,21 @@ async function receipts(user: Headers, id: string, a: Headers) {
   );
 }
 
+export async function unsettled(user: Headers) {
+  const p = await issue(user, await send(path, 201, user, { name: '结算中断' }));
+  const a = bearer(p.token);
+  await saveLimits(user, p.id, null, 1);
+  const before = await stats();
+  admissionFixture('unsettled');
+  const { requestId } = await send(chat, 500, a, body());
+  assert.match(requestId, /^[a-f0-9-]{36}$/);
+  const { used, active } = await limits(user, p.id);
+  assert.deepEqual([used, active], [1, 1]);
+  await rejected(a, chat, body(), concurrent);
+  assert.equal((await stats())[chat], before[chat] + 1);
+  return { id: p.id, requestId };
+}
+
 async function sharedRecording(user: Headers, id: string, a: Headers) {
   const client = sdk(a.Authorization.slice(7));
   const key = client.createTranscriptionKey();
@@ -213,6 +228,7 @@ async function sharedRecording(user: Headers, id: string, a: Headers) {
   const different = await form('BASE');
   const quiet = await stats();
   let rest!: Promise<any[]>;
+  admissionFixture('follower');
   const first = await blocked(
     'calls',
     () => send(long, 429, same, input),
@@ -229,6 +245,7 @@ async function sharedRecording(user: Headers, id: string, a: Headers) {
     return r.requestId;
   });
   assert.equal(new Set(requests).size, 4);
+  assert.equal(admissionFixture('reset'), 'reset', '未触发跟随请求提交回执丢失');
   assert.equal(
     sql(`select count(*),count(distinct started) from calls where owner='project:${id}'
       and status='blocked' and code='${monthly}' and request in ('${requests.join("','")}')`),
@@ -431,6 +448,7 @@ export async function projectLimits(user: Headers) {
   const end = await read();
   const row = (await list(user)).find((r) => r.id === id)!;
   let newToken!: string;
+  const beforeRevoke = await snapshot();
   await blocked(
     'calls',
     () => send(chat, 403, a, body()),
@@ -438,6 +456,7 @@ export async function projectLimits(user: Headers) {
       newToken = (await issue(user, await revoke(user, row))).token;
     },
   );
+  assert.deepEqual(await snapshot(), beforeRevoke);
   await rejected(bearer(newToken), chat, body(), monthly);
   const final = await read();
   assert.equal(final.used, end.used);

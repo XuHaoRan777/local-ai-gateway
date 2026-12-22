@@ -49,27 +49,38 @@ export class ProjectLimit extends Fault {
   ) {
     super(
       code === 'PROJECT_MONTHLY_LIMIT'
-        ? '项目本月受理次数已用尽，请等到下月或调高限额'
-        : '项目并发已满，请等待在途调用结束或调高限额',
+        ? '项目本月受理次数已用尽，可等到下月。月限为 0 时须请管理员调高或解除'
+        : '项目并发已满，可等在途调用结束。并发上限为 0 时须请管理员调高或解除',
       429,
       code,
     );
   }
 }
 
+// 等到 calls 可写后再锁项目，撤权或改绑可以先完成。项目锁先于用途锁。
+async function lockProject(db: PoolClient, project: string) {
+  await db.query('lock table calls in row exclusive mode');
+  const current = await db.query('select id from projects where id=$1 and enabled for update', [
+    project,
+  ]);
+  requireThat(current.rowCount && access().valid, '访问已失效', 403, 'FORBIDDEN');
+}
+
 // 长录音并发同键共用第一次受理判定。每个跟随者仍要按自己的请求 ID 留痕。
 export async function recordSharedBlock(error: ProjectLimit, request: string) {
   const { owner } = access();
-  await authorizedTransaction(async (db) => {
+  await admission(async (db) => {
+    await lockProject(db, owner.slice(8));
     const result = await db.query(
       `insert into calls(request,owner,project,vendor,connection,alias,upstream,kind,source,
                          started,month,ended,status,code,units,diagnostic)
        select $1,owner,project,vendor,connection,alias,upstream,kind,source,
               started,month,ended,status,code,'{}',diagnostic from calls
-       where id=$2 and owner=$3 and status='blocked'`,
+       where id=$2 and owner=$3 and status='blocked' returning id`,
       [request, error.id, owner],
     );
     requireThat(result.rowCount === 1, '无法确认拦截记录', 500, 'INTERNAL');
+    return { decision: { id: result.rows[0].id, blocked: error } };
   });
 }
 
@@ -107,12 +118,7 @@ export async function recordCall(
   let limits: Awaited<ReturnType<typeof occupancy>> | undefined;
   let code: ProjectLimitCode | undefined;
   if (project) {
-    // 等到 calls 可写后再锁项目，撤权或改绑可以先完成。项目锁先于用途锁。
-    await db.query('lock table calls in row exclusive mode');
-    const current = await db.query('select id from projects where id=$1 and enabled for update', [
-      project,
-    ]);
-    requireThat(current.rowCount && grant.valid, '访问已失效', 403, 'FORBIDDEN');
+    await lockProject(db, project);
     if (route) await checkRoute(route, db);
     await beforeAccept?.(db);
     // 在取得锁后的新语句中读快照，才能看到等锁期间提交的最后一个名额。

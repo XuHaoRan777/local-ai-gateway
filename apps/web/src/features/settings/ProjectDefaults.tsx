@@ -10,12 +10,12 @@ export function ProjectPanel({
   projects,
   id,
   select,
-  editor: Editor,
+  children,
 }: {
   projects: Project[];
   id: string;
   select: (id: string) => void;
-  editor: React.ComponentType<{ id: string }>;
+  children: (id: string) => React.ReactNode;
 }) {
   const [refresh, reload] = useState(0);
   return (
@@ -34,7 +34,7 @@ export function ProjectPanel({
           刷新
         </button>
       </div>
-      <Editor key={id + refresh} id={id} />
+      <React.Fragment key={id + refresh}>{children(id)}</React.Fragment>
     </div>
   );
 }

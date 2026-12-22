@@ -18,18 +18,20 @@ pg.Client.prototype.query = function (text, ...args) {
     if (text === 'COMMIT' && pending.has(this)) {
       const mode = pending.get(this);
       pending.delete(this);
-      return query.call(this, mode === 'rollback' ? 'ROLLBACK' : text).then(() => {
+      const rollback = mode === 'rollback' || mode === 'unsettled';
+      return query.call(this, rollback ? 'ROLLBACK' : text).then(() => {
         throw new Error('QA missing acknowledgement');
       });
     }
-    if (text.includes('clock_timestamp()')) {
+    if (text.includes('clock_timestamp()') || text.startsWith('insert into calls')) {
       const mode = readFileSync(marker, 'utf8');
       if (mode === 'before' || mode === 'after') {
         const at = mode === 'before' ? '2031-01-31 15:59:59.999999+00' : '2031-01-31 16:00:00+00';
         text = text.replaceAll('clock_timestamp()', "timestamptz '" + at + "'");
       }
       if ((text.startsWith('insert into calls') && ['commit','rollback','failed'].includes(mode)) ||
-          (text.startsWith('update calls set ended') && mode === 'settle')) {
+          (mode === 'follower' && text.includes('diagnostic from calls')) ||
+          (text.startsWith('update calls set ended') && ['settle', 'unsettled'].includes(mode))) {
         writeFileSync(marker, 'reset');
         if (mode === 'failed') return Promise.reject(new Error('QA write rejected'));
         pending.set(this, mode);

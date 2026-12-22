@@ -46,6 +46,13 @@ export function Projects({ disable }: { disable: () => void }) {
   function update(p: Project, name: string, enabled: boolean) {
     return api('projects/' + p.id, { name, enabled, revision: p.revision }, 'PUT');
   }
+  function savedLimits(id: string, previous: string, revision: string) {
+    // 只衔接本次保存的版本，不能让旧草稿覆盖其他管理员的修改。
+    const advance = (p: Project) =>
+      p.id === id && p.revision === previous ? { ...p, revision } : p;
+    edit((current) => current && advance(current));
+    list((current) => current.map(advance));
+  }
   return (
     <div className="projectSettings">
       <div className="row">
@@ -174,7 +181,9 @@ export function Projects({ disable }: { disable: () => void }) {
       </footer>
       {selected && (
         <Modal wide title="项目用途默认项" close={() => select(undefined)}>
-          <ProjectPanel projects={projects} id={selected} select={select} editor={ProjectDefaults} />
+          <ProjectPanel projects={projects} id={selected} select={select}>
+            {(id) => <ProjectDefaults id={id} />}
+          </ProjectPanel>
         </Modal>
       )}
       {limits && (
@@ -182,7 +191,9 @@ export function Projects({ disable }: { disable: () => void }) {
           limit(undefined);
           void run();
         }}>
-          <ProjectPanel projects={projects} id={limits} select={limit} editor={LimitEditor} />
+          <ProjectPanel projects={projects} id={limits} select={limit}>
+            {(id) => <LimitEditor id={id} onSaved={savedLimits} />}
+          </ProjectPanel>
         </Modal>
       )}
       {issued && (

@@ -7,7 +7,13 @@ function value(n: number | null) {
   return n == null ? '' : String(n);
 }
 
-export function LimitEditor({ id }: { id: string }) {
+export function LimitEditor({
+  id,
+  onSaved,
+}: {
+  id: string;
+  onSaved: (id: string, previous: string, revision: string) => void;
+}) {
   const path = 'projects/' + id + '/limits';
   const [limits, display] = useState<ProjectLimits>();
   const [enabled, enable] = useState(false);
@@ -43,7 +49,9 @@ export function LimitEditor({ id }: { id: string }) {
     };
     wait(true);
     try {
-      load(await api(path, input, 'PUT'));
+      const result: ProjectLimits = await api(path, input, 'PUT');
+      load(result);
+      onSaved(id, revision, result.revision);
       confirm(true);
     } catch (e) {
       warn((e instanceof Error ? e.message : '未确认保存结果') + '，请刷新核对。');

@@ -13,7 +13,7 @@
 
 两份示例的 `usage --project` 动作与 SDK 的 `usage()` 都可只读核对本项目当月的 `calls`、`active` 和 `blocked`。跨月的在途仍占并发，管理员可在[项目管理](../howto/usage.md#管理项目限额)查看。切换令牌不重置限额。
 
-从 `GatewayError.details.code` 判断[限额类型](README.md#项目限额)。`PROJECT_MONTHLY_LIMIT` 等北京时间下月或调整月限，`PROJECT_CONCURRENCY_LIMIT` 等在途结束或调整并发。两者均不直接重试。HTTP 为 429，实时为升级后的 `realtime` 错误，恢复后须重新领票。按 `requestId` 核对拦截，在实时连接上它对应领票的 `xRequestId`。可从 SDK 导入类型 `ProjectLimitCode`。
+从 `GatewayError.details.code` 判断[限额类型](README.md#项目限额)。`PROJECT_MONTHLY_LIMIT` 等北京时间下月或调整月限，`PROJECT_CONCURRENCY_LIMIT` 等在途结束或调整并发。上限为 0 时须请管理员调高或解除。两项都有余量后再申请，不直接重试。HTTP 为 429，实时为升级后的 `realtime` 错误，恢复后须重新领票。按 `requestId` 核对拦截，在实时连接上它对应领票的 `xRequestId`。可从 SDK 导入类型 `ProjectLimitCode`。
 
 ## 合成控制示例
 

@@ -803,6 +803,8 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 | `PROJECT_MONTHLY_LIMIT` | 等到北京时间下个自然月，或请管理员调高或解除月限。结束在途不会退还次数 |
 | `PROJECT_CONCURRENCY_LIMIT` | 等待在途调用在网关结束，或请管理员调高或解除并发限制。月次数也须有余量 |
 
+任一上限为 0 时，等待无法恢复调用。须请管理员调高或解除该限制，两项都有余量后再提交。
+
 每个被限额拒绝的请求只增加当月 `blocked`，不生成任务、不计 `calls` 和 Token，不覆盖验证样本。同一请求体可在恢复后使用原图像幂等键或长录音凭据提交。已有任务仍可用原键和原输入恢复。实时连接在升级后检查，按[实时错误](realtime.md#结束与重连)处理。
 
 ## 健康检查

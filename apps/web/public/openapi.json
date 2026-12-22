@@ -10781,7 +10781,7 @@
         }
       },
       "Error429": {
-        "description": "BUSY 为连接或任务容量不足。项目每月受理次数按北京时间重置，并发含跨月及排队任务。两项均满先报月限，拒绝时未外发，诊断为 selection、not_sent，两项布尔值均为 false。不自动重试。",
+        "description": "BUSY 为连接或任务容量不足。项目每月受理次数按北京时间重置，并发含跨月及排队任务。两项均满先报月限。上限为 0 时须请管理员调高或解除，两项都有余量后才能重新申请。项目限额拒绝时未外发，诊断为 selection、not_sent，两项布尔值均为 false。不自动重试。",
         "content": {
           "application/json": {
             "schema": {
@@ -10799,7 +10799,7 @@
               "monthly": {
                 "value": {
                   "code": "PROJECT_MONTHLY_LIMIT",
-                  "message": "项目本月受理次数已用尽，请等到下月或调高限额",
+                  "message": "项目本月受理次数已用尽，可等到下月。月限为 0 时须请管理员调高或解除",
                   "requestId": "22222222-2222-4222-8222-222222222222",
                   "retryable": false
                 }
@@ -10807,7 +10807,7 @@
               "concurrent": {
                 "value": {
                   "code": "PROJECT_CONCURRENCY_LIMIT",
-                  "message": "项目并发已满，请等待在途调用结束或调高限额",
+                  "message": "项目并发已满，可等在途调用结束。并发上限为 0 时须请管理员调高或解除",
                   "requestId": "22222222-2222-4222-8222-222222222222",
                   "retryable": false
                 }

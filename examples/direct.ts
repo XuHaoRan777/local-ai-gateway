@@ -18,8 +18,10 @@ if (projectToken !== undefined) {
 }
 
 function limit(code: unknown) {
-  if (code === 'PROJECT_MONTHLY_LIMIT') console.error(code, '等到北京时间下月或调高月限');
-  if (code === 'PROJECT_CONCURRENCY_LIMIT') console.error(code, '等在途调用结束或调高并发');
+  if (code === 'PROJECT_MONTHLY_LIMIT')
+    console.error(code, '等到北京时间下月或调高月限，月限为 0 时须请管理员调高或解除');
+  if (code === 'PROJECT_CONCURRENCY_LIMIT')
+    console.error(code, '等在途调用结束或调高并发，并发上限为 0 时须请管理员调高或解除');
 }
 
 // 排障只输出固定分类与请求 ID，忽略正文、厂商原文和未知扩展。

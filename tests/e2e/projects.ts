@@ -222,10 +222,11 @@ export async function projectDesktop() {
       await send(path, 403, bearer(token));
     }
     await projectPurposes(p, clients);
-    const denied = await limitPanel(p, clients);
     const first = p.locator('.projectRow').filter({ hasText: /甲 · 图像制作|丙 · 编辑/ });
     await first.getByText('改名').click();
     await p.getByLabel('项目名称').fill('丙 · 编辑');
+    const denied = await limitPanel(p, clients);
+    assert.equal(await p.getByLabel('项目名称').inputValue(), '丙 · 编辑');
     await button(p, '保存名称').click();
     await p.getByText('丙 · 编辑').waitFor();
     await confirm(p, '停用');

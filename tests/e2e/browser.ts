@@ -332,7 +332,11 @@ try {
   await shot('workspace-image-detail');
   await click('复用参数');
   await title('作品详情');
-  await click('删除作品');
+  const [deleted] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/assets/')),
+    detail.getByText('删除作品').click(),
+  ]);
+  assert.equal(deleted.status(), 200);
   await page.locator('dialog').waitFor({ state: 'hidden' });
   await page.getByText('画布待命').waitFor();
   assert.equal(await page.evaluate(() => sessionStorage.getItem('job')), null);

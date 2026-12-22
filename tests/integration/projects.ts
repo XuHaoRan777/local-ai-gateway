@@ -65,7 +65,7 @@ import {
 } from './project-resources.ts';
 import { waitUntil } from './vision.ts';
 import { defaultsPath, setProject, projectRoutes, deniedSettings, globalRoles } from './project-defaults.ts';
-import { limits, projectLimits, saveLimits } from './project-limits.ts';
+import { limits, projectLimits, saveLimits, unsettled } from './project-limits.ts';
 
 function config(
   alias: string,
@@ -386,6 +386,7 @@ polling.model.template.poll = {
 };
 await send('/studio/models', 200, user, polling);
 assert.equal((await next.edit(scoped.input, { idempotencyKey: scoped.key })).data.jobId, scoped.id);
+const interrupted = await unsettled(user);
 const expired = code('unlock');
 const expires = await ticket(renewed);
 expire();
@@ -395,6 +396,13 @@ await pair('unlock', expired, page, 403);
 await refuse(expires, renewed);
 await restart(); // 恢复真实时钟，图像轮询会使用数据库的受理时间计算截止点。
 user = admin((await pair('unlock')).session);
+const recovered = await limits(user, interrupted.id);
+assert.deepEqual([recovered.used, recovered.active], [1, 0]);
+assert.equal(
+  sql(`select status,code from calls where owner='project:${interrupted.id}' and request='${interrupted.requestId}'`),
+  'interrupted|RESTART',
+);
+console.log('PASS unconfirmed settlement keeps its slot until restart interrupts the original call');
 const preRestart = code('unlock');
 const prior = await stats();
 const pollJob = await send(images, 202, renewed, { prompt: 'async', output: {} });

@@ -420,8 +420,10 @@ try {
 } catch (error) {
   if (error instanceof GatewayError) {
     const { status, code, requestId, xRequestId, originalRequestId, diagnostic } = error.details;
-    if (code === 'PROJECT_MONTHLY_LIMIT') console.error('等到北京时间下月或调高月限');
-    if (code === 'PROJECT_CONCURRENCY_LIMIT') console.error('等在途调用结束或调高并发');
+    if (code === 'PROJECT_MONTHLY_LIMIT')
+      console.error('等到北京时间下月或调高月限，月限为 0 时须请管理员调高或解除');
+    if (code === 'PROJECT_CONCURRENCY_LIMIT')
+      console.error('等在途调用结束或调高并发，并发上限为 0 时须请管理员调高或解除');
     console.error(error.kind, status, code && /^[A-Z_]{1,40}$/.test(code) ? code : 'UNKNOWN');
     for (const id of new Set([xRequestId, requestId, originalRequestId]))
       if (id && /^[a-f\d-]{36}$/i.test(id)) console.error('request', id);
