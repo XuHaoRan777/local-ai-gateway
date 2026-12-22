@@ -47,6 +47,7 @@ import type {
   Usage,
   UsageMetrics,
   VerificationCatalog,
+  VoiceDesign, VoiceDesignInput, VoiceDesignCreated, VoiceDesignSpeech, VoiceDesignCatalog, VoiceDesignDetail,
   VoiceEntry,
 } from './types.ts';
 
@@ -90,6 +91,24 @@ function synthesisBody(input: object, aligned = false) {
 }
 
 const jobs = '/v1/audio/transcription-jobs';
+const designs = '/v1/voice-designs';
+
+function designPath(value: string) {
+  if (typeof value !== 'string' || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(value))
+    throw new GatewayError('invalid');
+  return designs + '/' + value;
+}
+
+function designBody(input: object, keys: string[]) {
+  try {
+    const value = JSON.parse(JSON.stringify(input));
+    if (Object.keys(value).length !== keys.length || !keys.every(k => typeof value[k] === 'string'))
+      throw new Error();
+    return value;
+  } catch {
+    throw new GatewayError('invalid');
+  }
+}
 
 export function createGateway(baseUrl: string, options?: { projectToken: string }) {
   const projectToken = options?.projectToken;
@@ -156,6 +175,25 @@ export function createGateway(baseUrl: string, options?: { projectToken: string 
       json<ImagesCatalog>(origin, '/v1/models?view=images', read(options)),
     voices: (options?: Options) =>
       json<{ voices: VoiceEntry[] }>(origin, '/v1/voices', read(options)),
+    voiceDesigns: (options?: Options) =>
+      json<VoiceDesignCatalog>(origin, designs, read(options)),
+    async createVoiceDesign(body: VoiceDesignInput, options?: Options) {
+      const value = designBody(body, ['id', 'prompt', 'previewText']);
+      designPath(value.id);
+      return json<VoiceDesignCreated>(origin, designs, read(options), value);
+    },
+    async voiceDesign(id: string, options?: Options) {
+      return json<VoiceDesignDetail>(origin, designPath(id), read(options));
+    },
+    async refreshVoiceDesign(id: string, options?: Options) {
+      return json<VoiceDesign>(origin, designPath(id) + '/refresh', read(options), undefined, 'POST');
+    },
+    async deleteVoiceDesign(id: string, options?: Options) {
+      return json<VoiceDesign>(origin, designPath(id), read(options), undefined, 'DELETE');
+    },
+    async designSpeech(id: string, body: VoiceDesignSpeech, options?: Options) {
+      return binary(origin, designPath(id) + '/speech', read(options), designBody(body, ['input']));
+    },
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
     usageMetrics: (options?: Options) => json<UsageMetrics>(origin, '/v1/usage?view=metrics', read(options)),
     chat: async (body: ChatInput, options?: CallOptions) =>

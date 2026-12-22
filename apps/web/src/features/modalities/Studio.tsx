@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { ArrowUp, Copy, Feather, Plus, SlidersHorizontal } from 'lucide-react';
+import { ArrowUp, Copy, Feather, Plus, SlidersHorizontal, AudioLines } from 'lucide-react';
 import { api } from '../../api/studio';
 import { useVoicePicker, VoiceFilters, VoiceSelect } from './VoicePicker';
 import type { StudioVoice } from '@gateway/contracts/voices';
 import { Asr } from './Asr';
 import { Live } from './Live';
 import { Synthesizer } from './Synthesizer';
+import { VoiceDesigns } from './VoiceDesigns';
 import { Transcription } from './Transcription';
 import { labels, type Entry } from '@gateway/contracts/catalog';
 
@@ -32,6 +33,7 @@ export function Studio({
   notify,
 }: Props) {
   const [asr, setAsr] = useState(false);
+  const [designing, setDesigning] = useState(false);
   const entries = catalog.filter((m) => m.kind === mode);
   const [model, setModel] = useState(''),
     [busy, lock] = useState(false);
@@ -66,6 +68,7 @@ export function Studio({
       setAsr(!!preferred.asr);
       if (preferred.asr) return;
     }
+    if (mode === 'speech') setDesigning(false);
     if (preferred.alias !== model) setError('');
     setModel(preferred.alias);
   }, [preferred]);
@@ -139,7 +142,7 @@ export function Studio({
             </select>
           )}
           <i />
-          {asr ? null : entries.length > 0 ? (
+          {asr || designing ? null : entries.length > 0 ? (
             <select
               aria-label={labels[mode] + '模型'}
               disabled={busy}
@@ -160,7 +163,17 @@ export function Studio({
               配置模型
             </button>
           )}
-          {audio && entry && <VoiceSelect picker={picker} busy={busy} />}
+          {audio && entry && !designing && <VoiceSelect picker={picker} busy={busy} />}
+          {mode === 'speech' && (
+            <button
+              className={designing ? 'active' : 'ink'}
+              disabled={busy}
+              onClick={() => setDesigning(!designing)}
+            >
+              <AudioLines />
+              {designing ? '返回普通合成' : '设计音色'}
+            </button>
+          )}
           {text && (
             <>
               <button
@@ -188,7 +201,7 @@ export function Studio({
             </>
           )}
         </div>
-        {audio && entry && (
+        {audio && entry && !designing && (
           <VoiceFilters
             picker={picker}
             busy={busy}
@@ -196,7 +209,7 @@ export function Studio({
             realtime={mode === 'realtime'}
           />
         )}
-        {!asr && !entry && (
+        {!asr && !entry && !designing && (
           <div className="notice">
             {entries.length ? (
               '原模型已不可用，请重新选择模型。'
@@ -210,13 +223,25 @@ export function Studio({
         {mode === 'realtime' ? (
           active && <Live entry={chosen ? entry : undefined} voice={chosen?.id ?? ''} lock={lock} />
         ) : mode === 'speech' ? (
-          <Synthesizer
-            entry={entry}
-            choice={chosen?.kind === 'speech' ? chosen : undefined}
-            reject={picker.reject}
-            lock={lock}
-            active={active}
-          />
+          <>
+            <div className="standardSpeech" hidden={designing}>
+              <Synthesizer
+                entry={entry}
+                choice={chosen?.kind === 'speech' ? chosen : undefined}
+                reject={picker.reject}
+                lock={lock}
+                active={active && !designing}
+              />
+            </div>
+            {active && designing && (
+              <VoiceDesigns
+                key={[...new Set(voices.flatMap(v => v.kind === 'speech' ? [v.targetRef] : []))].join()}
+                entries={entries}
+                lock={lock}
+                setup={setup}
+              />
+            )}
+          </>
         ) : mode === 'transcription' ? (
           asr ? active && <Asr preferred={preferred?.asr ? preferred.alias : undefined} lock={lock} setup={setup} /> :
           <Transcription entry={entry} lock={lock} notify={notify} active={active} />

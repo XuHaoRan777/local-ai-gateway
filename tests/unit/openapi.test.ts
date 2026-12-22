@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common/constants';
 import { AccessGuard } from '../../apps/api/src/common/access.guard.ts';
 import { AppModule } from '../../apps/api/src/app.module.ts';
+import { designInput, designSpeech } from '../../packages/contracts/voice-designs.ts';
 import {
   apiInputs,
   input,
@@ -107,10 +108,11 @@ test('OpenAPI matches every public Nest route, local access and success status',
       if (!method || method === 'all') continue;
       for (const prefix of [Reflect.getMetadata(PATH_METADATA, controller)].flat()) {
         for (const route of [Reflect.getMetadata(PATH_METADATA, handler)].flat()) {
-          const path = ('/' + prefix + '/' + route).replace(/\/+/g, '/');
+          const path = ('/' + prefix + '/' + route).replace(/\/+/g, '/').replace(/\/$/, '');
           if (path !== '/health' && !path.startsWith('/v1/')) continue;
           found.push(method + ' ' + path);
-          const key = path.replace(':id', path.includes('/jobs/') ? '{jobId}' : '{assetId}');
+          const key = path.replace(':id',
+            path.includes('/voice-designs/') ? '{id}' : path.includes('/jobs/') ? '{jobId}' : '{assetId}');
           const op = api.paths[key]?.[method];
           assert(op, method + ' ' + key);
           const success =
@@ -135,8 +137,40 @@ test('OpenAPI matches every public Nest route, local access and success status',
       }
     }
   }
-  assert.equal(found.length, 20);
+  assert.equal(found.length, 26);
   assert.deepEqual(documented.sort(), found.sort());
+});
+
+test('voice designs have closed requests and only a single local detail exposes the original call', () => {
+  const root = '/v1/voice-designs';
+  const item = root + '/{id}';
+  const create = api.paths[root].post.requestBody.content[json];
+  const speech = api.paths[item + '/speech'].post.requestBody.content[json];
+  assert(!api.paths[item + '/refresh'].post.requestBody);
+  assert(!api.paths[item].delete.requestBody);
+  for (const values of [
+    {}, { prompt: '🎤'.repeat(500), previewText: '晨'.repeat(15) },
+    { prompt: 'a', previewText: '🎤'.repeat(200) }, { prompt: '\ud800' }, { prompt: '  ' },
+    { prompt: '🎤'.repeat(501) }, { previewText: ' '.repeat(15) }, { previewText: 'a'.repeat(14) },
+    { previewText: 'b'.repeat(201) }, { id: '11111111-1111-3111-8111-111111111111' },
+    { model: 'reader' }, { owner: 'studio' }, { voice_id: 'hidden' }, { file: 'private' }, { url: 'https://example.org' },
+  ]) {
+    const body = { ...create.example, ...values };
+    assert.equal(matches(create.schema, body), designInput.safeParse(body).success);
+  }
+  for (const values of [{}, { input: ' ' }, { input: '🎵'.repeat(4000) }, { input: '🎵'.repeat(4001) },
+    { model: 'reader' }, { voice: 'other' }, { format: 'wav' }]) {
+    const body = { ...speech.example, ...values };
+    assert.equal(matches(speech.schema, body), designSpeech.safeParse(body).success);
+  }
+  const detail = guideExample('get', item).response;
+  const { VoiceDesign, VoiceDesignDetail, VoiceDesignCatalog } = api.components.schemas;
+  assert(!matches(VoiceDesign, detail));
+  assert(!matches(VoiceDesignDetail, { ...detail, prompt: 'text' }));
+  assert(!matches(VoiceDesignCatalog, { targets: [], designs: [detail] }));
+  assert(!matches(VoiceDesignCatalog, {
+    targets: [{ ...guideExample('get', root).response.targets[0], targetRef: 'studio' }], designs: [],
+  }));
 });
 
 test('the HTTP guide covers each public operation with valid request and response examples', () => {

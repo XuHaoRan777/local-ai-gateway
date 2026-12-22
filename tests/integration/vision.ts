@@ -225,7 +225,7 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
       headers: {
         ...headers,
         'Content-Type': encoded?.headers.get('content-type') ?? 'application/json',
-        'X-Verify-Capability': '1',
+        ...(!path.startsWith('/v1/voice-designs') && { 'X-Verify-Capability': '1' }),
         'X-QA-Disconnect': id,
       },
     });

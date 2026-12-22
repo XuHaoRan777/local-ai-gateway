@@ -50,7 +50,7 @@ export const latencyKeys = [
   'totalMs', 'queueMs', 'firstTextMs', 'firstAudioMs', 'imageGenerationMs',
 ] as const;
 export type Metric = (typeof resourceKeys)[number] | (typeof latencyKeys)[number];
-export type UsagePurpose = import('./purposes.ts').Purpose | 'assistant';
+export type UsagePurpose = import('./purposes.ts').Purpose | 'assistant' | 'voice_design';
 export type Measurements = Partial<Record<Exclude<Metric, 'totalMs'>, number>>;
 export type MetricTotals = Totals & {
   inputReported: number;

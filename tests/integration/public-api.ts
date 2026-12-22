@@ -44,6 +44,7 @@ import {
 } from './public-helpers.ts';
 import { checkTranscription, checkQwenFile } from './transcription-check.ts';
 import { checkVoiceAccess, checkVoicePreview, checkVoiceDownload } from './voices.ts';
+import { checkVoiceDesigns } from './voice-designs.ts';
 import { checkSdk } from './sdk.ts';
 import { checkDetection } from './detection.ts';
 import { checkVision } from './vision.ts';
@@ -834,6 +835,8 @@ assert.deepEqual(full.limits.volume, { min: 0, max: 100 });
 assert.deepEqual(full.limits.pitch, { min: 0.5, max: 2 });
 assert.equal(full.limits.maxInstructionsLength, 4096);
 await checkVoiceDownload();
+await setRadio(true);
+await checkVoiceDesigns();
 const beginAudio = await settled();
 const initialCounts = await stats();
 assert.equal((await request(speech, { input: 'test', sampleRate: 9000 }, 422)).code, 'OPTIONS');

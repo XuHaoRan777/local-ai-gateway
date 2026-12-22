@@ -4,7 +4,7 @@ import { basePurpose, changeRoles, modelVersion, readBindings, readOverrides, ro
 import { supportsAsr } from './realtime-catalog.ts';
 import { catalogRows, settingsRows } from './purpose-settings.ts';
 import { PurposeViews } from './purpose-catalog.ts';
-import { voiceEntries } from './voices.ts';
+import { checkSavedVoices, voiceEntries } from './voices.ts';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
@@ -162,6 +162,7 @@ export async function readModel(
     422,
     'UNAVAILABLE',
   );
+  if (kind === 'speech' || kind === 'realtime') await checkSavedVoices(m, db);
   const route = choice && { ...choice, alias: m.alias, modelVersion: modelVersion(m.alias) };
   return { m, c, secret: row.secret, route };
 }
@@ -277,6 +278,7 @@ export async function preview(raw: unknown, c: Connection) {
 }
 export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   await db.query('lock table models in share row exclusive mode');
+  await checkSavedVoices(m, db);
   const displaced = [];
   for (const role of ['primary', 'editPrimary'] as const) {
     if (!m[role]) continue;

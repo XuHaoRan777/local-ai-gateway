@@ -39,10 +39,26 @@ pg.Client.prototype.query = function (text, ...args) {
     if (text === 'COMMIT' && pending.has(this)) {
       const mode = pending.get(this);
       pending.delete(this);
-      const rollback = mode === 'rollback' || mode === 'unsettled';
+      const rollback = mode === 'rollback' || mode === 'delete-rollback' || mode === 'unsettled';
       return query.call(this, rollback ? 'ROLLBACK' : text).then(() => {
         throw new Error('QA missing acknowledgement');
       });
+    }
+    if (text.startsWith('select * from voice_designs where owner=') &&
+        readFileSync(marker, 'utf8') === 'design-read') {
+      writeFileSync(marker, 'reset');
+      // Pool.query 通过回调接收错误，保留真实驱动的返回方式。
+      return query.call(this, 'select 1/0', [], args.at(-1));
+    }
+    if (text.startsWith('update voice_designs set')) {
+      const mode = readFileSync(marker, 'utf8');
+      if (text.includes("status='deleted',remote_deletion=") && ['delete-commit','delete-rollback'].includes(mode)) {
+        writeFileSync(marker, 'reset');
+        pending.set(this, mode);
+      } else if (text.startsWith('update voice_designs set remote_deletion=$3') && mode === 'delete-settle') {
+        writeFileSync(marker, 'reset');
+        return query.call(this, 'select 1/0', [], args.at(-1));
+      }
     }
     if (text.includes('clock_timestamp()') || text.startsWith('insert into calls')) {
       const mode = readFileSync(marker, 'utf8');
@@ -127,6 +143,11 @@ try {
     await migrate('010');
     assert.deepEqual((await db.query('select * from calls')).rows,
       [{ ...call, diagnostic: null, purpose: null, metrics: null }]);
+    const old = await history();
+    await migrate('011');
+    assert.deepEqual(await history(), old);
+    assert.equal((await db.query('select * from voice_designs')).rowCount, 0);
+    console.log('QA migration 010 to 011 preserved history and started without voice designs');
     console.log('QA migration 009 to 010 preserved the original call without inferred measurements');
     console.log('QA migration 008 to 009 preserved history and left both project limits unset');
   }

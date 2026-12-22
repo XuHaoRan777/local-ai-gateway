@@ -28,7 +28,11 @@ import {
 import { invalidate, invalidateProject, studioTarget, withConfiguration } from './verification.ts';
 
 export async function settingsRows(db?: PoolClient) {
-  const sql = `select m.cfg model, c.cfg endpoint, c.secret is not null as keyed,
+  const sql = `select case when exists (
+      select 1 from voice_designs d where d.provider_voice_id = any(
+        array(select jsonb_array_elements_text(m.cfg->'voices'))
+      )
+    ) then m.cfg-'voices' else m.cfg end model, c.cfg endpoint, c.secret is not null as keyed,
     exists(select 1 from models other where other.cid=m.cid and other.alias<>m.alias) as shared
     from models m join connections c on c.id=m.cid order by m.alias`;
   const rows: { model: Model; endpoint: Connection; keyed: boolean; shared: boolean }[] = db

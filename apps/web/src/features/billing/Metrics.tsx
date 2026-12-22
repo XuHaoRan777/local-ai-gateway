@@ -6,7 +6,7 @@ import { Modal } from '../../components/Modal';
 import { purposeNames } from '../settings/PurposeDefaults';
 import { tokens } from './format';
 
-export const names: Record<string, string> = { ...purposeNames, assistant: '工作台助手', unknown: '未知用途' };
+export const names: Record<string, string> = { ...purposeNames, assistant: '工作台助手', voice_design: '音色设计', unknown: '未知用途' };
 const labels: Record<Metric, string> = {
   upstreamCalls: '推理与建连', polls: '厂商轮询', downloads: '厂商下载',
   inputImages: '输入图片', outputImages: '交付图片', inputAudioMs: '输入音频', outputAudioMs: '输出音频',

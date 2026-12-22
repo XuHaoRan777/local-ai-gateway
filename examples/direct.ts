@@ -70,12 +70,12 @@ function show(data?: Record<string, unknown>, started = false) {
     console.error(stage, upstreamState, { retryable, duplicateChargeRisk });
 }
 
-async function json(path: string, body?: object, idempotencyKey?: string) {
+async function json(path: string, body?: object, idempotencyKey?: string, method?: 'POST' | 'DELETE') {
   const form = body instanceof FormData;
   const response = await fetch(base + path, {
     redirect: 'error',
     signal,
-    method: body ? 'POST' : 'GET',
+    method: method ?? (body ? 'POST' : 'GET'),
     headers: {
       ...(path.startsWith('/v1/') ? auth : {}),
       ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
@@ -85,9 +85,10 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
     body: form ? body : JSON.stringify(body),
   });
   if (['tools', 'alignment', 'transcribe'].includes(action) && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
-  if (!response.ok || path.startsWith('/v1/realtime/') || response.headers.has('x-original-request-id'))
+  if (!response.ok || path.startsWith('/v1/realtime/') || response.headers.has('x-original-request-id') ||
+      path.startsWith('/v1/voice-designs'))
     trace(response);
-  const data = await response.json();
+  const data = path.startsWith('/v1/voice-designs/') ? readEvent(await response.text()) : await response.json();
   if (!response.ok) {
     limit(data.code);
     console.error(
@@ -98,6 +99,50 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
     throw new Error();
   }
   return data;
+}
+
+async function design(id: string) {
+  const root = '/v1/voice-designs';
+  if (action === 'designs') {
+    const { targets, designs } = await json(root);
+    console.log(targets, designs);
+    return;
+  }
+  if (!/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id)) throw new Error();
+  const path = root + '/' + id;
+  if (action === 'design-create') {
+    const { targets } = await json(root);
+    if (targets.length !== 1) throw new Error();
+    console.log(targets[0].alias, '百炼北京将保存描述和试听文本。创建免费，后续合成按量计费。');
+    const { design, preview } = await json(root, {
+      id, prompt: '虚构的成年讲解员，温和清晰，语速自然。',
+      previewText: '清晨的微风轻轻吹过树梢，远处传来了清脆的鸟鸣。',
+    });
+    console.log(design.id, design.status, Buffer.from(preview.base64, 'base64').length, 'bytes');
+  } else if (action === 'design-get') {
+    const data = await json(path);
+    console.log(data.id, data.status, data.available, data.remoteDeletion, data.originalRequestId);
+    if (data.diagnostic?.retryable === false) show(data.diagnostic);
+  } else if (action === 'design-refresh' || action === 'design-delete') {
+    const refresh = action === 'design-refresh';
+    const data = await json(refresh ? path + '/refresh' : path, undefined, undefined, refresh ? 'POST' : 'DELETE');
+    console.log(data.id, data.status, data.available, data.remoteDeletion);
+  } else if (action === 'design-speech') {
+    const response = await fetch(base + path + '/speech', {
+      method: 'POST', redirect: 'error', signal, headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ input: '欢迎来到今天的自然课堂。' }),
+    });
+    trace(response);
+    if (!response.ok) {
+      const { code } = await response.json();
+      limit(code);
+      console.error('http', response.status);
+      throw new Error();
+    }
+    if (response.headers.get('content-type')?.split(';')[0] !== 'audio/wav') throw new Error();
+    const bytes = Buffer.from(await response.arrayBuffer());
+    console.log('audio/wav', bytes.length, 'bytes', response.headers.get('x-audio-duration-ms'), 'ms');
+  } else throw new Error();
 }
 
 async function live(captions = false) {
@@ -181,7 +226,9 @@ async function live(captions = false) {
 
 try {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base)) throw new Error();
-  if (action === 'metrics') {
+  if (action === 'designs' || action.startsWith('design-')) {
+    await design(process.argv[4]);
+  } else if (action === 'metrics') {
     console.log(await json('/v1/usage?view=metrics'));
   } else if (action === 'usage') {
     const { month, calls, active, blocked } = await json('/v1/usage');
@@ -543,6 +590,7 @@ try {
   else if (action === 'live') await live();
   else throw new Error();
 } catch {
+  if (action === 'design-create') console.error('请用原 ID 执行 design-get 核对，勿自动重建。');
   console.error(signal.aborted ? 'cancelled' : 'request failed');
   process.exitCode = 1;
 }

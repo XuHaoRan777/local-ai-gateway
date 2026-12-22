@@ -17,8 +17,9 @@ type Intent = {
   request: string;
   m: Model;
   c: Connection;
-  source: 'image' | 'assistant' | 'chat' | 'speech' | 'realtime' | 'transcription';
+  source: 'voice_design' | 'image' | 'assistant' | 'chat' | 'speech' | 'realtime' | 'transcription';
   purpose: UsagePurpose;
+  designSpeech?: boolean;
   job?: string;
   credentialVersion?: string;
   route?: RouteSnapshot;
@@ -88,11 +89,10 @@ export async function recordSharedBlock(error: ProjectLimit, request: string) {
 
 type Decision = { id: string; blocked?: ProjectLimit };
 
-// 图像任务和模型快照在同一事务中写入。拒绝也是待提交的结果，不能在事务内抛出。
-export async function recordCall(
+export async function lockCallConfig(
   db: PoolClient,
-  { owner, request, m, c, source, purpose, job, credentialVersion, route, beforeAccept }: Intent,
-): Promise<Decision & { started: Date }> {
+  { m, c, credentialVersion, route }: Pick<Intent, 'm' | 'c' | 'credentialVersion' | 'route'>,
+) {
   // 项目按用途单独复核角色。另一个默认标记的变化不改变此模型的调用配置。
   const modelMatch = !route?.owner
     ? 'm.cfg=$2'
@@ -114,6 +114,14 @@ export async function recordCall(
     409,
     'UNAVAILABLE',
   );
+}
+
+// 图像任务和模型快照在同一事务中写入。拒绝也是待提交的结果，不能在事务内抛出。
+export async function recordCall(
+  db: PoolClient,
+  { owner, request, m, c, source, purpose, job, credentialVersion, route, beforeAccept, designSpeech: intentDesign }: Intent,
+): Promise<Decision & { started: Date }> {
+  await lockCallConfig(db, { m, c, credentialVersion, route });
   const grant = access();
   requireThat(grant.owner === owner, '调用归属无效', 403, 'FORBIDDEN');
   const project = projectOwner()?.slice(8);
@@ -133,7 +141,8 @@ export async function recordCall(
   const space = limits?.name ?? (owner === 'studio' ? '个人工作台' : '本机 API');
   // 实时识别的自定义连接名通常包含业务空间域名，不能进入历史。
   const asr = m.protocol === asrProtocol;
-  const vendor = asr ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
+  const design = source === 'voice_design' || (source === 'speech' && intentDesign);
+  const vendor = asr || design ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(
     `insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
                        started,month,status,units,ended,code,diagnostic,purpose,metrics)
@@ -146,7 +155,7 @@ export async function recordCall(
       owner,
       space,
       vendor,
-      asr ? '百炼实时识别' : c.name,
+      asr ? '百炼实时识别' : design ? '百炼音色设计' : c.name,
       m.alias,
       m.upstream,
       kindOf(m),
@@ -167,12 +176,17 @@ export async function recordCall(
   return { id, started: rows[0].started as Date, blocked: code && new ProjectLimit(code, request, id) };
 }
 
+export async function lockDesignId(db: PoolClient, owner: string, id: string) {
+  await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [owner + ':' + id]);
+}
+
 // 仅在 COMMIT 回执不明时核对本次原 ID。等待原事务释放项目锁，不重跑准入或推理。
 export async function admission<T extends { decision?: Decision }>(
   fn: (db: PoolClient) => Promise<T>,
+  design?: { owner: string; id: string },
 ) {
   let pending: T | undefined;
-  const owner = projectOwner();
+  const owner = projectOwner() ?? design?.owner;
   try {
     return await authorizedTransaction(async (db) => {
       pending = await fn(db);
@@ -182,7 +196,8 @@ export async function admission<T extends { decision?: Decision }>(
     const decision = pending?.decision;
     if (!pending || !owner || !decision || error instanceof Fault) throw error;
     const committed = await transaction(async (db) => {
-      await db.query('select id from projects where id=$1 for share', [owner.slice(8)]);
+      if (design) await lockDesignId(db, design.owner, design.id);
+      else await db.query('select id from projects where id=$1 for share', [owner.slice(8)]);
       return (
         await db.query('select status from calls where id=$1 and owner=$2', [decision.id, owner])
       ).rows[0];

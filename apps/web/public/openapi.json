@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.18.0",
+    "version": "4.19.0",
     "description": "仅供本机后端和脚本调用。默认共享直连，禁止 Authorization。启用隔离后所有 /v1 HTTP 请求和两条 WebSocket 握手均须唯一 Authorization: Bearer 项目令牌，资源和用量按项目隔离。实时握手同时要求同一项目的有效领票。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅同空间的凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
@@ -2035,6 +2035,415 @@
             "$ref": "#/components/parameters/ErrorDetails"
           }
         ]
+      }
+    },
+    "/v1/voice-designs": {
+      "get": {
+        "summary": "查询本空间可用目标和设计音色",
+        "description": "只读本地记录。公共端按当前空间 speech 取唯一可用的百炼北京 Qwen TTS qwen-audio-3.1-tts-plus 连接。目标不可用时 targets 为空，仍能核对已有记录。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceDesignCatalog"
+                },
+                "example": {
+                  "targets": [
+                    {
+                      "alias": "reader",
+                      "limits": {
+                        "prompt": {
+                          "min": 1,
+                          "max": 500
+                        },
+                        "previewText": {
+                          "min": 15,
+                          "max": 200
+                        },
+                        "maxInputLength": 4000,
+                        "format": "wav",
+                        "sampleRate": 24000
+                      }
+                    }
+                  ],
+                  "designs": []
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      },
+      "post": {
+        "summary": "用文字创建音色并取得本次预览",
+        "description": "百炼北京将保存中英文描述和试听文本。确认后再提交。创建免费，后续合成按量计费。按 Unicode 码点计长。每个 ID 在本空间只受理一次，409 或回执不明先查原 ID。预览不代表已过审。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceDesignInput"
+              },
+              "example": {
+                "id": "3d484dc5-9d51-4b84-a175-301c39b13bed",
+                "prompt": "虚构的成年讲解员，温和清晰，语速自然。",
+                "previewText": "清晨的微风轻轻吹过树梢，远处传来了清脆的鸟鸣。"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceDesignCreated"
+                },
+                "example": {
+                  "design": {
+                    "id": "3d484dc5-9d51-4b84-a175-301c39b13bed",
+                    "alias": "reader",
+                    "createdAt": "2026-12-22T03:10:00.000Z",
+                    "checkedAt": null,
+                    "status": "pending",
+                    "available": false,
+                    "remoteDeletion": "not_requested"
+                  },
+                  "preview": {
+                    "base64": "UklGRiYAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQIAAAAAAA==",
+                    "format": "wav",
+                    "sampleRate": 24000
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      }
+    },
+    "/v1/voice-designs/{id}": {
+      "get": {
+        "summary": "核对设计音色与原创建请求",
+        "description": "只查本空间本地记录。originalRequestId 为首次受理 ID，X-Request-Id 为本次查询 ID。诊断缺失或状态不明时勿自动重建。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DesignId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceDesignDetail"
+                },
+                "example": {
+                  "id": "3d484dc5-9d51-4b84-a175-301c39b13bed",
+                  "alias": "reader",
+                  "createdAt": "2026-12-22T03:10:00.000Z",
+                  "checkedAt": null,
+                  "status": "pending",
+                  "available": false,
+                  "remoteDeletion": "not_requested",
+                  "originalRequestId": "a04a6bb6-4f15-4497-8eeb-7038ff4e91f0",
+                  "diagnostic": null
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      },
+      "delete": {
+        "summary": "停用本地音色并尝试删除原厂商资源",
+        "description": "无正文。确认后提交，本地停用不可逆。远端仅 remoteDeletion=deleted 代表确认已删。not_sent 或 failed 可显式再删，unknown 须先主动刷新。在途合成仍可能完成并计费。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DesignId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceDesign"
+                },
+                "example": {
+                  "id": "3d484dc5-9d51-4b84-a175-301c39b13bed",
+                  "alias": "reader",
+                  "createdAt": "2026-12-22T03:10:00.000Z",
+                  "checkedAt": "2026-12-22T03:13:00.000Z",
+                  "status": "deleted",
+                  "available": false,
+                  "remoteDeletion": "deleted"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      }
+    },
+    "/v1/voice-designs/{id}/refresh": {
+      "post": {
+        "summary": "主动核对一个音色的审核状态",
+        "description": "无正文。仅查原目标的一条音色。异常回执不能确认可用。远端删除结果未知时，只有查实仍存在才允许再次删除。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DesignId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceDesign"
+                },
+                "example": {
+                  "id": "3d484dc5-9d51-4b84-a175-301c39b13bed",
+                  "alias": "reader",
+                  "createdAt": "2026-12-22T03:10:00.000Z",
+                  "checkedAt": "2026-12-22T03:12:00.000Z",
+                  "status": "ready",
+                  "available": true,
+                  "remoteDeletion": "not_requested"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
+      }
+    },
+    "/v1/voice-designs/{id}/speech": {
+      "post": {
+        "summary": "用本空间已通过审核的设计音色合成整段 WAV",
+        "description": "仅接收非空白文本，最多 4000 个 Unicode 码点。按次受理，试听也会计费。原目标或音色不可用时拒绝，绝不回退。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DesignId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceDesignSpeech"
+              },
+              "example": {
+                "input": "欢迎来到今天的自然课堂。"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Audio-Format": {
+                "schema": {
+                  "const": "wav"
+                }
+              },
+              "X-Audio-Codec": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Audio-Channels": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Audio-Sample-Rate": {
+                "schema": {
+                  "const": 24000
+                }
+              },
+              "X-Audio-Source": {
+                "schema": {
+                  "enum": [
+                    "native",
+                    "wrapped",
+                    "unwrapped"
+                  ]
+                }
+              },
+              "X-Audio-Duration-Ms": {
+                "schema": {
+                  "type": "number"
+                }
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "default": {
+            "$ref": "#/components/responses/Other"
+          }
+        }
       }
     }
   },
@@ -10719,6 +11128,277 @@
           }
         ],
         "unevaluatedProperties": false
+      },
+      "VoiceDesignId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}$",
+        "description": "调用方生成的 UUID v4，固定在创建空间，独立于调用身份。"
+      },
+      "VoiceDesignInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/VoiceDesignId"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^(?![\\s\\S]*[\\uD800-\\uDFFF])[\\s\\S]*\\S"
+          },
+          "previewText": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 200,
+            "pattern": "^(?![\\s\\S]*[\\uD800-\\uDFFF])[\\s\\S]*\\S"
+          }
+        },
+        "required": [
+          "id",
+          "prompt",
+          "previewText"
+        ],
+        "additionalProperties": false
+      },
+      "VoiceDesignSpeech": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "VoiceDesignFields": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/VoiceDesignId"
+          },
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checkedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "creating",
+              "pending",
+              "ready",
+              "rejected",
+              "unavailable",
+              "failed",
+              "unknown",
+              "deleted"
+            ]
+          },
+          "available": {
+            "type": "boolean",
+            "description": "仅审核通过且仍能命中原绑定时可合成。"
+          },
+          "remoteDeletion": {
+            "type": "string",
+            "enum": [
+              "not_requested",
+              "not_sent",
+              "pending",
+              "deleted",
+              "failed",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "alias",
+          "createdAt",
+          "checkedAt",
+          "status",
+          "available",
+          "remoteDeletion"
+        ]
+      },
+      "VoiceDesign": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VoiceDesignFields"
+          }
+        ],
+        "unevaluatedProperties": false
+      },
+      "VoiceDesignDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VoiceDesignFields"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "originalRequestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "diagnostic": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CallDiagnostic"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "originalRequestId",
+              "diagnostic"
+            ]
+          }
+        ],
+        "unevaluatedProperties": false
+      },
+      "VoiceDesignCreated": {
+        "type": "object",
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/VoiceDesign"
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "base64": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "contentMediaType": "audio/wav",
+                "minLength": 1
+              },
+              "format": {
+                "const": "wav"
+              },
+              "sampleRate": {
+                "const": 24000
+              }
+            },
+            "required": [
+              "base64",
+              "format",
+              "sampleRate"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "design",
+          "preview"
+        ],
+        "additionalProperties": false
+      },
+      "VoiceDesignTarget": {
+        "type": "object",
+        "properties": {
+          "alias": {
+            "$ref": "#/components/schemas/Alias"
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "const": 1
+                  },
+                  "max": {
+                    "const": 500
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              "previewText": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "const": 15
+                  },
+                  "max": {
+                    "const": 200
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              "maxInputLength": {
+                "const": 4000
+              },
+              "format": {
+                "const": "wav"
+              },
+              "sampleRate": {
+                "const": 24000
+              }
+            },
+            "required": [
+              "prompt",
+              "previewText",
+              "maxInputLength",
+              "format",
+              "sampleRate"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "alias",
+          "limits"
+        ],
+        "additionalProperties": false
+      },
+      "VoiceDesignCatalog": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoiceDesignTarget"
+            },
+            "maxItems": 1
+          },
+          "designs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoiceDesign"
+            }
+          }
+        },
+        "required": [
+          "targets",
+          "designs"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -10822,7 +11502,7 @@
         }
       },
       "Error409": {
-        "description": "图像幂等键或转写凭据对应不同输入 CONFLICT，或受理时模型配置发生变化 UNAVAILABLE。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
+        "description": "同空间设计音色 ID 已占用或操作状态冲突、图像幂等键或转写凭据对应不同输入 CONFLICT，或受理时模型配置发生变化 UNAVAILABLE。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -11238,6 +11918,14 @@
         "schema": {
           "type": "string",
           "const": "1"
+        }
+      },
+      "DesignId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/VoiceDesignId"
         }
       }
     },

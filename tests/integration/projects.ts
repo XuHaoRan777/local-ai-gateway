@@ -1,3 +1,4 @@
+import { designSpaces } from './design-spaces.ts';
 import { billing, denyMetrics, enhanced, metrics, parallelUsage } from './usage-metrics.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -522,6 +523,8 @@ assert(!(await stats()).leaked);
 console.log(
   'PASS TTL, reboot, queued first dispatch, no retry of unknown, ownership, hidden logs, no credentials forwarded',
 );
+
+await designSpaces();
 
 async function catalogs(a: Headers, b: Headers) {
   const mark = { ...a, 'X-Verify-Capability': '1' };

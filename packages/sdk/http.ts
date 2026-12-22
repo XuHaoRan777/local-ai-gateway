@@ -18,7 +18,7 @@ export function localOrigin(baseUrl: string, token?: string): Origin {
 
 type Body = object | File;
 const jsonType = 'application/json';
-type JobHeader = { key: string; cancel?: true };
+type Command = { key: string; cancel?: true } | 'POST' | 'DELETE';
 type RequestOptions = ImageOptions & { errorDetails?: boolean };
 
 function metadata(res: IncomingMessage, path: string, hasBody: boolean): ResponseInfo {
@@ -54,7 +54,8 @@ function metadata(res: IncomingMessage, path: string, hasBody: boolean): Respons
   };
 }
 
-async function open(origin: Origin, path: string, options: RequestOptions, body?: Body, job?: JobHeader) {
+async function open(origin: Origin, path: string, options: RequestOptions, body?: Body, command?: Command) {
+  const job = typeof command === 'object' ? command : undefined;
   const { signal, idempotencyKey, verify } = options;
   if (signal?.aborted) throw new GatewayError('cancelled');
   const headers: Record<string, string> = {};
@@ -96,7 +97,8 @@ async function open(origin: Origin, path: string, options: RequestOptions, body?
     // One direct socket per request. No redirects, implicit retries or caller-supplied headers.
     const req = request(
       origin.url + path,
-      { method: payload || job?.cancel ? 'POST' : 'GET', headers, signal, agent: false },
+      { method: typeof command === 'string' ? command : payload || job?.cancel ? 'POST' : 'GET',
+        headers, signal, agent: false },
       resolve,
     );
     req.on('error', () => reject(new GatewayError(signal?.aborted ? 'cancelled' : 'transport')));
@@ -160,14 +162,24 @@ export async function json<T>(
   path: string,
   options: RequestOptions,
   body?: Body,
-  job?: JobHeader,
+  command?: Command,
 ): Promise<Result<T>> {
-  const { res, info } = await open(origin, path, options, body, job);
+  const { res, info } = await open(origin, path, options, body, command);
   expectType(res, info, [jsonType]);
   const bytes = await collect(res, info, options.signal);
   try {
-    const data = job ? uniqueJSON(bytes.toString()) : JSON.parse(bytes.toString());
+    const job = typeof command === 'object';
+    const design = path.startsWith('/v1/voice-designs/') && !command;
+    const data = job || design ? uniqueJSON(bytes.toString()) : JSON.parse(bytes.toString());
     if (job && typeof data?.requestId === 'string') info.originalRequestId = data.requestId;
+    if (design) {
+      const diagnostic = readDiagnostic(data?.diagnostic);
+      if (typeof data?.originalRequestId !== 'string' ||
+          !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(data.originalRequestId) ||
+          (data.diagnostic !== null && (!diagnostic || diagnostic.retryable))) throw new Error();
+      info.originalRequestId = data.originalRequestId;
+      if (diagnostic) info.diagnostic = diagnostic;
+    }
     return { ...info, data };
   } catch {
     throw new GatewayError('protocol', info);
@@ -228,7 +240,7 @@ export async function binary(
   expectType(
     res,
     info,
-    body
+    path.startsWith('/v1/voice-designs/') ? ['audio/wav'] : body
       ? 'format' in body && body.format === 'pcm'
         ? ['application/octet-stream']
         : ['audio/wav', 'audio/mpeg']

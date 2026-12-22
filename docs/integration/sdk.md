@@ -108,6 +108,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 | `getTranscription(key)`、`cancelTranscription(key)` | 查询返回 `TranscriptionJob`，成功取 `data.result`。取消只返回摘要。两者可传第二参数 `{signal}`。停止等待不会撤销已受理任务。 |
 | `transcriptionCatalog()`、`transcribeDetailed(file, options, callOptions?)` | 从 `TranscriptionCatalog` 读取[增强组合](README.md#增强文件转写)。传非空 `TranscriptionOptions`，从 `data` 取 `DetailedTranscription`。可选第三参数 `{signal,verify:true}`。按实际文件格式独立验证，断开会尝试中止传输，可能已计费。 |
 | `speech(body)`、`speechStream(body)` | 整段按响应类型使用。整段和流均可通过 `speechCatalog()` 选择 PCM，返回值的 `audio` 含实际规格。流式支持 MP3 或 PCM，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
+| `voiceDesigns()`、`createVoiceDesign(body)`、`voiceDesign(id)`、`refreshVoiceDesign(id)`、`designSpeech(id, {input})`、`deleteVoiceDesign(id)` | [文字设计音色](#文字设计音色示例)限创建空间使用。查详情和主动查厂商分开。均可在最后传 `{signal}`，无验证标记或自动轮询。 |
 | `alignmentCatalog()`、`speechAligned(body)` | 按[字级时间轴](README.md#合成与字级时间轴)从 `AlignmentCatalog` 选音色与组合。传 `SpeechAlignedInput`，含 `alignment: { granularity: 'character' }`。从 `data` 取 `AlignedSpeech`，用 `Buffer.from(data.audio.base64, 'base64')` 解码，逐项核对 `data.alignment.characters` 与 `data.durationMs`。两份 `alignment` 示例各合成一次。普通方法拒绝对齐。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
 | `images()`、`output(jobId)` | 读两种用途的输出组合和验证组，按原序号查实测值与不合格原因。两种提交方法都接受 `output`，可在选项中传 `verify: true`。 |
@@ -126,7 +127,20 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 
 ## 尚未开放
 
-图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。音频时间轴支持同次合成和指定型号的文件转写，未开放既有音频独立对齐和音色创建。项目可单独设置用途默认项、月次数和并发，未开放金额预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。音频时间轴支持同次合成和指定型号的文件转写，未开放既有音频独立对齐或录音复刻音色。项目可单独设置用途默认项、月次数和并发，未开放金额预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+
+## 文字设计音色示例
+
+先按[同版本准备步骤](#取得相同版本)复制示例。两份脚本均支持以下全部动作。共享模式示范的每一步只执行一次，按结果决定是否执行下一步。隔离时[传项目令牌](#可选项目令牌)，每一步均使用同一项目。
+
+1. 运行 `node examples/direct.ts $base designs`。`voiceDesigns()` 返回目标和本地记录，`targets` 为空时先检查本空间的合成用途。确认要把脚本内虚构的成人音色描述和试听短句交给百炼北京保存。创建免费并计一次受理，另行合成按量计费。
+2. 用 PowerShell 执行 `$id = [guid]::NewGuid().ToString()`，保存 `$id`。运行 `node examples/sdk.ts $base design-create $id`。`createVoiceDesign({id,prompt,previewText})` 返回 `data.design` 和仅本次可取的 `data.preview`。使用 `Buffer.from(data.preview.base64, 'base64')` 取得 WAV。示例只显示字节数。
+3. 运行 `node examples/direct.ts $base design-get $id`。`voiceDesign(id)` 只查本地。创建遇到 `409`、超时、断开或预览损坏时也用这一步核对原 ID。查看 `originalRequestId`、`diagnostic` 和本次 `xRequestId`，不要自动重建。
+4. 运行 `node examples/sdk.ts $base design-refresh $id`，`refreshVoiceDesign(id)` 向原目标主动查一次。只有 `ready` 且 `available` 为真时才执行下一步。审核中可稍后手动刷新，审核未通过或结果不明时不合成。
+5. 如需试听，运行 `node examples/direct.ts $base design-speech $id`。`designSpeech(id, {input})` 返回整段 WAV 的 `data` 和 `audio` 规格。此调用可能计费。脚本不写入音频文件。
+6. 如需删除，先核对 ID。运行 `node examples/sdk.ts $base design-delete $id` 会通过 `deleteVoiceDesign(id)` **永久停用本地音色**并尝试删除原厂商资源。核对 `data.status` 与 `data.remoteDeletion`，按[两侧结果](README.md#停用和删除)处理。可再次执行第 3 步确认本地记录。
+
+单独验证失败处理可执行 `node examples/sdk.ts $base design-get ([guid]::NewGuid().ToString())`。查询从未创建的随机 ID 预期得到 `404` 和本次请求 ID，不触发外呼。
 
 ## 长录音示例
 

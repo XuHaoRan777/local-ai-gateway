@@ -29,8 +29,9 @@ async function check(
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.match(response.headers.get('x-request-id') ?? '', /^[\da-f-]{36}$/);
   if (code) {
-    if (method === 'POST' && (posts.includes(path) || path === '/studio/assist' ||
-        posts.includes(path.replace('/studio/', '/v1/'))) && !path.endsWith('/cancel')) {
+    const key = path.replace('/studio/', '/v1/').replace(/(voice-designs[/])[^/]+[/]/, '$1{id}/');
+    if (method === 'POST' && (posts.includes(key) || path === '/studio/assist') &&
+        !path.endsWith('/cancel') && !path.endsWith('/refresh')) {
       assert.deepEqual(details(response.headers), expected(status === 422 ? 'selection' : 'validation', 'not_sent'));
     } else noDetails(response.headers);
     assert(!response.headers.has('x-original-request-id'));
@@ -85,8 +86,8 @@ for (const path of posts) {
     const error = JSON.parse(raw);
     assert.equal(error.code, invalid.Host ? 'FORBIDDEN' : 'INVALID');
     assert.equal(error.requestId, res.headers['x-request-id']);
-    if (!path.endsWith('/cancel')) {
-      assert.equal(res.headers['x-upstream-state'], 'not_sent');
+    if (!path.endsWith('/cancel') && !path.endsWith('/refresh')) {
+      assert.equal(res.headers['x-upstream-state'], 'not_sent', path);
       assert.equal(res.headers['x-duplicate-charge-risk'], 'false');
     }
     checkResponse(api.paths[path].post, res.statusCode!, 'application/json', error);

@@ -1,3 +1,4 @@
+import { checkSavedVoices } from './voices.ts';
 import { authorizedTransaction } from '../projects/grants.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -41,6 +42,7 @@ export async function modelSetup(
   requireThat((!imagesOnly || isImage(m)) && m.enabled === c.enabled, '请检查模型配置');
   requireThat(!key || !JSON.stringify(m).includes(key), '密钥只可填在密钥栏');
   requireThat(c.auth !== 'none' || !key, '请在请求头中使用 {{apiKey}} 占位符');
+  await checkSavedVoices(m);
   const plans = await preview(m, c);
   if (mode === 'preview') return plans;
   const edit = mode === 'edit';

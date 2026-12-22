@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { readFile, writeFile, chmod } from 'node:fs/promises';
-import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createHmac, createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { Fault } from '@gateway/ai-core';
 import { diagnostic } from '../common/diagnostic.ts';
 export const hash = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
@@ -88,6 +88,8 @@ export async function init() {
       await client.query(await readFile('apps/api/migrations/009.sql', 'utf8'));
     if (!(await client.query('select 1 from migrations where version=10')).rowCount)
       await client.query(await readFile('apps/api/migrations/010.sql', 'utf8'));
+    if (!(await client.query('select 1 from migrations where version=11')).rowCount)
+      await client.query(await readFile('apps/api/migrations/011.sql', 'utf8'));
     key = existing ?? randomBytes(32);
     if (!existing) {
       await client.query('insert into vault values($1)', [hash(key)]);
@@ -103,7 +105,15 @@ export async function init() {
      (select cardinality(results) from jobs where id=c.job)) else metrics end
  where status='active' and (job is null or exists(select 1 from jobs j where j.id=c.job and j.ended is not null))`,
     [diagnostic('gateway', 'possible')]);
-  console.log('PostgreSQL migration 010 ready');
+  await q(`update voice_designs set
+    status=case when status='creating' then 'unknown' else status end,
+    remote_deletion=case when remote_deletion='pending' then 'unknown' else remote_deletion end
+    where status='creating' or remote_deletion='pending'`);
+  console.log('PostgreSQL migration 011 ready');
+}
+// 同值重填会更换密文。持久绑定只比较同一主密钥下的目标与凭据，不保存明文。
+export function voiceTargetVersion(origin: string, credential: string) {
+  return createHmac('sha256', key).update(JSON.stringify(['voice-design', origin, credential])).digest('hex');
 }
 export function encrypt(s: string, id: string) {
   const iv = randomBytes(12),

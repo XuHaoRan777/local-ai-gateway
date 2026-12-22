@@ -14,7 +14,7 @@ export const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
 assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
 const compose = ['compose', '-p', qa, '-f', 'tests/compose.yaml'];
 export function admissionFixture(
-  mode: 'before' | 'after' | 'commit' | 'rollback' | 'settle' | 'unsettled' | 'follower' | 'failed' | 'reset',
+  mode: 'design-read' | 'before' | 'after' | 'commit' | 'rollback' | 'settle' | 'unsettled' | 'delete-commit' | 'delete-rollback' | 'delete-settle' | 'follower' | 'failed' | 'reset',
 ) {
   return execFileSync('docker', [...compose, 'exec', '-T', 'app', 'node', '-e',
     "const fs=require('fs'),p='/tmp/qa-admission';process.stdout.write(fs.readFileSync(p));fs.writeFileSync(p,process.argv[1])",
@@ -155,6 +155,7 @@ export async function forbiddenStudio(headers: Headers) {
   const id = randomUUID();
   const cases = {
     GET: [
+      'voice-designs', 'voice-designs/' + id,
       'settings',
       'billing',
       'models',
@@ -169,6 +170,7 @@ export async function forbiddenStudio(headers: Headers) {
       'projects/' + id + '/purpose-defaults',
     ],
     POST: [
+      'voice-designs', 'voice-designs/' + id + '/refresh', 'voice-designs/' + id + '/speech',
       'connect',
       'assist',
       'preview',
@@ -191,7 +193,7 @@ export async function forbiddenStudio(headers: Headers) {
       'projects/' + id + '/token',
     ],
     PUT: ['models', 'image-models', 'purpose-defaults', 'projects/' + id, 'projects/' + id + '/purpose-defaults'],
-    DELETE: ['assets/' + id, 'models/name', 'capability-tests/' + id, 'projects/' + id + '/token'],
+    DELETE: ['voice-designs/' + id, 'assets/' + id, 'models/name', 'capability-tests/' + id, 'projects/' + id + '/token'],
   };
   for (const [method, paths] of Object.entries(cases))
     for (const p of paths)
@@ -200,11 +202,11 @@ export async function forbiddenStudio(headers: Headers) {
 
 // 在真正的 SQL 等待点改变授权，释放后不能写入旧请求。
 export async function blocked<T>(
-  table: 'calls' | 'assets' | 'models',
+  table: 'calls' | 'assets' | 'models' | 'voice_designs',
   start: () => Promise<T>,
   whileWaiting: () => Promise<void>,
 ) {
-  const lock = holdCalls('lock ' + table + ' in share mode');
+  const lock = holdCalls('lock ' + table + (table === 'voice_designs' ? ' in exclusive mode' : ' in share mode'));
   const closed = once(lock, 'close');
   let pending: Promise<T>;
   try {

@@ -17,7 +17,32 @@ const gateway = createGateway(baseUrl, projectToken === undefined ? undefined : 
 const signal = AbortSignal.timeout(30000);
 
 async function run() {
-  if (action === 'metrics') {
+  if (action === 'designs') {
+    const { targets, designs } = (await gateway.voiceDesigns({ signal })).data;
+    console.log(targets, designs);
+  } else if (action === 'design-create') {
+    const { targets } = (await gateway.voiceDesigns({ signal })).data;
+    if (targets.length !== 1) throw new Error();
+    console.log(targets[0].alias, '百炼北京将保存描述和试听文本。创建免费，后续合成按量计费。');
+    const { data, xRequestId } = await gateway.createVoiceDesign({
+      id: key, prompt: '虚构的成年讲解员，温和清晰，语速自然。',
+      previewText: '清晨的微风轻轻吹过树梢，远处传来了清脆的鸟鸣。',
+    }, { signal });
+    console.log(xRequestId, data.design.id, data.design.status,
+      Buffer.from(data.preview.base64, 'base64').length, 'bytes');
+  } else if (action === 'design-get') {
+    const { data, xRequestId, originalRequestId, diagnostic } = await gateway.voiceDesign(key, { signal });
+    console.log(xRequestId, data.id, data.status, data.available, data.remoteDeletion, originalRequestId);
+    if (diagnostic) console.error(diagnostic);
+  } else if (action === 'design-refresh' || action === 'design-delete') {
+    const { data, xRequestId } = action === 'design-refresh'
+      ? await gateway.refreshVoiceDesign(key, { signal }) : await gateway.deleteVoiceDesign(key, { signal });
+    console.log(xRequestId, data.id, data.status, data.available, data.remoteDeletion);
+  } else if (action === 'design-speech') {
+    const { data, audio, xRequestId } = await gateway.designSpeech(key,
+      { input: '欢迎来到今天的自然课堂。' }, { signal });
+    console.log(xRequestId, 'audio/wav', data.length, 'bytes', audio?.durationMs, 'ms');
+  } else if (action === 'metrics') {
     console.log((await gateway.usageMetrics()).data);
   } else if (action === 'usage') {
     const { month, calls, active, blocked } = (await gateway.usage()).data;
@@ -420,6 +445,7 @@ async function run() {
 try {
   await run();
 } catch (error) {
+  if (action === 'design-create') console.error('请用原 ID 执行 design-get 核对，勿自动重建。');
   if (error instanceof GatewayError) {
     const { status, code, requestId, xRequestId, originalRequestId, diagnostic } = error.details;
     if (code === 'PROJECT_MONTHLY_LIMIT')

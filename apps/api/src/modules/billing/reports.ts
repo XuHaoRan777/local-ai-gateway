@@ -21,7 +21,7 @@ const aggregate = `
  sum((units->>'output')::bigint) as "outputTokens",
  sum(${total}) as tokens`;
 
-const purposeKeys = [...purposes, 'assistant', 'unknown'] as const;
+const purposeKeys = [...purposes, 'assistant', 'voice_design', 'unknown'] as const;
 const failures = [
   'INVALID', 'UNAVAILABLE', 'CANCELLED', 'RESTART', 'REJECTED', 'TRANSPORT', 'TIMEOUT',
   'FORMAT', 'LIMIT', 'RESULT', 'INCOMPLETE', 'INTERNAL', 'MISSING', 'DISK_FULL', 'NOT_FOUND',

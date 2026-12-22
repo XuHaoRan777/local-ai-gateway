@@ -55,6 +55,11 @@ function wave(pcm: Buffer, rate: number) {
   return Buffer.concat([header, pcm]);
 }
 type Synthesis = {
+  design?: {
+    selection: Omit<Selection, 'accept'>;
+    providerId: string;
+    check: (db: import('pg').PoolClient) => Promise<void>;
+  };
   targetRef?: string;
   verify?: boolean;
   signal?: AbortSignal;
@@ -81,11 +86,11 @@ export async function speech(
   owner: string,
   request: string,
   raw: unknown,
-  { signal, write, verify, targetRef, test }: Synthesis = {},
+  { signal, write, verify, targetRef, test, design }: Synthesis = {},
 ) {
   const v = parseSpeech(test ? 'local' : owner, raw, !!write);
   const special = write ? 'speech_stream' : 'alignment' in v ? 'speech_alignment' : undefined;
-  const { c, m, key, credentialVersion, accept, route } = test?.selection ?? await resolveModel(
+  const { c, m, key, credentialVersion, accept, route } = (design ? { ...design.selection, accept: undefined } : test?.selection) ?? await resolveModel(
     v.model,
     'speech',
     verify,
@@ -93,8 +98,9 @@ export async function speech(
     special,
   );
   requireThat(targetRef === undefined || v.voice, '试听请指定音色');
-  v.voice = permittedVoice(m, c.base, v.voice);
-  const req = speechPlan(c, m, key, { ...v, model: m.alias }, !!write);
+  v.voice = design?.providerId ?? permittedVoice(m, c.base, v.voice);
+  const planModel = design ? { ...m, voices: [design.providerId] } : m;
+  const req = speechPlan(c, planModel, key, { ...v, model: m.alias }, !!write);
   const stop = acquire(c);
   try {
     return await metered(
@@ -108,7 +114,11 @@ export async function speech(
         source: 'speech',
         purpose: special ?? 'speech',
         test: test?.attempt,
-        beforeAccept: async () => requireThat(!signal?.aborted, '合成已取消', 499, 'CANCELLED'),
+        designSpeech: !!design,
+        beforeAccept: async db => {
+          await design?.check(db);
+          requireThat(!signal?.aborted, '合成已取消', 499, 'CANCELLED');
+        },
       },
       async (units, progress) => {
         try {

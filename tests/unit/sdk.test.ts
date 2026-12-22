@@ -77,6 +77,57 @@ test('project auth is canonical and limited to this gateway business API', async
   assert.equal(leaked,0);
 });
 
+test('voice design methods bind each request to the project and keep refresh and delete bodyless', async (t) => {
+  const token = 'aigp_' + randomBytes(32).toString('base64url');
+  const id = crypto.randomUUID();
+  const root = '/v1/voice-designs';
+  const item = root + '/' + id;
+  const originalRequestId = crypto.randomUUID();
+  const diagnostic = { stage: 'upstream', upstreamState: 'possible', retryable: false, duplicateChargeRisk: true };
+  const detail = { id, originalRequestId, diagnostic };
+  const calls: string[] = [];
+  const client = createGateway(await listen(t, async (req, res) => {
+    calls.push(req.method + ' ' + req.url);
+    assert.equal(req.headers.authorization, 'Bearer ' + token);
+    const bytes = [];
+    for await (const chunk of req) bytes.push(chunk);
+    const body = Buffer.concat(bytes).toString();
+    if (req.method === 'POST' && req.url === root)
+      assert.deepEqual(JSON.parse(body), { id, prompt: 'test', previewText: 'hello from the studio' });
+    else if (req.url === item + '/speech') {
+      assert.deepEqual(JSON.parse(body), { input: 'test' });
+      res.writeHead(409, { 'Content-Type': 'application/json', 'X-Request-Id': 'speech' });
+      res.end('{"code":"CONFLICT","retryable":false}');
+      return;
+    } else {
+      assert.equal(body, '');
+      assert.equal(req.headers['content-type'], undefined);
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'X-Request-Id': 'current' });
+    res.end(JSON.stringify(req.method === 'GET' && req.url === item ? detail : {}));
+  }), { projectToken: token });
+  await assert.rejects(client.voiceDesign('../usage'), { kind: 'invalid' });
+  await assert.rejects(client.deleteVoiceDesign(id + '/refresh'), { kind: 'invalid' });
+  // @ts-expect-error only local IDs, description and preview text are accepted
+  await assert.rejects(client.createVoiceDesign({ id, prompt: 'test', previewText: 'text', file: 'x' }), { kind: 'invalid' });
+  await assert.rejects(client.designSpeech(id, { input: 'test' }, { signal: AbortSignal.abort() }), { kind: 'cancelled' });
+  await client.voiceDesigns();
+  await client.createVoiceDesign({ id, prompt: 'test', previewText: 'hello from the studio' });
+  const result = await client.voiceDesign(id);
+  assert.equal(result.xRequestId, 'current');
+  assert.equal(result.originalRequestId, originalRequestId);
+  assert.deepEqual(result.diagnostic, diagnostic);
+  assert.deepEqual(result.data, detail);
+  await client.refreshVoiceDesign(id);
+  await assert.rejects(client.designSpeech(id, { input: 'test' }), e =>
+    e instanceof GatewayError && e.details.code === 'CONFLICT' && e.details.xRequestId === 'speech');
+  await client.deleteVoiceDesign(id);
+  assert.deepEqual(calls, [
+    'GET ' + root, 'POST ' + root, 'GET ' + item,
+    'POST ' + item + '/refresh', 'POST ' + item + '/speech', 'DELETE ' + item,
+  ]);
+});
+
 test('enhanced transcription cannot silently fall back to a file-only upload', async (t) => {
   let hits = 0;
   const api = createGateway(await listen(t, (_req, res) => { hits++; res.end(); }));

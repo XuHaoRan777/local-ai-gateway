@@ -7,7 +7,10 @@ import { wantsVerification, type GatewayRequest } from '@api/common/access.guard
 import { speech, transcribe } from './speech.service.ts';
 import { readRecording } from './recording.ts';
 
-async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: boolean) {
+export async function synthesize(
+  req: GatewayRequest, reply: FastifyReply, stream: boolean,
+  designed?: { body: object; design: NonNullable<Parameters<typeof speech>[3]>['design'] },
+) {
   const verify = wantsVerification(req);
   requireThat(req.admin || req.headers['x-studio-target'] === undefined, '不支持工作台试听标识');
   const ref = req.admin && !stream ? req.headers['x-studio-target'] : undefined;
@@ -46,9 +49,10 @@ async function synthesize(req: GatewayRequest, reply: FastifyReply, stream: bool
     if (!out.write(chunk)) await once(out, 'drain', { signal: aborter.signal });
   };
   try {
-    const result = await speech(req.owner, req.id, req.body, {
+    const result = await speech(req.owner, req.id, designed?.body ?? req.body, {
+      design: designed?.design,
       verify,
-      targetRef: ref,
+      targetRef: designed ? undefined : ref,
       signal: aborter.signal,
       write: stream ? write : undefined,
     });

@@ -200,6 +200,78 @@ async function textStream(req, res, b, raw) {
         content: [{ type: 'output_text', text: full }] }],
     } }));
 }
+// 仅保存固定故障场景。所有上游计数和标识仅在隔离栈内。
+const designed = new Map();
+let heldDesign;
+function customization(req, res, body, json) {
+  const { action, prefix, voice_id: id, voice_prompt: scenario } = body.input;
+  const model = 'qwen-audio-3.1-tts-plus';
+  const reply = (output) => json({ request_id: crypto.randomUUID(), usage: { count: 1 }, output });
+  const denied = (code, status = 400) => {
+    res.statusCode = status;
+    json({ code, message: 'qa-sensitive-error' });
+  };
+  if (req.method !== 'POST' || !req.headers.authorization?.startsWith('Bearer ') ||
+      body.model !== 'voice-enrollment') return denied('BadRequest');
+  counts[action] = (counts[action] ?? 0) + 1;
+  if (action === 'create_voice') {
+    if (Object.keys(body).sort().join() !== 'input,model,parameters' ||
+        Object.keys(body.input).sort().join() !== 'action,language_hints,prefix,preview_text,target_model,voice_prompt' ||
+        body.input.target_model !== model || !/^[a-zA-Z0-9]{10}$/.test(prefix) ||
+        body.parameters.sample_rate !== 24000 || body.parameters.response_format !== 'wav')
+      return denied('BadParameters');
+    if (scenario === 'denied') return denied('Forbidden', 403);
+    if (scenario === 'timeout') return;
+    const voice = model + '-vd-' + prefix + '-' + crypto.randomUUID();
+    const fail = scenario.startsWith('qa-') ? scenario : '';
+    designed.set(voice, { fail, attempts: 0 });
+    const create = () => reply({
+      target_model: fail === 'qa-wrong-model' ? 'other' : model,
+      voice_id: fail === 'qa-prefix' ? voice.replace(prefix, 'xyz') :
+        fail === 'qa-existing' ? designed.keys().next().value :
+        fail === 'qa-system' ? 'longanlingxin_v3.1' : voice,
+      preview_audio: { data: (fail === 'qa-broken' ? wav.subarray(0, 62) : wav).toString('base64'),
+        sample_rate: 24000, response_format: 'wav' },
+    });
+    if (fail === 'qa-collision') {
+      heldDesign = { voice, create };
+      return;
+    }
+    return fail === 'qa-late' ? setTimeout(create, 900) : create();
+  }
+  if (Object.keys(body.input).sort().join() !== 'action,voice_id' ||
+      Object.keys(body).sort().join() !== 'input,model') return denied('BadParameters');
+  const row = designed.get(id);
+  if (!row) return denied('VoiceNotFound', 404);
+  if (action === 'query_voice') {
+    if (row.fail === 'qa-missing') return denied('VoiceNotFound', 404);
+    const query = () => reply({
+      ...(row.fail === 'qa-conflicting' || row.fail === 'qa-delete-conflicting' ? { error: { code: 'Denied' } } : {}),
+      voice_id: row.fail === 'qa-query-id' ? id + 'x' : id,
+      target_model: row.fail === 'qa-query-model' ? 'other' : model,
+      status: ({ 'qa-deploying': 'DEPLOYING', 'qa-reject': 'UNDEPLOYED',
+        'qa-expired': 'EXPIRED', 'qa-status': 'other' })[row.fail] ?? 'OK',
+      voice_prompt: 'qa-sensitive-result', preview_text: 'qa-sensitive-text',
+    });
+    return row.fail === 'qa-slow-query' ? setTimeout(query, 900) : query();
+  }
+  if (action !== 'delete_voice') return denied('BadAction');
+  if (!row.attempts++) {
+    if (row.fail === 'qa-delete-deny') return denied('Denied', 403);
+    if (row.fail === 'qa-delete-unknown' || row.fail === 'qa-delete-conflicting') return reply({ unexpected: true });
+    if (row.fail === 'qa-delete-lost') {
+      designed.delete(id);
+      return json({ output: {} });
+    }
+    if (row.fail === 'qa-delete-timeout') return;
+    if (row.fail === 'qa-slow-delete') return setTimeout(() => {
+      designed.delete(id);
+      reply({});
+    }, 900);
+  }
+  designed.delete(id);
+  reply({});
+}
 let visionBody;
 const server = http
   .createServer(async (req, res) => {
@@ -216,6 +288,12 @@ const server = http
         'x-error-details' in req.headers || 'x-failure-stage' in req.headers || 'x-original-request-id' in req.headers) counts.leaked = true;
     if (url === '/tool-sentinel') {
       counts.sentinel = (counts.sentinel || 0) + 1;
+      return json({});
+    }
+    if (url === '/held-design') return json({ voice: heldDesign?.voice });
+    if (url === '/release-design') {
+      heldDesign?.create();
+      heldDesign = undefined;
       return json({});
     }
     if (url === '/stats') {
@@ -684,6 +762,7 @@ const server = http
         output: { choices: [{ message: { content: [{ image: 'http://mock:9090/image' }] } }] },
         usage: { image_count: 1 },
       });
+    if (url === '/api/v1/services/audio/tts/customization') return customization(req, res, b, json);
     if (url === '/api/v1/services/audio/tts/SpeechSynthesizer') {
       const test = b.input.text;
       if (test === 'pcm-json') return json({ code: 'reject', message: raw, usage: { total_tokens: 7 } });
@@ -766,7 +845,7 @@ const server = http
       }
       if (
         b.model !== 'qwen-audio-3.1-tts-plus' ||
-        ![
+        !designed.has(b.input?.voice) && ![
           'longanlingxin_v3.1',
           'xunanchuan_v3.1',
           'longanhuan_v3.1',
