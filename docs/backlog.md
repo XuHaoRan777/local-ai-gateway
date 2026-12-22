@@ -20,7 +20,7 @@
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
 | 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)、[实时对话双向转录](specs/conversations.md#实时语音)和[独立实时识别](specs/conversations.md#独立实时识别)。既有音频独立对齐见[规划 17](context/multimodal.md#第四阶段--音频与实时交互) |
-| 用途选择、多项目隔离、限额和音色管理 | 部分 | 已支持[全局用途默认项](specs/gateway.md#连接与模型)与[选模原因](specs/gateway.md#外部项目接入)。仍为[共享空间](specs/gateway.md#项目权限)，项目级配置、限额、统计和音色管理见[独立评审边界](context/multimodal.md#必须独立评审的边界) |
+| 用途选择、多项目隔离、限额和音色管理 | 部分 | 已支持[全局用途默认项](specs/gateway.md#连接与模型)、[选模原因](specs/gateway.md#外部项目接入)和可选[项目隔离](specs/gateway.md#项目权限)。项目默认项、限额、分组统计和音色管理见[第五阶段](context/multimodal.md#第五阶段--多项目与音色扩展) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
 
@@ -30,7 +30,6 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-025 | [以项目令牌隔离本机调用和资源，单独解锁工作台](work/AIG-025-project-isolation/spec.md) | `blocked` | AIG-023、AIG-024 | 交由 AIG-026 会话接手两单的验收、回修与归档，分别确认。AIG-025 代码 `eaa00e9`、`ef3cef7`、`5780754`、`8143b3b`，规格、产品基线和 ADR 待确认后 Promote。 |
 | AIG-026 | [按项目继承、指定或停用各用途的默认模型](work/AIG-026-project-defaults/spec.md) | `blocked` | AIG-023、AIG-025 | 本会话接手 AIG-025 和 AIG-026 的同场验收。两单分别确认，确认哪个就同步并归档哪个。 |
 
 ## 待开单元（未批准，按建议顺序）
@@ -62,7 +61,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-025 / T06 | 与 AIG-026 同场核对工作台解锁、两项目的创建与区分、停用和撤销提示、旧脚本改造说明。 | [交接](work/AIG-025-project-isolation/plan.md#交接) |
 | AIG-026 / T05 | 与 AIG-025 同场核对甲乙的用途选择、单独停用和恢复继承的提示与实际模型。 | [交接](work/AIG-026-project-defaults/plan.md#交接) |
 
 ## 已归档
@@ -93,3 +91,4 @@
 | AIG-022 | [按请求追踪调用失败和重复计费风险](work/AIG-022-call-diagnostics/spec.md) | 2026-12-22 | `94a7feb`、`a59f048`、`c0dedb2`（[验收与审查](work/AIG-022-call-diagnostics/plan.md#证据)） |
 | AIG-023 | [在设置中按用途指定全局默认模型并查明选模原因](work/AIG-023-purpose-defaults/spec.md) | 2026-12-22 | `b97a22d`（[验收与审查](work/AIG-023-purpose-defaults/plan.md#证据)） |
 | AIG-024 | [在工作台确认发送目标并限次测试模型能力](work/AIG-024-capability-tests/spec.md) | 2026-12-22 | `725c810`、`ff45dd1`、`feee85a`、`35476d1`（[验收与审查](work/AIG-024-capability-tests/plan.md#证据)） |
+| AIG-025 | [以项目令牌隔离本机调用和资源，单独解锁工作台](work/AIG-025-project-isolation/spec.md) | 2026-12-22 | `eaa00e9`、`ef3cef7`、`5780754`、`8143b3b`（[验收与审查](work/AIG-025-project-isolation/plan.md#证据)） |
