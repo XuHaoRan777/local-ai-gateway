@@ -1,12 +1,12 @@
 import type { Origin } from './http.ts';
 import WebSocket from 'ws';
 import { fields, GatewayError, readDiagnostic, uniqueJSON } from './errors.ts';
-import type { AsrSession, AsrEvent, LiveEvent, LiveSession, Send, TranscriptSession, TranscriptEvent } from './types.ts';
+import type { LiveEvent, LiveSession, Send } from './types.ts';
 
-export function connect<E extends LiveEvent | TranscriptEvent | AsrEvent>(
+export function connect(
   origin: Origin,
-  session: LiveSession | TranscriptSession | AsrSession,
-  receive: (event: E, send: Send) => void,
+  session: LiveSession,
+  receive: (event: LiveEvent, send: Send) => void,
   signal?: AbortSignal,
   originalRequestId?: string,
 ): Promise<1000> {
@@ -66,35 +66,22 @@ export function connect<E extends LiveEvent | TranscriptEvent | AsrEvent>(
         if (event.type === 'ready') {
           if (
             ready ||
-            event.transcription !==
-              ('transcription' in session ? session.transcription : undefined) ||
+            Object.keys(event).length !== 3 ||
             event.inputRate !== session.inputRate ||
-            event.outputRate !== ('outputRate' in session ? session.outputRate : undefined)
+            event.outputRate !== session.outputRate
           )
             return stop(new GatewayError('protocol', known));
           ready = true;
         }
         if (!ready) return stop(new GatewayError('protocol', known));
-        const asr = session.path === '/v1/realtime/transcription';
-        if (asr && (!['ready','turn_started','speech_started','speech_stopped','capture_stopped',
-            'done','interrupted','caption'].includes(event.type) ||
-            (event.type === 'caption' && (event.direction !== 'input' || event.update !== 'replace'))))
+        if (!['ready', 'audio', 'transcript', 'speech_started', 'speech_stopped',
+              'capture_stopped', 'done', 'interrupted'].includes(event.type) ||
+            (event.type === 'audio') !== binary ||
+            (event.type === 'transcript' && typeof event.data !== 'string') ||
+            (event.type === 'capture_stopped' && typeof event.waiting !== 'boolean') ||
+            (['done', 'interrupted', 'speech_started', 'speech_stopped'].includes(event.type) &&
+              Object.keys(event).length !== 1))
           return stop(new GatewayError('protocol', known));
-        if (asr || 'transcription' in session) {
-          if (
-            event.type === 'transcript' ||
-            (event.type === 'caption' &&
-              (!Number.isSafeInteger(event.turnId) ||
-                event.turnId <= 0 ||
-                !['input', 'output'].includes(event.direction) ||
-                ('transcription' in session && session.transcription !== 'both' && session.transcription !== event.direction) ||
-                typeof event.text !== 'string' ||
-                !['partial', 'final'].includes(event.phase) ||
-                !['replace', 'append'].includes(event.update) ||
-                (event.phase === 'final' && (!event.text.trim() || event.update !== 'replace'))))
-          )
-            return stop(new GatewayError('protocol', known));
-        } else if (event.type === 'caption') return stop(new GatewayError('protocol', known));
         receive(event, send);
       } catch {
         stop(new GatewayError('protocol', known));

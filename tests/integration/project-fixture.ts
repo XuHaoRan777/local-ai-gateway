@@ -14,7 +14,7 @@ export const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
 assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
 const compose = ['compose', '-p', qa, '-f', 'tests/compose.yaml'];
 export function admissionFixture(
-  mode: 'design-read' | 'before' | 'after' | 'commit' | 'rollback' | 'settle' | 'unsettled' | 'delete-commit' | 'delete-inflight' | 'delete-rollback' | 'delete-settle' | 'follower' | 'failed' | 'reset',
+  mode: 'design-read' | 'before' | 'after' | 'commit' | 'rollback' | 'settle' | 'unsettled' | 'delete-commit' | 'delete-inflight' | 'delete-rollback' | 'delete-settle' | 'failed' | 'reset',
 ) {
   return execFileSync('docker', [...compose, 'exec', '-T', 'app', 'node', '-e',
     "const fs=require('fs'),p='/tmp/qa-admission';process.stdout.write(fs.readFileSync(p));fs.writeFileSync(p,process.argv[1])",
@@ -128,9 +128,9 @@ export const snapshot = async () => [
   ),
 ];
 
-export async function duplicates(route: string, name: string, value: string, other: Headers = {}) {
+export async function duplicates(route: string, name: string, value: string, other: Headers = {}, method = 'GET') {
   const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) =>
-    request(baseURL + route, { headers: { ...other, [name]: [value, value] } }, resolve)
+    request(baseURL + route, { method, headers: { ...other, [name]: [value, value] } }, resolve)
       .on('error', reject)
       .end(),
   );
@@ -182,11 +182,9 @@ export async function forbiddenStudio(headers: Headers) {
       'images/generations',
       'chat/completions',
       'audio/speech',
-      'audio/speech/stream',
       'audio/transcriptions',
       'audio/transcriptions/test',
       'realtime/sessions',
-      'realtime/transcription-sessions',
       'capability-tests',
       'capability-tests/' + id + '/items/0',
       'projects',

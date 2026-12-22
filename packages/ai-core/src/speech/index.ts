@@ -1,7 +1,7 @@
 import type { Connection, Model } from '../../../contracts/index.ts';
 import { voiceCapabilities } from '../../../contracts/voices.ts';
-import { voiceList } from '../../../contracts/catalog.ts';
-import { alignmentOptions, synthesisOptions, type AlignedInput, type SynthesisInput } from '../../../contracts/speech.ts';
+import { isQwenAudio, voiceList } from '../../../contracts/catalog.ts';
+import { synthesisOptions, type SynthesisInput } from '../../../contracts/speech.ts';
 import { qwenFileMode } from '../../../contracts/qwen-file.ts';
 import { qwenTts } from '../../../contracts/qwen-audio.ts';
 import { requestBase, requireThat } from '../providers/request.ts';
@@ -19,8 +19,7 @@ export function speechPlan(
   c: Connection,
   m: Model,
   key: string,
-  v: (SynthesisInput | AlignedInput) & { model: string },
-  stream = false,
+  v: SynthesisInput & { model: string },
 ) {
   const req = requestBase(c, m, key),
     voice = selectVoice(m, v.voice, c.base),
@@ -34,12 +33,7 @@ export function speechPlan(
     'INPUT_LENGTH',
   );
   requireThat(v.speed == null || caps.speed, '此型号不支持语速', 422, 'SPEED');
-  requireThat(!stream || caps.streaming, '当前型号不支持流式合成', 422, 'STREAM');
-  const aligned = 'alignment' in v;
-  if (aligned) requireThat(!stream && v.alignment?.granularity === 'character' && v.voice && v.format && v.sampleRate,
-    '字级时间轴需要整段合成、音色、格式与采样率');
-  const limits = aligned ? alignmentOptions(m, voice) : synthesisOptions(m, voice, stream);
-  requireThat(limits, '此型号或音色不支持字级时间轴', 422, 'UNAVAILABLE');
+  const limits = synthesisOptions(m, voice);
   requireThat(
     !(v.emotion && v.instructions) && (v.format !== 'pcm' || !!v.sampleRate),
     '合成参数冲突',
@@ -84,7 +78,7 @@ export function speechPlan(
     case 'Qwen TTS':
       req.url = qwenTts.endpoint(model, req.url);
       req.body = { model, input: { text, voice } };
-      if (caps.streaming) {
+      if (isQwenAudio(m)) {
         Object.assign(req.body.input, {
           rate: v.speed,
           pitch: v.pitch,
@@ -95,11 +89,9 @@ export function speechPlan(
               : '请用悲伤的语气朗读。'
             : v.instructions,
           ...(v.language ? { language_hints: [v.language] } : {}),
-          ...(aligned ? { word_timestamp_enabled: true } : {}),
           sample_rate: v.sampleRate,
-          format: v.format === 'pcm' ? 'wav' : stream ? 'mp3' : v.format,
+          format: v.format === 'pcm' ? 'wav' : v.format,
         });
-        if (stream || aligned) req.headers['X-DashScope-SSE'] = 'enable';
       }
       break;
     case 'MiniMax T2A':

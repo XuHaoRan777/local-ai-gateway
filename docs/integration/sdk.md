@@ -4,7 +4,7 @@
 
 ## 可选项目令牌
 
-共享模式用 `createGateway(baseUrl)`。启用[项目隔离](README.md#项目隔离)后改用 `createGateway(baseUrl, { projectToken })`，参数从调用方安全存储读入。SDK 只向指定的回环网关发送该令牌，涵盖 HTTP、下载、实时对话与独立识别握手。使用领票的同一客户端建连。凭据失效后先核实原因，换令牌时新建同项目客户端。图像恢复仍需原幂等键和输入，异步转写另需原任务凭据。
+共享模式用 `createGateway(baseUrl)`。启用[项目隔离](README.md#项目隔离)后改用 `createGateway(baseUrl, { projectToken })`，参数从调用方安全存储读入。SDK 只向指定的回环网关发送该令牌，涵盖 HTTP、下载、实时对话握手。使用领票的同一客户端建连。凭据失效后先核实原因，换令牌时新建同项目客户端。图像恢复仍需原幂等键和输入。
 
 两份示例在动作和所有参数之后加 `--project`，用调用方的凭据管理器将令牌单独送入标准输入，随后关闭输入。先用 `purposes` 只读检查，再决定是否做付费调用。不要把令牌写进命令行、脚本、网关配置、URL 或错误报告。未传该标志时保持共享直连。
 
@@ -19,16 +19,14 @@
 
 ## 合成控制示例
 
-按下方步骤准备好文件与依赖后运行。每条命令都先查[音色与输出组合](README.md#合成参数与音频规格)或[字级时间轴](README.md#合成与字级时间轴)，再以许南川、中文提示、开心预设和 24000 Hz 提交一次合成，可能计费。无对应组合则停止。示例输出请求 ID、来源、样本数与时长，流式另报首块字节数，对齐另列文本片段与起止毫秒。
+按下方步骤准备好文件与依赖后运行。每条命令都先查[音色与输出组合](README.md#合成参数与音频规格)，再以许南川、中文提示、开心预设和 24000 Hz 提交一次合成，可能计费。无对应组合则停止。示例输出请求 ID、来源、样本数与时长。
 
 ```powershell
 node examples/direct.ts $base pcm
-node examples/sdk.ts $base pcm-stream
-node examples/direct.ts $base alignment
-node examples/sdk.ts $base alignment
+node examples/sdk.ts $base pcm
 ```
 
-两份示例均支持 `pcm`、`pcm-stream` 和 `alignment`。比对真实请求时请分别核对解码和采样率，同文再次合成的语速与字节可能不同。二进制调用的 `data` 为 Buffer 或异步字节流，`audio` 提供 format、codec、sampleRate、channels、source 和整段的 durationMs。中途报错要丢弃已收片段。对齐调用的 `data` 为 JSON 对象，包含 audio、durationMs 和 alignment。
+二进制调用的 `data` 为 Buffer，`audio` 提供 format、codec、sampleRate、channels、source 和 durationMs。比对真实请求时请分别核对解码和采样率，同文再次合成的语速与字节可能不同。
 
 ## 取得相同版本
 
@@ -56,7 +54,7 @@ node examples/sdk.ts $base invalid
 
 `invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文、文本流和 JSON 示例会打印回答，对齐示例还会打印字级片段与起止时间。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
 
-升级时整体替换 SDK、公共类型和所用示例，核对新版本[公开契约](../../apps/web/public/openapi.json)和依赖，重新严格检查并先运行 `discover`。图像任务保留原 ID、幂等键与输入，先查询再决定是否恢复。异步转写仅用原任务凭据查询，网关重启后失效。只支持同提交网关与 Node.js 24。仓库不发布客户端包，网关没有 SDK 下载入口。旧客户端需移除旧版认证、手动选模和旧的自动重试逻辑。
+升级时整体替换 SDK、公共类型和所用示例，核对新版本[公开契约](../../apps/web/public/openapi.json)和依赖，重新严格检查并先运行 `discover`。图像任务保留原 ID、幂等键与输入，先查询再决定是否恢复。只支持同提交网关与 Node.js 24。仓库不发布客户端包，网关没有 SDK 下载入口。旧客户端需移除旧版认证、手动选模和旧的自动重试逻辑。
 
 ## 调用
 
@@ -103,13 +101,8 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 | `detection()`、`detect(body)` | 查询可选来源，显式提交一张公共素材 ID [定位目标和命名关键点](README.md#目标定位与坐标)。只有 POST 支持验证。 |
 | `chatTools(body)` | [声明函数和回填结果](#工具调用)，只用整段纯文字。调用与正文可能同时出现。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |
-| `transcriptionJobsCatalog()`、`createTranscriptionKey()` | 查[异步目录](README.md#长录音任务)。后者在本机同步生成独立的随机凭据字符串，无网络请求。 |
-| `submitTranscription(file, key, options?, callOptions?)` | 返回 `TranscriptionJobSummary`。省略选项即基础文字，可传与同步相同的增强选项。验证用第四参数 `{verify:true}`。 |
-| `getTranscription(key)`、`cancelTranscription(key)` | 查询返回 `TranscriptionJob`，成功取 `data.result`。取消只返回摘要。两者可传第二参数 `{signal}`。停止等待不会撤销已受理任务。 |
-| `transcriptionCatalog()`、`transcribeDetailed(file, options, callOptions?)` | 从 `TranscriptionCatalog` 读取[增强组合](README.md#增强文件转写)。传非空 `TranscriptionOptions`，从 `data` 取 `DetailedTranscription`。可选第三参数 `{signal,verify:true}`。按实际文件格式独立验证，断开会尝试中止传输，可能已计费。 |
-| `speech(body)`、`speechStream(body)` | 整段按响应类型使用。整段和流均可通过 `speechCatalog()` 选择 PCM，返回值的 `audio` 含实际规格。流式支持 MP3 或 PCM，用 `for await (const part of audio.data)` 顺序消费，正常读完后才保存成品。无需继续时调用 `audio.cancel()` 或退出循环。 |
+| `speechCatalog()`、`speech(body)` | 查音色和输出组合，返回整段二进制音频。按 `audio` 里的实际规格读取，示例见[合成控制](#合成控制示例)。 |
 | `voiceDesigns()`、`createVoiceDesign(body)`、`voiceDesign(id)`、`refreshVoiceDesign(id)`、`designSpeech(id, {input})`、`deleteVoiceDesign(id)` | [文字设计音色](#文字设计音色示例)限创建空间使用。查详情和主动查厂商分开。均可在最后传 `{signal}`，无验证标记或自动轮询。 |
-| `alignmentCatalog()`、`speechAligned(body)` | 按[字级时间轴](README.md#合成与字级时间轴)从 `AlignmentCatalog` 选音色与组合。传 `SpeechAlignedInput`，含 `alignment: { granularity: 'character' }`。从 `data` 取 `AlignedSpeech`，用 `Buffer.from(data.audio.base64, 'base64')` 解码，逐项核对 `data.alignment.characters` 与 `data.durationMs`。两份 `alignment` 示例各合成一次。普通方法拒绝对齐。 |
 | `upload(file)`、`generate(body, options)`、`edit(body, options)` | 上传图片用 `File`，图生图按顺序传 `referenceAssetIds`。提交前持久保存请求体和 `options.idempotencyKey`。受理不明时由调用方显式同入口同键同体恢复，保留可选字段的有无。同键异体返回 409。 |
 | `images()`、`output(jobId)` | 读两种用途的输出组合和验证组，按原序号查实测值与不合格原因。两种提交方法都接受 `output`，可在选项中传 `verify: true`。 |
 | `job(jobId)`、`content(assetId)`、`thumb(assetId)` | 按 UUID 查询一次或读取原图、缩略图。轮询和等待期限由业务决定。成功仍查 `error` 和作品数。失败检查原因，`needs_review` 先核实厂商记录与账单。停止等待不会撤销已受理任务。 |
@@ -119,7 +112,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 
 按[请求追踪与重试](README.md#请求追踪与重试)解释 `CallDiagnostic`。HTTP 失败读 `GatewayError.details.diagnostic`，任务查询成功也要读响应元数据里的 `diagnostic` 和任务状态。当前 HTTP ID 取 `xRequestId`，图像任务的原 ID 来自响应头，转写任务的原 ID 来自 `data.requestId`，均可通过 `originalRequestId` 核对。二者可能不同。会话断开时 `originalRequestId` 保留已知的领票 ID，错误帧的 `requestId` 单独保留。
 
-`chatStream`、`ticket`、`transcriptTicket`、`asrTicket` 的第二参数可传 `{ errorDetails: true }`，默认关闭。扩展只影响错误事件，遇到缺失、非法或重复的诊断时，不能推断阶段或免费重试。实时连接收到 `ready` 后，若错误帧又声称 `not_sent`，SDK 会报告协议错误并保留领票 ID。运行上面的 `invalid` 示例即可在不调用厂商的情况下看到 `validation`、`not_sent` 和两个 false。只记录请求 ID 和固定分类，保管好任务凭据。
+`chatStream`、`ticket` 的第二参数可传 `{ errorDetails: true }`，默认关闭。扩展只影响错误事件，遇到缺失、非法或重复的诊断时，不能推断阶段或免费重试。实时连接收到 `ready` 后，若错误帧又声称 `not_sent`，SDK 会报告协议错误并保留领票 ID。运行上面的 `invalid` 示例即可在不调用厂商的情况下看到 `validation`、`not_sent` 和两个 false。只记录请求 ID 和固定分类。
 
 - `GatewayError.kind` 为 `invalid` 时检查本地参数、票据对象和地址。`http` 表示收到失败状态，含流首段前错误和握手拒绝，按[状态表](README.md#错误处理)排查。`details` 只保留实际获得的 `status`、`code`、`message`、`requestId`、`retryable` 和响应头 `xRequestId` 等字段。
 - `transport` 表示未获得有效响应或连接异常，`protocol` 表示响应类型、解析、帧或回调异常。`stream` 表示收到响应后读取失败，丢弃不完整数据。`cancelled` 表示信号取消或到期，或主动取消流后继续读取。取消前可能已经受理，按[计量口径](../specs/billing.md#token-用量)核对。
@@ -127,7 +120,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 
 ## 尚未开放
 
-图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。音频时间轴支持同次合成和指定型号的文件转写，未开放既有音频独立对齐或录音复刻音色。项目可单独设置用途默认项、月次数和并发，未开放金额预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。语音未开放既有音频独立对齐或录音复刻音色。项目可单独设置用途默认项、月次数和并发，未开放金额预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
 
 ## 文字设计音色示例
 
@@ -142,20 +135,9 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 
 单独验证失败处理可执行 `node examples/sdk.ts $base design-get ([guid]::NewGuid().ToString())`。查询从未创建的随机 ID 预期得到 `404` 和本次请求 ID，不触发外呼。
 
-## 长录音示例
-
-以下两行任选其一。使用已获准外发的 MP3 或 WAV，最多 24,000,000 字节。每次运行会生成新凭据和一次计费意图。示例先查可用性，提交一次基础转写，然后每半秒用原凭据读状态，打印原请求 ID、终态和文字长度或错误码。末尾加 `cancel` 可显式测试取消，厂商仍可能处理和计费。
-
-```powershell
-node examples/direct.ts http://127.0.0.1:8787 transcription-job speech.wav
-node examples/sdk.ts http://127.0.0.1:8787 transcription-job speech.wav
-```
-
-示例只在运行期间持有凭据。接入时请在上传前安全保管凭据，丢应答后调用 `getTranscription`，不要再次 POST。SDK 不自动轮询或重试。终态保留十分钟，重启即失效，查不到不代表没有计费。详情见[查询和取消](README.md#查询和取消)。
-
 ## 文件转写示例
 
-准备一份获准发送的非敏感录音。两条命令各发一次，任选其一。示例先查增强目录。有分段能力时请求 SRT，分人型号同时请求说话人，其余可用型号用自动语言。示例只输出请求 ID、识别结论、分段数与字幕长度。正文见 `data.text`，时间和标签见 `data.segments`，字幕见 `data.subtitle`。请按[型号限制与退役时间](README.md#增强文件转写)核对服务可用性。
+准备一份获准发送的非敏感 MP3 或 WAV，最多 12 MiB。任选一条命令。示例先查默认转写模型是否可用，再提交一次录音，同步获取 `data.text`。终端只输出请求 ID 和文字长度。
 
 ```powershell
 node examples/direct.ts $base transcribe speech.wav
@@ -251,25 +233,3 @@ node examples/sdk.ts http://127.0.0.1:8787 output $key
 node examples/direct.ts $base detect $assetId 红色方块
 node examples/sdk.ts $base detect $assetId 红色方块
 ```
-
-## 实时对话转录示例
-
-先读[费用说明](README.md#实时语音)和[分轮事件](realtime.md#分轮转录)。只用允许发给百炼的非敏感语音，准备 0.1 至 60 秒的 16 kHz 单声道 PCM16LE 文件，无 WAV 头。任选一条命令。每条命令都会建立一次对话，提交录音后打断，再把同一文件作为下一轮主动提交，可能产生两轮费用。示例仅打印轮号、方向、处理方式、文字长度和音频字节数。失败时按错误码与请求 ID 核对，不自动重试。
-
-```powershell
-node examples/direct.ts $base captions ./sample.pcm both
-node examples/sdk.ts $base captions ./sample.pcm both
-```
-
-末尾换成 `input` 或 `output` 可单看本人或模型。调用 `gateway.transcriptCatalog()` 查可用方向，`gateway.transcriptTicket({ transcription: 'both' }, { verify: true })` 仅在需要验证时传 verify，把返回的 data 原样交给同一客户端的 `connectTranscript(data, (event, send) => { ... }, { signal })`。回调收到 ready 才可 send，收到 done 后发送 close，正常关闭返回 1000。失败从 GatewayError.details 读取 code、requestId 和 closeCode。基础的 `ticket` 和 `connect` 保留原行为，两类方法不能混用。
-
-## 独立实时识别示例
-
-先核对[目标、费用和停止限制](realtime.md#独立实时识别)。示例发送同一段有权外发的 16 kHz 单声道裸 PCM16LE 两次，首次提交即打断，第二次等待终稿，可能两次计费。样本长 0.1 至 30 秒。示例仅输出事件和文字长度。
-
-```powershell
-node examples/direct.ts http://127.0.0.1:8787 asr sample.pcm
-node examples/sdk.ts http://127.0.0.1:8787 asr sample.pcm
-```
-
-同版本 SDK 用 `asrCatalog()` 查询，`asrTicket({ mode: 'manual' }, { verify: true })` 可显式验证。用同一实例的 `connectAsr(ticket.data, (event, send) => { ... })` 接收字幕，发送控制名或 PCM 字节。等待正常关闭后再读取验证。不要把独立识别票交给对话方法。

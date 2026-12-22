@@ -32,13 +32,9 @@ export const pitch = { min: 0.5, max: 2 };
 export const maxInstructionsLength = 4096;
 
 // null 是省略 format 的独立分支。现有型号未确认额外的采样率禁配。
-export function speechLimits(caps: ReturnType<typeof speechCapabilities>, stream: boolean) {
-  const explicit = caps.formats.filter((format) => !stream || format === 'mp3');
-  const available = (!stream || caps.streaming) && explicit.length > 0;
+export function speechLimits(caps: ReturnType<typeof speechCapabilities>) {
   return {
-    formats: available
-      ? [null, ...explicit].map((format) => ({ format, sampleRates: caps.sampleRates }))
-      : [],
+    formats: [null, ...caps.formats].map((format) => ({ format, sampleRates: caps.sampleRates })),
     ...(caps.volume ? { volume } : {}),
     ...(caps.pitch ? { pitch } : {}),
     ...(caps.instructions ? { maxInstructionsLength } : {}),
@@ -50,7 +46,6 @@ type Limits = {
   image_generate: undefined;
   image_edit: typeof editLimits;
   speech: ReturnType<typeof speechLimits>;
-  speech_stream: ReturnType<typeof speechLimits>;
   transcription: typeof transcriptionLimits;
   realtime: typeof realtimeLimits;
 };
@@ -109,7 +104,6 @@ type Conditions = {
   image_generate: { count: number; referenceCount: number };
   image_edit: { count: number; referenceCount: number };
   speech: SpeechGroup & { voice: string; sampleRate: number | null };
-  speech_stream: { format: 'mp3' | null; voice: string; sampleRate: number | null };
   transcription: { format: AudioFormat };
   realtime: { mode: 'manual' | 'auto'; voice: string };
 };
@@ -122,7 +116,6 @@ export type VerificationEntry =
     } & (
       | { operation: 'chat'; conditions: Record<string, never> }
       | { operation: 'speech'; conditions: SpeechGroup }
-      | { operation: 'speech_stream'; conditions: { format: 'mp3' | null } }
       | { operation: 'transcription'; conditions: Conditions['transcription'] }
       | {
           operation: 'image_generate' | 'image_edit' | 'realtime';

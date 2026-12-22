@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { Project, ProjectLimits } from '../../packages/contracts/projects.ts';
 import { GatewayError } from '../../packages/sdk/index.ts';
 import { details, expected } from './diagnostics.ts';
@@ -31,7 +30,7 @@ const monthly = 'PROJECT_MONTHLY_LIMIT';
 const concurrent = 'PROJECT_CONCURRENCY_LIMIT';
 const detail = expected('selection', 'not_sent');
 const usage = '/v1/usage';
-const long = '/v1/audio/transcription-jobs';
+const recording = '/v1/audio/transcriptions';
 const url = (id: string) => path + '/' + id + '/limits';
 export const limits = (user: Headers, id: string): Promise<ProjectLimits> =>
   send(url(id), 200, user);
@@ -94,11 +93,11 @@ async function rejected(a: Headers, route: string, input: object, code: string) 
     method: 'POST',
     headers: {
       ...a,
-      'Content-Type': 'application/json',
+      ...(input instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       'X-Verify-Capability': '1',
       Connection: 'close',
     },
-    body: JSON.stringify(input),
+    body: input instanceof FormData ? input : JSON.stringify(input),
   });
   assert.equal(response.status, 429, route);
   assert.deepEqual(details(response.headers), detail);
@@ -226,76 +225,19 @@ export async function unsettled(user: Headers) {
   return { id: p.id, requestId };
 }
 
-async function sharedRecording(user: Headers, id: string, a: Headers) {
-  const client = sdk(a.Authorization.slice(7));
-  const key = client.createTranscriptionKey();
-  const same = { ...a, 'X-Transcription-Key': key };
-  const form = async (flag: string) => {
-    const f = new FormData();
-    f.set('file', await file(flag));
-    return f;
-  };
-  const input = await form('WAIT');
-  const different = await form('BASE');
-  const quiet = await stats();
-  let rest!: Promise<any[]>;
-  admissionFixture('follower');
-  const first = await blocked(
-    'calls',
-    () => send(long, 429, same, input),
-    async () => {
-      rest = Promise.all([1, 2, 3].map(() => send(long, 429, same, input)));
-      rest.catch(() => {});
-      await send(long, 409, same, different);
-      await delay(120);
-    },
-  );
-  const requests = [first, ...(await rest)].map((r) => {
-    assert.equal(r.code, monthly);
-    assert.match(r.requestId, /^[a-f0-9-]{36}$/);
-    return r.requestId;
-  });
-  assert.equal(new Set(requests).size, 4);
-  assert.equal(admissionFixture('reset'), 'reset', '未触发跟随请求提交回执丢失');
-  assert.equal(
-    sql(`select count(*),count(distinct started) from calls where owner='project:${id}'
-      and status='blocked' and code='${monthly}' and request in ('${requests.join("','")}')`),
-    '4|1',
-  );
-  for (const request of requests) {
-    const item = await send('/studio/billing?view=metrics&id=' + request, 200, user);
-    assert.equal(item.logs[0].purpose, 'transcription_job');
-    assert.deepEqual(item.totals.blocks, { PROJECT_MONTHLY_LIMIT: 1 });
-    assert.deepEqual(item.totals.metrics.upstreamCalls, { value: 0, samples: 1 });
-    assert.deepEqual(item.totals.metrics.totalMs, { value: null, samples: 0 });
-    assert.equal(item.totals.successRate, null);
-  }
-  await send(long, 404, same);
-  assert.deepEqual(await stats(), quiet);
+async function recordingLimit(user: Headers, id: string, a: Headers) {
+  const form = new FormData();
+  form.set('file', await file('HOLD'));
+  const before = await stats();
   const { used } = await saveLimits(user, id, null, 1);
-  const accepted = await Promise.all([1, 2, 3].map(() => send(long, 202, same, input)));
-  assert.equal(new Set(accepted.map((r) => r.requestId)).size, 1);
-  assert.equal((await send(long, 202, same, input)).requestId, accepted[0].requestId);
-  await send(long, 409, same, different);
-  await waitUntil(
-    async () =>
-      (await stats())['/v1/audio/transcriptions'] === (quiet['/v1/audio/transcriptions'] ?? 0) + 1,
-  );
+  const pending = send(recording, 200, a, form);
+  await waitUntil(async () => (await stats())[recording] === (before[recording] ?? 0) + 1);
   await rejected(a, chat, body(), concurrent);
-  const cancel = () => client.cancelTranscription(key);
-  assert((await Promise.all([cancel(), cancel()])).every((r) => r.data.status === 'cancelled'));
+  await rejected(a, recording, form, concurrent);
+  assert((await pending).text);
   const after = await limits(user, id);
   assert.deepEqual([after.used, after.active], [used + 1, 0]);
-  const live = open(await ticket(a), a);
-  assert.equal(await live.next(), 'ready');
-  await cancel();
-  await rejected(a, chat, body(), concurrent);
-  live.socket.terminate();
-  await live.closed;
-  await waitUntil(async () => !(await limits(user, id)).active);
-  console.log(
-    'PASS concurrent recording refusals by request, resubmission, replay and late cancel',
-  );
+  assert.equal((await stats())[recording], (before[recording] ?? 0) + 1);
 }
 
 export async function projectLimits(user: Headers) {
@@ -312,9 +254,9 @@ export async function projectLimits(user: Headers) {
   await cutoff(user, a, id);
   await receipts(user, id, a);
   await setProject(user, id, 'chat_stream', 'project-chat');
-  await setProject(user, id, 'speech_stream', 'project-speech');
-  await setProject(user, id, 'transcription_job', 'project-file');
-  await setProject(user, id, 'realtime_transcript', 'project-live');
+  await setProject(user, id, 'speech', 'project-speech');
+  await setProject(user, id, 'transcription', 'project-file');
+  await setProject(user, id, 'realtime', 'project-live');
   // 原连接并发为 6，传输并发为 5。第六个受理后排队，不能等它也收到首段。
   await set(null, 6);
   const sent = (await stats())[chat];
@@ -366,17 +308,19 @@ export async function projectLimits(user: Headers) {
   await send(chat, 403, { ...a, 'X-Studio': '1' }, body());
   await send(chat, 403, { ...a, 'X-Project': q.id }, body());
   await send(images, 400, a, { prompt: '' });
-  await send(long, 400, a, {});
+  await send(recording, 400, a, {});
   await send(chat, 403, {}, body());
   assert.deepEqual(await snapshot(), quiet);
   const original = await client.usage();
   const other = await send(usage, 200, b);
   const idempotencyKey = randomUUID();
+  const upload = new FormData();
+  upload.set('file', await file());
   const rejectedIds = [
     await rejected(a, chat, body(), monthly),
     await rejected(a, chat, { ...body(), stream: true }, monthly),
     await rejected(a, speech, { input: 'sample' }, monthly),
-    await rejected(a, speech + '/stream', { input: 'sample' }, monthly),
+    await rejected(a, recording, upload, monthly),
     await rejected(
       { ...a, 'Idempotency-Key': idempotencyKey },
       images,
@@ -392,21 +336,21 @@ export async function projectLimits(user: Headers) {
     assert.deepEqual(e.details.diagnostic, detail);
     return true;
   });
-  const asr = await client.asrTicket({}, { errorDetails: true });
+  const limitedTicket = await client.ticket({}, { errorDetails: true });
   await assert.rejects(
-    client.connectAsr(asr.data, () => assert.fail()),
+    client.connect(limitedTicket.data, () => assert.fail()),
     (e) => {
       assert(e instanceof GatewayError && e.kind === 'realtime');
       assert.equal(e.details.code, monthly);
-      assert.equal(e.details.requestId, asr.xRequestId);
+      assert.equal(e.details.requestId, limitedTicket.xRequestId);
       assert.equal(e.details.closeCode, 1011);
       assert.deepEqual(e.details.diagnostic, detail);
       return true;
     },
   );
-  await refuse(asr.data, a);
-  for (const kind of [0, 1]) {
-    const s = open(await ticket(a, kind), a);
+  await refuse(limitedTicket.data, a);
+  for (const mode of ['manual', 'auto'] as const) {
+    const s = open(await ticket(a, mode), a);
     const [buffer] = await once(s.socket, 'message');
     const error = JSON.parse(buffer.toString());
     assert.equal(error.type, 'error');
@@ -423,7 +367,7 @@ export async function projectLimits(user: Headers) {
   assert.deepEqual(await send(view, 200, a), verified);
   assert.deepEqual(await stats(), quiet[0]);
   assert.equal(sql(`select count(*) from jobs where idem='${idempotencyKey}'`), '0');
-  for (const request of [...rejectedIds, asr.xRequestId]) {
+  for (const request of [...rejectedIds, limitedTicket.xRequestId]) {
     const result = await send('/studio/billing?id=' + request, 200, user);
     assert.equal(result.logs.length, 1);
     const [row] = result.logs;
@@ -434,7 +378,7 @@ export async function projectLimits(user: Headers) {
     assert.deepEqual([result.totals.calls, result.totals.blocked], [0, 1]);
   }
   assert.equal((await read()).used, occupied);
-  await sharedRecording(user, id, a);
+  await recordingLimit(user, id, a);
   const prev = await read();
   await set(prev.used + 1, 1);
   const submissions = await Promise.all(
@@ -460,8 +404,8 @@ export async function projectLimits(user: Headers) {
   for (const r of race) if (r.jobId) await job(a, r.jobId);
   assert.equal((await read()).used, last);
   await set(null, 1);
-  const [talk, caption] = await Promise.all([ticket(a), ticket(a, 2)]);
-  const connections = [open(talk, a), open(caption, a)];
+  const [talk, automatic] = await Promise.all([ticket(a), ticket(a, 'auto')]);
+  const connections = [open(talk, a), open(automatic, a)];
   const result = await Promise.all(connections.map((s) => s.next()));
   assert.deepEqual([...result].sort(), ['error', 'ready']);
   assert.equal((await read()).active, 1);

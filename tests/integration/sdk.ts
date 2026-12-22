@@ -1,5 +1,7 @@
 import { expected } from './diagnostics.ts';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { getEventListeners, once } from 'node:events';
@@ -33,7 +35,6 @@ import {
 
 const sdk = createGateway(baseURL);
 const verify = { verify: true };
-const stream = speech + '/stream';
 const recognize = '/v1/audio/transcriptions';
 const wsRoute = 'WS /v1/realtime';
 
@@ -298,41 +299,21 @@ async function sound() {
   const file = new File([new Uint8Array(full)], 'sample.wav', { type: 'audio/wav' });
   assert.equal(check(recognize, await sdk.transcribe(file, verify)).text, '早上好');
   await expectResult('transcription', 'verified', 'wav');
-  const raw = await request(stream, { input: 'sample' });
-  const prior = await settled();
-  const sent = await stats();
-  const audio = await sdk.speechStream({ input: 'early-audio' }, verify);
-  assert(audio.xRequestId);
-  const first = (await audio.data.next()).value!;
-  assert.deepEqual(first, raw.bytes.subarray(0, 417));
-  assert.equal((await usage()).active, 1);
-  await fetch(mock + '/finish-audio');
-  const parts = [first];
-  for await (const part of audio.data) parts.push(part);
-  assert.deepEqual(check(stream, { ...audio, data: Buffer.concat(parts) }), raw.bytes);
-  const good = await expectResult('speech_stream', 'verified', null);
-  const ctrl = new AbortController();
-  const cancelled = await sdk.speechStream(
-    { input: 'cancel-audio' },
-    { signal: ctrl.signal, verify: true },
-  );
-  await cancelled.data.next();
-  ctrl.abort();
-  await assert.rejects(cancelled.data.next(), { kind: 'cancelled' });
-  await settled();
-  assert.deepEqual(await expectResult('speech_stream', 'verified', null), good);
-  await denied(sdk.speechStream({ input: 'broken-audio' }), 502);
-  const broken = await sdk.speechStream({ input: 'late-failure' });
-  await broken.data.next();
-  await assert.rejects(broken.data.next(), { kind: 'stream' });
-  const after = await settled();
-  assert.equal(after.calls, prior.calls + 4);
-  assert.equal(after.failed, prior.failed + 3);
-  assert.equal((await stats())[speech], sent[speech] + 4);
-  assert.equal((await stats()).cancelledAudio, sent.cancelledAudio + 1);
-  console.log(
-    'PASS SDK transcription, WAV, first MP3 frame before upstream end, HTTP vs stream failure and cancellation',
-  );
+  await denied(sdk.speech({ input: 'broken-audio' }), 502);
+  const { cwd, dispose } = consumer();
+  try {
+    writeFileSync(join(cwd, 'input.wav'), full);
+    for (const name of ['direct', 'sdk']) {
+      const run = spawnSync(process.execPath, ['examples/' + name + '.ts', baseURL, 'transcribe', 'input.wav'],
+        { cwd, encoding: 'utf8', timeout: 35000 });
+      assert.equal(run.status, 0);
+      assert.match(run.stdout, /3 characters/);
+      assert(!run.stdout.includes('早上好'));
+    }
+  } finally {
+    dispose();
+  }
+  console.log('PASS SDK transcription, WAV, rejected audio and standalone file uploads');
 }
 
 async function refused(

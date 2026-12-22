@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { once, on } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
-import { writeFileSync } from 'node:fs';
 import WebSocket from 'ws';
 import { sql } from './legacy-fixture.ts';
 import { waitUntil } from './vision.ts';
@@ -14,14 +12,8 @@ import { manifest, pick, path } from './test-batches.ts';
 type Ticket = { ticket: string; path: string };
 const origin = { Origin: baseURL };
 export const chatTicket = '/v1/realtime/sessions';
-export const asrTicket = '/v1/realtime/transcription-sessions';
-export const ticket = (headers: Headers, kind = 0): Promise<Ticket> =>
-  send(
-    kind === 2 ? asrTicket : chatTicket,
-    201,
-    headers,
-    kind === 1 ? { transcription: 'both' } : {},
-  );
+export const ticket = (headers: Headers, mode: 'manual' | 'auto' = 'manual'): Promise<Ticket> =>
+  send(chatTicket, 201, headers, { mode });
 function connect(t: Ticket, headers: Headers, path = t.path) {
   return new WebSocket(
     baseURL.replace('http:', 'ws:') + path,
@@ -50,7 +42,11 @@ export function open(t: Ticket, headers: Headers) {
   const next = async () => {
     const { value } = await stream.next();
     assert(value, 'unexpected realtime close');
-    return value[1] ? 'audio' : JSON.parse(value[0].toString()).type;
+    if (value[1]) return 'audio';
+    const message = JSON.parse(value[0].toString());
+    assert(!('turnId' in message || 'transcription' in message));
+    assert(!['turn_started', 'caption'].includes(message.type));
+    return message.type;
   };
   const say = () => {
     socket.send('{"type":"start"}');
@@ -68,7 +64,7 @@ export async function projectLive(
   pause: () => Promise<void>,
   restore: () => Promise<void>,
 ) {
-  const unused = await Promise.all([0, 1, 2].map((k) => ticket(a, k)));
+  const unused = [await ticket(a), await ticket(a, 'auto')];
   const before = await snapshot();
   for (const t of unused) {
     for (const headers of [
@@ -80,21 +76,18 @@ export async function projectLive(
       { ...a, 'X-Studio': '1' },
     ])
       await refuse(t, headers);
-    await refuse(
-      t,
-      a,
-      t.path.endsWith('transcription') ? '/v1/realtime' : '/v1/realtime/transcription',
-    );
+    await refuse(t, a, '/v1/realtime/transcription');
+    await refuse(t, a, t.path + '?mode=auto');
     await refuse(t, origin, t.path.replace('/v1/', '/studio/'));
   }
   assert.deepEqual(await snapshot(), before);
   const requests: string[] = [];
   const live = await Promise.all(
-    [0, 1, 2].map(async (k) => {
-      const r = await fetch(baseURL + (k === 2 ? asrTicket : chatTicket), {
+    ['manual', 'auto'].map(async (mode, k) => {
+      const r = await fetch(baseURL + chatTicket, {
         method: 'POST',
         headers: { ...a, 'Content-Type': 'application/json', Connection: 'close' },
-        body: JSON.stringify(k === 1 ? { transcription: 'both' } : {}),
+        body: JSON.stringify({ mode }),
         redirect: 'error',
       });
       assert.equal(r.status, 201);
@@ -112,9 +105,14 @@ export async function projectLive(
   assert.equal(await other.next(), 'ready');
   await rename();
   for (const s of live) {
-    s.say();
-    while ((await s.next()) !== 'done') {
-      /* caption or audio */
+    for (let i = 0; i < 2; i++) {
+      s.say();
+      const frames = [];
+      for (let type = await s.next(); type !== 'done'; type = await s.next()) {
+        assert.notEqual(type, 'error');
+        if (type === 'transcript' || type === 'audio') frames.push(type);
+      }
+      assert.deepEqual(frames, ['transcript', 'audio']);
     }
   }
   await pause();
@@ -124,10 +122,10 @@ export async function projectLive(
   }
   await restore();
   await waitUntil(async () => !(await send('/v1/usage', 200, a)).active);
-  for (const [i, id] of requests.entries()) {
+  for (const id of requests) {
     assert.equal(
       sql(`select status,code,units->>'total' from calls where request='${id}'`),
-      'failed|CANCELLED|' + (i === 2 ? 6 : 11),
+      'failed|CANCELLED|22',
     );
   }
   const after = await stats();
@@ -139,7 +137,7 @@ export async function projectLive(
   }
   other.socket.send('{"type":"close"}');
   await other.closed;
-  const race = await ticket(a, 2);
+  const race = await ticket(a);
   const contenders = await Promise.all(
     [1, 2].map(
       () =>
@@ -164,7 +162,6 @@ export async function projectLive(
 
 export async function studioLive(user: Headers, a: Headers) {
   const second = admin((await pair('unlock')).session);
-  const settings = await send('/studio/settings', 200, second);
   const preview = await send(path, 200, second);
   const chat = pick(preview, 'chat', 'project-chat');
   const body = manifest(preview, [chat]);
@@ -182,7 +179,7 @@ export async function studioLive(user: Headers, a: Headers) {
   );
   assert.equal(ran.items[0].status, 'passed');
   const fresh = await send(path, 200, second);
-  const sample = pick(fresh, 'realtime_asr', 'project-asr');
+  const sample = pick(fresh, 'realtime', 'project-live');
   const liveBatch = await send(path, 201, second, manifest(fresh, [sample]));
   const run = await send(
     path + '/' + liveBatch.batchId + '/items/0',
@@ -190,25 +187,18 @@ export async function studioLive(user: Headers, a: Headers) {
     { ...second, 'X-Studio-Target': sample.targetRef! },
     {},
   );
-  assert.equal(run.ticket.path, '/studio/realtime/transcription');
-  await refuse(run.ticket, a, '/v1/realtime/transcription');
+  assert.equal(run.ticket.path, '/studio/realtime');
+  await refuse(run.ticket, a, '/v1/realtime');
   const stale = await send(path, 200, second);
   const staleManifest = manifest(stale, [pick(stale, 'chat', 'project-chat')]);
-  const prepare = async (asr: boolean) => {
-    const model = asr ? 'project-asr' : 'project-live';
-    const ref = settings.realtimeTargets.find(
-      (v: { alias: string }) => v.alias === model,
-    ).targetRef;
-    const url = (asr ? asrTicket : chatTicket).replace('/v1/', '/studio/');
-    const input = asr ? { model } : { model, transcription: 'both', voice: 'Theo Calm' };
-    await send(url, 409, { ...user, 'X-Studio-Target': ref }, input);
-    return send(url, 201, { ...second, 'X-Studio-Target': ref }, input);
-  };
-  const unused = await prepare(false);
+  const prepare = (mode: 'manual' | 'auto') =>
+    send('/studio/realtime/sessions', 201, second, { model: 'project-live', voice: 'Theo Calm', mode });
+  const unused = await prepare('manual');
   const clients = [];
-  for (const asr of [false, true]) {
-    const t = await prepare(asr);
-    assert.equal(t.path, '/studio/realtime' + (asr ? '/transcription' : ''));
+  for (const mode of ['manual', 'auto'] as const) {
+    const t = await prepare(mode);
+    assert.equal(t.path, '/studio/realtime');
+    await refuse(t, { Origin: 'http://localhost:1' });
     await refuse(t, {});
     await refuse(t, { ...origin, ...a });
     await refuse(t, a, t.path.replace('/studio/', '/v1/'));
@@ -231,18 +221,15 @@ export async function studioLive(user: Headers, a: Headers) {
   await send(path, 409, user, staleManifest);
 }
 
-export function examples(token: string, wav: Uint8Array) {
+export function examples(token: string) {
   const { cwd, dispose } = consumer();
   try {
-    const file = join(cwd, 'sample.pcm');
-    writeFileSync(file, wav);
     for (const kind of ['direct', 'sdk'])
-      for (const action of ['purposes', 'usage', 'metrics', 'live', 'asr']) {
+      for (const action of ['purposes', 'usage', 'metrics', 'live']) {
         const args = [
           'examples/' + kind + '.ts',
           baseURL,
           action,
-          ...(action === 'asr' ? [file] : []),
           '--project',
         ];
         const output = execFileSync(process.execPath, args, {

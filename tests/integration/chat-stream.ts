@@ -156,7 +156,7 @@ async function protocol(responses: boolean) {
   assert(!op.limits.images && !op.limits.tools && op.providerSupport);
   const old = await verifiedView(),
     multi = (await sdk.multimodal()).data;
-  assert.equal(multi.operations.length, 8);
+  assert.equal(multi.operations.length, 7);
   const start = (await stats())[route];
   const messages = [
     { role: 'system' as const, content: 'own' },

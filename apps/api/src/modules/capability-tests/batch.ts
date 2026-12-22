@@ -63,7 +63,7 @@ export function createBatch(raw: unknown) {
         409,
         'UNAVAILABLE',
       );
-      requireThat(!!recording === choice.purpose.startsWith('transcription'), '请核对录音样本');
+      requireThat(!!recording === (choice.purpose === 'transcription'), '请核对录音样本');
       return { ...choice, recording };
     });
     access();

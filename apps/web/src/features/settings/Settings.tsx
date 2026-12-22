@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/studio';
 import { isImage, type Model } from '@gateway/contracts';
-import { asrProtocol, kindOf, labels, type Capability } from '@gateway/contracts/catalog';
+import { kindOf, labels, type Capability } from '@gateway/contracts/catalog';
 import type { TranscriptionCheck } from '@gateway/contracts/operations';
 import type { PurposeDefault } from '@gateway/contracts/purposes';
 import { forCategory, followers, PurposeDefaults } from './PurposeDefaults';
@@ -187,9 +187,7 @@ export function Settings({
       </div>
       {recognition ? (
         <p className="recognitionGuide" role="status">
-          文件识别 · {recognitionGuide(rows.filter(m => m.protocol !== asrProtocol), transcriptionChecks)}
-          <br />实时识别 · {rows.some(m => m.protocol === asrProtocol && m.primary && enabled(m))
-            ? '已有独立默认模型。' : '选择 Qwen ASR Realtime 单独配置，启用后可试用，公共调用需设为默认。'}
+          {recognitionGuide(rows, transcriptionChecks)}
         </p>
       ) : (
         rows.length > 0 &&
@@ -234,14 +232,13 @@ export function Settings({
               </tr>
             )}
             {rows.map((m) => {
-              const asr = m.protocol === asrProtocol;
               const image = isImage(m);
               const url = modelUrl(m);
               const on = enabled(m);
               const checks = recognition
                 ? transcriptionChecks.filter((check) => check.alias === m.alias)
                 : [];
-              const unavailable = recognition && !asr && on && !checks.length;
+              const unavailable = recognition && on && !checks.length;
               return (
                 <tr
                   key={m.alias}
@@ -263,7 +260,7 @@ export function Settings({
                   </td>
                   {recognition && (
                     <td>
-                      {asr ? '实时字幕' : unavailable ? <small>请核对协议与密钥</small>
+                      {unavailable ? <small>请核对协议与密钥</small>
                         : <CheckResults checks={checks} />}
                     </td>
                   )}
@@ -311,7 +308,7 @@ export function Settings({
                     ) : m.primary ? (
                       <span className="defaultMark">
                         <Star />
-                        {unavailable ? '默认不可用' : on ? asr ? '实时默认' : '当前默认' : '默认已停用'}
+                        {unavailable ? '默认不可用' : on ? '当前默认' : '默认已停用'}
                       </span>
                     ) : (
                       <button
@@ -326,7 +323,7 @@ export function Settings({
                   </td>
                   <td>
                     <div className="row modelButtons">
-                      {recognition && !asr && (
+                      {recognition && (
                         <button
                           className="tryModel"
                           disabled={busy || !on || !checks[0]?.targetRef}

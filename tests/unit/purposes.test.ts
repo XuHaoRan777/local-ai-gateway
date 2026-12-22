@@ -28,8 +28,6 @@ function textRow(alias: string, primary: boolean): CatalogRow {
     auth: 'bearer',
     keyed: true,
     connected: true,
-    shared: false,
-    timeout: 30,
     base: 'https://example.invalid',
   };
 }
@@ -48,7 +46,7 @@ test('purpose metadata separates absent, conflicting, disabled, unsupported and 
   assert.equal(views.entry('vision').reason, 'conflict');
   assert.equal(views.entry('structured').reason, 'selected');
   assert.equal(views.entry('chat_stream').reason, 'off');
-  assert.equal(views.entry('transcription_job').reason, 'missing');
+  assert.equal(views.entry('transcription').reason, 'missing');
   assert(matches(api.components.schemas.PurposeCatalog, views.catalog()));
   a.connected = false;
   assert.equal(views.entry('structured').reason, 'connection_disabled');

@@ -31,7 +31,6 @@ export const protocols = [
   'Qwen Omni Realtime',
   'OpenAI Transcription',
   qwenFileProtocol,
-  'Qwen ASR Realtime',
 ] as const;
 export type Protocol = (typeof protocols)[number];
 const gemRoute = '/v1beta/models/{{model}}:generateContent';
@@ -61,7 +60,6 @@ export const specs: Record<Protocol, Spec> = {
   },
   'MiniMax T2A': { kind: 'speech', route: '/v1/t2a_v2', voices: ['male-qn-qingse'], speed: true },
   [qwenFileProtocol]: { kind: 'transcription', route: qwenFileRoute },
-  'Qwen ASR Realtime': { kind: 'transcription', route: omniRoute },
   'OpenAI Transcription': { kind: 'transcription', route: '/v1/audio/transcriptions' },
   'OpenAI Realtime': {
     kind: 'realtime',
@@ -83,22 +81,19 @@ export const specs: Record<Protocol, Spec> = {
   },
 };
 export const kindOf = (m: { protocol: Protocol }) => specs[m.protocol].kind;
-export const asrProtocol = 'Qwen ASR Realtime';
-export const asrModel = 'qwen3-asr-flash-realtime';
-// 导航与账本仍按五类展示，只有选模与默认项按用途分开。
-export const purposeOf = (m: { protocol: Protocol }) =>
-  m.protocol === asrProtocol ? 'realtime_asr' : kindOf(m);
 type VoiceModel = { protocol: Protocol; upstream?: string; voices?: string[] };
+export function isQwenAudio(m: VoiceModel) {
+  return m.protocol === 'Qwen TTS' && !!m.upstream?.startsWith('qwen-audio-') && ttsModels.has(m.upstream);
+}
 export function speechCapabilities(m: VoiceModel) {
   const id = m.upstream ?? '';
   const knownQwen = m.protocol === 'Qwen TTS' && ttsModels.has(id);
-  const audio = knownQwen && id.startsWith('qwen-audio-');
+  const audio = isQwenAudio(m);
   const open = m.protocol === 'OpenAI Speech';
   const mini = m.protocol === 'MiniMax T2A';
   const formats: ('mp3' | 'wav')[] = open || audio ? ['mp3', 'wav'] : mini ? ['mp3'] : ['wav'];
   return {
     maxInputLength: knownQwen && !audio ? 600 : 4000,
-    streaming: open || audio,
     formats,
     sampleRates: audio ? [8000, 12000, 16000, 22050, 24000, 44100, 48000] : [],
     speed: specs[m.protocol].speed || audio ? { min: 0.5, max: 2 } : null,
@@ -185,7 +180,7 @@ export const providers: Record<Vendor, VendorConfig> = {
   阿里百炼: {
     base: 'https://dashscope.aliyuncs.com',
     auth: 'bearer',
-    protocols: ['Chat Completions', 'Qwen Image', 'Qwen TTS', 'Qwen Omni Realtime', qwenFileProtocol, 'Qwen ASR Realtime'],
+    protocols: ['Chat Completions', 'Qwen Image', 'Qwen TTS', 'Qwen Omni Realtime', qwenFileProtocol],
     chat: '/compatible-mode/v1/chat/completions',
   },
   火山方舟: {

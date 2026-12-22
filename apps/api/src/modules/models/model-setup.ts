@@ -6,13 +6,12 @@ import { z } from 'zod';
 import { connection, isImage, model } from '@gateway/contracts';
 import { testOnly } from '@api/common/http.ts';
 import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
-import { asrProtocol } from '@gateway/contracts/catalog.ts';
 import { modelAuth } from '@gateway/contracts/presets.ts';
 import { requireThat } from '@gateway/ai-core';
 import { parseConnection, writeConnection } from '../providers/providers.service.ts';
 import { changeRoles, readBindings } from './purpose-routing.ts';
 import { invalidate, withConfiguration } from './verification.ts';
-import { checkAsrDetach, preview, writeModel } from './models.service.ts';
+import { preview, writeModel } from './models.service.ts';
 
 const setup = z.strictObject({
   connection: z.unknown(),
@@ -31,11 +30,6 @@ export async function modelSetup(
   const c = connection.strip().parse(parsed);
   const key = parsed.key;
   const m = model.parse({ ...input.model, connection: c.id ?? randomUUID() });
-  if (m.protocol === asrProtocol) {
-    requireThat(c.auth === 'bearer' && !m.system && !m.voices?.length && !m.vision,
-      '实时识别仅允许标准认证与语音输入');
-    requireThat(!input.model.connection || input.model.connection === c.id, '请单独配置实时识别连接');
-  }
   if (qwenFileMode(m, c, testOnly))
     requireThat(c.auth === 'bearer', '百炼文件转写仅支持 Bearer 认证');
   c.auth = modelAuth(c.auth, m);
@@ -53,8 +47,6 @@ export async function modelSetup(
       if (edit) {
         const before = input.previous;
         requireThat(before, '请刷新后重新编辑模型', 409, 'CONFLICT');
-        requireThat((before.model.protocol === asrProtocol) === (m.protocol === asrProtocol),
-          '实时识别须单独新增，不能与其他用途互转');
         const saved = await db.query(
           `select 1 from models m join connections c on c.id=m.cid
          where m.alias=$1 and m.cid=$2 and m.cfg=$3::jsonb and c.cfg=$4::jsonb for update`,
@@ -73,7 +65,6 @@ export async function modelSetup(
           'CONFLICT',
         );
       }
-      if (edit) await checkAsrDetach(db, c.id!, m.alias, m.protocol === asrProtocol);
       const saved = await writeConnection(db, { ...parsed, auth: c.auth });
       const displaced = await writeModel(db, { ...m, connection: saved.id }, edit);
       return { ...saved, displaced, bindings: await readBindings(db) };

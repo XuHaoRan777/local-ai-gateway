@@ -1,6 +1,5 @@
 import type { Purpose, PurposeEntry } from './purposes.ts';
 import type { CallDiagnostic } from './diagnostic.ts';
-import type { Transcription } from './realtime.ts';
 
 // 只供工作台使用。清单只引用服务端展示过的固定样本，不接受任意协议参数。
 export const checks = {
@@ -16,21 +15,12 @@ export const checks = {
   image_edit: ['image_edit', '参考图编辑'],
   transparent: ['image_generate', '透明背景'],
   speech: ['speech', '整段合成与解码'],
-  speech_stream: ['speech_stream', '流式合成'],
-  speech_alignment: ['speech_alignment', '合成与字级时间轴'],
   transcription: ['transcription', '基础转写'],
-  transcription_detailed: ['transcription_detailed', '增强转写'],
-  transcription_job: ['transcription_job', '长录音协议'],
   realtime: ['realtime', '双向对话 · 手动断句'],
   realtime_auto: ['realtime', '双向对话 · 自动断句'],
   realtime_interrupt: ['realtime', '打断后继续'],
-  transcript_input: ['realtime_transcript', '本人转录'],
-  transcript_output: ['realtime_transcript', '模型转录'],
-  transcript_both: ['realtime_transcript', '双向转录'],
-  realtime_asr: ['realtime_asr', '独立实时识别'],
   segmentation: ['image_detect', '实例分割'],
   mask: ['image_edit', '遮罩编辑'],
-  alignment: ['speech_alignment', '既有音频独立对齐'],
 } as const satisfies Record<string, readonly [Purpose, string]>;
 export type Check = keyof typeof checks;
 export type Selection = 'purpose' | 'model';
@@ -97,7 +87,6 @@ export type TestTicket = {
   ticket: string;
   path: string;
   inputRate: number;
-  outputRate?: number;
-  transcription?: Transcription;
+  outputRate: number;
 };
 export type TestExecution = TestBatch & { ticket?: TestTicket; output?: string };

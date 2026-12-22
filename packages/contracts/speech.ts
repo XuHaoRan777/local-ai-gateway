@@ -1,11 +1,11 @@
 import type { z } from 'zod';
 import type { apiInputs, Model } from './index.ts';
+import { isQwenAudio } from './catalog.ts';
 import { plus31 } from './qwen-voices.ts';
 import { voiceCapabilities } from './voices.ts';
 import { speechLimits } from './operations.ts';
 
 export type SynthesisInput = z.infer<typeof apiInputs.speech>;
-export type AlignedInput = z.infer<typeof apiInputs.speechAligned> & { format: 'wav' | 'pcm' };
 export type AudioFormat = NonNullable<SynthesisInput['format']>;
 export type AudioMetadata = {
   format: AudioFormat;
@@ -13,7 +13,7 @@ export type AudioMetadata = {
   sampleRate: number;
   channels: number;
   source: 'native' | 'wrapped' | 'unwrapped';
-  durationMs?: number;
+  durationMs: number;
 };
 
 export function plusVoice(model: Model, voice: string) {
@@ -25,12 +25,12 @@ export function plusVoice(model: Model, voice: string) {
 }
 
 // 同一投影用于公共预检与只读目录，工作台和旧视图保留原限制。
-export function synthesisOptions(model: Model, voice: string, stream: boolean) {
+export function synthesisOptions(model: Model, voice: string) {
   const extended = plusVoice(model, voice);
   const languages: ('zh' | 'en')[] = extended ? ['zh', 'en'] : [];
   const emotions: ('happy' | 'sad')[] = extended ? ['happy', 'sad'] : [];
   const caps = voiceCapabilities(model, voice);
-  const { formats: existing, ...limits } = speechLimits(caps, stream);
+  const { formats: existing, ...limits } = speechLimits(caps);
   const gemini = model.protocol === 'Gemini TTS';
   const formats: {
     format: AudioFormat | null;
@@ -50,9 +50,9 @@ export function synthesisOptions(model: Model, voice: string, stream: boolean) {
       source: ['unwrapped'],
     });
   const defaultFormat =
-    stream || model.protocol === 'OpenAI Speech' || model.protocol === 'MiniMax T2A'
+    model.protocol === 'OpenAI Speech' || model.protocol === 'MiniMax T2A'
       ? 'mp3'
-      : caps.streaming
+      : isQwenAudio(model)
         ? 'provider'
         : 'wav';
   return {
@@ -78,60 +78,8 @@ export function synthesisOptions(model: Model, voice: string, stream: boolean) {
     exclusive: extended ? [['emotion', 'instructions']] : [],
   } as const;
 }
-export type SpeechOperation = 'speech' | 'speech_stream';
-export function alignmentOptions(model: Model, voice: string) {
-  if (!plusVoice(model, voice)) return;
-  const { formats, defaults, ...controls } = synthesisOptions(model, voice, false);
-  return {
-    ...controls,
-    defaults: { controls: defaults.controls },
-    source: 'provider',
-    granularities: ['character'],
-    formats: formats.flatMap(({ format, sampleRates, source }) =>
-      format === 'wav' || format === 'pcm'
-        ? [{ format, sampleRates, source, sampleRateRequired: true as const }]
-        : [],
-    ),
-  } as const;
-}
-export type AlignmentSample = {
-  operation: 'speech_alignment';
-  conditions: Pick<AlignedInput, 'voice' | 'format' | 'sampleRate'> & AlignedInput['alignment'];
-};
-export type AlignmentCatalog = {
-  operations: {
-    operation: 'speech_alignment';
-    status: SpeechCatalog['operations'][number]['status'];
-    alias?: string;
-    voices: NonNullable<ReturnType<typeof alignmentOptions>>[];
-  }[];
-  verification: (
-    | {
-        operation: 'speech_alignment';
-        conditions: { format: AlignedInput['format'] };
-        status: 'stale' | 'unverified';
-      }
-    | (AlignmentSample & { checkedAt: string; source: 'mock' | 'upstream' } & (
-          { status: 'verified' } | { status: 'failed'; code: string }
-        ))
-  )[];
-};
-export type AlignedSpeech = {
-  audio: {
-    base64: string;
-    codec: 'pcm_s16le';
-    sampleRate: number;
-    channels: 1;
-  } & ({ format: 'wav'; source: 'native' } | { format: 'pcm'; source: 'unwrapped' });
-  durationMs: number;
-  alignment: {
-    source: 'provider';
-    granularity: 'character';
-    characters: { text: string; startMs: number; endMs: number }[];
-  };
-};
 export type SpeechSample = {
-  operation: SpeechOperation;
+  operation: 'speech';
   conditions: {
     format: AudioFormat | null;
     voice: string;
@@ -143,14 +91,14 @@ export type SpeechSample = {
 };
 export type SpeechCatalog = {
   operations: {
-    operation: SpeechOperation;
+    operation: 'speech';
     status: 'unconfigured' | 'disabled' | 'unsupported' | 'callable';
     alias?: string;
     voices: ReturnType<typeof synthesisOptions>[];
   }[];
   verification: (
     | {
-        operation: SpeechOperation;
+        operation: 'speech';
         conditions: { format: AudioFormat | null };
         status: 'stale' | 'unverified';
       }

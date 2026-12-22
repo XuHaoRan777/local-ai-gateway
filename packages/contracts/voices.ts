@@ -27,7 +27,6 @@ type SpeechVoice = Voice & {
   kind: 'speech';
   limits: Pick<ReturnType<typeof speechCapabilities>, 'maxInputLength' | 'speed'> & {
     speech: ReturnType<typeof speechLimits>;
-    speech_stream?: ReturnType<typeof speechLimits>;
   };
 };
 type LiveVoice = Voice & {

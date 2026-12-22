@@ -32,7 +32,6 @@ test('multimodal verification accommodates every operation and format together',
     image_edit: [undefined],
     realtime: [undefined],
     speech: [null, 'mp3', 'wav'],
-    speech_stream: [null, 'mp3'],
     transcription: ['mp3', 'wav'],
   }).flatMap(([operation, formats]) =>
     formats.map((format) => ({
@@ -44,7 +43,7 @@ test('multimodal verification accommodates every operation and format together',
   const schema = api.components.schemas.MultimodalCatalog.properties.verification;
   assert(matches(schema, all));
   assert(!matches(schema, [...all, all[0]]));
-  assert.equal(api.components.schemas.VerificationCatalog.properties.verification.maxItems, 11);
+  assert.equal(api.components.schemas.VerificationCatalog.properties.verification.maxItems, 9);
 });
 
 test('only public strict format shapes, no ignored keys, references or non-object roots', () => {

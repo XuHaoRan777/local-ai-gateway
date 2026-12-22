@@ -16,9 +16,8 @@ function attributes(v: StudioVoice, key: Filter) {
       ...(l.realtime.modes.includes('auto') ? ['自动断句'] : []),
       ...(l.realtime.interrupt ? ['打断'] : []),
     ];
-  const { speech, speech_stream } = l;
+  const { speech } = l;
   return [
-    ...(speech_stream ? ['流式合成'] : []),
     ...(l.speed ? ['语速'] : []),
     ...(speech.volume ? ['音量'] : []),
     ...(speech.pitch ? ['音调'] : []),

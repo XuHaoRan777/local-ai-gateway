@@ -8,7 +8,7 @@ import {
   type SpecialPurpose,
   purposes,
 } from '../../packages/contracts/purposes.ts';
-import { api, matches, matchesLegacyModels } from '../unit/public-contract.ts';
+import { api, matches } from '../unit/public-contract.ts';
 import { consumer } from '../sdk-consumer.ts';
 import { holdCalls, sql } from './legacy-fixture.ts';
 import {
@@ -92,6 +92,8 @@ async function writes() {
   for (const patch of [
     { purpose: 'chat' },
     { purpose: 'bad' },
+    ...['speech_stream', 'speech_alignment', 'realtime_transcript', 'transcription_detailed',
+      'transcription_job', 'realtime_asr'].map((purpose) => ({ purpose })),
     { mode: 'bad' },
     { mode: 'off' },
     { alias: undefined },
@@ -108,7 +110,7 @@ async function writes() {
   assert.equal(await update(valid), 409);
   assert.deepEqual((await settings()).models, saved.models);
   const legacy = await request('/v1/models');
-  assert(matchesLegacyModels(legacy));
+  assert(matches(api.components.schemas.DefaultCatalog, legacy));
   assert(!JSON.stringify(legacy).includes(second));
   for (const suffix of ['&view=purposes', '%20'])
     assert.deepEqual(await request(path + suffix), legacy);
@@ -307,22 +309,20 @@ export async function checkPurposes() {
   await edit(otherVoice, {}, { voices: ['dedicated'] });
   await writes();
   await textCases();
-  await bind('speech_stream', otherVoice);
   const { voices } = await request('/v1/voices');
   assert(!voices.some((v: { limits: object }) => 'speech_stream' in v.limits));
   const synthesis = await request('/v1/models?view=speech');
   assert.deepEqual(
     synthesis.operations.map((o: { alias: string }) => o.alias),
-    [speaker, otherVoice],
+    [speaker],
   );
   assert.equal(
-    (await marked(speech + '/stream', { input: 'sample', voice: 'alloy' }, 422)).code,
+    (await marked(speech, { input: 'sample', voice: 'dedicated' }, 422)).code,
     'VOICE',
   );
-  const response = await sdk.speechStream({ input: 'sample', voice: 'dedicated' });
-  for await (const chunk of response.data) assert(chunk.length);
-  assert.equal((await logFor(response.xRequestId!)).alias, otherVoice);
-  await bind('speech_stream');
+  const response = await sdk.speech({ input: 'sample' });
+  assert(response.data.length);
+  assert.equal((await logFor(response.xRequestId!)).alias, speaker);
   for (const id of [first, second, misc, speaker, otherVoice])
     await studio('models/' + id, undefined, 'DELETE');
   assert.equal(sql('select count(*) from purpose_defaults'), '0');

@@ -22,7 +22,6 @@ import { sql } from './legacy-fixture.ts';
 const sdk = createGateway(baseURL);
 const view = '/v1/models?view=speech';
 const route = '/api/v1/services/audio/tts/SpeechSynthesizer';
-const stream = speech + '/stream';
 const verify = { verify: true };
 const pcm = {
   input: 'pcm-controls',
@@ -36,12 +35,7 @@ const pcm = {
   sampleRate: 24000,
 } as const;
 const read = async () => (await sdk.speechCatalog()).data;
-const sample = async (path: string) =>
-  (await read()).verification.find(
-    (s) =>
-      s.operation === (path === speech ? 'speech' : 'speech_stream') &&
-      s.conditions.format === 'pcm',
-  );
+const sample = async () => (await read()).verification.find((s) => s.conditions.format === 'pcm');
 const state = async () => [
   await stats(),
   await usage(),
@@ -53,13 +47,12 @@ const state = async () => [
 export async function unsupportedSpeech() {
   const before = await state();
   assert((await read()).operations.every((o) => o.voices.every((v) => !v.languages.length)));
-  for (const path of [speech, stream])
-    for (const fields of [
-      { language: 'en' },
-      { emotion: 'sad' },
-      { format: 'pcm', sampleRate: 24000 },
-    ])
-      await marked(path, { input: 'test', ...fields }, 422);
+  for (const fields of [
+    { language: 'en' },
+    { emotion: 'sad' },
+    { format: 'pcm', sampleRate: 24000 },
+  ])
+    await marked(speech, { input: 'test', ...fields }, 422);
   assert.deepEqual(await state(), before);
 }
 
@@ -74,43 +67,45 @@ async function preflight() {
     assert.equal(res.status, 403);
     assert(!JSON.stringify(await res.json()).includes('voices'));
   }
-  for (const path of [speech, stream]) {
-    await guardCases(pcm, path);
-    await rejectChat(pcm, { 'X-Studio-Target': 'invalid' }, 400, path);
-    for (const field of [
-      { model: 'bad' },
-      { owner: 'studio' },
-      { project: 'bad' },
-      { targetRef: 'x' },
-      { unknown: true },
-      { input: ' ' },
-      { speed: 0.49 },
-      { pitch: 2.1 },
-      { volume: 101 },
-      { language: 'fr' },
-      { emotion: 'angry' },
-      { instructions: 'x' },
-      { instructions: ' ' },
-      { format: 'ogg' },
-      { sampleRate: undefined },
-      { sampleRate: 50000 },
-    ])
-      await marked(path, { ...pcm, ...field }, 400);
-    for (const field of [{ voice: 'other' }, { sampleRate: 9000 }])
-      await marked(path, { ...pcm, ...field }, 422);
-    for (const field of [
-      { language: 'zh' },
-      { emotion: 'sad' },
-      { format: 'pcm', sampleRate: 16000 },
-    ])
-      await rejectChat(
-        { input: 'test', model: 'qwen-audio-3.1-tts-plus', ...field },
-        { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' },
-        400,
-        path.replace('/v1', '/studio'),
-      );
-    await beforeAcceptance(pcm, path);
-  }
+  await guardCases(pcm, speech);
+  await rejectChat(pcm, { 'X-Studio-Target': 'invalid' }, 400, speech);
+  for (const field of [
+    { model: 'bad' },
+    { owner: 'studio' },
+    { project: 'bad' },
+    { targetRef: 'x' },
+    { unknown: true },
+    { alignment: { granularity: 'character' } },
+    { stream: true },
+    { input: ' ' },
+    { speed: 0.49 },
+    { pitch: 2.1 },
+    { volume: 101 },
+    { language: 'fr' },
+    { emotion: 'angry' },
+    { instructions: 'x' },
+    { instructions: ' ' },
+    { format: 'ogg' },
+    { sampleRate: undefined },
+    { sampleRate: 50000 },
+  ])
+    await marked(speech, { ...pcm, ...field }, 400);
+  for (const field of [{ voice: 'other' }, { sampleRate: 9000 }])
+    await marked(speech, { ...pcm, ...field }, 422);
+  for (const field of [
+    { language: 'zh' },
+    { alignment: { granularity: 'character' } },
+    { stream: true },
+    { emotion: 'sad' },
+    { format: 'pcm', sampleRate: 16000 },
+  ])
+    await rejectChat(
+      { input: 'test', model: 'qwen-audio-3.1-tts-plus', ...field },
+      { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin' },
+      400,
+      speech.replace('/v1', '/studio'),
+    );
+  await beforeAcceptance(pcm, speech);
   assert.deepEqual(await state(), before);
 }
 export async function accepted(
@@ -134,87 +129,44 @@ export async function accepted(
   assert(!after.leaked && !after.unsafeDownloads);
 }
 async function failures() {
-  for (const path of [speech, stream]) {
-    const cases: [string, string, number | undefined, number][] = [
-      ['pcm-auth', 'REJECTED', 7, 0],
-      ['pcm-reject', 'REJECTED', 7, 0],
-      ['pcm-timeout', 'TRANSPORT', undefined, 0],
-    ];
-    if (path === speech)
-      cases.push(
-        ['redirect-audio', 'REJECTED', undefined, 1],
-        ['wrong-format', 'FORMAT', undefined, 1],
-        ['wrong-rate', 'FORMAT', undefined, 1],
-        ['unavailable', 'TRANSPORT', undefined, 2],
-        ['partial', 'INCOMPLETE', undefined, 0],
-      );
-    else
-      cases.push(
-        ['pcm-json', 'REJECTED', 7, 0],
-        ['pcm-empty', 'FORMAT', 11, 0],
-        ['pcm-nested', 'FORMAT', 11, 0],
-        ['pcm-rate', 'FORMAT', 4, 0],
-        ['pcm-mp3', 'FORMAT', 4, 0],
-      );
-    for (const [input, code, tokens, downloads] of cases) {
-      await accepted(
-        async () => {
-          const err = await marked(path, { ...pcm, input }, 502);
-          assert.equal(err.code, code, input);
-          const d = (await logFor(err.requestId)).diagnostic;
-          const { metrics } = await metricFor(err.requestId);
-          assert.equal(metrics.upstreamCalls, 1);
-          assert.equal(metrics.downloads, downloads);
-          assert.equal(metrics.firstAudioMs, null, input);
-          if (downloads) assert.deepEqual(d, expected('result','received'));
-          if (input === 'pcm-auth') assert.deepEqual(d, expected('upstream','rejected'));
-          if (input === 'pcm-timeout') assert.deepEqual(d, expected('upstream','possible'));
-          assert(![input, key, 'http://mock'].some((x) => JSON.stringify(err).includes(x)));
-          assert.equal(
-            sql(
-              "select count(*) from calls where request='" +
-                err.requestId +
-                "' and source='speech' and status='failed'",
-            ),
-            '1',
-          );
-        },
-        true,
-        downloads,
-        tokens,
-      );
-      assert.equal((await sample(path))?.status, 'failed');
-    }
-  }
-  for (const [input, code, tokens] of [
-    ['pcm-half-stop', 'INCOMPLETE', 4],
-    ['pcm-conflict', 'REJECTED', 12],
-    ['pcm-error-done', 'REJECTED', 11],
-    ['pcm-cut', 'TRANSPORT', 4],
-    ['pcm-missing', 'INCOMPLETE', 4],
-    ['pcm-error', 'REJECTED', 8],
-  ] as const) {
+  const cases: [string, string, number | undefined, number][] = [
+    ['pcm-auth', 'REJECTED', 7, 0],
+    ['pcm-reject', 'REJECTED', 7, 0],
+    ['pcm-timeout', 'TRANSPORT', undefined, 0],
+    ['redirect-audio', 'REJECTED', undefined, 1],
+    ['wrong-format', 'FORMAT', undefined, 1],
+    ['wrong-rate', 'FORMAT', undefined, 1],
+    ['unavailable', 'TRANSPORT', undefined, 2],
+    ['partial', 'INCOMPLETE', undefined, 0],
+  ];
+  for (const [input, code, tokens, downloads] of cases) {
     await accepted(
       async () => {
-        const result = await sdk.speechStream({ ...pcm, input }, verify);
-        assert.equal((await result.data.next()).value!.length, 12);
-        await assert.rejects(result.data.next(), {
-          kind: 'stream', details: { status: 200, xRequestId: result.xRequestId },
-        });
-        assert.equal(result.diagnostic, undefined);
-        const row = await logFor(result.xRequestId!);
-        const { metrics } = await metricFor(result.xRequestId!);
-        assert.equal(metrics.outputAudioMs, 0.25);
-        assert.notEqual(metrics.firstAudioMs, null);
-        assert.equal(row.code, code);
-        assert.equal(row.diagnostic.duplicateChargeRisk, true);
+        const err = await marked(speech, { ...pcm, input }, 502);
+        assert.equal(err.code, code, input);
+        const d = (await logFor(err.requestId)).diagnostic;
+        const { metrics } = await metricFor(err.requestId);
+        assert.equal(metrics.upstreamCalls, 1);
+        assert.equal(metrics.downloads, downloads);
+        assert.equal(metrics.firstAudioMs, null, input);
+        if (downloads) assert.deepEqual(d, expected('result', 'received'));
+        if (input === 'pcm-auth') assert.deepEqual(d, expected('upstream', 'rejected'));
+        if (input === 'pcm-timeout') assert.deepEqual(d, expected('upstream', 'possible'));
+        assert(![input, key, 'http://mock'].some((x) => JSON.stringify(err).includes(x)));
+        assert.equal(
+          sql(
+            "select count(*) from calls where request='" +
+              err.requestId +
+              "' and source='speech' and status='failed'",
+          ),
+          '1',
+        );
       },
       true,
-      0,
+      downloads,
       tokens,
     );
-    const last = await sample(stream);
-    assert(last?.status === 'failed' && last.code === code);
+    assert.equal((await sample())?.status, 'failed');
   }
 }
 
@@ -222,7 +174,7 @@ async function failures() {
 async function cancelInQueue() {
   const count = (await stats())[route];
   const before = await usage();
-  const prior = await sample(speech);
+  const prior = await sample();
   const active = new AbortController();
   const queued = new AbortController();
   const run = (signal: AbortSignal) =>
@@ -247,46 +199,33 @@ async function cancelInQueue() {
   const after = await usage();
   assert.equal(after.failed, before.failed + 6);
   assert.equal(after.calls, before.calls + 6);
-  assert.deepEqual(await sample(speech), prior);
+  assert.deepEqual(await sample(), prior);
 }
 
 async function cancellation() {
-  for (const path of [speech, stream]) {
-    const prior = await sample(path);
-    for (const input of path === speech
-      ? ['pcm-wait', 'unavailable']
-      : ['pcm-wait', 'pcm-cancel']) {
-      const counts = await stats();
-      await accepted(
-        async () => {
-          const ctrl = new AbortController();
-          const options = { ...verify, signal: ctrl.signal };
-          const data = { ...pcm, input };
-          if (input === 'pcm-cancel') {
-            const result = await sdk.speechStream(data, options);
-            await result.data.next();
-            result.cancel();
-            await assert.rejects(result.data.next(), { kind: 'cancelled' });
-          } else {
-            const pending =
-              path === speech ? sdk.speech(data, options) : sdk.speechStream(data, options);
-            await waitUntil(async () =>
-              input === 'unavailable'
-                ? (await stats()).downloads > counts.downloads
-                : (await stats())[route] > counts[route],
-            );
-            ctrl.abort();
-            await assert.rejects(pending, { kind: 'cancelled' });
-          }
-          if (input === 'unavailable') await wait(700);
-          else await waitUntil(async () => (await stats()).pcmClosed > (counts.pcmClosed ?? 0));
-        },
-        true,
-        input === 'unavailable' ? 1 : 0,
-        input === 'pcm-cancel' ? 4 : undefined,
-      );
-      assert.deepEqual(await sample(path), prior);
-    }
+  const prior = await sample();
+  for (const input of ['pcm-wait', 'unavailable']) {
+    const counts = await stats();
+    await accepted(
+      async () => {
+        const ctrl = new AbortController();
+        const options = { ...verify, signal: ctrl.signal };
+        const data = { ...pcm, input };
+        const pending = sdk.speech(data, options);
+        await waitUntil(async () =>
+          input === 'unavailable'
+            ? (await stats()).downloads > counts.downloads
+            : (await stats())[route] > counts[route],
+        );
+        ctrl.abort();
+        await assert.rejects(pending, { kind: 'cancelled' });
+        if (input === 'unavailable') await wait(700);
+        else await waitUntil(async () => (await stats()).pcmClosed > (counts.pcmClosed ?? 0));
+      },
+      true,
+      input === 'unavailable' ? 1 : 0,
+    );
+    assert.deepEqual(await sample(), prior);
   }
 }
 
@@ -294,6 +233,10 @@ export async function checkSpeechControls(expected: Buffer) {
   const catalog = await read();
   assert.deepEqual(catalog, await request(view));
   assert(matches(api.components.schemas.SpeechCatalog, catalog));
+  assert.deepEqual(
+    catalog.operations.map((o) => o.operation),
+    ['speech'],
+  );
   for (const op of catalog.operations) {
     assert.equal(op.status, 'callable');
     assert.equal(op.voices.filter((v) => v.languages.length).length, 4);
@@ -301,10 +244,7 @@ export async function checkSpeechControls(expected: Buffer) {
     assert(
       selected.formats.some((f) => f.format === 'pcm' && f.sampleRates.includes(pcm.sampleRate)),
     );
-    assert.equal(
-      selected.formats.some((f) => f.format === 'wav'),
-      op.operation === 'speech',
-    );
+    assert(selected.formats.some((f) => f.format === 'wav'));
   }
   await preflight();
   const old = await verifiedView();
@@ -337,7 +277,7 @@ export async function checkSpeechControls(expected: Buffer) {
     false,
     1,
   );
-  assert.deepEqual((await sample(speech))?.conditions, {
+  assert.deepEqual((await sample())?.conditions, {
     format: 'pcm',
     voice: pcm.voice,
     sampleRate: 24000,
@@ -345,28 +285,8 @@ export async function checkSpeechControls(expected: Buffer) {
     emotion: 'happy',
     instructions: false,
   });
-  await accepted(
-    async () => {
-      const result = await sdk.speechStream({ ...pcm, input: 'pcm-early' }, verify);
-      assert.equal(result.audio?.durationMs, undefined);
-      assert.equal(result.audio?.codec, 'pcm_s16le');
-      const first = (await result.data.next()).value!;
-      assert.deepEqual(first, expected.subarray(0, 12));
-      assert.equal((await sample(stream))?.status, 'unverified');
-      await fetch(mock + '/finish-audio');
-      const parts = [first];
-      for await (const part of result.data) parts.push(part);
-      assert.deepEqual(Buffer.concat(parts), expected);
-    },
-    false,
-    0,
-    11,
-  );
-  assert.equal((await sample(stream))?.status, 'verified');
-  for (const path of [speech, stream]) {
-    const direct = await request(path, pcm);
-    assert.deepEqual(direct.bytes, expected);
-  }
+  const direct = await request(speech, pcm);
+  assert.deepEqual(direct.bytes, expected);
   const mp3 = await sdk.speech(
     { input: 'test', format: 'mp3', language: 'en', sampleRate: 16000 },
     verify,
@@ -380,23 +300,18 @@ export async function checkSpeechControls(expected: Buffer) {
   const { cwd, dispose } = consumer();
   try {
     for (const file of ['examples/direct.ts', 'examples/sdk.ts']) {
-      for (const action of ['pcm', 'pcm-stream']) {
-        const streaming = action === 'pcm-stream';
-        await accepted(
-          async () => {
-            const result = execFileSync(process.execPath, [file, baseURL, action], {
-              cwd,
-              encoding: 'utf8',
-              timeout: 35000,
-            });
-            assert.match(result, /unwrapped 24000 samples 1000 ms/);
-            assert.equal(result.includes('first'), streaming);
-          },
-          false,
-          streaming ? 0 : 1,
-          streaming ? 11 : undefined,
-        );
-      }
+      await accepted(
+        async () => {
+          const result = execFileSync(process.execPath, [file, baseURL, 'pcm'], {
+            cwd,
+            encoding: 'utf8',
+            timeout: 35000,
+          });
+          assert.match(result, /unwrapped 24000 samples 1000 ms/);
+        },
+        false,
+        1,
+      );
     }
   } finally {
     dispose();
@@ -407,6 +322,6 @@ export async function checkSpeechControls(expected: Buffer) {
   assert.deepEqual(await verifiedView(), old);
   assert(matches(api.components.schemas.SpeechCatalog, await read()));
   console.log(
-    'PASS speech controls, PCM byte parity, live first sample, cancellation, errors, isolated verification and metering',
+    'PASS speech controls, PCM byte parity, cancellation, errors, isolated verification and metering',
   );
 }

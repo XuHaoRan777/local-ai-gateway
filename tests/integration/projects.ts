@@ -3,7 +3,7 @@ import { billing, denyMetrics, enhanced, metrics, parallelUsage } from './usage-
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { preset } from '../../packages/contracts/index.ts';
-import { asrModel, asrProtocol, type Protocol } from '../../packages/contracts/catalog.ts';
+import { type Protocol } from '../../packages/contracts/catalog.ts';
 import { omni38 } from '../../packages/contracts/qwen-omni.ts';
 import type { Project } from '../../packages/contracts/projects.ts';
 import { createGateway } from '../../packages/sdk/index.ts';
@@ -11,11 +11,10 @@ import {
   snapshot as savedModel,
   type SavedModel,
 } from '../../apps/web/src/features/settings/modelConfig.ts';
-import { bind } from './purposes.ts';
 import {
   competingWrites,
   formIdentity,
-  interruptedAsr,
+  interruptedLive,
   lateSample,
   legacy,
   localSample,
@@ -100,7 +99,6 @@ function config(
 
 // 沿用本轮 QA 栈。上一组测试会保留任务、用途指定项及进程内样本。
 await restart();
-await bind('transcription_job');
 const usage = '/v1/usage';
 const local = createGateway(baseURL);
 const initial = await send(accessPath, 200, page);
@@ -123,17 +121,12 @@ for (const cfg of [
   config('project-speech', 'OpenAI Speech', 'speech', ['custom-secret', 'nova', 'alloy']),
   config('project-none', 'OpenAI Speech', 'none', ['private-only'], false),
   config('project-live', 'Qwen Omni Realtime', omni38, ['custom-secret', 'Theo Calm']),
-  config('project-asr', asrProtocol, asrModel),
   config('project-file', 'OpenAI Transcription', 'gpt-transcribe'),
   config('route-chat', 'Chat Completions', 'gpt-6.3-astra', undefined, false),
   config('route-json', 'Responses', 'gpt-6.3-astra', undefined, false),
   routeImage,
-  config('route-stream', 'OpenAI Speech', 'speech', ['nova'], false),
-  config('route-align', 'Qwen TTS', 'qwen-audio-3.1-tts-plus', ['xunanchuan_v3.1'], false),
   config('route-basic', 'OpenAI Transcription', 'basic', undefined, false),
-  config('route-file', 'OpenAI Transcription', 'whisper-1', undefined, false),
   config('route-live', 'Qwen Omni Realtime', omni38, ['Theo Calm'], false),
-  config('route-asr', asrProtocol, asrModel, undefined, false),
 ])
   await studio('models', cfg);
 const gallery = await send('/studio/images/generations', 202, page, {
@@ -160,8 +153,16 @@ await deniedSettings(randomUUID(), page);
 await send(usage, 403, admin('invalid'));
 await send(usage, 403, bearer('legacy'));
 const sharedTicket = await ticket({});
+const sharedSnapshot = await snapshot();
+for (const headers of [bearer('old'), admin('old')]) {
+  for (const url of [speech, sessions, '/v1/audio/transcriptions']) {
+    await send(url, 403, headers, {});
+    await send(url.replace('/v1/', '/studio/'), 403, { ...page, ...headers }, {});
+  }
+}
 await refuse(sharedTicket, bearer('old'));
 await refuse(sharedTicket, admin('old'));
+assert.deepEqual(await snapshot(), sharedSnapshot);
 const enable = code('enable');
 const staleEnable = code('enable');
 await pair('enable', 'wrong', page, 403);
@@ -246,6 +247,14 @@ await forbiddenPublic(user);
 await forbiddenStudio(page);
 await forbiddenStudio({ ...page, ...a });
 await duplicates(usage, 'Authorization', a.Authorization);
+for (const url of [speech, sessions, '/v1/audio/transcriptions']) {
+  await duplicates(url, 'Authorization', a.Authorization, {}, 'POST');
+  await send(url, 403, bearer('aigp_' + 'A'.repeat(43)), {});
+  await send(url, 403, { ...a, ...user }, {});
+  const studioUrl = url.replace('/v1/', '/studio/');
+  await duplicates(studioUrl, 'X-Studio-Session', user['X-Studio-Session'], page, 'POST');
+  await send(studioUrl, 403, admin('invalid'), {});
+}
 await duplicates(path, 'X-Studio-Session', user['X-Studio-Session'], page);
 await pair('unlock', code('unlock'), { ...page, ...a }, 403);
 await send(path, 403, { ...user, ...a });
@@ -299,7 +308,6 @@ assert(disabled.operations.every((op: { status: string }) => op.status !== 'call
 assert(!JSON.stringify(disabled).includes('private-only'));
 const noVoice = await snapshot();
 await send(speech, 422, a, { input: 'no-voice' });
-await send(speech + '/stream', 422, a, { input: 'no-voice' });
 assert.deepEqual(await snapshot(), noVoice);
 assert(JSON.stringify(await send('/studio/voices', 200, user)).includes('private-only'));
 await primary('project-speech');
@@ -308,7 +316,6 @@ await setProject(user, p.id, 'image_edit', 'route-image');
 await setProject(user, p.id, 'chat', 'project-chat');
 await setProject(user, p.id, 'vision', 'route-chat');
 await setProject(user, p.id, 'image_detect', 'route-chat');
-await setProject(user, p.id, 'transcription_job', 'project-file');
 const scoped = await resources(a, b, user, token, localId, async (same) => {
   await setProject(user, p.id, 'image_edit', same ? 'project-image' : 'route-image');
   await setProject(user, p.id, 'vision', same ? 'project-chat' : 'route-chat');
@@ -335,7 +342,7 @@ assert.deepEqual(await snapshot(), before);
 console.log(
   'PASS studio target, capability confirmation, live tickets, crossed identities, invalidation during upload, SQL and handshake',
 );
-examples(token, Buffer.alloc(6400, 9));
+examples(token);
 const r = await send('/studio/billing?id=' + scoped.request, 200, user);
 assert.equal(r.logs.length, 1);
 assert.equal(
@@ -346,8 +353,8 @@ await denyMetrics(user, second, a, b, p.id, scoped.request);
 const other = await send(usage, 200, b);
 assert.deepEqual(await send(usage + '?owner=' + p.id + '&id=' + scoped.request, 200, b), other);
 const revokedTicket = await ticket(a);
-const checkClosed = await interruptedAsr(token);
-const key3 = await accepted(a, token, async () => {
+const checkClosed = await interruptedLive(token);
+await accepted(a, async () => {
   p = await revoke(user, p);
 });
 await checkClosed();
@@ -358,8 +365,6 @@ p = (await list(user)).find((row) => row.id === p.id)!;
 const next = sdk(newToken);
 const renewed = bearer(newToken);
 assert.equal((await next.purposes()).data.purposes[0].projectMode, 'assign');
-await waitUntil(async () => (await next.getTranscription(key3)).data.status === 'succeeded');
-assert.equal((await next.getTranscription(scoped.key2)).data.status, 'succeeded');
 assert.equal((await next.edit(scoped.input, { idempotencyKey: scoped.key })).data.jobId, scoped.id);
 assert((await next.content(scoped.own)).data.byteLength);
 const after = await snapshot();
@@ -373,7 +378,7 @@ await refuse(revokedTicket, renewed);
 assert.deepEqual(await snapshot(), after);
 assert.deepEqual(await send(usage, 200, b), other);
 console.log(
-  'PASS accepted streams, synthesis, transcription, detection, project accounting, live disconnect and token replacement',
+  'PASS accepted text stream, synthesis, transcription, detection, project accounting, live disconnect and token replacement',
 );
 user = await lateSample(user, renewed, b, localHistory);
 p = (await list(user)).find((row) => row.id === p.id)!;
@@ -399,12 +404,17 @@ assert.equal((await next.edit(scoped.input, { idempotencyKey: scoped.key })).dat
 const interrupted = await unsettled(user);
 const expired = code('unlock');
 const expires = await ticket(renewed);
+const expiringStudio = await send('/studio/realtime/sessions', 201, user, { model: 'project-live' });
+const beforeExpiry = await snapshot();
 expire();
 await send(billing + '&group=project&id=' + scoped.request, 403, user);
 await send(path, 403, user);
 await deniedSettings(p.id, user);
 await pair('unlock', expired, page, 403);
 await refuse(expires, renewed);
+await refuse(expiringStudio, { Origin: baseURL });
+await forbiddenStudio(user);
+assert.deepEqual(await snapshot(), beforeExpiry);
 await restart(); // 恢复真实时钟，图像轮询会使用数据库的受理时间计算截止点。
 user = admin((await pair('unlock')).session);
 const recovered = await limits(user, interrupted.id);
@@ -450,10 +460,6 @@ assert.equal((await limits(user, p.id)).concurrentCalls, 0);
 assert.equal((await send(chat, 429, renewed, body())).code, 'PROJECT_CONCURRENCY_LIMIT');
 await send(images, 422, renewed, { prompt: 'after-restart' });
 assert.equal((await send(defaultsPath(p.id), 200, user)).purposes[0].projectMode, 'assign');
-await send('/v1/audio/transcription-jobs', 404, {
-  ...renewed,
-  'X-Transcription-Key': scoped.key2,
-});
 assert.equal((await job(renewed, slow.jobId)).status, 'needs_review');
 assert.equal((await job(renewed, queued.jobId)).status, 'succeeded');
 const polled = await job(renewed, pollJob.jobId);
@@ -539,11 +545,9 @@ async function catalogs(a: Headers, b: Headers) {
     ...[
       'purposes',
       'speech',
-      'alignment',
       'verification',
       'capabilities',
       'multimodal',
-      'realtime_transcripts',
     ].map((x) => '/v1/models?view=' + x),
   ]) {
     const data = await send(route, 200, a);
@@ -559,14 +563,6 @@ async function catalogs(a: Headers, b: Headers) {
   const state = await snapshot();
   for (const voice of ['custom-secret', 'private-only']) {
     await send(speech, 422, a, { input: 'hidden', voice });
-    await send(speech + '/stream', 422, a, { input: 'hidden', voice });
-    await send(speech, 422, a, {
-      input: 'hidden',
-      voice,
-      format: 'pcm',
-      sampleRate: 24000,
-      alignment: { granularity: 'character' },
-    });
     await send(sessions, 422, a, { voice });
   }
   assert.deepEqual(await snapshot(), state);

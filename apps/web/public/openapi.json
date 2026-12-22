@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.19.0",
-    "description": "仅供本机后端和脚本调用。默认共享直连，禁止 Authorization。启用隔离后所有 /v1 HTTP 请求和两条 WebSocket 握手均须唯一 Authorization: Bearer 项目令牌，资源和用量按项目隔离。实时握手同时要求同一项目的有效领票。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅同空间的凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
+    "version": "5.0.0",
+    "description": "仅供本机后端和脚本调用。默认共享直连，禁止 Authorization。启用隔离后所有 /v1 HTTP 请求和实时 WebSocket 握手均须唯一 Authorization: Bearer 项目令牌，资源和用量按项目隔离。实时握手同时要求同一项目的有效领票。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
     {
@@ -94,21 +94,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/SpeechCatalog"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AlignmentCatalog"
-                    },
-                    {
-                      "$ref": "#/components/schemas/TranscriptionCatalog"
-                    },
-                    {
-                      "$ref": "#/components/schemas/TranscriptionJobsCatalog"
-                    },
-                    {
-                      "$ref": "#/components/schemas/TranscriptCatalog"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AsrCatalog"
                     },
                     {
                       "$ref": "#/components/schemas/PurposeCatalog"
@@ -232,12 +217,6 @@
                           "status": "unconfigured"
                         },
                         {
-                          "operation": "speech_stream",
-                          "providerSupport": null,
-                          "adapted": true,
-                          "status": "unconfigured"
-                        },
-                        {
                           "operation": "transcription",
                           "providerSupport": null,
                           "adapted": true,
@@ -331,12 +310,6 @@
                           "status": "unconfigured"
                         },
                         {
-                          "operation": "speech_stream",
-                          "providerSupport": null,
-                          "adapted": true,
-                          "status": "unconfigured"
-                        },
-                        {
                           "operation": "transcription",
                           "providerSupport": null,
                           "adapted": true,
@@ -398,14 +371,14 @@
             "name": "view",
             "in": "query",
             "required": false,
-            "description": "唯一且精确的 purposes、capabilities、multimodal、conversation、images、detection、speech、alignment、transcription、transcription_jobs、realtime_transcripts、realtime_asr 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
+            "description": "唯一且精确的 purposes、capabilities、multimodal、conversation、images、detection、speech 或 verification 返回相应视图。省略、未知或重复均返回旧视图。",
             "schema": {
               "type": "string"
             },
             "example": "capabilities"
           }
         ],
-        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项。图像参数按 alias 关联 models，专用项的别名未必在基础 catalog 中。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 transcription 只列增强转写组合和按文件格式独立记录的验证样本。 transcription_jobs 仅列异步转写及按文件格式和基础或增强模式独立记录的样本。 realtime_transcripts 列出实时对话转录方向、限制、费用提示和按方向独立的验证。 realtime_asr 仅列独立实时识别及按模式分组的验证。 view=purposes 逐项解释实际选择及当前组合。整段对话任一轮含图时使用 vision（含 JSON），无图 JSON 使用 structured，流和工具各有专用项。专用项失效、停用或组合不支持时不会改投。基础目录不扩展到专用项。"
+        "description": "纯读取，不领票、不调用厂商、不计量。按 operation 找到 callable 项。图像参数按 alias 关联 models，专用项的别名未必在基础 catalog 中。verification 在相同能力视图上增加当前可调用项的最近样本。一次通过只证明所列条件下的协议结果，失败不改变本机预检。配置变更后过期，进程重启后未验证。新请求复核默认项，不接受选模。 multimodal 列出公共图文输入的组合和验证，chat 与 vision 按 format 分组。旧能力与验证视图只描述原输入集。 conversation 在 multimodal 基础上单列 chat_stream 和 chat_tools。按操作名查找，忽略未知项。 images 在 conversation 基础上增加逐用途输出组合、本机检查与独立验证。 speech 仅列整段合成的音色、格式、参数及扩展验证。view=purposes 逐项解释实际选择及当前组合。整段对话任一轮含图时使用 vision（含 JSON），无图 JSON 使用 structured，流和工具各有专用项。专用项失效、停用或组合不支持时不会改投。基础目录不扩展到专用项。"
       }
     },
     "/v1/assets": {
@@ -983,20 +956,13 @@
     "/v1/audio/speech": {
       "post": {
         "summary": "合成语音，直接返回音频字节",
-        "description": "使用可用的合成默认项，缺失时返回 422 UNAVAILABLE。省略格式时 OpenAI Speech 和 MiniMax T2A 请求 MP3，Gemini TTS 和经典千问输出 WAV，Qwen-Audio 按上游默认处理。请按实际 Content-Type 保存完整文件。不支持的选项在调用前返回 422。损坏或与请求格式、采样率不符返回 502 FORMAT，未正常完成返回 502 INCOMPLETE。请勿自动重发。 PCM 从同采样率 WAV 数据区解封装，单声道有符号 16 位小端。MP3 时长按完整帧计，含编码延迟与填充。 仅显式传 alignment 时改为一次 SSE 合成并在整组终验通过后返回 JSON。必选 voice、format（wav 或 pcm）、sampleRate。按 view=alignment 选择控制项。",
+        "description": "使用可用的合成默认项，缺失时返回 422 UNAVAILABLE。省略格式时 OpenAI Speech 和 MiniMax T2A 请求 MP3，Gemini TTS 和经典千问输出 WAV，Qwen-Audio 按上游默认处理。请按实际 Content-Type 保存完整文件。不支持的选项在调用前返回 422。损坏或与请求格式、采样率不符返回 502 FORMAT，未正常完成返回 502 INCOMPLETE。请勿自动重发。 PCM 从同采样率 WAV 数据区解封装，单声道有符号 16 位小端。MP3 时长按完整帧计，含编码延迟与填充。",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SpeechInput"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SpeechAlignedInput"
-                  }
-                ]
+                "$ref": "#/components/schemas/SpeechInput"
               },
               "example": {
                 "input": "早上好"
@@ -1024,33 +990,6 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AlignedSpeech"
-                },
-                "example": {
-                  "audio": {
-                    "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-                    "format": "pcm",
-                    "codec": "pcm_s16le",
-                    "sampleRate": 16000,
-                    "channels": 1,
-                    "source": "unwrapped"
-                  },
-                  "durationMs": 1,
-                  "alignment": {
-                    "source": "provider",
-                    "granularity": "character",
-                    "characters": [
-                      {
-                        "text": "一",
-                        "startMs": 0,
-                        "endMs": 1
-                      }
-                    ]
-                  }
                 }
               }
             },
@@ -1136,7 +1075,7 @@
     "/v1/realtime/sessions": {
       "post": {
         "summary": "领取一次性实时语音票据。就绪后发送 start、PCM、commit，支持 interrupt 打断、自动断句和本次会话指令。",
-        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。 省略 transcription 沿用回复追加。显式选择 input、output 或 both 时按轮收取 caption 事件。本人和双向转录启用同一百炼连接内的识别，可能额外收费，录音留存由厂商决定。",
+        "description": "领票不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。模型附带的回复文字通过 transcript 事件追加。",
         "requestBody": {
           "required": true,
           "content": {
@@ -1340,127 +1279,6 @@
         }
       }
     },
-    "/v1/audio/speech/stream": {
-      "post": {
-        "summary": "流式合成 MP3 或 PCM，接收完整文本后逐帧或逐样本返回",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/SpeechInput"
-                  },
-                  {
-                    "properties": {
-                      "format": {
-                        "enum": [
-                          "mp3",
-                          "pcm"
-                        ]
-                      }
-                    }
-                  }
-                ]
-              },
-              "example": {
-                "input": "早上好"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "audio/mpeg": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            },
-            "headers": {
-              "X-Audio-Format": {
-                "schema": {
-                  "enum": [
-                    "mp3",
-                    "pcm"
-                  ]
-                }
-              },
-              "X-Audio-Codec": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Audio-Channels": {
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "X-Audio-Sample-Rate": {
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "X-Audio-Source": {
-                "schema": {
-                  "enum": [
-                    "native",
-                    "wrapped",
-                    "unwrapped"
-                  ]
-                }
-              },
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "409": {
-            "$ref": "#/components/responses/Changed"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error422"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error502"
-          },
-          "default": {
-            "$ref": "#/components/responses/Other"
-          }
-        },
-        "description": "仅限 streaming 为 true 的型号。首帧前错误返回 JSON，开始后出错中断传输，须丢弃未完成音频。 PCM 从同采样率 WAV 数据区解封装，单声道有符号 16 位小端。MP3 时长按完整帧计，含编码延迟与填充。",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/VerifyCapability"
-          }
-        ]
-      }
-    },
     "/v1/audio/transcriptions": {
       "post": {
         "summary": "使用独立默认语音识别模型转写一份录音",
@@ -1475,14 +1293,6 @@
                     "type": "string",
                     "format": "binary",
                     "description": "一份 MP3 或 WAV，最大 12 MiB"
-                  },
-                  "options": {
-                    "type": "string",
-                    "contentMediaType": "application/json",
-                    "contentSchema": {
-                      "$ref": "#/components/schemas/TranscriptionOptions"
-                    },
-                    "example": "{\"language\":\"zh\",\"punctuation\":true}"
                   }
                 },
                 "required": [
@@ -1499,14 +1309,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/BasicTranscription"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DetailedTranscription"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/BasicTranscription"
                 },
                 "example": {
                   "text": "早上好"
@@ -1552,7 +1355,7 @@
             "$ref": "#/components/parameters/VerifyCapability"
           }
         ],
-        "description": "只传 file 返回基础文字。可加唯一文本字段 options 使用精确型号支持的增强组合，见 view=transcription。热词和标点为提示，无命中保证。同步录音和结果不留存，取消不能保证免计费。"
+        "description": "仅接受一份 MP3 或 WAV 文件，同步返回全文。网关不留存录音或结果，取消不能保证免计费。"
       }
     },
     "/v1/voices": {
@@ -1768,273 +1571,6 @@
           }
         ],
         "description": "仅主动调用。detector 尚不可用，返回 422。subject 定位主体，target 必填目标，multiple 最多 32 个。只发一次。裁剪在 EXIF 转正后的完整原图内，像素左上为原点，右下开区间。结果已还原，无需再次转向。空数组为合法未检出，不代表调用失败。502 FORMAT 或 INCOMPLETE 表示格式错误或响应不完整。"
-      }
-    },
-    "/v1/audio/transcription-jobs": {
-      "post": {
-        "summary": "提交异步文件转写",
-        "description": "先生成随机凭据，只上传一次。仅 view=transcription_jobs 可用型号。最多并行读入 8 份表单，30 秒未读完会断开。处理中的任务最多 8 个，含终态最多 64 个，每份结果 JSON 限 1 MiB。带 options 时复用增强组合。同凭据同体重放返回原摘要，异体冲突。每任务最多一次外呼。丢应答后仅查询，重启或过期再提可能重复计费。",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/TranscriptionKey"
-          },
-          {
-            "$ref": "#/components/parameters/VerifyCapability"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary",
-                    "description": "一份 MP3 或 WAV，最多 24000000 字节。"
-                  },
-                  "options": {
-                    "type": "string",
-                    "contentMediaType": "application/json",
-                    "contentSchema": {
-                      "$ref": "#/components/schemas/TranscriptionOptions"
-                    },
-                    "example": "{\"language\":\"zh\",\"punctuation\":true}"
-                  }
-                },
-                "required": [
-                  "file"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "受理或重放",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TranscriptionJobSummary"
-                },
-                "example": {
-                  "requestId": "22222222-2222-4222-8222-222222222222",
-                  "status": "running"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error422"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error429"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "default": {
-            "$ref": "#/components/responses/Other"
-          }
-        }
-      },
-      "get": {
-        "summary": "凭任务凭据读取转写状态和结果",
-        "description": "requestId 为首次受理请求 ID。终态后 600 秒失效，查询不续期，重启失效。未知或失效凭据均返回 404。",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/TranscriptionKey"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功 失败、待核实、取消或部分交付且有记录时，四个诊断头描述原任务。",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TranscriptionJob"
-                },
-                "example": {
-                  "requestId": "22222222-2222-4222-8222-222222222222",
-                  "status": "succeeded",
-                  "expiresAt": "2026-12-21T08:40:00.000Z",
-                  "result": {
-                    "text": "早上好"
-                  }
-                }
-              }
-            },
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "X-Failure-Stage": {
-                "$ref": "#/components/headers/FailureStage"
-              },
-              "X-Upstream-State": {
-                "$ref": "#/components/headers/UpstreamState"
-              },
-              "X-Retryable": {
-                "$ref": "#/components/headers/Retryable"
-              },
-              "X-Duplicate-Charge-Risk": {
-                "$ref": "#/components/headers/DuplicateChargeRisk"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "default": {
-            "$ref": "#/components/responses/Other"
-          }
-        }
-      }
-    },
-    "/v1/audio/transcription-jobs/cancel": {
-      "post": {
-        "summary": "取消异步转写",
-        "description": "不传正文。尝试中止本机传输，无法保证厂商停止处理或退款。已结束时返回原状态。",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/TranscriptionKey"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TranscriptionJobSummary"
-                },
-                "example": {
-                  "requestId": "22222222-2222-4222-8222-222222222222",
-                  "status": "cancelled"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error404"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "default": {
-            "$ref": "#/components/responses/Other"
-          }
-        }
-      }
-    },
-    "/v1/realtime/transcription-sessions": {
-      "post": {
-        "summary": "领取独立实时识别一次性票据",
-        "description": "本机使用实时识别默认项。提交后仅返回本人字幕，可能按音频时长收费。请发送 close 等待正常结束。",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AsrInput"
-              },
-              "example": {}
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AsrSession"
-                },
-                "example": {
-                  "ticket": "0000000000000000000000000000000000000000000000000000000000000000",
-                  "path": "/v1/realtime/transcription",
-                  "expiresIn": 30,
-                  "inputRate": 16000,
-                  "format": "pcm_s16le",
-                  "channels": 1
-                }
-              }
-            },
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error413"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error422"
-          },
-          "429": {
-            "$ref": "#/components/responses/BusyTickets"
-          },
-          "500": {
-            "$ref": "#/components/responses/Error500"
-          },
-          "default": {
-            "$ref": "#/components/responses/Other"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/VerifyCapability"
-          },
-          {
-            "$ref": "#/components/parameters/ErrorDetails"
-          }
-        ]
       }
     },
     "/v1/voice-designs": {
@@ -3000,7 +2536,7 @@
               "wav",
               "pcm"
             ],
-            "description": "PCM 必填 sampleRate，流式不支持 WAV。"
+            "description": "PCM 必填 sampleRate。"
           },
           "sampleRate": {
             "type": "integer",
@@ -3104,13 +2640,6 @@
             ],
             "default": "manual",
             "description": "手动提交或连续收音自动断句"
-          },
-          "transcription": {
-            "enum": [
-              "input",
-              "output",
-              "both"
-            ]
           }
         },
         "additionalProperties": false
@@ -3141,13 +2670,6 @@
           },
           "outputRate": {
             "type": "integer"
-          },
-          "transcription": {
-            "enum": [
-              "input",
-              "output",
-              "both"
-            ]
           }
         },
         "required": [
@@ -3202,9 +2724,6 @@
             "minimum": 1,
             "maximum": 4000
           },
-          "streaming": {
-            "type": "boolean"
-          },
           "formats": {
             "type": "array",
             "items": {
@@ -3257,7 +2776,6 @@
         },
         "required": [
           "maxInputLength",
-          "streaming",
           "formats",
           "sampleRates",
           "speed",
@@ -3309,8 +2827,8 @@
             "items": {
               "$ref": "#/components/schemas/Operation"
             },
-            "minItems": 8,
-            "maxItems": 8,
+            "minItems": 7,
+            "maxItems": 7,
             "description": "八项各一次，以 operation 匹配，顺序无约定。",
             "allOf": [
               {
@@ -3362,15 +2880,6 @@
                 "contains": {
                   "properties": {
                     "operation": {
-                      "const": "speech_stream"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "operation": {
                       "const": "transcription"
                     }
                   }
@@ -3405,7 +2914,6 @@
               "image_generate",
               "image_edit",
               "speech",
-              "speech_stream",
               "transcription",
               "realtime"
             ]
@@ -3563,8 +3071,7 @@
                   "properties": {
                     "operation": {
                       "enum": [
-                        "speech",
-                        "speech_stream"
+                        "speech"
                       ]
                     },
                     "limits": {
@@ -3610,36 +3117,6 @@
             "else": {
               "properties": {
                 "limits": false
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "operation": {
-                  "const": "speech_stream"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "limits": {
-                  "properties": {
-                    "formats": {
-                      "type": "array",
-                      "items": {
-                        "properties": {
-                          "format": {
-                            "enum": [
-                              null,
-                              "mp3"
-                            ]
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
               }
             }
           }
@@ -3863,7 +3340,7 @@
           },
           "verification": {
             "type": "array",
-            "maxItems": 11,
+            "maxItems": 9,
             "items": {
               "$ref": "#/components/schemas/VerificationEntry"
             },
@@ -3968,30 +3445,6 @@
                         null,
                         "mp3",
                         "wav"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "format"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            },
-            {
-              "properties": {
-                "operation": {
-                  "enum": [
-                    "speech_stream"
-                  ]
-                },
-                "conditions": {
-                  "type": "object",
-                  "properties": {
-                    "format": {
-                      "enum": [
-                        null,
-                        "mp3"
                       ]
                     }
                   },
@@ -4200,49 +3653,6 @@
               "properties": {
                 "operation": {
                   "enum": [
-                    "speech_stream"
-                  ]
-                },
-                "conditions": {
-                  "type": "object",
-                  "properties": {
-                    "format": {
-                      "enum": [
-                        null,
-                        "mp3"
-                      ]
-                    },
-                    "voice": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 100
-                    },
-                    "sampleRate": {
-                      "enum": [
-                        null,
-                        8000,
-                        12000,
-                        16000,
-                        22050,
-                        24000,
-                        44100,
-                        48000
-                      ]
-                    }
-                  },
-                  "required": [
-                    "format",
-                    "voice",
-                    "sampleRate"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            },
-            {
-              "properties": {
-                "operation": {
-                  "enum": [
                     "transcription"
                   ]
                 },
@@ -4315,9 +3725,6 @@
                           "$ref": "#/components/schemas/SpeechCapabilities/properties/speed"
                         },
                         "speech": {
-                          "$ref": "#/components/schemas/SpeechLimits"
-                        },
-                        "speech_stream": {
                           "$ref": "#/components/schemas/SpeechLimits"
                         }
                       },
@@ -4480,8 +3887,8 @@
           },
           "operations": {
             "type": "array",
-            "minItems": 8,
-            "maxItems": 8,
+            "minItems": 7,
+            "maxItems": 7,
             "items": {
               "$ref": "#/components/schemas/MultimodalOperation"
             },
@@ -4535,15 +3942,6 @@
                 "contains": {
                   "properties": {
                     "operation": {
-                      "const": "speech_stream"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "operation": {
                       "const": "transcription"
                     }
                   }
@@ -4562,7 +3960,7 @@
           },
           "verification": {
             "type": "array",
-            "maxItems": 16,
+            "maxItems": 14,
             "items": {
               "$ref": "#/components/schemas/MultimodalVerification"
             },
@@ -5378,8 +4776,8 @@
           },
           "operations": {
             "type": "array",
-            "minItems": 10,
-            "maxItems": 10,
+            "minItems": 9,
+            "maxItems": 9,
             "items": {
               "oneOf": [
                 {
@@ -5416,9 +4814,6 @@
                 "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/6"
               },
               {
-                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/7"
-              },
-              {
                 "contains": {
                   "properties": {
                     "operation": {
@@ -5440,7 +4835,7 @@
           },
           "verification": {
             "type": "array",
-            "maxItems": 18,
+            "maxItems": 16,
             "items": {
               "oneOf": [
                 {
@@ -6688,8 +6083,8 @@
           },
           "operations": {
             "type": "array",
-            "minItems": 10,
-            "maxItems": 10,
+            "minItems": 9,
+            "maxItems": 9,
             "items": {
               "oneOf": [
                 {
@@ -6739,9 +6134,6 @@
                 "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/6"
               },
               {
-                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/7"
-              },
-              {
                 "contains": {
                   "properties": {
                     "operation": {
@@ -6763,7 +6155,7 @@
           },
           "verification": {
             "type": "array",
-            "maxItems": 20,
+            "maxItems": 18,
             "items": {
               "oneOf": [
                 {
@@ -7249,8 +6641,8 @@
           },
           "operations": {
             "type": "array",
-            "minItems": 11,
-            "maxItems": 11,
+            "minItems": 10,
+            "maxItems": 10,
             "items": {
               "oneOf": [
                 {
@@ -7290,9 +6682,6 @@
                 "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/6"
               },
               {
-                "$ref": "#/components/schemas/MultimodalCatalog/properties/operations/allOf/7"
-              },
-              {
                 "contains": {
                   "properties": {
                     "operation": {
@@ -7323,7 +6712,7 @@
           },
           "verification": {
             "type": "array",
-            "maxItems": 19,
+            "maxItems": 17,
             "items": {
               "oneOf": [
                 {
@@ -7819,8 +7208,7 @@
             "properties": {
               "operation": {
                 "enum": [
-                  "speech",
-                  "speech_stream"
+                  "speech"
                 ]
               },
               "status": {
@@ -7859,8 +7247,7 @@
             "properties": {
               "operation": {
                 "enum": [
-                  "speech",
-                  "speech_stream"
+                  "speech"
                 ]
               },
               "conditions": {
@@ -7941,8 +7328,7 @@
             "properties": {
               "operation": {
                 "enum": [
-                  "speech",
-                  "speech_stream"
+                  "speech"
                 ]
               },
               "conditions": {
@@ -8034,8 +7420,7 @@
               "properties": {
                 "operation": {
                   "enum": [
-                    "speech",
-                    "speech_stream"
+                    "speech"
                   ]
                 },
                 "status": {
@@ -8062,1088 +7447,15 @@
                 "voices"
               ],
               "additionalProperties": false
-            }
+            },
+            "minItems": 1,
+            "maxItems": 1
           },
           "verification": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SpeechVerification"
             }
-          }
-        },
-        "required": [
-          "operations",
-          "verification"
-        ],
-        "additionalProperties": false
-      },
-      "SpeechAlignedInput": {
-        "type": "object",
-        "properties": {
-          "input": {
-            "$ref": "#/components/schemas/SpeechInput/properties/input"
-          },
-          "voice": {
-            "$ref": "#/components/schemas/SpeechInput/properties/voice"
-          },
-          "speed": {
-            "$ref": "#/components/schemas/SpeechInput/properties/speed"
-          },
-          "format": {
-            "$ref": "#/components/schemas/SpeechInput/properties/format"
-          },
-          "sampleRate": {
-            "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
-          },
-          "volume": {
-            "$ref": "#/components/schemas/SpeechInput/properties/volume"
-          },
-          "pitch": {
-            "$ref": "#/components/schemas/SpeechInput/properties/pitch"
-          },
-          "instructions": {
-            "$ref": "#/components/schemas/SpeechInput/properties/instructions"
-          },
-          "language": {
-            "$ref": "#/components/schemas/SpeechInput/properties/language"
-          },
-          "emotion": {
-            "$ref": "#/components/schemas/SpeechInput/properties/emotion"
-          },
-          "alignment": {
-            "type": "object",
-            "properties": {
-              "granularity": {
-                "const": "character"
-              }
-            },
-            "required": [
-              "granularity"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "input",
-          "voice",
-          "format",
-          "sampleRate",
-          "alignment"
-        ],
-        "additionalProperties": false,
-        "not": {
-          "required": [
-            "emotion",
-            "instructions"
-          ]
-        },
-        "description": "按 view=alignment 指定所有条件。mp3 是合法格式，但此模式不支持，返回 422。"
-      },
-      "AlignmentVoiceOptions": {
-        "type": "object",
-        "properties": {
-          "voice": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/voice"
-          },
-          "formats": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "format": {
-                  "enum": [
-                    "wav",
-                    "pcm"
-                  ]
-                },
-                "sampleRates": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
-                  },
-                  "minItems": 1
-                },
-                "sampleRateRequired": {
-                  "const": true
-                },
-                "source": {
-                  "type": "array",
-                  "items": {
-                    "enum": [
-                      "native",
-                      "unwrapped"
-                    ]
-                  },
-                  "minItems": 1
-                }
-              },
-              "required": [
-                "format",
-                "sampleRates",
-                "sampleRateRequired",
-                "source"
-              ],
-              "additionalProperties": false
-            },
-            "minItems": 1
-          },
-          "speed": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/speed"
-          },
-          "maxInputLength": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/maxInputLength"
-          },
-          "languages": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/languages"
-          },
-          "emotions": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/emotions"
-          },
-          "defaults": {
-            "type": "object",
-            "properties": {
-              "controls": {
-                "const": "provider"
-              }
-            },
-            "required": [
-              "controls"
-            ],
-            "additionalProperties": false
-          },
-          "units": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/units"
-          },
-          "exclusive": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/exclusive"
-          },
-          "volume": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/volume"
-          },
-          "pitch": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/pitch"
-          },
-          "maxInstructionsLength": {
-            "$ref": "#/components/schemas/SpeechVoiceOptions/properties/maxInstructionsLength"
-          },
-          "source": {
-            "const": "provider"
-          },
-          "granularities": {
-            "const": [
-              "character"
-            ]
-          }
-        },
-        "required": [
-          "voice",
-          "formats",
-          "speed",
-          "maxInputLength",
-          "languages",
-          "emotions",
-          "defaults",
-          "units",
-          "exclusive",
-          "volume",
-          "pitch",
-          "maxInstructionsLength",
-          "source",
-          "granularities"
-        ],
-        "additionalProperties": false
-      },
-      "AlignmentConditions": {
-        "type": "object",
-        "properties": {
-          "format": {
-            "enum": [
-              "wav",
-              "pcm"
-            ]
-          },
-          "voice": {
-            "type": "string"
-          },
-          "sampleRate": {
-            "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
-          },
-          "granularity": {
-            "const": "character"
-          }
-        },
-        "required": [
-          "format",
-          "voice",
-          "sampleRate",
-          "granularity"
-        ],
-        "additionalProperties": false
-      },
-      "AlignmentVerification": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "speech_alignment"
-              },
-              "status": {
-                "enum": [
-                  "stale",
-                  "unverified"
-                ]
-              },
-              "conditions": {
-                "type": "object",
-                "properties": {
-                  "format": {
-                    "enum": [
-                      "wav",
-                      "pcm"
-                    ]
-                  }
-                },
-                "required": [
-                  "format"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "operation",
-              "status",
-              "conditions"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "speech_alignment"
-              },
-              "conditions": {
-                "$ref": "#/components/schemas/AlignmentConditions"
-              },
-              "checkedAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "source": {
-                "enum": [
-                  "upstream",
-                  "mock"
-                ]
-              },
-              "status": {
-                "const": "verified"
-              }
-            },
-            "required": [
-              "operation",
-              "conditions",
-              "checkedAt",
-              "source",
-              "status"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "speech_alignment"
-              },
-              "conditions": {
-                "$ref": "#/components/schemas/AlignmentConditions"
-              },
-              "checkedAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "source": {
-                "enum": [
-                  "upstream",
-                  "mock"
-                ]
-              },
-              "status": {
-                "const": "failed"
-              },
-              "code": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "operation",
-              "conditions",
-              "checkedAt",
-              "source",
-              "status",
-              "code"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      },
-      "AlignmentCatalog": {
-        "type": "object",
-        "properties": {
-          "operations": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "operation": {
-                  "const": "speech_alignment"
-                },
-                "status": {
-                  "enum": [
-                    "unconfigured",
-                    "disabled",
-                    "unsupported",
-                    "callable"
-                  ]
-                },
-                "alias": {
-                  "type": "string"
-                },
-                "voices": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AlignmentVoiceOptions"
-                  }
-                }
-              },
-              "required": [
-                "operation",
-                "status",
-                "voices"
-              ],
-              "additionalProperties": false
-            },
-            "minItems": 1,
-            "maxItems": 1
-          },
-          "verification": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AlignmentVerification"
-            },
-            "maxItems": 2
-          }
-        },
-        "required": [
-          "operations",
-          "verification"
-        ],
-        "additionalProperties": false
-      },
-      "AlignedSpeech": {
-        "type": "object",
-        "properties": {
-          "audio": {
-            "type": "object",
-            "properties": {
-              "base64": {
-                "type": "string",
-                "contentEncoding": "base64",
-                "minLength": 4
-              },
-              "format": {
-                "enum": [
-                  "wav",
-                  "pcm"
-                ]
-              },
-              "codec": {
-                "const": "pcm_s16le"
-              },
-              "sampleRate": {
-                "$ref": "#/components/schemas/SpeechInput/properties/sampleRate"
-              },
-              "channels": {
-                "const": 1
-              },
-              "source": {
-                "enum": [
-                  "native",
-                  "unwrapped"
-                ]
-              }
-            },
-            "required": [
-              "base64",
-              "format",
-              "codec",
-              "sampleRate",
-              "channels",
-              "source"
-            ],
-            "additionalProperties": false,
-            "oneOf": [
-              {
-                "properties": {
-                  "format": {
-                    "const": "wav"
-                  },
-                  "source": {
-                    "const": "native"
-                  }
-                }
-              },
-              {
-                "properties": {
-                  "format": {
-                    "const": "pcm"
-                  },
-                  "source": {
-                    "const": "unwrapped"
-                  }
-                }
-              }
-            ]
-          },
-          "durationMs": {
-            "type": "number",
-            "exclusiveMinimum": 0
-          },
-          "alignment": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "const": "provider"
-              },
-              "granularity": {
-                "const": "character"
-              },
-              "characters": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "text": {
-                      "type": "string",
-                      "pattern": "\\S"
-                    },
-                    "startMs": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "endMs": {
-                      "type": "integer",
-                      "minimum": 1
-                    }
-                  },
-                  "required": [
-                    "text",
-                    "startMs",
-                    "endMs"
-                  ],
-                  "additionalProperties": false
-                },
-                "minItems": 1,
-                "description": "逐项保留厂商文本，毫秒区间左闭右开，以首个样本为零点，有序、不重叠、不越过 durationMs。"
-              }
-            },
-            "required": [
-              "source",
-              "granularity",
-              "characters"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "audio",
-          "durationMs",
-          "alignment"
-        ],
-        "additionalProperties": false
-      },
-      "TranscriptionOptions": {
-        "type": "object",
-        "properties": {
-          "language": {
-            "enum": [
-              "auto",
-              "zh",
-              "en"
-            ]
-          },
-          "keywords": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64,
-              "pattern": "^(?=.*\\S)[^<>\\p{Cc}\\p{Cs}\\u2028\\u2029]+$"
-            },
-            "uniqueItems": true,
-            "minItems": 1,
-            "maxItems": 32
-          },
-          "punctuation": {
-            "type": "boolean"
-          },
-          "timestamps": {
-            "enum": [
-              "segment",
-              "word",
-              "both"
-            ]
-          },
-          "diarization": {
-            "const": true
-          },
-          "subtitle": {
-            "const": "srt"
-          }
-        },
-        "required": [],
-        "additionalProperties": false,
-        "minProperties": 1,
-        "not": {
-          "properties": {
-            "timestamps": {
-              "const": "word"
-            }
-          },
-          "required": [
-            "timestamps"
-          ],
-          "anyOf": [
-            {
-              "required": [
-                "diarization"
-              ]
-            },
-            {
-              "required": [
-                "subtitle"
-              ]
-            }
-          ]
-        },
-        "description": "单个 JSON 对象，禁止重名键。分人或字幕默认请求分段。合规组合仍须按转写目录核对，关闭标点不支持。"
-      },
-      "AppliedTranscription": {
-        "type": "object",
-        "properties": {
-          "language": {
-            "enum": [
-              "auto",
-              "zh",
-              "en"
-            ]
-          },
-          "languageField": {
-            "enum": [
-              "language",
-              "languages[]",
-              null
-            ]
-          },
-          "keywordCount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 32
-          },
-          "keywordField": {
-            "enum": [
-              "keywords[]",
-              null
-            ]
-          },
-          "punctuation": {
-            "enum": [
-              "prompt",
-              null
-            ]
-          },
-          "timestamps": {
-            "enum": [
-              "segment",
-              "word",
-              "both",
-              null
-            ]
-          },
-          "diarization": {
-            "type": "boolean"
-          },
-          "subtitle": {
-            "enum": [
-              "srt",
-              null
-            ]
-          }
-        },
-        "required": [
-          "language",
-          "languageField",
-          "keywordCount",
-          "keywordField",
-          "punctuation",
-          "timestamps",
-          "diarization",
-          "subtitle"
-        ],
-        "additionalProperties": false
-      },
-      "TranscriptionSpan": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string",
-            "minLength": 1
-          },
-          "startMs": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "endMs": {
-            "type": "integer",
-            "minimum": 1
-          }
-        },
-        "required": [
-          "text",
-          "startMs",
-          "endMs"
-        ],
-        "additionalProperties": false
-      },
-      "TranscriptionSegment": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string",
-            "minLength": 1
-          },
-          "startMs": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "endMs": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "speaker": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "text",
-          "startMs",
-          "endMs"
-        ],
-        "additionalProperties": false
-      },
-      "DetailedTranscription": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string"
-          },
-          "outcome": {
-            "enum": [
-              "recognized",
-              "silence",
-              "unrecognized"
-            ]
-          },
-          "applied": {
-            "$ref": "#/components/schemas/AppliedTranscription"
-          },
-          "detectedLanguages": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "durationMs": {
-            "type": "number",
-            "exclusiveMinimum": 0
-          },
-          "segments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TranscriptionSegment"
-            }
-          },
-          "words": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TranscriptionSpan"
-            }
-          },
-          "subtitle": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "text",
-          "outcome",
-          "applied"
-        ],
-        "additionalProperties": false,
-        "dependentRequired": {
-          "segments": [
-            "durationMs"
-          ],
-          "words": [
-            "durationMs"
-          ],
-          "subtitle": [
-            "segments"
-          ]
-        },
-        "description": "检测语言仅取厂商上报值。时标为相对于录音起点的毫秒左闭右开区间，SRT 由原生分段生成。"
-      },
-      "DetailedLimits": {
-        "type": "object",
-        "properties": {
-          "formats": {
-            "const": [
-              "mp3",
-              "wav"
-            ]
-          },
-          "maxBytes": {
-            "const": 12582912
-          },
-          "languages": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "auto",
-                "zh",
-                "en"
-              ]
-            }
-          },
-          "keywords": {
-            "enum": [
-              null,
-              {
-                "maxCount": 32,
-                "maxLength": 64,
-                "unit": "codePoint"
-              }
-            ]
-          },
-          "punctuation": {
-            "enum": [
-              null,
-              {
-                "source": "prompt",
-                "languages": [
-                  "zh",
-                  "en"
-                ]
-              }
-            ]
-          },
-          "timestamps": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "segment",
-                "word",
-                "both"
-              ]
-            }
-          },
-          "diarization": {
-            "enum": [
-              "required",
-              "unsupported"
-            ]
-          },
-          "subtitles": {
-            "type": "array",
-            "items": {
-              "const": "srt"
-            }
-          }
-        },
-        "required": [
-          "formats",
-          "maxBytes",
-          "languages",
-          "keywords",
-          "punctuation",
-          "timestamps",
-          "diarization",
-          "subtitles"
-        ],
-        "additionalProperties": false
-      },
-      "DetailedOperation": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_detailed"
-              },
-              "adapted": {
-                "const": true
-              },
-              "providerSupport": {
-                "const": true
-              },
-              "alias": {
-                "type": "string",
-                "minLength": 1
-              },
-              "status": {
-                "const": "callable"
-              },
-              "limits": {
-                "$ref": "#/components/schemas/DetailedLimits"
-              }
-            },
-            "required": [
-              "operation",
-              "adapted",
-              "providerSupport",
-              "alias",
-              "status",
-              "limits"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_detailed"
-              },
-              "adapted": {
-                "const": true
-              },
-              "providerSupport": {
-                "type": "null"
-              },
-              "status": {
-                "enum": [
-                  "unsupported",
-                  "disabled",
-                  "unconfigured"
-                ]
-              },
-              "alias": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "required": [
-              "operation",
-              "status",
-              "providerSupport",
-              "adapted"
-            ],
-            "additionalProperties": false,
-            "if": {
-              "required": [
-                "alias"
-              ]
-            },
-            "then": {
-              "properties": {
-                "status": {
-                  "const": "unsupported"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "DetailedVerification": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_detailed"
-              },
-              "status": {
-                "enum": [
-                  "unverified",
-                  "stale"
-                ]
-              },
-              "conditions": {
-                "type": "object",
-                "properties": {
-                  "format": {
-                    "enum": [
-                      "mp3",
-                      "wav"
-                    ]
-                  }
-                },
-                "required": [
-                  "format"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "operation",
-              "status",
-              "conditions"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_detailed"
-              },
-              "conditions": {
-                "type": "object",
-                "properties": {
-                  "format": {
-                    "enum": [
-                      "mp3",
-                      "wav"
-                    ]
-                  },
-                  "language": {
-                    "enum": [
-                      "auto",
-                      "zh",
-                      "en"
-                    ]
-                  },
-                  "languageField": {
-                    "enum": [
-                      "language",
-                      "languages[]",
-                      null
-                    ]
-                  },
-                  "keywordCount": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 32
-                  },
-                  "keywordField": {
-                    "enum": [
-                      "keywords[]",
-                      null
-                    ]
-                  },
-                  "punctuation": {
-                    "enum": [
-                      "prompt",
-                      null
-                    ]
-                  },
-                  "timestamps": {
-                    "enum": [
-                      "segment",
-                      "word",
-                      "both",
-                      null
-                    ]
-                  },
-                  "diarization": {
-                    "type": "boolean"
-                  },
-                  "subtitle": {
-                    "enum": [
-                      "srt",
-                      null
-                    ]
-                  }
-                },
-                "required": [
-                  "format",
-                  "language",
-                  "languageField",
-                  "keywordCount",
-                  "keywordField",
-                  "punctuation",
-                  "timestamps",
-                  "diarization",
-                  "subtitle"
-                ],
-                "additionalProperties": false
-              },
-              "status": {
-                "enum": [
-                  "verified",
-                  "failed"
-                ]
-              },
-              "source": {
-                "enum": [
-                  "mock",
-                  "upstream"
-                ]
-              },
-              "checkedAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "code": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "operation",
-              "conditions",
-              "status",
-              "source",
-              "checkedAt"
-            ],
-            "additionalProperties": false,
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "failed"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "code"
-              ]
-            },
-            "else": {
-              "not": {
-                "required": [
-                  "code"
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "TranscriptionCatalog": {
-        "type": "object",
-        "properties": {
-          "operations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DetailedOperation"
-            },
-            "minItems": 1,
-            "maxItems": 1
-          },
-          "verification": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DetailedVerification"
-            },
-            "maxItems": 2
           }
         },
         "required": [
@@ -9161,1211 +7473,6 @@
         },
         "required": [
           "text"
-        ],
-        "additionalProperties": false
-      },
-      "TranscriptionJobSummary": {
-        "type": "object",
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "status": {
-            "enum": [
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled"
-            ]
-          }
-        },
-        "required": [
-          "requestId",
-          "status"
-        ],
-        "additionalProperties": false
-      },
-      "TranscriptionJob": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "requestId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "status": {
-                "const": "running"
-              }
-            },
-            "required": [
-              "requestId",
-              "status"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "requestId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "status": {
-                "const": "succeeded"
-              },
-              "expiresAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "result": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/BasicTranscription"
-                  },
-                  {
-                    "$ref": "#/components/schemas/DetailedTranscription"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "requestId",
-              "status",
-              "expiresAt",
-              "result"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "requestId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "status": {
-                "const": "failed"
-              },
-              "expiresAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "error": {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string"
-                  },
-                  "message": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "code",
-                  "message"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "requestId",
-              "status",
-              "expiresAt",
-              "error"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "requestId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "status": {
-                "const": "cancelled"
-              },
-              "expiresAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "requestId",
-              "status",
-              "expiresAt"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      },
-      "TranscriptionJobLimits": {
-        "type": "object",
-        "properties": {
-          "formats": {
-            "const": [
-              "mp3",
-              "wav"
-            ]
-          },
-          "maxBytes": {
-            "const": 24000000
-          },
-          "languages": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "auto",
-                "zh",
-                "en"
-              ]
-            }
-          },
-          "keywords": {
-            "enum": [
-              null,
-              {
-                "maxCount": 32,
-                "maxLength": 64,
-                "unit": "codePoint"
-              }
-            ]
-          },
-          "punctuation": {
-            "enum": [
-              null,
-              {
-                "source": "prompt",
-                "languages": [
-                  "zh",
-                  "en"
-                ]
-              }
-            ]
-          },
-          "timestamps": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "segment",
-                "word",
-                "both"
-              ]
-            }
-          },
-          "diarization": {
-            "enum": [
-              "required",
-              "unsupported"
-            ]
-          },
-          "subtitles": {
-            "type": "array",
-            "items": {
-              "const": "srt"
-            }
-          },
-          "retentionSeconds": {
-            "const": 600
-          },
-          "timeoutSeconds": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 600
-          },
-          "maxUpstreamCalls": {
-            "const": 1
-          },
-          "cancel": {
-            "const": "local"
-          }
-        },
-        "required": [
-          "formats",
-          "maxBytes",
-          "languages",
-          "keywords",
-          "punctuation",
-          "timestamps",
-          "diarization",
-          "subtitles",
-          "retentionSeconds",
-          "timeoutSeconds",
-          "maxUpstreamCalls",
-          "cancel"
-        ],
-        "additionalProperties": false
-      },
-      "TranscriptionJobOperation": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_job"
-              },
-              "adapted": {
-                "const": true
-              },
-              "providerSupport": {
-                "const": true
-              },
-              "alias": {
-                "type": "string",
-                "minLength": 1
-              },
-              "status": {
-                "const": "callable"
-              },
-              "limits": {
-                "$ref": "#/components/schemas/TranscriptionJobLimits"
-              }
-            },
-            "required": [
-              "operation",
-              "adapted",
-              "providerSupport",
-              "alias",
-              "status",
-              "limits"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_job"
-              },
-              "adapted": {
-                "const": true
-              },
-              "providerSupport": {
-                "type": "null"
-              },
-              "status": {
-                "enum": [
-                  "unsupported",
-                  "disabled",
-                  "unconfigured"
-                ]
-              },
-              "alias": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "required": [
-              "operation",
-              "status",
-              "providerSupport",
-              "adapted"
-            ],
-            "additionalProperties": false,
-            "if": {
-              "required": [
-                "alias"
-              ]
-            },
-            "then": {
-              "properties": {
-                "status": {
-                  "const": "unsupported"
-                }
-              }
-            }
-          }
-        ]
-      },
-      "TranscriptionJobVerification": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_job"
-              },
-              "status": {
-                "enum": [
-                  "unverified",
-                  "stale"
-                ]
-              },
-              "conditions": {
-                "type": "object",
-                "properties": {
-                  "format": {
-                    "enum": [
-                      "mp3",
-                      "wav"
-                    ]
-                  },
-                  "mode": {
-                    "enum": [
-                      "basic",
-                      "detailed"
-                    ]
-                  }
-                },
-                "required": [
-                  "format",
-                  "mode"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "operation",
-              "status",
-              "conditions"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "operation": {
-                "const": "transcription_job"
-              },
-              "conditions": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "format": {
-                        "enum": [
-                          "mp3",
-                          "wav"
-                        ]
-                      },
-                      "mode": {
-                        "const": "basic"
-                      }
-                    },
-                    "required": [
-                      "format",
-                      "mode"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "mode": {
-                        "const": "detailed"
-                      },
-                      "format": {
-                        "enum": [
-                          "mp3",
-                          "wav"
-                        ]
-                      },
-                      "language": {
-                        "enum": [
-                          "auto",
-                          "zh",
-                          "en"
-                        ]
-                      },
-                      "languageField": {
-                        "enum": [
-                          "language",
-                          "languages[]",
-                          null
-                        ]
-                      },
-                      "keywordCount": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 32
-                      },
-                      "keywordField": {
-                        "enum": [
-                          "keywords[]",
-                          null
-                        ]
-                      },
-                      "punctuation": {
-                        "enum": [
-                          "prompt",
-                          null
-                        ]
-                      },
-                      "timestamps": {
-                        "enum": [
-                          "segment",
-                          "word",
-                          "both",
-                          null
-                        ]
-                      },
-                      "diarization": {
-                        "type": "boolean"
-                      },
-                      "subtitle": {
-                        "enum": [
-                          "srt",
-                          null
-                        ]
-                      }
-                    },
-                    "required": [
-                      "mode",
-                      "format",
-                      "language",
-                      "languageField",
-                      "keywordCount",
-                      "keywordField",
-                      "punctuation",
-                      "timestamps",
-                      "diarization",
-                      "subtitle"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              },
-              "status": {
-                "enum": [
-                  "verified",
-                  "failed"
-                ]
-              },
-              "source": {
-                "enum": [
-                  "mock",
-                  "upstream"
-                ]
-              },
-              "checkedAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "code": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "operation",
-              "conditions",
-              "status",
-              "source",
-              "checkedAt"
-            ],
-            "additionalProperties": false,
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "failed"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "code"
-              ]
-            },
-            "else": {
-              "not": {
-                "required": [
-                  "code"
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "TranscriptionJobsCatalog": {
-        "type": "object",
-        "properties": {
-          "operations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TranscriptionJobOperation"
-            },
-            "minItems": 1,
-            "maxItems": 1
-          },
-          "verification": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/TranscriptionJobVerification"
-            },
-            "maxItems": 4
-          }
-        },
-        "required": [
-          "operations",
-          "verification"
-        ],
-        "additionalProperties": false
-      },
-      "TranscriptCatalog": {
-        "oneOf": [
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "operations",
-              "verification"
-            ],
-            "properties": {
-              "operations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "operation",
-                    "status"
-                  ],
-                  "properties": {
-                    "operation": {
-                      "const": "realtime_transcript"
-                    },
-                    "status": {
-                      "enum": [
-                        "unsupported",
-                        "disabled",
-                        "unconfigured"
-                      ]
-                    }
-                  }
-                },
-                "minItems": 1,
-                "maxItems": 1
-              },
-              "verification": {
-                "type": "array",
-                "items": {},
-                "minItems": 0,
-                "maxItems": 0
-              }
-            }
-          },
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "operations",
-              "verification"
-            ],
-            "properties": {
-              "operations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "operation",
-                    "status",
-                    "alias",
-                    "limits"
-                  ],
-                  "properties": {
-                    "operation": {
-                      "const": "realtime_transcript"
-                    },
-                    "status": {
-                      "const": "callable"
-                    },
-                    "alias": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "limits": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "format",
-                        "channels",
-                        "directions",
-                        "modes",
-                        "interrupt",
-                        "voices",
-                        "inputRate",
-                        "outputRate",
-                        "maxFrameMs",
-                        "minTurnMs",
-                        "maxTurnMs",
-                        "idleSeconds",
-                        "sessionSeconds",
-                        "replySeconds",
-                        "inputRecognition",
-                        "notice"
-                      ],
-                      "properties": {
-                        "format": {
-                          "const": "pcm_s16le"
-                        },
-                        "channels": {
-                          "const": 1
-                        },
-                        "directions": {
-                          "const": [
-                            "input",
-                            "output",
-                            "both"
-                          ]
-                        },
-                        "modes": {
-                          "const": [
-                            "manual",
-                            "auto"
-                          ]
-                        },
-                        "interrupt": {
-                          "const": true
-                        },
-                        "voices": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "minItems": 1,
-                          "maxItems": 200
-                        },
-                        "inputRate": {
-                          "const": 16000
-                        },
-                        "outputRate": {
-                          "const": 24000
-                        },
-                        "maxFrameMs": {
-                          "const": 1000
-                        },
-                        "minTurnMs": {
-                          "const": 100
-                        },
-                        "maxTurnMs": {
-                          "const": 60000
-                        },
-                        "idleSeconds": {
-                          "const": 90
-                        },
-                        "sessionSeconds": {
-                          "const": 600
-                        },
-                        "replySeconds": {
-                          "type": "integer",
-                          "minimum": 1
-                        },
-                        "inputRecognition": {
-                          "const": "qwen3-asr-flash-realtime"
-                        },
-                        "notice": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      }
-                    }
-                  }
-                },
-                "minItems": 1,
-                "maxItems": 1
-              },
-              "verification": {
-                "type": "array",
-                "items": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "operation",
-                        "status",
-                        "conditions"
-                      ],
-                      "properties": {
-                        "operation": {
-                          "const": "realtime_transcript"
-                        },
-                        "status": {
-                          "enum": [
-                            "unverified",
-                            "stale"
-                          ]
-                        },
-                        "conditions": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "transcription"
-                          ],
-                          "properties": {
-                            "transcription": {
-                              "enum": [
-                                "input",
-                                "output",
-                                "both"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "operation",
-                        "conditions",
-                        "checkedAt",
-                        "source",
-                        "status"
-                      ],
-                      "properties": {
-                        "operation": {
-                          "const": "realtime_transcript"
-                        },
-                        "conditions": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "transcription",
-                            "mode",
-                            "voice"
-                          ],
-                          "properties": {
-                            "transcription": {
-                              "enum": [
-                                "input",
-                                "output",
-                                "both"
-                              ]
-                            },
-                            "mode": {
-                              "enum": [
-                                "manual",
-                                "auto"
-                              ]
-                            },
-                            "voice": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          }
-                        },
-                        "checkedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "source": {
-                          "enum": [
-                            "mock",
-                            "upstream"
-                          ]
-                        },
-                        "status": {
-                          "const": "verified"
-                        }
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "operation",
-                        "conditions",
-                        "checkedAt",
-                        "source",
-                        "status",
-                        "code"
-                      ],
-                      "properties": {
-                        "operation": {
-                          "const": "realtime_transcript"
-                        },
-                        "conditions": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "transcription",
-                            "mode",
-                            "voice"
-                          ],
-                          "properties": {
-                            "transcription": {
-                              "enum": [
-                                "input",
-                                "output",
-                                "both"
-                              ]
-                            },
-                            "mode": {
-                              "enum": [
-                                "manual",
-                                "auto"
-                              ]
-                            },
-                            "voice": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          }
-                        },
-                        "checkedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "source": {
-                          "enum": [
-                            "mock",
-                            "upstream"
-                          ]
-                        },
-                        "status": {
-                          "const": "failed"
-                        },
-                        "code": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      }
-                    }
-                  ]
-                },
-                "minItems": 3,
-                "maxItems": 3
-              }
-            }
-          }
-        ]
-      },
-      "AsrCatalog": {
-        "oneOf": [
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "operations",
-              "verification"
-            ],
-            "properties": {
-              "operations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "operation",
-                    "status"
-                  ],
-                  "properties": {
-                    "operation": {
-                      "const": "realtime_asr"
-                    },
-                    "status": {
-                      "enum": [
-                        "unsupported",
-                        "disabled",
-                        "unconfigured"
-                      ]
-                    }
-                  }
-                },
-                "minItems": 1,
-                "maxItems": 1
-              },
-              "verification": {
-                "type": "array",
-                "items": {},
-                "minItems": 0,
-                "maxItems": 0
-              }
-            }
-          },
-          {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "operations",
-              "verification"
-            ],
-            "properties": {
-              "operations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "operation",
-                    "status",
-                    "alias",
-                    "limits"
-                  ],
-                  "properties": {
-                    "operation": {
-                      "const": "realtime_asr"
-                    },
-                    "status": {
-                      "const": "callable"
-                    },
-                    "alias": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "limits": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "format",
-                        "channels",
-                        "directions",
-                        "modes",
-                        "interrupt",
-                        "inputRate",
-                        "maxFrameMs",
-                        "minTurnMs",
-                        "idleSeconds",
-                        "sessionSeconds",
-                        "replySeconds",
-                        "notice",
-                        "maxAudioSeconds"
-                      ],
-                      "properties": {
-                        "format": {
-                          "const": "pcm_s16le"
-                        },
-                        "channels": {
-                          "const": 1
-                        },
-                        "directions": {
-                          "const": [
-                            "input"
-                          ]
-                        },
-                        "modes": {
-                          "const": [
-                            "manual",
-                            "auto"
-                          ]
-                        },
-                        "interrupt": {
-                          "const": "local"
-                        },
-                        "inputRate": {
-                          "const": 16000
-                        },
-                        "maxFrameMs": {
-                          "const": 1000
-                        },
-                        "minTurnMs": {
-                          "const": 100
-                        },
-                        "idleSeconds": {
-                          "const": 90
-                        },
-                        "sessionSeconds": {
-                          "const": 600
-                        },
-                        "replySeconds": {
-                          "type": "integer",
-                          "minimum": 1
-                        },
-                        "notice": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "maxAudioSeconds": {
-                          "const": 60
-                        }
-                      }
-                    }
-                  }
-                },
-                "minItems": 1,
-                "maxItems": 1
-              },
-              "verification": {
-                "type": "array",
-                "items": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "operation",
-                        "status",
-                        "conditions"
-                      ],
-                      "properties": {
-                        "operation": {
-                          "const": "realtime_asr"
-                        },
-                        "status": {
-                          "enum": [
-                            "unverified",
-                            "stale"
-                          ]
-                        },
-                        "conditions": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "mode"
-                          ],
-                          "properties": {
-                            "mode": {
-                              "enum": [
-                                "manual",
-                                "auto"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "operation",
-                        "conditions",
-                        "checkedAt",
-                        "source",
-                        "status"
-                      ],
-                      "properties": {
-                        "operation": {
-                          "const": "realtime_asr"
-                        },
-                        "conditions": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "mode"
-                          ],
-                          "properties": {
-                            "mode": {
-                              "enum": [
-                                "manual",
-                                "auto"
-                              ]
-                            }
-                          }
-                        },
-                        "checkedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "source": {
-                          "enum": [
-                            "mock",
-                            "upstream"
-                          ]
-                        },
-                        "status": {
-                          "const": "verified"
-                        }
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "operation",
-                        "conditions",
-                        "checkedAt",
-                        "source",
-                        "status",
-                        "code"
-                      ],
-                      "properties": {
-                        "operation": {
-                          "const": "realtime_asr"
-                        },
-                        "conditions": {
-                          "type": "object",
-                          "additionalProperties": false,
-                          "required": [
-                            "mode"
-                          ],
-                          "properties": {
-                            "mode": {
-                              "enum": [
-                                "manual",
-                                "auto"
-                              ]
-                            }
-                          }
-                        },
-                        "checkedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "source": {
-                          "enum": [
-                            "mock",
-                            "upstream"
-                          ]
-                        },
-                        "status": {
-                          "const": "failed"
-                        },
-                        "code": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      }
-                    }
-                  ]
-                },
-                "minItems": 2,
-                "maxItems": 2
-              }
-            }
-          }
-        ]
-      },
-      "AsrInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "mode": {
-            "enum": [
-              "manual",
-              "auto"
-            ],
-            "default": "manual"
-          }
-        }
-      },
-      "AsrSession": {
-        "type": "object",
-        "properties": {
-          "ticket": {
-            "type": "string",
-            "description": "30 秒内一次性使用，禁止记录。连接同主机 WebSocket，子协议依次传 gateway.v1 和 ticket.<票据>",
-            "pattern": "^[a-f0-9]{64}$"
-          },
-          "path": {
-            "const": "/v1/realtime/transcription"
-          },
-          "format": {
-            "const": "pcm_s16le"
-          },
-          "expiresIn": {
-            "type": "integer",
-            "const": 30
-          },
-          "channels": {
-            "const": 1
-          },
-          "inputRate": {
-            "const": 16000
-          }
-        },
-        "required": [
-          "ticket",
-          "path",
-          "format",
-          "expiresIn",
-          "channels",
-          "inputRate"
         ],
         "additionalProperties": false
       },
@@ -10432,79 +7539,6 @@
           }
         }
       },
-      "PurposeTranscriptLimits": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "format",
-          "channels",
-          "directions",
-          "modes",
-          "interrupt",
-          "inputRate",
-          "outputRate",
-          "maxFrameMs",
-          "minTurnMs",
-          "maxTurnMs",
-          "idleSeconds",
-          "sessionSeconds",
-          "replySeconds",
-          "notice"
-        ],
-        "properties": {
-          "format": {
-            "const": "pcm_s16le"
-          },
-          "channels": {
-            "const": 1
-          },
-          "directions": {
-            "const": [
-              "input",
-              "output",
-              "both"
-            ]
-          },
-          "modes": {
-            "const": [
-              "manual",
-              "auto"
-            ]
-          },
-          "interrupt": {
-            "const": true
-          },
-          "inputRate": {
-            "const": 16000
-          },
-          "outputRate": {
-            "const": 24000
-          },
-          "maxFrameMs": {
-            "const": 1000
-          },
-          "minTurnMs": {
-            "const": 100
-          },
-          "maxTurnMs": {
-            "const": 60000
-          },
-          "idleSeconds": {
-            "const": 90
-          },
-          "sessionSeconds": {
-            "const": 600
-          },
-          "replySeconds": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "notice": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      },
       "PurposeEntry": {
         "oneOf": [
           {
@@ -10529,14 +7563,8 @@
                   "image_generate",
                   "image_edit",
                   "speech",
-                  "speech_stream",
-                  "speech_alignment",
                   "transcription",
-                  "transcription_detailed",
-                  "transcription_job",
-                  "realtime",
-                  "realtime_transcript",
-                  "realtime_asr"
+                  "realtime"
                 ]
               },
               "base": {
@@ -10546,8 +7574,7 @@
                   "image_edit",
                   "speech",
                   "transcription",
-                  "realtime",
-                  "realtime_asr"
+                  "realtime"
                 ]
               },
               "source": {
@@ -10607,14 +7634,8 @@
                   "image_generate",
                   "image_edit",
                   "speech",
-                  "speech_stream",
-                  "speech_alignment",
                   "transcription",
-                  "transcription_detailed",
-                  "transcription_job",
-                  "realtime",
-                  "realtime_transcript",
-                  "realtime_asr"
+                  "realtime"
                 ]
               },
               "base": {
@@ -10624,8 +7645,7 @@
                   "image_edit",
                   "speech",
                   "transcription",
-                  "realtime",
-                  "realtime_asr"
+                  "realtime"
                 ]
               },
               "source": {
@@ -10675,19 +7695,7 @@
                     "$ref": "#/components/schemas/TranscriptionLimits"
                   },
                   {
-                    "$ref": "#/components/schemas/DetailedLimits"
-                  },
-                  {
-                    "$ref": "#/components/schemas/TranscriptionJobLimits"
-                  },
-                  {
                     "$ref": "#/components/schemas/RealtimeLimits"
-                  },
-                  {
-                    "$ref": "#/components/schemas/AsrCatalog/oneOf/1/properties/operations/items/properties/limits"
-                  },
-                  {
-                    "$ref": "#/components/schemas/PurposeTranscriptLimits"
                   }
                 ]
               },
@@ -10700,9 +7708,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/SpeechVoiceOptions"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AlignmentVoiceOptions"
                     }
                   ]
                 }
@@ -10719,21 +7724,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/SpeechVerification"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AlignmentVerification"
-                    },
-                    {
-                      "$ref": "#/components/schemas/DetailedVerification"
-                    },
-                    {
-                      "$ref": "#/components/schemas/TranscriptionJobVerification"
-                    },
-                    {
-                      "$ref": "#/components/schemas/TranscriptCatalog/oneOf/1/properties/verification/items"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AsrCatalog/oneOf/1/properties/verification/items"
                     }
                   ]
                 }
@@ -10757,8 +7747,8 @@
         "properties": {
           "purposes": {
             "type": "array",
-            "minItems": 17,
-            "maxItems": 17,
+            "minItems": 11,
+            "maxItems": 11,
             "items": {
               "$ref": "#/components/schemas/PurposeEntry"
             },
@@ -10848,24 +7838,6 @@
                 "contains": {
                   "properties": {
                     "purpose": {
-                      "const": "speech_stream"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "purpose": {
-                      "const": "speech_alignment"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "purpose": {
                       "const": "transcription"
                     }
                   }
@@ -10875,43 +7847,7 @@
                 "contains": {
                   "properties": {
                     "purpose": {
-                      "const": "transcription_detailed"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "purpose": {
-                      "const": "transcription_job"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "purpose": {
                       "const": "realtime"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "purpose": {
-                      "const": "realtime_transcript"
-                    }
-                  }
-                }
-              },
-              {
-                "contains": {
-                  "properties": {
-                    "purpose": {
-                      "const": "realtime_asr"
                     }
                   }
                 }
@@ -11502,7 +8438,7 @@
         }
       },
       "Error409": {
-        "description": "同空间设计音色 ID 已占用或操作状态冲突、图像幂等键或转写凭据对应不同输入 CONFLICT，或受理时模型配置发生变化 UNAVAILABLE。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
+        "description": "同空间设计音色 ID 已占用或操作状态冲突、图像幂等键对应不同输入 CONFLICT，或受理时模型配置发生变化 UNAVAILABLE。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -11897,19 +8833,7 @@
           "type": "string",
           "const": "1"
         },
-        "description": "只允许单个值 1。非法或重复返回 400 INVALID。将这一次正常调用作为样本，可能计费，无额外请求。未受理或取消不更新。图像只在首次受理时绑定，完整交付才通过，缺图记失败，待核实不更新。合成按请求格式区分，流必须正常结束。转写按实际文件格式，空字符串也通过。实时只在领票时指定，至少一轮有效音频完成且发出 close 控制帧正常结束才通过，直接断开不更新。用 GET /v1/models?view=verification 读取。 增强转写按实际文件格式在 view=transcription 中独立验证，终验完整才通过。 异步仅首次受理绑定标记，在 view=transcription_jobs 查询最终结论。"
-      },
-      "TranscriptionKey": {
-        "name": "X-Transcription-Key",
-        "required": true,
-        "description": "调用方在首次上传前生成的 32 个安全随机字节，规范 base64url，无填充。仅传一次，不写 URL 或日志。",
-        "schema": {
-          "type": "string",
-          "minLength": 43,
-          "maxLength": 43,
-          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
-        },
-        "in": "header"
+        "description": "只允许单个值 1。非法或重复返回 400 INVALID。将这一次正常调用作为样本，可能计费，无额外请求。未受理或取消不更新。图像只在首次受理时绑定，完整交付才通过，缺图记失败，待核实不更新。合成按请求格式区分。转写按实际文件格式，空字符串也通过。实时只在领票时指定，至少一轮有效音频完成且发出 close 控制帧正常结束才通过，直接断开不更新。用 GET /v1/models?view=verification 读取。"
       },
       "ErrorDetails": {
         "in": "header",

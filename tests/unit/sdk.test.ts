@@ -128,33 +128,19 @@ test('voice design methods bind each request to the project and keep refresh and
   ]);
 });
 
-test('enhanced transcription cannot silently fall back to a file-only upload', async (t) => {
+test('transcribe only accepts a File', async (t) => {
   let hits = 0;
   const api = createGateway(await listen(t, (_req, res) => { hits++; res.end(); }));
-  const file = new File(['sample'], 'sample.wav');
-  // @ts-expect-error enhanced mode requires an options object
-  await assert.rejects(api.transcribeDetailed(file), {kind:'invalid'});
-  const invalid = { language: 'en', toJSON: () => undefined } as const;
-  await assert.rejects(api.transcribeDetailed(file,invalid), {kind:'invalid'});
   // @ts-expect-error basic mode only accepts File, never a form with options
   await assert.rejects(api.transcribe(new FormData()), {kind:'invalid'});
   assert.equal(hits,0);
 });
-test('speech methods reject a different serialized mode without sending', async (t) => {
-  let hits = 0;
-  const api = createGateway(await listen(t, (_req, res) => { hits++; res.end(); }));
-  const pcm = { input:'一', voice:'voice', format:'pcm', sampleRate:16000 } as const;
-  const aligned = { ...pcm, alignment:{granularity:'character'} } as const;
-  // @ts-expect-error no alignment even through a variable
-  await assert.rejects(api.speech(aligned), {kind:'invalid'});
-  // @ts-expect-error no alignment in streams
-  await assert.rejects(api.speechStream(aligned), {kind:'invalid'});
-  // @ts-expect-error this method requires explicit alignment
-  await assert.rejects(api.speechAligned(pcm), {kind:'invalid'});
-  await assert.rejects(api.speech({...pcm, toJSON:()=>aligned} as typeof pcm), {kind:'invalid'});
-  await assert.rejects(api.speechAligned({...aligned, toJSON:()=>pcm} as typeof aligned), {kind:'invalid'});
-  assert.equal(hits,0);
+test('SDK exposes only the basic voice methods', () => {
+  const api = createGateway('http://127.0.0.1:8787');
+  assert.deepEqual(Object.keys(api).filter(name => /asr|transcri|speech|align|ticket|connect/i.test(name)).sort(),
+    ['connect', 'designSpeech', 'speech', 'speechCatalog', 'ticket', 'transcribe']);
 });
+
 test('text stream validates the actual mode before send, event sequence and both error IDs', async (t) => {
   let hits = 0,
     body = '';
@@ -531,7 +517,6 @@ test('HTTP diagnostics are opt-in, no fabricated fields, JSON never becomes medi
     return true;
   });
   await assert.rejects(api.speech({ input: 'x' }), { kind: 'protocol' });
-  await assert.rejects(api.speechStream({ input: 'x' }), { kind: 'protocol' });
   await assert.rejects(api.content(crypto.randomUUID()), { kind: 'protocol' });
 });
 
@@ -547,8 +532,8 @@ test('cancellation before send, awaiting headers, while streaming and on early i
       hits++;
       closed.push(once(res, 'close'));
       if (req.url === '/health') return notify();
-      res.writeHead(200, { 'Content-Type': 'audio/mpeg' });
-      res.write('first');
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: {"type":"delta","text":"first"}\n\n');
     }),
   );
   await assert.rejects(api.health({ signal: AbortSignal.abort(ticket) }), { kind: 'cancelled' });
@@ -557,20 +542,21 @@ test('cancellation before send, awaiting headers, while streaming and on early i
   await opened;
   ctrl.abort(ticket);
   await assert.rejects(pending, { kind: 'cancelled' });
+  const input = { messages: [{ role: 'user' as const, content: 'test' }] };
   for (const action of ['timeout', 'cancel', 'break']) {
     const signal = AbortSignal.timeout(action === 'timeout' ? 300 : 3000);
-    const audio = await api.speechStream({ input: 'x' }, { signal });
-    assert.equal((await audio.data.next()).value.toString(), 'first');
-    if (action === 'break') await audio.data.return(undefined);
+    const stream = await api.chatStream(input, { signal });
+    assert.deepEqual((await stream.data.next()).value, { type: 'delta', text: 'first' });
+    if (action === 'break') await stream.data.return(undefined);
     else {
-      if (action === 'cancel') audio.cancel();
-      await assert.rejects(audio.data.next(), { kind: 'cancelled' });
+      if (action === 'cancel') stream.cancel();
+      await assert.rejects(stream.data.next(), { kind: 'cancelled' });
     }
   }
   // No signal here. A timeout on the caller would otherwise mask a leaked response.
-  const unread = await api.speechStream({ input: 'x' });
+  const unread = await api.chatStream(input);
   await unread.data.return(undefined);
-  const waiting = await api.speechStream({ input: 'x' });
+  const waiting = await api.chatStream(input);
   await waiting.data.next();
   const pendingRead = assert.rejects(waiting.data.next(), { kind: 'cancelled' });
   await Promise.race([
@@ -578,36 +564,4 @@ test('cancellation before send, awaiting headers, while streaming and on early i
     once(AbortSignal.timeout(1500), 'abort').then(() => assert.fail('stream was not closed')),
   ]);
   assert.equal(hits, 6);
-});
-
-test('transcription credentials stay on the explicit loopback path without automatic replay', async t => {
-  let redirected = 0;
-  const other = await listen(t, (_req, res) => { redirected++; res.end(); });
-  const methods: string[] = [];
-  const sdk = createGateway(await listen(t, (req, res) => {
-    methods.push(req.method + ' ' + req.url);
-    assert(req.headers['x-transcription-key'] === credential);
-    res.writeHead(307, { Location: other });
-    res.end();
-  }));
-  const credential = sdk.createTranscriptionKey();
-  assert.equal(Buffer.from(credential, 'base64url').length, 32);
-  assert(credential !== sdk.createTranscriptionKey());
-  const file = new File(['data'], 'test.wav');
-  const actions = (key: string) => [
-    () => sdk.submitTranscription(file, key),
-    () => sdk.getTranscription(key),
-    () => sdk.cancelTranscription(key),
-  ];
-  for (const key of ['', 'x', credential + '=', credential.slice(0, -1) + 'B'])
-    for (const call of actions(key)) await assert.rejects(call(), { kind: 'invalid' });
-  assert.equal(methods.length, 0);
-  for (const call of actions(credential))
-    await assert.rejects(call(), (e) => e instanceof GatewayError && e.details.status === 307 &&
-      !inspect(e).includes(credential));
-  assert.equal(redirected, 0);
-  assert.deepEqual(methods, [
-    'POST /v1/audio/transcription-jobs', 'GET /v1/audio/transcription-jobs',
-    'POST /v1/audio/transcription-jobs/cancel',
-  ]);
 });

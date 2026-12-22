@@ -1,6 +1,5 @@
 // Standalone Node.js 24. Only built-in Node.js APIs are used.
 import { setTimeout as wait } from 'node:timers/promises';
-import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 // 隔离模式由调用方从凭据存储经标准输入传入，避免进入命令参数或示例文件。
@@ -84,7 +83,7 @@ async function json(path: string, body?: object, idempotencyKey?: string, method
     },
     body: form ? body : JSON.stringify(body),
   });
-  if (['tools', 'alignment', 'transcribe'].includes(action) && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
+  if (['tools', 'transcribe'].includes(action) && body) console.log('X-Request-Id', response.headers.get('x-request-id'));
   if (!response.ok || path.startsWith('/v1/realtime/') || response.headers.has('x-original-request-id') ||
       path.startsWith('/v1/voice-designs'))
     trace(response);
@@ -145,22 +144,9 @@ async function design(id: string) {
   } else throw new Error();
 }
 
-async function live(captions = false) {
-  const asr = action === 'asr';
-  const direction = asr ? 'input' : process.argv[5] ?? 'both';
-  let pcm: Buffer | undefined;
-  if (captions) {
-    const [op] = (await json(asr ? '/v1/models?view=realtime_asr' : '/v1/models?view=realtime_transcripts')).operations;
-    if (op.status !== 'callable' || !op.limits.directions.includes(direction)) throw new Error();
-    console.log(op.limits.notice);
-    pcm = await readFile(process.argv[4]);
-    if (pcm.length < 3200 || pcm.length > (asr ? 960000 : 1920000) || pcm.length % 2) throw new Error();
-  }
-  const session = await json(asr ? '/v1/realtime/transcription-sessions' : '/v1/realtime/sessions', {
-    mode: 'manual', ...(captions && !asr ? { transcription: direction } : {}),
-  });
-  if (captions && !asr && session.transcription !== direction) throw new Error();
-  if (session.path !== (asr ? '/v1/realtime/transcription' : '/v1/realtime') || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
+async function live() {
+  const session = await json('/v1/realtime/sessions', { mode: 'manual' });
+  if (session.path !== '/v1/realtime' || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
   await new Promise<void>((resolve, reject) => {
     const protocols = ['gateway.v1', 'ticket.' + session.ticket];
     // Node.js 24 的 WebSocketInit 支持同时指定子协议和 HTTP 头。
@@ -169,14 +155,10 @@ async function live(captions = false) {
       useProject ? init as unknown as string[] : protocols);
     socket.binaryType = 'arraybuffer';
     let bytes = 0;
-    let retry = captions;
     function say(rate: number) {
       socket.send('{"type":"start"}');
-      if (pcm) {
-        for (let i = 0; i < pcm.length; i += 1280) socket.send(pcm.subarray(i,i+1280));
-      } else socket.send(new Uint8Array(rate));
+      socket.send(new Uint8Array(rate));
       socket.send('{"type":"commit"}');
-      if (retry) socket.send('{"type":"interrupt"}');
     }
     let finished = false;
     let ready = false;
@@ -184,7 +166,6 @@ async function live(captions = false) {
     signal.addEventListener('abort', stop, { once: true });
     socket.onmessage = ({ data }) => {
       if (data instanceof ArrayBuffer) {
-        if (asr) { stop(); reject(); return; }
         bytes += data.byteLength;
         return;
       }
@@ -192,16 +173,8 @@ async function live(captions = false) {
         const event = readEvent(data);
         if (event.type === 'ready') {
           ready = true;
-          if (captions && !asr && event.transcription !== direction) throw new Error();
           say(event.inputRate);
-        } else if (event.type === 'caption') {
-          console.log(event.turnId, event.direction, event.phase, event.update, event.text.length);
-        } else if (event.type === 'interrupted' && retry) {
-          console.log('interrupted', event.turnId);
-          retry = false;
-          say(session.inputRate);
         } else if (event.type === 'done' || event.type === 'interrupted') {
-          if (captions && event.type !== 'done') throw new Error();
           finished = true;
           socket.send('{"type":"close"}');
         } else if (event.type === 'error') {
@@ -485,84 +458,22 @@ try {
       }
       await wait(500, undefined, { signal });
     }
-  } else if (action === 'transcription-job') {
-    const { operations: [op] } = await json('/v1/models?view=transcription_jobs');
-    if (op?.status !== 'callable' || !process.argv[4]) throw new Error();
-    const url = base + '/v1/audio/transcription-jobs';
-    const headers = { ...auth, 'X-Transcription-Key': randomBytes(32).toString('base64url') };
-    const form = new FormData();
-    form.set('file', new Blob([new Uint8Array(await readFile(process.argv[4]))]), 'voice');
-    const submitted = await fetch(url, {
-      method: 'POST', body: form, headers, signal, redirect: 'error',
-    }).catch(() => undefined);
-    if (submitted) {
-      trace(submitted);
-      if (submitted.status === 429) limit((await submitted.json()).code);
-      else await submitted.body?.cancel();
-      if (submitted.status < 500 && submitted.status !== 202) throw new Error();
-    }
-    // 即使受理应答丢失也只查原任务。示例退出即丢失凭据。
-    const read = { headers, signal: AbortSignal.timeout(30000 + op.limits.timeoutSeconds * 1000),
-      redirect: 'error' } as const;
-    if (process.argv[5] === 'cancel') {
-      const cancelled = await fetch(url + '/cancel', { ...read, method: 'POST' });
-      await cancelled.body?.cancel();
-      if (!cancelled.ok) throw new Error();
-    }
-    for (;;) {
-      const response = await fetch(url, read);
-      trace(response);
-      if (!response.ok) throw new Error();
-      const job = await response.json();
-      if (job.status !== 'running') {
-        console.log(job.requestId, job.status, job.error?.code ?? job.result?.text.length ?? 0);
-        if (job.status === 'failed') process.exitCode = 1;
-        break;
-      }
-      await wait(500, undefined, { signal: read.signal });
-    }
   } else if (action === 'transcribe') {
-    const { operations: [op] } = await json('/v1/models?view=transcription');
+    const { operations } = await json('/v1/models?view=capabilities');
+    const op = operations.find((item: { operation: string }) => item.operation === 'transcription');
     if (op?.status !== 'callable' || !process.argv[4]) throw new Error();
-    const options = op.limits.diarization === 'required' ? { diarization: true, subtitle: 'srt' }
-      : op.limits.subtitles.includes('srt') ? { subtitle: 'srt' } : { language: 'auto' };
     const form = new FormData();
     form.set('file', new Blob([new Uint8Array(await readFile(process.argv[4]))]), 'voice');
-    form.set('options', JSON.stringify(options));
     const result = await json('/v1/audio/transcriptions', form);
-    console.log(result.outcome, result.segments?.length ?? 0, 'segments', result.subtitle?.length ?? 0, 'SRT');
-  } else if (action === 'alignment') {
-    const { operations } = await json('/v1/models?view=alignment');
-    const op = operations.find((item: {operation:string}) => item.operation === 'speech_alignment');
-    const voice = op?.voices.find((item: {voice:string}) => item.voice === 'xunanchuan_v3.1');
-    if (op?.status !== 'callable' || !voice?.granularities.includes('character') ||
-        !voice.formats.some((f: {format:string; sampleRates:number[]}) =>
-          f.format === 'pcm' && f.sampleRates.includes(24000))) throw new Error();
-    const { audio, alignment, durationMs } = await json('/v1/audio/speech', {
-      input: '一，二。三，四。', voice: voice.voice, format: 'pcm', sampleRate: 24000,
-      speed: 1.2, language: 'zh', emotion: 'happy', alignment: {granularity:'character'},
-    });
-    const bytes = Buffer.from(audio.base64, 'base64');
-    if (audio.format !== 'pcm' || audio.codec !== 'pcm_s16le' || audio.source !== 'unwrapped' ||
-        audio.sampleRate !== 24000 || audio.channels !== 1 || bytes.length % 2 ||
-        durationMs !== bytes.length * 500 / audio.sampleRate || alignment.source !== 'provider' ||
-        alignment.granularity !== 'character' || !alignment.characters.length) throw new Error();
-    let end = 0;
-    for (const {text, startMs, endMs} of alignment.characters) {
-      if (!text.trim() || !(startMs >= end && startMs < endMs && endMs <= durationMs)) throw new Error();
-      console.log(text, startMs, endMs);
-      end = endMs;
-    }
-    console.log(alignment.source, audio.source, bytes.length / 2, 'samples', durationMs, 'ms');
-  } else if (action === 'pcm' || action === 'pcm-stream') {
+    console.log(result.text.length, 'characters');
+  } else if (action === 'pcm') {
     const { operations } = await json('/v1/models?view=speech');
-    const operation = action === 'pcm' ? 'speech' : 'speech_stream';
     const voice = 'xunanchuan_v3.1';
-    const choice = operations.find((op: {operation:string}) => op.operation === operation)
+    const choice = operations.find((op: {operation:string}) => op.operation === 'speech')
       ?.voices.find((v: {voice:string}) => v.voice === voice);
     if (!choice?.formats.some((f: {format:string|null;sampleRates:number[]}) =>
       f.format === 'pcm' && f.sampleRates.includes(24000))) throw new Error();
-    const res = await fetch(base + '/v1/audio/speech' + (action === 'pcm' ? '' : '/stream'), {
+    const res = await fetch(base + '/v1/audio/speech', {
       method:'POST', headers:{...auth,'Content-Type':'application/json'}, redirect:'error', signal,
       body:JSON.stringify({input:'早上好，今天阳光很好。', voice, language:'zh',
         emotion:'happy', format:'pcm', sampleRate:24000}),
@@ -576,18 +487,10 @@ try {
     if (res.headers.get('x-audio-codec') !== 'pcm_s16le' ||
         res.headers.get('x-audio-channels') !== '1' ||
         res.headers.get('x-audio-sample-rate') !== '24000') throw new Error();
-    let bytes = 0;
-    const reader = res.body!.getReader();
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      if (!bytes && action === 'pcm-stream') console.log('first',value.length);
-      bytes += value.length;
-    }
+    const bytes = (await res.arrayBuffer()).byteLength;
     if (!bytes || bytes % 2) throw new Error();
     console.log(id,res.headers.get('x-audio-source'),bytes/2,'samples',bytes*500/24000,'ms');
-  } else if (action === 'captions' || action === 'asr') await live(true);
-  else if (action === 'live') await live();
+  } else if (action === 'live') await live();
   else throw new Error();
 } catch {
   if (action === 'design-create') console.error('请用原 ID 执行 design-get 核对，勿自动重建。');

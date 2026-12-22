@@ -10,7 +10,7 @@ import {
   snapshot as modelSnapshot,
   type SavedModel,
 } from '../../apps/web/src/features/settings/modelConfig.ts';
-import { api, matches, matchesLegacyModels } from '../unit/public-contract.ts';
+import { api, matches } from '../unit/public-contract.ts';
 import { path as tests, manifest, pick } from './test-batches.ts';
 import { chat, images, edits, speech, stats, sessions } from './public-helpers.ts';
 import {
@@ -172,7 +172,6 @@ export async function projectRoutes(
       code('unlock'),
       user['X-Studio-Session'],
       revision,
-      client.createTranscriptionKey(),
       t.ticket,
     ].map(bearer),
   ]) {
@@ -313,14 +312,8 @@ export async function projectRoutes(
     image_generate: 'route-image',
     image_edit: 'project-image',
     speech: 'project-speech',
-    speech_stream: 'route-stream',
-    speech_alignment: 'route-align',
     transcription: 'route-basic',
-    transcription_detailed: 'route-file',
-    transcription_job: 'project-file',
     realtime: 'route-live',
-    realtime_transcript: 'project-live',
-    realtime_asr: 'route-asr',
   };
   for (const p of purposes) {
     const row = await set(p, targets[p]);
@@ -341,7 +334,7 @@ export async function projectRoutes(
   const basic = await send('/v1/models', 200, a);
   assert(!JSON.stringify(basic).includes('route-json'));
   assert.equal(basic.models.length, 2);
-  assert(matchesLegacyModels(basic));
+  assert(matches(api.components.schemas.DefaultCatalog, basic));
   await set('image_edit', 'route-image');
   const dual = await send('/v1/models', 200, a);
   assert.equal(dual.models.length, 1);
@@ -361,11 +354,6 @@ export async function projectRoutes(
     'images',
     'detection',
     'speech',
-    'alignment',
-    'transcription',
-    'transcription_jobs',
-    'realtime_asr',
-    'realtime_transcripts',
   ]) {
     const data = await send('/v1/models?view=' + view, 200, a);
     for (const op of data.operations) {
@@ -379,7 +367,6 @@ export async function projectRoutes(
   const voices = (await send('/v1/voices', 200, a)).voices;
   assert(voices.every((v: { limits: object }) => !('speech_stream' in v.limits)));
   const quiet = await snapshot();
-  await send(speech + '/stream', 422, a, { input: 'hidden', voice: 'alloy' });
   await send(speech, 422, a, { input: 'hidden', voice: 'custom-secret' });
   await send(sessions, 422, a, { voice: 'custom-secret' });
   await send(edits, 404, a, { prompt: 'bad', referenceAssetIds: [randomUUID()] });

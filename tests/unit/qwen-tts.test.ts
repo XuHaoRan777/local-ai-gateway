@@ -182,24 +182,22 @@ test('voice metadata is scoped to the exact model, region and purpose', () => {
   );
 });
 
-test('voice restrictions apply to both output paths, including an implicit voice', () => {
+test('voice restrictions apply to both explicit and implicit choices', () => {
   for (const id of ['loongmary', 'loongeva_v3.6', 'loongjohn']) {
     const m = reader('qwen-audio-3.0-tts-flash', [id]);
     const [v] = voiceEntries(m, host);
-    assert(v.kind === 'speech' && v.limits.speech_stream);
+    assert(v.kind === 'speech');
     assert.equal(v.limitsSource, 'voice');
     assert.deepEqual(v.languages, ['英语']);
-    assert(!v.limits.speech.maxInstructionsLength && !v.limits.speech_stream.maxInstructionsLength);
-    for (const stream of [true, false]) {
-      const params = { ...input, instructions: '示例' };
-      assert.throws(() => speechPlan(c, m, '', params, stream), { code: 'OPTIONS' });
-      assert.throws(() => speechPlan(c, m, '', { ...params, voice: id }, stream), {
-        code: 'OPTIONS',
-      });
-      assert.equal(
-        speechPlan(c, m, '', { ...params, voice: 'longanfengyue' }, stream).body.input.instruction,
-        '示例',
-      );
-    }
+    assert(!v.limits.speech.maxInstructionsLength);
+    const params = { ...input, instructions: '示例' };
+    assert.throws(() => speechPlan(c, m, '', params), { code: 'OPTIONS' });
+    assert.throws(() => speechPlan(c, m, '', { ...params, voice: id }), {
+      code: 'OPTIONS',
+    });
+    assert.equal(
+      speechPlan(c, m, '', { ...params, voice: 'longanfengyue' }).body.input.instruction,
+      '示例',
+    );
   }
 });

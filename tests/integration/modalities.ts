@@ -6,7 +6,7 @@ import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/
 import { qwenFileModel, qwenFileProtocol } from '../../packages/contracts/qwen-file.ts';
 import { preset } from '../../packages/contracts/index.ts';
 import {
-  asrModel, asrProtocol, protocols,
+  protocols,
   providers,
   kindOf,
   specs,
@@ -72,7 +72,7 @@ async function add(protocol: Protocol, vendor: Vendor = '自定义') {
     primary: protocol !== qwenFileProtocol,
     name: protocol + ' ' + uid,
     alias,
-    upstream: protocol === qwenFileProtocol ? qwenFileModel : protocol === asrProtocol ? asrModel : omni ? 'qwen3.5-omni-plus-realtime' : 'sample',
+    upstream: protocol === qwenFileProtocol ? qwenFileModel : omni ? 'qwen3.5-omni-plus-realtime' : 'sample',
     protocol,
     system: '',
     template: omni
@@ -82,6 +82,12 @@ async function add(protocol: Protocol, vendor: Vendor = '自定义') {
     vision: false,
   };
   const connection = protocol.startsWith('Gemini') ? google : other;
+  if (protocol === 'OpenAI Transcription') {
+    const removed = { model: { ...cfg, protocol: 'Qwen ASR Realtime' }, connection };
+    await call('preview', removed, 'studio', 400);
+    await call('models', removed, 'studio', 400);
+    assert(!('realtimeTargets' in await call('settings')));
+  }
   const preview = await call('preview', {
     model: cfg,
     connection: { ...connection, key: undefined },
@@ -99,10 +105,6 @@ async function add(protocol: Protocol, vendor: Vendor = '自定义') {
 for (const p of protocols)
   if (kindOf({ protocol: p }) !== 'image' || p === 'Seedream' || p === 'Qwen Image') await add(p);
 await call('models/' + aliases.get(qwenFileProtocol), undefined, 'studio', 200, 'DELETE');
-const recognition = aliases.get(asrProtocol)!;
-assert.equal((await call('models?view=realtime_asr', undefined, 'v1')).operations[0].alias, recognition);
-assert(!(await call('models', undefined, 'v1')).catalog.some((m: SavedModel) => m.alias === recognition));
-await call('models/' + recognition, undefined, 'studio', 200, 'DELETE');
 const form = new FormData();
 form.append('file', await (await fetch('http://127.0.0.1:19090/image')).blob(), 'a.png');
 const { assetId } = (await (

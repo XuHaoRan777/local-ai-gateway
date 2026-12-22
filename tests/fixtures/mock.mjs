@@ -49,75 +49,6 @@ const pic = await sharp({ create: { width: 768, height: 480, channels: 3, backgr
   .toBuffer();
 const data = pic.toString('base64');
 const counts = {};
-let releaseAudio;
-function alignmentStream(res, input) {
-  const {text, sample_rate:rate} = input;
-  if (text === '一，二。三，四。' && (input.voice !== 'xunanchuan_v3.1' ||
-      input.language_hints?.[0] !== 'zh' || input.instruction !== '请用开心的语气朗读。' ||
-      ![0.8,1.2].includes(input.rate) || ![16000,24000].includes(rate))) {
-    res.statusCode = 400;
-    return res.end();
-  }
-  // 固定的样本位置独立于字级事件。首尾留静音，第二句与第一句之间有长停顿。
-  const fast = input.rate === 1.2;
-  const ranges = rate === 16000
-    ? fast ? [[480,1760],[2560,4000],[7520,8480],[9600,12000]]
-      : [[800,2240],[3200,5120],[8640,10240],[11200,14240]]
-    : fast ? [[720,2640],[3840,6000],[11280,12720],[14400,18000]]
-      : [[1200,3360],[4800,7680],[12960,15360],[16800,21360]];
-  let file = Buffer.from(voiceFile('wav',rate,text).subarray(0,44+2*rate));
-  file.fill(0,44);
-  for (const [a,b] of ranges) file.fill(1,44+2*a,44+2*b);
-  if (text === 'align-rate') file.writeUInt32LE(8000,24);
-  if (text === 'align-format') file = fakeMP3;
-  if (text === 'align-empty') file = file.subarray(0,44);
-  if (text === 'align-odd') file = file.subarray(0,-1);
-  if (text === 'align-nested') file.write('RIFF',44);
-  if (text === 'align-second-file') file.copy(file,44+rate*0.8-2,0,44);
-  const times = fast ? [[30,110],[160,250],[470,530],[600,750]]
-    : [[50,140],[200,320],[540,640],[700,890]];
-  const words = ['一','二。','三','四。'].map((s,i)=>({
-    text:s,begin_index:i%2,end_index:i%2+1,begin_time:times[i][0],end_time:times[i][1],
-  }));
-  if (text === 'align-overrun') words[3].end_time=1001;
-  if (text === 'align-overlap') words[2].begin_time=249;
-  if (text === 'align-order') words.reverse();
-  if (text === 'align-zero') words[0].end_time=words[0].begin_time;
-  if (text === 'align-blank') words[0].text='  ';
-  if (text === 'align-missing') words.length=2;
-  const event = (output,total_tokens=4) => 'event:result\ndata:'+JSON.stringify({
-    request_id: text === 'align-mixed' && output.type === 'sentence-synthesis' ? 'other' : 'sample',
-    output,usage:{total_tokens},
-  })+'\n\n';
-  const sentence = (type,index,words,bytes) => event({
-    type:'sentence-'+type, sentence:{index,words}, finish_reason:'null',
-    audio:{data:bytes?.toString('base64')??''},
-  });
-  res.setHeader('Content-Type','text/event-stream');
-  const split = text === 'align-header-only' ? 44 : Math.min(44+rate*0.8,file.length-1);
-  for (const index of [0,1]) {
-    const list = words.slice(2*index,2*index+2);
-    const bytes = index ? file.subarray(split) : file.subarray(0,split);
-    res.write(sentence('begin',index,list.slice(0,1)));
-    if (text === 'align-large') return res.end('x'.repeat(4194305));
-    if (text === 'align-conflict' && !index) list[0].end_time++;
-    if (!index) res.write(sentence('synthesis',index,list.slice(0,1),bytes.subarray(0,3)));
-    res.write(sentence('synthesis',index,list,index ? bytes : bytes.subarray(3)));
-    if (text === 'align-empty-block') res.write(sentence('synthesis',index,list));
-    res.write(sentence('end',index,list));
-  }
-  const finish = () => res.end(event({finish_reason:'stop',audio:{data:'',url:'http://mock:9090/unused'}},11));
-  if (text === 'align-cut') return setTimeout(()=>res.destroy(),100);
-  if (text === 'align-missing-stop') return res.end();
-  if (text === 'align-error') return res.end(event({finish_reason:'stop'},11)+'event:error\ndata:[DONE]\n\n');
-  if (text === 'align-hold') {
-    releaseAudio = finish;
-    counts.alignReady = (counts.alignReady||0)+1;
-    res.once('close',()=>{if (!res.writableEnded) counts.alignClosed = (counts.alignClosed||0)+1;});
-    return;
-  }
-  finish();
-}
 let releaseText;
 async function textStream(req, res, b, raw) {
   const responses = req.url === '/v1/responses';
@@ -287,7 +218,7 @@ const server = http
       res.end(JSON.stringify(obj));
     };
     if ('x-studio-session' in req.headers || /aig[pcs]_[\w-]{43}/.test(raw + JSON.stringify(req.headers))) counts.leaked = true;
-    if ('x-transcription-key' in req.headers || 'x-verify-capability' in req.headers || 'x-studio-target' in req.headers ||
+    if ('x-verify-capability' in req.headers || 'x-studio-target' in req.headers ||
         'x-error-details' in req.headers || 'x-failure-stage' in req.headers || 'x-original-request-id' in req.headers) counts.leaked = true;
     if (url === '/tool-sentinel') {
       counts.sentinel = (counts.sentinel || 0) + 1;
@@ -313,10 +244,6 @@ const server = http
     if (url === '/vision-body') return json(visionBody);
     if (url === '/finish-text') {
       releaseText?.();
-      return json({ok:true});
-    }
-    if (url === '/finish-audio') {
-      releaseAudio?.();
       return json({ok:true});
     }
     if (url.startsWith('/docs/')) {
@@ -589,105 +516,6 @@ const server = http
       const data = Buffer.from(await file.arrayBuffer());
       const wave = data.toString('ascii', 0, 4) === 'RIFF';
       const flag = data.subarray(-4).toString();
-      const model = fields.get('model');
-      if (['gpt-transcribe','whisper-1','gpt-4o-transcribe-diarize'].includes(model)) {
-        // 只检查预定的隔离用例，不把热词、文件名或请求内容存入统计。
-        const expected = new FormData();
-        expected.set('model', model);
-        expected.set('response_format', 'json');
-        if (model === 'gpt-transcribe' && ['HOTS','ENGL'].includes(flag)) {
-          expected.set('languages[]', flag === 'HOTS' ? 'zh' : 'en');
-          if (flag === 'HOTS') {
-            expected.append('keywords[]', '取景样词');
-            expected.append('keywords[]', 'Codexu');
-          }
-          expected.set('prompt', flag === 'HOTS'
-            ? '请使用自然的中文标点符号。' : 'Please use natural English punctuation.');
-        }
-        const basicCheck = fields.get('response_format') === 'json' &&
-          ['FAIL','NONE','QERR','Q206','QHAL','QSPC'].includes(flag);
-        if (model === 'whisper-1' && flag !== 'BASE' && !basicCheck) {
-          if (flag === 'LANG' || flag === 'BOTH') expected.set('language', 'zh');
-          if (flag !== 'LANG') {
-            expected.set('response_format', 'verbose_json');
-            if (flag !== 'WORD') expected.append('timestamp_granularities[]', 'segment');
-            if (flag === 'BOTH' || flag === 'WORD') expected.append('timestamp_granularities[]', 'word');
-          }
-        }
-        if (model === 'gpt-4o-transcribe-diarize') {
-          if (flag !== 'BASE') expected.set('response_format', 'diarized_json');
-          expected.set('chunking_strategy', 'auto');
-        }
-        if (file.name !== (wave ? 'voice.wav' : 'voice.mp3') ||
-          file.type !== (wave ? 'audio/wav' : 'audio/mpeg') ||
-          [...fields.keys()].sort().join() !== ['file', ...expected.keys()].sort().join() ||
-          [...expected.keys()].some(k => JSON.stringify(fields.getAll(k)) !== JSON.stringify(expected.getAll(k)))) {
-          res.statusCode = 400;
-          return json({error: 'invalid form'});
-        }
-        const usage = { input_tokens: 5, output_tokens: 2, total_tokens: 7 };
-        if (flag === 'HOLD') {
-          await new Promise(r => setTimeout(r, 900));
-          return json({usage, text: '延迟转写'});
-        }
-        if (flag === 'BASE') return json({ usage, text: '基础文字' });
-        if (flag === 'QERR') return json({usage, text:'半段',error:{}});
-        if (flag === 'QHAL') return json({usage, text:'半段',status:'queued'});
-        if (flag === 'QSPC') return json({usage, text:'   '});
-        if (flag === 'Q206') {
-          res.statusCode = 206;
-          return json({usage, text:'半段'});
-        }
-        if (flag === 'HUGE') return json({ usage, text: '大'.repeat(400000) });
-        if (flag === 'LONG') {
-          if (data.length !== 24000000) return json({ error: 'size' });
-          await new Promise(r => setTimeout(r, 500));
-          return json({ usage, text: '长录音完整' });
-        }
-        if (flag === 'STAT') return json({usage, text:'错误正文', status:'failed'});
-        if (flag === 'CASE') return json({usage, text:'错误正文', status:' FAILED '});
-        if (['BILL', 'PAID', 'CUTS'].includes(flag)) {
-          res.writeHead(flag === 'BILL' ? 403 : 200, {'Content-Type':'application/json'});
-          const body = JSON.stringify(flag === 'BILL' ? { usage, error:'should-not-escape' }
-            : { usage, text: '尚未结束' });
-          res.write(flag === 'CUTS' ? body.slice(0, -1) : body, () => {
-            counts.asrUsage = (counts.asrUsage || 0) + 1;
-          });
-          return;
-        }
-        if (flag === 'WAIT') {
-          res.once('close', () => { counts.asrClosed = (counts.asrClosed || 0) + 1; });
-          return;
-        }
-        if (flag === 'LATE') await new Promise(r => setTimeout(r, 700));
-        if (flag === 'DENY') res.statusCode = 403;
-        if (flag === 'PART') res.statusCode = 206;
-        if (flag === 'RNGE') res.setHeader('Content-Range', 'bytes 0-1/50');
-        if (flag === 'DENY' || flag === 'MIXD') return json({ usage, text:'错误正文', error:'should-not-escape' });
-        if (flag === 'LATE' || flag === 'FAIL') return json({ usage, text:5 });
-        if (flag === 'MISS') return json({ usage });
-        if (flag === 'JSON') return res.end('{');
-        if (flag === 'LEAK') return json({usage, text:req.headers.authorization});
-        if (flag === 'NONE' || (wave && data.subarray(44).every(v => !v)))
-          return json({ text:'', usage, segments:[], words:[] });
-        const text = '早上好。再见！';
-        const segments = [
-          { start:0.05, end:0.36, text:'早上好。' },
-          { start:0.62, end:0.95, text:'再见！' },
-        ];
-        if (flag === 'PAST') segments[1].end = 1.2;
-        if (flag === 'GAPS') segments[1].text = '错配';
-        if (flag === 'LOST') return json({ text, usage });
-        if (model === 'gpt-4o-transcribe-diarize')
-          return json({usage, text:'A: 早上好。\nB: 再见！', segments:segments.map((s,i) => ({ ...s, speaker:i?'B':'A' }))});
-        if (model === 'whisper-1' && flag !== 'LANG') {
-          const words = [{start:0.08,end:0.16,word:'早上'}, {start:0.17,end:0.34,word:'好'},
-            {start:0.65,end:0.94,word:'再见'}];
-          return json({text, usage, language:'chinese', ...(flag !== 'WORD' && {segments}),
-            ...(['WORD','BOTH'].includes(flag) && {words})});
-        }
-        return json({text, usage, ...(model === 'gpt-transcribe' && {languages:[{code:'zh'}]})});
-      }
       if (
         [...fields.keys()].sort().join() !== 'file,model,response_format' ||
         fields.get('response_format') !== 'json' ||
@@ -697,21 +525,31 @@ const server = http
         res.writeHead(400);
         return res.end();
       }
+      const usage = { input_tokens: 5, output_tokens: 2, total_tokens: 7 };
+      if (flag === 'HOLD') {
+        await new Promise(r => setTimeout(r, 900));
+        return json({usage, text: '延迟转写'});
+      }
+      if (flag === 'BASE') return json({ usage, text: '基础文字' });
+      if (flag === 'QERR') return json({usage, text:'半段',error:{}});
+      if (flag === 'QHAL') return json({usage, text:'半段',status:'queued'});
+      if (flag === 'QSPC') return json({usage, text:'   '});
+      if (flag === 'Q206') {
+        res.statusCode = 206;
+        return json({usage, text:'半段'});
+      }
       if (flag === 'SLOW' || flag === 'LATE') await new Promise((r) => setTimeout(r, 1500));
-      if (flag === 'LATE' || flag === 'FAIL') return json({ text: 5 });
+      if (flag === 'LATE' || flag === 'FAIL') return json({ text: 5, usage });
       if (flag === 'MISS') return json({ raw: 'should-not-escape' });
       if (flag === 'DENY') {
         res.writeHead(403);
         return res.end('should-not-escape');
       }
-      if (flag === 'NONE') return json({ text: '' });
+      if (flag === 'NONE') return json({ text: '', usage });
       if (fields.get('model') === 'private-asr') return json({ text: '私有样本', usage: { total_tokens: 7 } });
       if (raw.includes('empty-asr')) return json({ text: '' });
       if (raw.includes('invalid-asr')) return json({ unexpected: true });
-      return json({
-        text: '早上好',
-        usage: { input_tokens: 5, output_tokens: 2, total_tokens: 7 },
-      });
+      return json({ text: '早上好', usage });
     }
     if (url === '/v1/audio/speech' && b.voice) {
       if (b.input === 'preview-denied') {
@@ -737,23 +575,6 @@ const server = http
       if (b.response_format === 'wav') return res.end(wav);
       if (b.response_format !== 'mp3') return json({ error: 'format' });
       if (b.input === 'broken-audio') return res.end(wav.subarray(0, 50));
-      if (['early-audio', 'cancel-audio', 'play-before-end'].includes(b.input)) {
-        const cutoff = b.input === 'play-before-end' ? 32 * 417 : 417;
-        res.setHeader('content-type', 'audio/mpeg');
-        res.write(fakeMP3.subarray(0, 12));
-        res.write(fakeMP3.subarray(12, cutoff));
-        releaseAudio = () => res.end(fakeMP3.subarray(cutoff));
-        res.on('close', () => {
-          if (!res.writableEnded) counts.cancelledAudio = (counts.cancelledAudio || 0) + 1;
-          releaseAudio = undefined;
-        });
-        return;
-      }
-      if (b.input === 'late-failure') {
-        res.write(frame);
-        setTimeout(() => res.end(frame.subarray(0, 14)), 150);
-        return;
-      }
       return res.end(fakeMP3);
     }
     if (url === '/v1/t2a_v2' && b.voice_setting.voice_id && b.output_format === 'hex') {
@@ -791,77 +612,19 @@ const server = http
         res.statusCode = 400;
         return res.end();
       }
-      if (req.headers['x-dashscope-sse'] === 'enable' && b.input.format === 'wav') {
-        if (b.input.word_timestamp_enabled === true) return alignmentStream(res,b.input);
-        const bytes = voiceFile(test === 'pcm-mp3' ? 'mp3' : 'wav',
-          test === 'pcm-rate' ? 16000 : b.input.sample_rate, test);
-        res.setHeader('Content-Type', 'text/event-stream');
-        const event = (data, stop=false) => 'data:' + JSON.stringify({
-          output: {audio:{data:data.toString('base64')}, finish_reason:stop ? 'stop':'null'},
-          usage: {total_tokens:stop ? 11 : 4},
-        }) + '\r\n\r\n';
-        if (test === 'pcm-empty') return res.end(event(bytes.subarray(0,44),true));
-        if (test === 'pcm-nested') {
-          res.write(event(Buffer.concat([bytes.subarray(0,44),wav.subarray(0,2)])));
-          return res.end(event(wav.subarray(2), true));
-        }
-        res.write(event(bytes.subarray(0,3)));
-        res.write(event(bytes.subarray(3,45)));
-        res.write(event(bytes.subarray(45,57)));
-        const finish = () => res.end(event(bytes.subarray(57),true));
-        if (test === 'pcm-early' || test === 'pcm-cancel') {
-          releaseAudio = finish;
-          res.once('close', () => { if (!res.writableEnded) counts.pcmClosed = (counts.pcmClosed || 0)+1; });
-          return;
-        }
-        if (test === 'pcm-half-stop')
-          return setTimeout(() => res.end(event(Buffer.alloc(0),true).trimEnd()+'\n'),100);
-        if (test === 'pcm-error-done')
-          return setTimeout(() => res.end(event(Buffer.alloc(0),true)+'event:error\ndata:[DONE]\n\n'),100);
-        if (test === 'pcm-conflict')
-          return setTimeout(() => res.end(event(Buffer.alloc(0),true)+'data:{"code":"Error","usage":{"total_tokens":12}}\n\n'),100);
-        if (test === 'pcm-missing') return setTimeout(() => res.end(),100);
-        if (test === 'pcm-cut') return setTimeout(() => res.destroy(),100);
-        if (test === 'pcm-error') return setTimeout(() => res.end('data:{"code":"Error","usage":{"total_tokens":8}}\n\n'),100);
-        return finish();
-      }
-      if (req.headers['x-dashscope-sse'] === 'enable') {
-        if (
-          b.input.format !== 'mp3' ||
-          b.input.rate !== 1.2 ||
-          b.input.pitch !== 1.1 ||
-          b.input.sample_rate !== 24000 ||
-          b.input.volume !== 0 ||
-          b.input.instruction !== 'demo'
-        )
-          return res.end();
-        res.setHeader('content-type', 'text/event-stream');
-        const payload = mp3Frame(b.input.text === 'wrong-rate' ? 16000 : 24000);
-        const packet =
-          'data:' +
-          JSON.stringify({
-            output: { audio: { data: payload.toString('base64') } },
-            usage: { total_tokens: 2 },
-          }) +
-          '\r\n\r\n';
-        res.write(packet.slice(0, 12));
-        res.write(packet.slice(12) + packet.repeat(39));
-        if (b.input.text === 'missing-stop') return setTimeout(() => res.end(), 120);
-        return res.end(
-          'data:' +
-            JSON.stringify({ output: { finish_reason: 'stop' }, usage: { total_tokens: 6 } }) +
-            '\n\n',
-        );
-      }
+      if (req.headers['x-dashscope-sse'] || 'word_timestamp_enabled' in b.input)
+        return json({ code: 'unexpected options' });
+      const flash = b.model === 'qwen-audio-3.1-tts-flash';
       if (
-        b.model !== 'qwen-audio-3.1-tts-plus' ||
-        !designed.has(b.input?.voice) && ![
+        (flash ? b.input.format !== 'mp3' || b.input.rate !== 1.2 || b.input.pitch !== 1.1 ||
+          b.input.sample_rate !== 24000 || b.input.volume !== 0 || b.input.instruction !== 'demo'
+        : b.model !== 'qwen-audio-3.1-tts-plus' || !designed.has(b.input?.voice) && ![
           'longanlingxin_v3.1',
           'xunanchuan_v3.1',
           'longanhuan_v3.1',
           'longanfengyue_v3.1',
           'kept-custom',
-        ].includes(b.input?.voice) ||
+        ].includes(b.input?.voice)) ||
         !req.headers.authorization?.startsWith('Bearer ')
       ) {
         res.writeHead(400);
@@ -1310,11 +1073,6 @@ const server = http
 
 new WebSocketServer({ server, verifyClient({req}, done) {
   if (req.headers.authorization === 'Bearer test-denied') return done(false, 403, 'private');
-  if (req.url === '/asr-redirect-target') counts.asrRedirectLeak = true;
-  if (req.headers.authorization === 'Bearer test-redirect') {
-    counts.asrRedirect = (counts.asrRedirect ?? 0) + 1;
-    return done(false, 302, 'Found', { Location:'ws://mock:9090/asr-redirect-target' });
-  }
   done(true);
 } }).on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://mock:9090');
@@ -1334,134 +1092,14 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       : !req.headers.authorization || !url.searchParams.has('model')
   )
     return ws.close();
-  if (model === 'qwen3-asr-flash-realtime') {
-    // 仅隔离栈的固定假凭据选择故障。计数不记录凭据、字幕或录音。
-    count('asrConnections');
-    const fixture = req.headers.authorization.slice(7);
-    if (fixture === 'test-reject') return ws.close();
-    if (fixture === 'test-handshake') return;
-    send({ type: 'session.created', session: { model, turn_detection: { type: 'server_vad' } } });
-    let n = 0, bytes = 0, configured = false;
-    const ids = new Set();
-    ws.on('message', (data, binary) => {
-      const x = JSON.parse(data.toString());
-      if (binary || !x.event_id || ids.has(x.event_id) || ![
-        'session.update','input_audio_buffer.append','input_audio_buffer.commit','session.finish',
-      ].includes(x.type)) {
-        count('badAsrFrame');
-        return ws.close();
-      }
-      ids.add(x.event_id);
-      if (x.type === 'session.update') {
-        if (configured || x.session.turn_detection !== null || x.session.input_audio_format !== 'pcm' ||
-            x.session.sample_rate !== 16000 || Object.keys(x.session).length !== 3) return ws.close();
-        configured = true;
-        if (fixture === 'test-status') return send({ type: 'session.updated', session: x.session, status: 'failed' });
-        if (fixture === 'test-opus') return send({ type: 'session.updated', session: { ...x.session, input_audio_format: 'opus' } });
-        if (fixture === 'test-rate') return send({ type: 'session.updated', session: { ...x.session, sample_rate: 0 } });
-        if (fixture === 'test-shape') return send({ type: 'session.updated', session: [] });
-        if (fixture === 'test-vad') return send({
-          type: 'session.updated', session: { ...x.session, turn_detection: { type: 'server_vad' } },
-        });
-        // 实测百炼关闭服务端断句后会省略 turn_detection，勿以请求原样回显替代确认。
-        return send({ type: 'session.updated', session: {
-          input_audio_format: 'pcm', sample_rate: 16000, modalities: ['text'],
-        } });
-      }
-      if (!configured) return ws.close();
-      if (x.type === 'session.finish') {
-        count('asrFinish');
-        if (fixture === 'test-no-finish') return;
-        if (fixture === 'test-error-finish') return send({ type: 'session.finished', status: 'error' });
-        if (fixture === 'test-bad-finish') return send({ type: 'session.finished', error: {} });
-        return send({ type: 'session.finished' });
-      }
-      if (x.type === 'input_audio_buffer.append') {
-        count('asrAppend');
-        bytes += Buffer.from(x.audio, 'base64').length;
-        return;
-      }
-      if (bytes < 3200) return ws.close();
-      bytes = 0;
-      count('asrCommit');
-      const turn = ++n;
-      const item_id = 'asr-' + turn;
-      const prefix = 'conversation.item.input_audio_transcription.';
-      const usage = { input_tokens: 4, output_tokens: 2, seconds: 789 };
-      const ack = { type: 'input_audio_buffer.committed', item_id };
-      const partial = { type: prefix + 'text', item_id };
-      const final = { type: prefix + 'completed', item_id, transcript: '识别终稿' + turn, usage };
-      if (fixture === 'test-failed-creation') {
-        send({ type: 'input_audio_buffer.committed' });
-        send({ type: 'conversation.item.created', item: { status: 'failed' } });
-        return send({ ...final, item_id: undefined, event_id: 'ignored' });
-      }
-      if (fixture === 'test-conflicting-item') {
-        send({ type: 'input_audio_buffer.committed' });
-        send({ type: 'conversation.item.created', item: { id: item_id } });
-        return send({ type: 'conversation.item.created', item: { id: 'other' } });
-      }
-      if (fixture === 'test-serial' || fixture === 'test-browser' || fixture === 'test-no-event-id') {
-        send({ type: 'input_audio_buffer.committed' });
-        send({ type: 'conversation.item.created', item: {} });
-        if (fixture === 'test-no-event-id') return send({ ...final, item_id: undefined });
-        if (turn === 1) {
-          send({ type: prefix + 'text', event_id: 'p1', text: '临时', stash: '甲' });
-          send({ type: prefix + 'text', event_id: 'p2', text: '修订', stash: '乙' });
-        } else {
-          send({ ...final, item_id: undefined, event_id: 'f1', transcript: '过期终稿' });
-        }
-        return setTimeout(() => {
-          if (ws.readyState === 1) send({ ...final, item_id: undefined, event_id: 'f' + turn });
-        }, turn === 1 ? (fixture === 'test-browser' ? 1400 : 270) : 15);
-      }
-      if (fixture === 'test-unlabelled') {
-        if (turn === 2) send({ type: 'conversation.item.created', item: { id: item_id } });
-        send({ type: 'input_audio_buffer.committed' });
-        if (turn === 1) send({ type: 'conversation.item.created', item: {} });
-      } else {
-        send(ack);
-        send(ack);
-      }
-      if (fixture === 'test-error') return send({ type:'error', item_id, usage, error: { message:'private' } });
-      if (fixture === 'test-failed') return send({ type: prefix + 'failed', item_id, error: { message: 'private' }, usage });
-      if (fixture === 'test-empty') return send({ ...final, transcript: ' ' });
-      if (fixture === 'test-binary') return ws.send(Buffer.alloc(20));
-      if (fixture === 'test-bad-json') return ws.send('{');
-      if (fixture === 'test-no-item') return send({ ...final, item_id: 'mismatch' });
-      if (fixture === 'test-congestion') return send({ ...partial, text: 'x'.repeat(1050000) });
-      if (fixture === 'test-drop') return ws.terminate();
-      if (fixture === 'test-secret') return send({ ...final, transcript: fixture });
-      if (turn === 1) {
-        send({ ...partial, text: '临时', stash: '甲' });
-        send({ ...partial, text: '修订', stash: '乙' });
-      }
-      if (fixture === 'test-timeout') return;
-      setTimeout(() => {
-        if (ws.readyState !== 1) return;
-        send(final);
-        send({ ...final, transcript: '过期终稿' });
-        send({ ...partial, text: '过期临时稿' });
-      }, turn === 1 ? (fixture === 'test-browser' ? 1400 : 270) : 15);
-    });
-    return;
-  }
   if (!gem) send({ type: 'session.created' });
   const omni = model === 'qwen3.8-omni-flash-realtime';
-  let turn = 0, recognize = false, scenario = '';
+  let turn = 0;
   function count(name) { counts[name] = (counts[name] ?? 0) + 1; }
   function omniReply(n, pcm) {
-    const item_id = 'input-' + n;
     const reply = { item_id: 'output-' + n, response_id: 'response-' + n };
     const delta = { type: 'response.audio_transcript.delta', ...reply, event_id: 'text-' + n };
     send({ type: 'response.created', response: { id: reply.response_id } });
-    if (scenario === 'bad-frame') return ws.send('{');
-    if (scenario === 'disconnect') return ws.terminate();
-    if (recognize) {
-      const partial = { type: 'conversation.item.input_audio_transcription.delta', item_id };
-      send({ ...partial, text: '', stash: '早安', event_id: 'p1' });
-      send({ ...partial, text: '早', stash: '上好', event_id: 'p2' });
-    }
     if (hold && first) {
       first = false;
       send({ ...delta, delta: 'waiting' });
@@ -1469,26 +1107,11 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       return;
     }
     send({ ...delta, delta: 'Qwen live OK' });
-    if (recognize) send({ ...delta, delta: 'Qwen live OK' });
     const speech = { type: 'response.audio.delta', ...reply, event_id: 'a', delta: pcm };
-    if (scenario === 'congested') return send({ ...speech, delta: Buffer.alloc(1048578).toString('base64') });
-    if (scenario !== 'no-audio') send(speech);
+    send(speech);
     const done = { type: 'response.done', response: { id: reply.response_id, status: 'completed',
       usage: { input_tokens: 4, output_tokens: 7, total_tokens: 11 } } };
-    send({ type: 'response.audio_transcript.done', ...reply, transcript: '模型终稿' });
     send(done);
-    if (!recognize || scenario === 'no-final') return;
-    if (scenario === 'asr-failed')
-      return send({type:'conversation.item.input_audio_transcription.failed', item_id, error: 'private'});
-    const final = { type: 'conversation.item.input_audio_transcription.completed', item_id,
-      transcript: scenario === 'empty-final' ? ' ' : '本人终稿' };
-    setTimeout(() => {
-      if (ws.readyState !== 1) return;
-      send(final);
-      send(final);
-      send(speech);
-      send(done);
-    }, scenario === 'slow-final' ? 420 : 30);
   }
   let interrupt = false,
     delayed = false,
@@ -1547,13 +1170,8 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       if (x.session.instructions === 'verify-error') return send({type:'error',error:'private'});
       if (x.session.instructions === 'verify-stall') return;
       hold = x.session.instructions === 'hold-first';
+      if ('input_audio_transcription' in x.session) return ws.close();
       if (omni) {
-        recognize = !!x.session.input_audio_transcription;
-        scenario = x.session.instructions;
-        if (recognize) {
-          if (x.session.input_audio_transcription.model !== 'qwen3-asr-flash-realtime') return ws.close();
-          count('omniRecognition');
-        }
         const audio = x.session.audio;
         if (
           x.session.voice !== undefined ||
@@ -1582,7 +1200,6 @@ new WebSocketServer({ server, verifyClient({req}, done) {
       send({type:'response.done',response:{id:'response-'+n,status:'cancelled'}});
       setTimeout(() => {
         if (ws.readyState !== 1) return;
-        send({ type:'conversation.item.input_audio_transcription.completed', item_id:'input-'+n,transcript:'late' });
         send({ type:'response.audio.delta', response_id:'response-'+n, item_id:'output-'+n, event_id:'old',delta:pcm });
         send({ type:'response.done', response:{id:'response-'+n,status:'completed',usage:{total_tokens:999}} });
       }, 15);
@@ -1596,10 +1213,7 @@ new WebSocketServer({ server, verifyClient({req}, done) {
     if (x.type === 'input_audio_buffer.commit' && bytes > 0) commit = true;
     if (omni && commit && x.type === 'input_audio_buffer.commit') {
       count('omniCommit');
-      const ack = { type:'input_audio_buffer.committed', item_id:'input-'+ (++turn) };
-      if (scenario === 'slow-ack' && turn === 1)
-        setTimeout(() => { if (ws.readyState === 1) send(ack); }, 200);
-      else send(ack);
+      send({ type: 'input_audio_buffer.committed', item_id: 'input-' + (++turn) });
     }
     if (commit && x.type === 'response.create') {
       commit = false;

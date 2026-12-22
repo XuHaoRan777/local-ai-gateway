@@ -290,139 +290,25 @@ async function run() {
       }
       await wait(500, undefined, { signal });
     }
-  } else if (action === 'transcription-job') {
-    const [op] = (await gateway.transcriptionJobsCatalog({ signal })).data.operations;
-    if (op.status !== 'callable' || !key) throw new Error();
-    const file = new File([new Uint8Array(await readFile(key))], 'voice');
-    const credential = gateway.createTranscriptionKey();
-    try {
-      await gateway.submitTranscription(file, credential, undefined, { signal });
-    } catch (error) {
-      if (!(error instanceof GatewayError) || error.kind === 'invalid' ||
-          (error.kind === 'http' && error.details.status! < 500)) throw error;
-      // 应答不明，只用原凭据查询。禁止自动重新上传。
-    }
-    const read = { signal: AbortSignal.timeout(30000 + op.limits.timeoutSeconds * 1000) };
-    if (process.argv[5] === 'cancel') await gateway.cancelTranscription(credential, read);
-    for (;;) {
-      const { data, diagnostic, xRequestId } = await gateway.getTranscription(credential, read);
-      console.error('request', xRequestId);
-      if (diagnostic) console.error(diagnostic);
-      if (data.status !== 'running') {
-        console.log(data.requestId, data.status,
-          data.status === 'failed' ? data.error.code : data.status === 'succeeded' ? data.result.text.length : 0);
-        if (data.status === 'failed') process.exitCode = 1;
-        break;
-      }
-      await wait(500, undefined, read);
-    }
   } else if (action === 'transcribe') {
-    const [op] = (await gateway.transcriptionCatalog({ signal })).data.operations;
+    const op = (await gateway.capabilities({ signal })).data.operations.find(op => op.operation === 'transcription');
     if (op?.status !== 'callable' || !key) throw new Error();
     const file = new File([new Uint8Array(await readFile(key))], 'voice');
-    const { data, xRequestId } = await gateway.transcribeDetailed(file,
-      op.limits.diarization === 'required' ? { diarization: true, subtitle: 'srt' }
-        : op.limits.subtitles.includes('srt') ? { subtitle: 'srt' } : { language: 'auto' },
-      { signal });
-    console.log(xRequestId, data.outcome, data.segments?.length ?? 0, 'segments', data.subtitle?.length ?? 0, 'SRT');
-  } else if (action === 'alignment') {
-    const { operations } = (await gateway.alignmentCatalog({ signal })).data;
-    const choice = operations.find(op => op.operation === 'speech_alignment' && op.status === 'callable')
-      ?.voices.find(v => v.voice === 'xunanchuan_v3.1' && v.granularities.includes('character') &&
-        v.formats.some(f => f.format === 'pcm' && f.sampleRates.includes(24000)));
-    if (!choice) throw new Error();
-    const { xRequestId, data: { audio, alignment, durationMs } } = await gateway.speechAligned({
-      input: '一，二。三，四。', voice: choice.voice, format: 'pcm', sampleRate: 24000,
-      speed: 1.2, language: 'zh', emotion: 'happy', alignment: {granularity:'character'},
-    }, {signal});
-    const bytes = Buffer.from(audio.base64, 'base64');
-    if (audio.format !== 'pcm' || audio.codec !== 'pcm_s16le' || audio.source !== 'unwrapped' ||
-        audio.sampleRate !== 24000 || audio.channels !== 1 || bytes.length % 2 ||
-        durationMs !== bytes.length * 500 / audio.sampleRate || alignment.source !== 'provider' ||
-        alignment.granularity !== 'character' || !alignment.characters.length) throw new Error();
-    let end = 0;
-    for (const {text, startMs, endMs} of alignment.characters) {
-      if (!text.trim() || !(startMs >= end && startMs < endMs && endMs <= durationMs)) throw new Error();
-      console.log(text, startMs, endMs);
-      end = endMs;
-    }
-    console.log(xRequestId, alignment.source, audio.source, bytes.length / 2, 'samples', durationMs, 'ms');
-  } else if (action === 'pcm' || action === 'pcm-stream') {
+    const { data, xRequestId } = await gateway.transcribe(file, { signal });
+    console.log(xRequestId, data.text.length, 'characters');
+  } else if (action === 'pcm') {
     const { operations } = (await gateway.speechCatalog({ signal })).data;
-    const operation = action === 'pcm' ? 'speech' : 'speech_stream';
-    const choice = operations.find(op => op.operation === operation && op.status === 'callable')
+    const choice = operations.find(op => op.operation === 'speech' && op.status === 'callable')
       ?.voices.find(v => v.voice === 'xunanchuan_v3.1' &&
         v.formats.some(f => f.format === 'pcm' && f.sampleRates.includes(24000)));
     if (!choice) throw new Error();
     const body = { input: '早上好，今天阳光很好。', voice: choice.voice, language: 'zh',
       emotion: 'happy', format: 'pcm', sampleRate: 24000 } as const;
-    const result = action === 'pcm' ? await gateway.speech(body, {signal})
-      : await gateway.speechStream(body, {signal});
-    let bytes = 0;
-    if (Buffer.isBuffer(result.data)) bytes = result.data.length;
-    else for await (const part of result.data) {
-      if (!bytes) console.log('first', part.length);
-      bytes += part.length;
-    }
+    const result = await gateway.speech(body, { signal });
+    const bytes = result.data.length;
     if (!bytes || bytes % 2 || result.audio?.codec !== 'pcm_s16le' ||
         result.audio.sampleRate !== body.sampleRate) throw new Error();
     console.log(result.xRequestId, result.audio.source, bytes/2, 'samples', bytes*500/body.sampleRate, 'ms');
-  } else if (action === 'stream' || action === 'cancel') {
-    const audio = await gateway.speechStream({ input: '早上好' }, { signal });
-    let bytes = 0;
-    for await (const chunk of audio.data) {
-      bytes += chunk.length;
-      if (action === 'cancel') audio.cancel();
-    }
-    console.log(audio.contentType, bytes);
-  } else if (action === 'asr') {
-    const [op] = (await gateway.asrCatalog({ signal })).data.operations;
-    if (op.status !== 'callable' || !key) throw new Error();
-    console.log(op.limits.notice);
-    const pcm = await readFile(key);
-    if (pcm.length < 3200 || pcm.length > 960000 || pcm.length % 2) throw new Error();
-    const ticket = await gateway.asrTicket({}, { signal, errorDetails: true });
-    const code = await gateway.connectAsr(ticket.data, (event, send) => {
-      if (event.type === 'ready' || event.type === 'interrupted') {
-        if (event.type === 'interrupted') console.log('interrupted', event.turnId);
-        send('start');
-        for (let i = 0; i < pcm.length; i += 1280) send(pcm.subarray(i, i+1280));
-        send('commit');
-        if (event.type === 'ready') send('interrupt');
-      } else if (event.type === 'caption')
-        console.log(event.turnId, event.direction, event.phase, event.update, event.text.length);
-      else if (event.type === 'done') send('close');
-    }, { signal });
-    console.log(code);
-  } else if (action === 'captions') {
-    const transcription = process.argv[5] ?? 'both';
-    const [op] = (await gateway.transcriptCatalog({signal})).data.operations;
-    if (op.status !== 'callable' || !key ||
-        (transcription !== 'both' && transcription !== 'input' && transcription !== 'output'))
-      throw new Error();
-    console.log(op.limits.notice);
-    const pcm = await readFile(key);
-    if (pcm.length < 3200 || pcm.length > 1920000 || pcm.length % 2) throw new Error();
-    const ticket = await gateway.transcriptTicket({ transcription }, { signal, errorDetails: true });
-    let bytes = 0;
-    let again = true;
-    const code = await gateway.connectTranscript(ticket.data, (event, send) => {
-      if (event.type === 'ready' || (event.type === 'interrupted' && again)) {
-        if (event.type === 'interrupted') {
-          console.log('interrupted', event.turnId);
-          again = false;
-        }
-        send('start');
-        for (let i = 0; i < pcm.length; i += 1280) send(pcm.subarray(i,i+1280));
-        send('commit');
-        if (again) send('interrupt');
-      } else if (event.type === 'audio') bytes += event.data.length;
-      else if (event.type === 'caption')
-        console.log(event.turnId, event.direction, event.phase, event.update, event.text.length);
-      else if (event.type === 'done') send('close');
-      else if (event.type === 'interrupted') throw new Error();
-    }, {signal});
-    console.log(code,bytes);
   } else if (action === 'live') {
     const ticket = await gateway.ticket({ mode: 'manual' }, { signal, errorDetails: true });
     let bytes = 0;

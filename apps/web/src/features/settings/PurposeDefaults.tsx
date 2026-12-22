@@ -21,14 +21,8 @@ export const purposeNames: Record<Purpose, string> = {
   image_generate: '文生图',
   image_edit: '图生图',
   speech: '整段合成',
-  speech_stream: '流式合成',
-  speech_alignment: '字级时间轴',
   transcription: '文件转写',
-  transcription_detailed: '增强转写',
-  transcription_job: '长录音任务',
   realtime: '实时对话',
-  realtime_transcript: '分轮转录',
-  realtime_asr: '独立实时识别',
 };
 export const condition: Record<Purpose, string> = {
   chat: '整段文字回复',
@@ -40,14 +34,8 @@ export const condition: Record<Purpose, string> = {
   image_generate: '无参考图',
   image_edit: '需支持本地参考图',
   speech: '一次返回完整音频',
-  speech_stream: '边合成边返回音频',
-  speech_alignment: '同次合成，限支持对齐的音色和格式',
   transcription: '仅上传文件',
-  transcription_detailed: '同步上传并传入增强选项',
-  transcription_job: '异步提交，含基础与增强',
   realtime: '普通语音会话',
-  realtime_transcript: '显式选择本人、模型或双向',
-  realtime_asr: '仅识别，不生成回复',
 };
 export const reasonNames = {
   selected: '可调用',
@@ -59,9 +47,7 @@ export const reasonNames = {
   unsupported: '不支持此组合',
 };
 export function forCategory(kind: Capability, all: PurposeDefault[]) {
-  return all.filter(({ base }) =>
-    base === 'realtime_asr' ? kind === 'transcription' : defaultKinds[base] === kind,
-  );
+  return all.filter(({ base }) => defaultKinds[base] === kind);
 }
 export const followers = (entries: PurposeDefault[]) =>
   entries

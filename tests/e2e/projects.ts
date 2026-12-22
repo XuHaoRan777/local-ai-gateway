@@ -81,7 +81,7 @@ async function projectPurposes(p: Page, clients: Headers[]) {
   const read = async (i: number) =>
     (await send('/v1/models?view=purposes', 200, clients[i])).purposes[0];
   await chat.waitFor();
-  assert.equal(await dialog.locator('.purposeLine').count(), 17);
+  assert.equal(await dialog.locator('.purposeLine').count(), 11);
   assert(await current.evaluate((el) => el.clientWidth >= 400), '显示项目名和 ID');
   assert(await chat.evaluate((el) => el.clientWidth >= 155), '显示用途选择');
   await chat.selectOption('off');

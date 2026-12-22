@@ -18,7 +18,7 @@ const notes = {
   text: '每轮对话记录一次，不保存对话正文。',
   speech: '每次合成记录一次，不保存朗读文本和音频。',
   realtime: '按会话记录，不保存录音。',
-  transcription: '文件按请求、实时识别按会话记录，不保存录音和识别文本。',
+  transcription: '按请求记录，不保存录音和识别文本。',
 };
 
 type Props = { mode: keyof typeof sources; openStudio: () => void };

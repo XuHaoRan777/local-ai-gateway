@@ -118,13 +118,10 @@ async function bypass(id: string) {
     await send('/studio/models', 422, page, input, 'PUT');
   }
   await send(speech, 422, { 'X-Verify-Capability': '1' }, { ...speak, voice });
-  await send(speech + '/stream', 422, {}, { ...speak, voice });
-  await send(speech, 422, {}, { ...speak, voice, format: 'wav', sampleRate: 24000,
-    alignment: { granularity: 'character' } });
   assert.equal((await send('/v1/realtime/sessions', 422, {}, { voice })).code, 'VOICE');
   await send('/studio/audio/speech', 422, page, { ...speak, voice, model: plus });
   for (const url of ['/v1/models', '/v1/voices', '/v1/models?view=verification', '/v1/models?view=speech',
-    '/v1/models?view=alignment', '/v1/models?view=purposes', '/studio/voices', '/studio/settings',
+    '/v1/models?view=purposes', '/studio/voices', '/studio/settings',
     '/studio/capability-tests', '/studio/billing?view=metrics&purpose=voice_design', desk, root]) {
     const data = await send(url, 200, url.startsWith('/studio/') ? page : {});
     assert(!JSON.stringify(data).includes(voice));

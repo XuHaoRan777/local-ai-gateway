@@ -959,98 +959,11 @@ try {
   assert(await mic.evaluate((tracks) => tracks.every((t) => t.readyState === 'ended')));
   await click('断开');
   await label('自动断句').uncheck();
-  const direction = label('转录方向');
-  assert.equal(await direction.inputValue(), '');
-  const number = await mic.evaluate(tracks => tracks.length);
-  await direction.selectOption('both');
-  await page.getByText(/可能额外收费/).waitFor();
-  await label('本次会话指令').fill('hold-first');
-  assert.equal(await mic.evaluate(tracks => tracks.length), number);
-  await shot('omni-both');
-  await click('连接会话');
-  for (const first of [true, false]) {
-    await click('开始说话');
-    await btn('结束发言').waitFor();
-    assert(!await direction.count());
-    await page.waitForTimeout(380);
-    await click('结束发言');
-    if (first) {
-      await page.locator('.captionList').getByText(/waiting/).waitFor();
-      await click('打断回复');
-      await page.getByText('第 1 轮 · 已打断').waitFor();
-    }
-  }
-  const captions = page.locator('.captionList');
-  await captions.getByText(/本人终稿/).waitFor();
-  await captions.getByText(/模型终稿/).waitFor();
-  assert.equal(await captions.locator('section').count(), 2);
-  assert.doesNotMatch(await captions.innerText(), /late/);
-  await shot('omni-captions');
-  await click('断开');
-  assert.equal(await captions.count(), 0);
-  assert(await mic.evaluate(tracks => tracks.every(t => t.readyState === 'ended')));
+  assert.equal(await label('转录方向').count(), 0);
   await navigate(page, '语音识别', '设置');
   await click('新增语音识别模型');
-  await label('协议预设').selectOption('Qwen ASR Realtime');
   const asrDialog = page.getByRole('dialog');
-  assert(!await asrDialog.getByLabel('启用配置').isChecked());
-  assert(!await asrDialog.getByLabel('设为实时识别默认').isChecked());
-  await label('配置名称').fill('独立字幕');
-  await label('请求地址').fill('http://mock:9090');
-  await label('API Key').fill('test-browser');
-  await click('校验并预览');
-  await asrDialog.getByText(/本地校验通过/).waitFor();
-  assert(!((await page.locator('#preview').innerText()).includes('test-browser')));
-  await shot('asr-config');
-  await click('保存');
-  const asrRow = page.getByRole('row').filter({ hasText: '独立字幕' });
-  await asrRow.getByRole('switch').click();
-  await asrRow.getByText('已启用').waitFor();
-  assert.equal(await asrRow.getByText('试转写').count(), 0);
-  await asrRow.getByLabel('复制非敏感配置').click();
-  assert(!await asrDialog.getByLabel('启用配置').isChecked());
-  assert(!await asrDialog.getByLabel('设为实时识别默认').isChecked());
-  assert.equal(await asrDialog.getByLabel('API Key').inputValue(), '');
-  await page.keyboard.press('Escape');
-  await asrRow.getByRole('button', { name: '试用', exact: true }).click();
-  await page.getByText(/可能按音频时长收费/).waitFor();
-  await shot('asr-notice');
-  await click('确认并连接识别');
-  for (const first of [true, false]) {
-    await click('开始收音');
-    await btn('停止收音').waitFor();
-    await page.waitForTimeout(450);
-    await click('停止收音');
-    if (first) {
-      await captions.getByText(/修订乙/).waitFor();
-      await click('打断等待');
-      await captions.getByText(/第 1 轮 · 已打断/).waitFor();
-    }
-  }
-  await captions.getByText(/识别终稿2/).waitFor();
-  assert(await mic.evaluate(tracks => tracks.every(t => t.readyState === 'ended')));
-  await shot('asr-captions');
-  await click('结束会话');
-  await btn('确认并连接识别').waitFor();
-  assert.equal(await captions.count(), 0);
-  for (const hide of [true, false]) {
-    await click('确认并连接识别');
-    await click('开始收音');
-    await btn('停止收音').waitFor();
-    assert.equal(await mic.evaluate(tracks => tracks.at(-1)?.readyState), 'live');
-    if (hide) {
-      await page.evaluate(() => {
-        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-        document.dispatchEvent(new Event('visibilitychange'));
-        Reflect.deleteProperty(document, 'hidden');
-      });
-      await page.getByText('页面已隐藏，实时识别已断开').waitFor();
-    } else await navigate(page, '语音识别', '设置');
-    assert.equal(await mic.evaluate(tracks => tracks.at(-1)?.readyState), 'ended');
-  }
-  await asrRow.getByLabel('删除').click();
-  await asrRow.waitFor({ state: 'hidden' });
-  await click('新增语音识别模型');
+  assert.equal(await label('协议预设').locator('option[value="Qwen ASR Realtime"]').count(), 0);
   await label('协议预设').selectOption('Qwen Audio ASR');
   assert.equal(await asrDialog.getByLabel('上游模型 ID').inputValue(), 'qwen-audio-3.1-asr-flash');
   assert(!await asrDialog.getByLabel('设为默认').isChecked());
@@ -1079,7 +992,7 @@ try {
   await fileRow.getByLabel('删除').click();
   await fileRow.waitFor({ state: 'hidden' });
   await navigate(page, '语音识别', '工作台');
-  await label('识别方式').selectOption('file');
+  assert.equal(await label('识别方式').count(), 0);
   await mic.dispose();
   await checkSettingsTranscription(browser);
   await checkVoicePicker(browser);
@@ -1110,18 +1023,15 @@ try {
     .first()
     .getAttribute('value');
   await synth.selectOption(option!);
-  await label('边合成边播放').check();
-  for (const input of ['play-before-end', 'cancel-audio']) {
-    await label('朗读文本').fill(input);
-    await click('合成语音');
-    await page.getByText('正在合成', { exact: true }).waitFor();
-    if (input === 'play-before-end') {
-      await page.waitForFunction(() => {
-        const audio = document.querySelector<HTMLAudioElement>('main:not([hidden]) .clip audio');
-        return audio && audio.currentTime > 0;
-      });
-      assert.equal(await page.getByRole('link', { name: '下载音频' }).count(), 0);
-      await fetch('http://127.0.0.1:19090/finish-audio');
+  assert.equal(await label('边合成边播放').count(), 0);
+  await label('朗读文本').fill('verify-delayed');
+  await click('合成语音');
+  await click('取消合成');
+  await page.getByText(/已取消合成/).waitFor();
+  await label('朗读文本').fill('整段试听');
+  const response = page.waitForResponse('**/studio/audio/speech');
+  await click('合成语音');
+  assert.equal((await response).status(), 200);
       await page.getByRole('link', { name: '下载音频' }).waitFor();
       await page.waitForFunction(() =>
         Array.from(
@@ -1134,13 +1044,7 @@ try {
             !a.error,
         ),
       );
-      await shot('speech-stream');
-    } else {
-      await click('取消合成');
-      await page.getByText(/已取消合成/).waitFor();
-      assert.equal(await page.getByRole('link', { name: '下载音频' }).count(), 0);
-    }
-  }
+  await shot('speech-complete');
   await navigate(page, '图像', '工作台');
   await shot('workbench-image');
   // Reproduce a call settling while its details are open, without any additional model traffic.

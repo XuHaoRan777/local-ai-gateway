@@ -59,19 +59,11 @@ function transportFailure(deadline?: AbortSignal) {
 
 function readBody(
   res: IncomingMessage, limit: number, audioDeadline?: AbortSignal,
-  reportOnInterruption?: (body: unknown) => void,
 ) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     res.on('error', () => {
-      // 转写可能已收到完整 JSON，但在最后一个 HTTP 分块前取消。只提取有效用量。
-      if (reportOnInterruption && size > 0 && size <= limit) {
-        try {
-          const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
-          reportOnInterruption(parseUniqueObject(text));
-        } catch { /* 不从残缺或含歧义的正文推算用量。 */ }
-      }
       reject(transportFailure(audioDeadline));
     });
     res.on('data', (chunk: Buffer) => {
@@ -125,12 +117,10 @@ export async function checkConnection(base: string) {
 }
 type AudioTransfer = {
   strictRecording?: boolean;
-  reportOnInterruption?: (body: unknown) => void;
   partial?: boolean;
   report?: (body: unknown) => void;
   signal?: AbortSignal;
   recording?: { bytes: Buffer; mime: string; ext: string };
-  stream?: (response: IncomingMessage) => Promise<void>;
   framed?: boolean;
 };
 type ChatTransfer = {
@@ -177,9 +167,7 @@ async function transfer(
         form.append('file', new Blob([Buffer.from(bytes)], { type: mime }), 'voice.' + ext);
       }
       for (const [k, v] of Object.entries(req.body)) {
-        if (audio?.recording && k.endsWith('[]') && Array.isArray(v)) {
-          for (const item of v) form.append(k, item);
-        } else form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+        form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
       }
       for (const { key, photo } of req.files)
         form.append(
@@ -227,30 +215,7 @@ async function transfer(
         reject(new Fault('上游只返回了部分音频', 502, 'INCOMPLETE'));
         return;
       }
-      // 有些厂商以 200 JSON 拒绝流式合成。只提取已知用量，绝不把正文当音频写出。
-      if (
-        audio?.stream &&
-        res.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json'
-      ) {
-        resolve(
-          readBody(res, maxJsonBytes, audioDeadline).then((body) => {
-            let value;
-            try {
-              value = JSON.parse(body.toString());
-            } catch {
-              throw new Fault('合成响应格式错误', 502, 'FORMAT');
-            }
-            audio.report?.(value);
-            if (value?.code || value?.error) {
-              if (progress && value.status === 'rejected') progress.state = 'rejected';
-              throw new Fault('合成请求被拒绝', 502, 'REJECTED');
-            }
-            throw new Fault('厂商未返回音频流', 502, 'FORMAT');
-          }),
-        );
-        return;
-      }
-      const stream = chat?.stream ?? audio?.stream;
+      const stream = chat?.stream;
       if (stream) {
         resolve(
           stream(res)
@@ -278,7 +243,7 @@ async function transfer(
           }),
         );
       } else {
-        resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline, audio?.reportOnInterruption)
+        resolve(readBody(res, req ? maxJsonBytes : maxBytes, audioDeadline)
           .then((bytes) => {
             if (res.complete && bytes.length && code !== 202 && code !== 204 &&
                 !partial && !submittingJob && !chat?.partial && !audio?.partial)

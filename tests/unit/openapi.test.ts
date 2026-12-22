@@ -23,20 +23,19 @@ import {
   checkResponse,
   guideExample,
   matches,
-  matchesLegacyModels,
   responseFor,
 } from './public-contract.ts';
 
 test('only opt-in streaming and tickets accept error details, existing JSON errors stay closed', () => {
   const paths = Object.keys(api.paths).filter((path) => api.paths[path].post?.parameters?.some(
     (p: { $ref?: string }) => p.$ref === '#/components/parameters/ErrorDetails'));
-  assert.deepEqual(paths.sort(), ['/v1/chat/completions','/v1/realtime/sessions','/v1/realtime/transcription-sessions']);
+  assert.deepEqual(paths.sort(), ['/v1/chat/completions','/v1/realtime/sessions']);
   const names = ['X-Failure-Stage','X-Upstream-State','X-Retryable','X-Duplicate-Charge-Risk'];
   for (const path of paths) {
     const headers = responseFor(api.paths[path].post, 400).headers;
     for (const name of names) assert(headers[name]);
   }
-  for (const path of ['/v1/jobs/{jobId}', '/v1/audio/transcription-jobs']) {
+  for (const path of ['/v1/jobs/{jobId}']) {
     const headers = responseFor(api.paths[path].get, 200).headers;
     for (const name of names) assert(headers[name]);
     assert.equal(!!headers['X-Original-Request-Id'], path.includes('{jobId}'));
@@ -70,7 +69,7 @@ test('without local deployment both the API and workspace fail closed', () => {
       '/v1/voices',
       '/studio/voices',
       '/studio/audio/speech',
-      '/studio/audio/speech/stream',
+      '/studio/audio/speech',
       '/studio/realtime/sessions',
       '/studio/settings',
       '/studio/audio/transcriptions/test',
@@ -137,7 +136,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
       }
     }
   }
-  assert.equal(found.length, 26);
+  assert.equal(found.length, 21);
   assert.deepEqual(documented.sort(), found.sort());
 });
 
@@ -257,13 +256,6 @@ test('OpenAPI request examples and boundary values agree with the project valida
       ],
     ],
     [
-      'realtime/transcription-sessions',
-      sessionInput.pick({ mode: true }),
-      sessionInput.pick({ mode: true, model: true }),
-      { mode: 'auto' },
-      [{ mode: 'unknown' }, { voice: 'x' }, { instructions: 'x' }, { transcription: 'input' }],
-    ],
-    [
       'realtime/sessions',
       apiInputs.realtime,
       sessionInput,
@@ -316,11 +308,10 @@ test('upload, idempotency, download parameters and media types are explicit', ()
   assert.deepEqual(upload.required, ['file']);
   assert.equal(upload.properties.file.format, 'binary');
   assert(!matches(upload, { file: 'audio', model: 'forbidden' }));
-  const stream = api.paths['/v1/audio/speech/stream'].post;
-  const input = stream.requestBody.content[json].schema;
-  assert.deepEqual(Object.keys(stream.responses[200].content), ['audio/mpeg','application/octet-stream']);
+  assert(!matches(upload, { file: 'audio', options: '{}' }));
+  const input = api.paths['/v1/audio/speech'].post.requestBody.content[json].schema;
   assert(matches(input, { input: '🎵'.repeat(4000), format: 'mp3' }));
-  assert(!matches(input, { input: 'test', format: 'wav' }));
+  assert(matches(input, { input: 'test', format: 'wav' }));
   for (const schema of [input, api.components.schemas.SpeechInput]) {
     for (const options of [{format:'pcm'}, {format:'pcm', sampleRate:16000, language:'en'}, {emotion:'happy', instructions:'x'}, {language:'xx'}, {emotion:'bad'}]) {
       const body = {input:'test',...options};
@@ -348,24 +339,23 @@ test('upload, idempotency, download parameters and media types are explicit', ()
     );
   }
   assert.deepEqual(Object.keys(api.paths['/v1/audio/speech'].post.responses[200].content).sort(), [
-    'application/json',
     'application/octet-stream',
     'audio/mpeg',
     'audio/wav',
   ]);
 });
 
-test('only whole speech accepts a strict explicit character alignment request', () => {
-  const post = (suffix: string) => api.paths['/v1/audio/speech'+suffix].post.requestBody.content[json].schema;
-  const aligned = {input:'一', voice:'xunanchuan_v3.1', format:'pcm', sampleRate:16000, alignment:{granularity:'character'}};
-  for (const change of [{}, {format:'wav'}, {format:'mp3'}, {voice:null}, {format:null},
-    {sampleRate:null}, {alignment:null}, {alignment:{granularity:'word'}}, {alignment:{granularity:'character',extra:true}},
-    {emotion:'happy', instructions:'x'}, {audio:'x'}, {model:'x'}]) {
-    const data = {...aligned,...change};
-    assert.equal(matches(post(''), data), apiInputs.speechAligned.safeParse(data).success);
-    assert(!matches(post('/stream'),data));
-    assert(!apiInputs.speech.safeParse(data).success);
+test('basic speech and realtime reject extra fields and only expose the retained routes', () => {
+  const { SpeechInput, LiveInput, LiveSession } = api.components.schemas;
+  for (const field of [{ alignment: { granularity: 'character' } }, { stream: true }]) {
+    const data = { input: 'test', voice: 'xunanchuan_v3.1', format: 'wav', sampleRate: 24000, ...field };
+    assert(!matches(SpeechInput, data) && !apiInputs.speech.safeParse(data).success);
   }
+  assert(!matches(LiveInput, { transcription: 'both' }));
+  assert(!matches(LiveSession, { ...api.paths['/v1/realtime/sessions'].post.responses[201].content[json].example,
+    transcription: 'both' }));
+  assert.deepEqual(Object.keys(api.paths).filter(path => /^[/]v1[/](audio|realtime)[/]/.test(path)).sort(),
+    ['/v1/audio/speech', '/v1/audio/transcriptions', '/v1/realtime/sessions']);
 });
 
 test('both catalog examples select a closed schema, including hidden and unavailable operations', () => {
@@ -374,8 +364,8 @@ test('both catalog examples select a closed schema, including hidden and unavail
   const extended = guideExample('get', '/v1/models?view=capabilities').response;
   assert.deepEqual(legacy, media.examples.default.value);
   assert.deepEqual(extended, media.examples.capabilities.value);
-  assert(matchesLegacyModels(legacy));
-  assert(!matchesLegacyModels(extended));
+  assert(matches(api.components.schemas.DefaultCatalog, legacy));
+  assert(!matches(api.components.schemas.DefaultCatalog, extended));
   assert(matches(api.components.schemas.CapabilityCatalog, extended));
   for (const change of [
     { alias: 'disabled-model' },
@@ -406,21 +396,18 @@ test('only public model calls accept the opt-in header, verification has a separ
   );
   assert.deepEqual(paths.sort(), [
     '/v1/audio/speech',
-    '/v1/audio/speech/stream',
-    '/v1/audio/transcription-jobs',
     '/v1/audio/transcriptions',
     '/v1/chat/completions',
     '/v1/images/detections',
     '/v1/images/edits',
     '/v1/images/generations',
     '/v1/realtime/sessions',
-    '/v1/realtime/transcription-sessions',
   ]);
   const media = api.paths['/v1/models'].get.responses[200].content[json];
   const { response, section } = guideExample('get', '/v1/models?view=verification');
   assert.deepEqual(response, media.examples.verification.value);
   assert(section.includes(header.name + ': 1'));
-  assert(!matchesLegacyModels(response));
+  assert(!matches(api.components.schemas.DefaultCatalog, response));
   assert(!matches(api.components.schemas.CapabilityCatalog, response));
   assert(matches(api.components.schemas.VerificationCatalog, response));
   const [good, bad] = response.verification;

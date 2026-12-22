@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { capabilities } from '@gateway/contracts';
-import { asrProtocol, capabilitiesList, kindOf } from '@gateway/contracts/catalog';
+import { capabilitiesList, kindOf } from '@gateway/contracts/catalog';
 import { Navigation, type Page } from './layouts/Navigation';
 import { useWorkspace } from './hooks/useWorkspace';
 import { Settings } from './features/settings/Settings';
@@ -15,7 +15,7 @@ const modes = ['text', 'speech', 'realtime','transcription'] as const;
 
 export function App() {
   const [page, go] = useState<Page>('image');
-  const [trial, setTrial] = useState<Record<string, { alias: string; asr: boolean }>>({});
+  const [trial, setTrial] = useState<Record<string, { alias: string }>>({});
   const [toast, setToast] = useState('');
   const timer = useRef(0);
   useEffect(() => setToast(''), [page]);
@@ -61,7 +61,7 @@ export function App() {
               go('image');
               return;
             }
-            setTrial((t) => ({ ...t, [kind]: { alias: m.alias, asr: m.protocol === asrProtocol } }));
+            setTrial((t) => ({ ...t, [kind]: { alias: m.alias } }));
             go(kind);
           }}
         />

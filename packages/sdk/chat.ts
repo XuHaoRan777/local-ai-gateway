@@ -131,7 +131,6 @@ export async function textStream(origin: Origin, body: ChatStreamInput, options:
   return openStream(
     origin,
     '/v1/chat/completions',
-    'text/event-stream',
     chatBody(body, 'stream'),
     options,
     decode,

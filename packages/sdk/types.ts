@@ -1,4 +1,3 @@
-import type { CaptionControl, Transcription } from '../contracts/realtime.ts';
 import type { z } from 'zod';
 import type { apiInputs, Job } from '../contracts/index.ts';
 import type { ToolCall } from '../contracts/tools.ts';
@@ -28,12 +27,7 @@ export type {
 export type { ProjectLimitCode } from '../contracts/projects.ts';
 export type { PurposeCatalog, PurposeEntry, Purpose, BasePurpose, SpecialPurpose, ProjectMode } from '../contracts/purposes.ts';
 export type {
-  TranscriptionJob, TranscriptionJobSummary, TranscriptionJobSample, TranscriptionJobsCatalog,
-  TranscriptionCatalog, TranscriptionOptions, TranscriptionSample, TranscriptionSpan,
-  AppliedTranscription, DetailedLimits, DetailedTranscription,
-} from '../contracts/transcription.ts';
-export type {
-  AlignmentCatalog, AlignmentSample, AlignedSpeech, SpeechCatalog, SpeechSample, AudioMetadata, AudioFormat,
+  SpeechCatalog, SpeechSample, AudioMetadata, AudioFormat,
 } from '../contracts/speech.ts';
 export type {
   DetectionCatalog, DetectionOperation, DetectionSample, DetectionInput, DetectionResult,
@@ -131,31 +125,11 @@ export type ImageJob = Job & {
 };
 type SynthesisBody = z.input<typeof apiInputs.speech>;
 type ControlChoice = { emotion?: never } | { instructions?: never };
-export type SpeechAlignedInput = z.input<typeof apiInputs.speechAligned> & { format: 'wav' | 'pcm' } & ControlChoice;
-export type SpeechInput = Omit<SynthesisBody,'format'> & { alignment?: never } & (
+export type SpeechInput = Omit<SynthesisBody,'format'> & (
   | { format?: 'mp3' | 'wav' }
   | { format: 'pcm'; sampleRate: number }
 ) & ControlChoice;
-export type StreamInput = SpeechInput & { format?: 'mp3' | 'pcm' };
-export type { Caption, CaptionControl, Transcription, TranscriptCatalog } from '../contracts/realtime.ts';
-export type { AsrCatalog } from '../contracts/realtime.ts';
-export type AsrInput = Pick<LiveInput, 'mode'>;
-export type AsrSession = Omit<LiveSession, 'outputRate' | 'path' | 'inputRate'> & {
-  readonly path: '/v1/realtime/transcription';
-  readonly inputRate: 16000;
-};
-export type AsrEvent =
-  | Exclude<TranscriptEvent, { type: 'audio' | 'ready' | 'caption' }>
-  | { type: 'ready'; inputRate: 16000 }
-  | (Extract<CaptionControl, { type: 'caption' }> & { direction: 'input'; update: 'replace' });
-export type LiveInput = Omit<z.input<typeof apiInputs.realtime>, 'transcription'>;
-export type TranscriptInput = LiveInput & { transcription: Transcription };
-export type TranscriptSession = LiveSession & { readonly transcription: Transcription };
-export type TranscriptEvent =
-  | Exclude<LiveEvent, { type: 'ready' | 'transcript' | 'done' | 'interrupted' | 'speech_started' | 'speech_stopped' }>
-  | { type: 'ready'; inputRate: number; outputRate: number; transcription: Transcription }
-  | { type: 'speech_started' | 'speech_stopped' }
-  | CaptionControl;
+export type LiveInput = z.input<typeof apiInputs.realtime>;
 export type LiveSession = Readonly<{
   ticket: string;
   path: '/v1/realtime';

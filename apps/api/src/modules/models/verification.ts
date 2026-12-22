@@ -2,11 +2,9 @@ import { context, projectOwner, type Grant } from '../projects/grants.ts';
 import { isSpecial, specials, type Purpose, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
 import { changeModel, type Bindings, type RouteSnapshot } from './purpose-routing.ts';
 import { expireTests } from './test-history.ts';
-import type { AsrCatalog, AsrSample, TranscriptCatalog, TranscriptSample, Transcription } from '@gateway/contracts/realtime.ts';
-import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
+import type { AudioFormat, SpeechCatalog, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
 import { randomUUID } from 'node:crypto';
-import type { TranscriptionSample, TranscriptionCatalog, TranscriptionJobSample, TranscriptionJobsCatalog } from '@gateway/contracts/transcription.ts';
 import { requireThat } from '@gateway/ai-core';
 import limit from 'p-limit';
 import {
@@ -29,11 +27,6 @@ import { testOnly } from '@api/common/http.ts';
 // 配置提交和失效一起对验证视图及选模可见。锁不跨上游请求、轮询或会话。
 export const withConfiguration = limit(1);
 type CatalogEntry =
-  | AsrCatalog['verification'][number]
-  | TranscriptCatalog['verification'][number]
-  | TranscriptionJobsCatalog['verification'][number]
-  | TranscriptionCatalog['verification'][number]
-  | AlignmentCatalog['verification'][number]
   | SpeechCatalog['verification'][number]
   | DetectionCatalog['verification'][number]
   | VerificationEntry
@@ -79,10 +72,6 @@ export function checkStudioTarget(alias: string | undefined, ref: unknown) {
 }
 const group = (op: string, format?: string | null) => op + ':' + (format ?? '');
 function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
-  if (op === 'realtime_asr' && 'mode' in conditions) return group(op, conditions.mode);
-  if (op === 'realtime_transcript' && 'transcription' in conditions) return group(op, conditions.transcription);
-  if (op === 'transcription_job' && 'mode' in conditions && 'format' in conditions)
-    return group(op + ':' + conditions.mode, conditions.format);
   if ('emotion' in conditions) return group(op + ':extended', conditions.format);
   if ('source' in conditions) return group(op, conditions.source);
   if ('output' in conditions) return group(op, 'output');
@@ -149,11 +138,6 @@ function captureScope(alias: string, scope: Scope, route?: RouteSnapshot) {
       | ConversationSample
       | OutputSample
       | DetectionSample
-      | AsrSample
-      | TranscriptSample
-      | TranscriptionJobSample
-      | TranscriptionSample
-      | AlignmentSample
       | SpeechSample,
     cancelled?: () => boolean,
   ) => {
@@ -173,72 +157,12 @@ function captureScope(alias: string, scope: Scope, route?: RouteSnapshot) {
   };
 }
 
-export function asrVerification(
-  alias: string, mode: 'manual' | 'auto',
-): AsrCatalog['verification'][number] {
-  const operation = 'realtime_asr';
-  const groups = scopes().get(scopeKey(alias, 'primary'));
-  const id = group(operation, mode);
-  const sample = groups?.get(id)?.entry;
-  if (sample?.operation === operation) return sample;
-  return { operation, conditions: { mode }, status: groups?.has(id) ? 'stale' : 'unverified' };
-}
-
-export function transcriptVerification(
-  alias: string, transcription: Transcription,
-): TranscriptCatalog['verification'][number] {
-  const operation = 'realtime_transcript';
-  const groups = scopes().get(scopeKey(alias, operation));
-  const id = group(operation, transcription);
-  const sample = groups?.get(id)?.entry;
-  if (sample?.operation === operation) return sample;
-  return { operation, conditions: { transcription }, status: groups?.has(id) ? 'stale' : 'unverified' };
-}
-
-export function jobVerification(
-  alias: string,
-  format: TranscriptionJobSample['conditions']['format'],
-  mode: TranscriptionJobSample['conditions']['mode'],
-): TranscriptionJobsCatalog['verification'][number] {
-  const operation = 'transcription_job';
-  const groups = scopes().get(scopeKey(alias, operation));
-  const conditions = { format, mode };
-  const id = sampleGroup(operation, conditions);
-  const sample = groups?.get(id)?.entry;
-  if (sample?.operation === operation) return sample;
-  return { operation, conditions, status: groups?.has(id) ? 'stale' : 'unverified' };
-}
-
-export function detailedVerification(
-  alias: string,
-  format: TranscriptionSample['conditions']['format'],
-): TranscriptionCatalog['verification'][number] {
-  const operation = 'transcription_detailed';
-  const groups = scopes().get(scopeKey(alias, operation));
-  const id = group(operation, format);
-  const sample = groups?.get(id)?.entry;
-  if (sample?.operation === operation) return sample;
-  return { operation, conditions: { format }, status: groups?.has(id) ? 'stale' : 'unverified' };
-}
-
-export function alignmentVerification(
-  alias: string,
-  format: AlignmentSample['conditions']['format'],
-): AlignmentCatalog['verification'][number] {
-  const operation = 'speech_alignment';
-  const groups = scopes().get(scopeKey(alias, operation));
-  const id = group(operation, format);
-  const sample = groups?.get(id)?.entry;
-  if (sample?.operation === operation) return sample;
-  return { operation, conditions: { format }, status: groups?.has(id) ? 'stale' : 'unverified' };
-}
-
 export function speechVerification(
   alias: string,
-  operation: SpeechOperation,
   format: AudioFormat | null,
 ): SpeechCatalog['verification'][number] {
-  const groups = scopes().get(scopeKey(alias, operation === 'speech_stream' ? operation : 'primary'));
+  const operation = 'speech';
+  const groups = scopes().get(scopeKey(alias, 'primary'));
   const id = group(operation + ':extended', format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation && 'language' in sample.conditions)
@@ -310,11 +234,9 @@ export function verification(
     if (operation === 'image_detect') {
       for (const source of op.limits.sources)
         add({ operation, status: 'unverified', conditions: { source } });
-    } else if (operation === 'speech' || operation === 'speech_stream') {
+    } else if (operation === 'speech') {
       for (const { format } of op.limits.formats) {
-        if (operation === 'speech')
           add({ operation, status: 'unverified', conditions: { format } });
-        else if (format !== 'wav') add({ operation, status: 'unverified', conditions: { format } });
       }
     } else if (operation === 'transcription') {
       entries.push(...transcriptionEntries(groups));

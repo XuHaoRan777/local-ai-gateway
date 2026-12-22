@@ -18,59 +18,14 @@ type Clip = {
   name: string;
   voice: string;
   url: string;
-  file?: string;
   ext: string;
 };
-
-function waitFor(target: EventTarget, event: string, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted();
-    const cleanup = () => {
-      target.removeEventListener(event, done);
-      target.removeEventListener('error', fail);
-      signal.removeEventListener('abort', fail);
-    };
-    const done = () => {
-      cleanup();
-      resolve();
-    };
-    const fail = () => {
-      cleanup();
-      reject(new Error('播放中断，请核对调用记录'));
-    };
-    target.addEventListener(event, done);
-    target.addEventListener('error', fail);
-    signal.addEventListener('abort', fail);
-  });
-}
-
-// MSE plays the received MP3 frames as they arrive. Only the completed file can be downloaded.
-async function playStream(response: Response, signal: AbortSignal, show: (url: string) => void) {
-  const media = new MediaSource();
-  const opened = waitFor(media, 'sourceopen', signal);
-  show(URL.createObjectURL(media));
-  await opened;
-  const buffer = media.addSourceBuffer('audio/mpeg');
-  const reader = response.body!.getReader();
-  const chunks: BlobPart[] = [];
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    const bytes = new Uint8Array(value);
-    chunks.push(bytes);
-    buffer.appendBuffer(bytes);
-    await waitFor(buffer, 'updateend', signal);
-  }
-  media.endOfStream();
-  return new Blob(chunks, { type: 'audio/mpeg' });
-}
 
 export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
   const [input, setInput] = useState(''),
     [error, fail] = useState(''),
     [clip, setClip] = useState<Clip>();
-  const [advanced, toggle] = useState(false),
-    [stream, setStream] = useState(false);
+  const [advanced, toggle] = useState(false);
   const [speed, setSpeed] = useState(1),
     [format, setFormat] = useState(''),
     [rate, setRate] = useState('');
@@ -87,8 +42,6 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
   const [playingClip, setPlaying] = useState(false);
   const max = caps?.maxInputLength ?? 4000;
   const count = [...input].length;
-  const canPlay = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/mpeg');
-  const streaming = stream && caps?.streaming && canPlay;
   const disabled = !input.trim() || !entry || !voice || count > max;
   useEffect(() => {
     if (!instructionsAllowed) instruct('');
@@ -97,7 +50,6 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
     setFormat('');
     setRate('');
     setSpeed(1);
-    setStream(false);
     setVolume(50);
     setPitch(1);
     instruct('');
@@ -117,12 +69,6 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
     };
   }, [clip?.url]);
   useEffect(() => {
-    const url = clip?.file;
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [clip?.file]);
-  useEffect(() => {
     if (!active) player.current?.pause();
   }, [active, clip?.url]);
 
@@ -136,7 +82,6 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
 
   async function submit(preview: boolean) {
     if (disabled || !entry || !choice || pending.current || (preview && !choice.targetRef)) return;
-    const live = streaming && !preview;
     const controller = (pending.current = new AbortController());
     const { signal } = controller;
     const identity = {
@@ -148,14 +93,13 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
     };
     previewing(preview);
     setPlaying(false);
-    let playing = '';
     working(true);
     lock(true);
     fail('');
     player.current?.pause();
-    if (live || clip?.preview) setClip(undefined);
+    if (clip?.preview) setClip(undefined);
     try {
-      const res = await studioFetch('/studio/audio/speech' + (live ? '/stream' : ''), {
+      const res = await studioFetch('/studio/audio/speech', {
         method: 'POST',
         signal,
         headers: {
@@ -168,7 +112,7 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
           input,
           voice,
           speed: entry.speed ? speed : undefined,
-          format: streaming ? 'mp3' : format || undefined,
+          format: format || undefined,
           sampleRate: caps?.sampleRates.length && rate ? Number(rate) : undefined,
           volume: caps?.volume && volume !== 50 ? volume : undefined,
           pitch: caps?.pitch && pitch !== 1 ? pitch : undefined,
@@ -183,22 +127,15 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
         const { message, code } = await res.json();
         throw new Error(message + '（' + code + '）');
       }
-      const blob = live
-        ? await playStream(res, signal, (url) => {
-            playing = url;
-            setClip({ ...identity, url, ext: 'mp3' });
-          })
-        : await res.blob();
+      const blob = await res.blob();
       signal.throwIfAborted();
       const url = URL.createObjectURL(blob);
       setClip({
         ...identity,
-        url: playing || url,
-        file: playing ? url : undefined,
+        url,
         ext: blob.type === 'audio/wav' ? 'wav' : 'mp3',
       });
     } catch (e) {
-      if (playing) setClip(undefined);
       fail(
         signal.aborted
           ? '已取消合成，厂商可能已受理请求'
@@ -252,24 +189,13 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
       </div>
       {caps && (
         <div className="soundOptions">
-          {caps.streaming && canPlay && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={stream}
-                disabled={busy}
-                onChange={(e) => setStream(e.target.checked)}
-              />
-              边合成边播放
-            </label>
-          )}
           {caps.formats.length > 1 && (
             <label>
               格式
               <select
                 aria-label="音频格式"
-                value={streaming ? 'mp3' : format}
-                disabled={busy || streaming}
+                value={format}
+                disabled={busy}
                 onChange={(e) => setFormat(e.target.value)}
               >
                 <option value="">自动</option>
@@ -425,24 +351,20 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
                 )}
               </button>
             )}
-            {busy && !audition && !clip.file && clip.ext === 'mp3' && streaming ? (
-              <small>正在合成</small>
-            ) : (
-              <a
-                title="AI 合成音频，刷新前请下载"
-                download={'speech-' + clip.voice + '.' + clip.ext}
-                href={clip.file || clip.url}
-              >
-                <Download />
-                下载音频
-              </a>
-            )}
+            <a
+              title="AI 合成音频，刷新前请下载"
+              download={'speech-' + clip.voice + '.' + clip.ext}
+              href={clip.url}
+            >
+              <Download />
+              下载音频
+            </a>
           </div>
           <audio
             ref={player}
             key={clip.url}
             controls
-            autoPlay={active && (clip.preview || (busy && !audition && !!streaming))}
+            autoPlay={active && clip.preview}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onError={() => fail('浏览器无法播放此音频，请下载后检查')}

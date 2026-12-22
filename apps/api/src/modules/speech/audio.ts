@@ -142,68 +142,41 @@ function frameInfo(b: Buffer, offset: number, expectedRate?: number) {
   };
 }
 
-// Keep only an incomplete frame between reads. Require a real frame before HTTP 200.
-export class Mp3Frames {
-  private pending: Buffer = Buffer.alloc(0);
-  private started = false;
-  private size = 0;
-  private samples = 0;
-  private rate = 0;
-  private channels = 0;
-  constructor(
-    private readonly expectedRate?: number,
-    private readonly synthesis = true,
-  ) {}
-  metadata(final = false): AudioMetadata {
-    valid(this.started);
-    return {
-      format: 'mp3',
-      codec: 'mp3',
-      sampleRate: this.rate,
-      channels: this.channels,
-      source: 'native',
-      ...(final ? { durationMs: (this.samples * 1000) / this.rate } : {}),
-    };
+// 一次检查完整文件。允许录音变采样率，但此类文件不能按末帧推算总时长。
+function inspectMp3(b: Buffer, synthesis: boolean, expectedRate?: number): AudioMetadata {
+  let pos = 0,
+    samples = 0,
+    rate = 0,
+    channels = 0;
+  if (b.toString('latin1', 0, 3) === 'ID3') {
+    valid(b.length >= 10);
+    const size = b.subarray(6, 10);
+    valid(size.every((x) => x < 128));
+    pos = 10 + size.reduce((n, x) => 128 * n + x, 0) + (b[3] === 4 && b[5] & 16 ? 10 : 0);
+    valid(pos <= 1024 * 1024);
   }
-  feed(chunk: Buffer, final = false) {
-    this.size += chunk.length;
-    requireThat(this.size <= audioLimit, '音频过大', 502, 'LIMIT');
-    const b = this.pending.length ? Buffer.concat([this.pending, chunk]) : chunk;
-    let pos = 0;
-    if (!this.started && b.toString('latin1', 0, 3) === 'ID3') {
-      if (b.length < 10) {
-        valid(!final);
-        this.pending = b;
-        return Buffer.alloc(0);
-      }
-      const size = b.subarray(6, 10);
-      valid(size.every((x) => x < 128));
-      pos = 10 + size.reduce((n, x) => 128 * n + x, 0) + (b[3] === 4 && b[5] & 16 ? 10 : 0);
-      valid(pos <= 1024 * 1024);
+  while (pos + 4 <= b.length) {
+    if (samples && b.toString('latin1', pos, pos + 3) === 'TAG') {
+      valid(b.length - pos === 128);
+      pos += 128;
+      break;
     }
-    while (pos + 4 <= b.length) {
-      if (this.started && b.toString('latin1', pos, pos + 3) === 'TAG') {
-        valid(b.length - pos <= 128);
-        if (final) {
-          valid(b.length - pos === 128);
-          pos += 128;
-        }
-        break;
-      }
-      const { length, rate, channels, samples } = frameInfo(b, pos, this.expectedRate);
-      if (pos + length > b.length) break;
-      valid(!this.synthesis || !this.started || (rate === this.rate && channels === this.channels));
-      this.rate = rate;
-      this.channels = channels;
-      this.samples += samples;
-      pos += length;
-      this.started = true;
-    }
-    if (!this.started) pos = 0;
-    this.pending = b.subarray(pos);
-    if (final) valid(this.started && !this.pending.length);
-    return b.subarray(0, pos);
+    const frame = frameInfo(b, pos, expectedRate);
+    valid(!synthesis || !samples || (frame.rate === rate && frame.channels === channels));
+    rate = frame.rate;
+    channels = frame.channels;
+    samples += frame.samples;
+    pos += frame.length;
   }
+  valid(samples > 0 && pos === b.length);
+  return {
+    format: 'mp3',
+    codec: 'mp3',
+    sampleRate: rate,
+    channels,
+    source: 'native',
+    durationMs: (samples * 1000) / rate,
+  };
 }
 
 function inspectAudio(bytes: Buffer, synthesis: boolean, expectedRate?: number) {
@@ -212,7 +185,7 @@ function inspectAudio(bytes: Buffer, synthesis: boolean, expectedRate?: number) 
     validateWave(bytes, synthesis, expectedRate);
     return 'audio/wav';
   }
-  new Mp3Frames(expectedRate, synthesis).feed(bytes, true);
+  inspectMp3(bytes, synthesis, expectedRate);
   return 'audio/mpeg';
 }
 
@@ -220,9 +193,7 @@ export function audioProduct(bytes: Buffer, expectedRate?: number, pcm = false, 
   valid(bytes.length > 0 && bytes.length <= audioLimit);
   if (bytes.toString('latin1', 0, 4) !== 'RIFF') {
     valid(!pcm);
-    const frames = new Mp3Frames(expectedRate);
-    frames.feed(bytes, true);
-    return { bytes, mime: 'audio/mpeg', metadata: frames.metadata(true) };
+    return { bytes, mime: 'audio/mpeg', metadata: inspectMp3(bytes, true, expectedRate) };
   }
   const { samples, ...info } = validateWave(bytes, true, expectedRate);
   if (pcm)
@@ -246,20 +217,6 @@ export function audioProduct(bytes: Buffer, expectedRate?: number, pcm = false, 
 
 export function audioMime(bytes: Buffer, expectedRate?: number) {
   return inspectAudio(bytes, true, expectedRate);
-}
-
-// RIFF/ID3 需要四字节。疑似 MP3 等到下一帧头或流结束再判定，
-// 否则分片恰巧在第一帧末尾结束时会把一次网络读取误当作文件边界。
-export function pendingPcmPrefix(bytes: Buffer) {
-  if (bytes.length < 4)
-    return bytes[0] === 255 || ['RI', 'ID'].includes(bytes.toString('latin1', 0, 2));
-  if (bytes[0] !== 255) return false;
-  try {
-    return bytes.length < frameInfo(bytes, 0).length + 4;
-  } catch (error) {
-    if (error instanceof Fault && error.code === 'FORMAT') return false;
-    throw error;
-  }
 }
 
 // A sync prefix can be a PCM sample. Check frame boundaries without requiring
@@ -288,20 +245,14 @@ export function recordingMime(bytes: Buffer) {
   }
 }
 
-// 在基础内容检查之后再判可计时性。兼容上传的压缩 WAV、多 data、变采样率
-// MP3 不可用末段样本数或末帧采样率推算全长。未解码的 MP3 不能证明静音。
-export function recordingInfo(bytes: Buffer, format: 'wav' | 'mp3') {
+// 压缩 WAV、多 data、变采样率 MP3 无法可靠计时，仍可供基础兼容接口转写。
+export function recordingDuration(bytes: Buffer, format: 'wav' | 'mp3') {
   try {
-    if (format === 'mp3') {
-      const frames = new Mp3Frames();
-      frames.feed(bytes, true);
-      return { durationMs: frames.metadata(true).durationMs, silent: false };
-    }
-    const { samples, codec, durationMs } = validateWave(bytes, true);
-    const zero = codec === 'pcm_u8' ? 128 : 0;
-    return { durationMs, silent: samples.every((byte) => byte === zero) };
+    return format === 'mp3'
+      ? inspectMp3(bytes, true).durationMs
+      : validateWave(bytes, true).durationMs;
   } catch (error) {
-    if (error instanceof Fault && error.code === 'FORMAT') return { silent: false };
+    if (error instanceof Fault && error.code === 'FORMAT') return undefined;
     throw error;
   }
 }

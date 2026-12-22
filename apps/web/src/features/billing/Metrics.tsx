@@ -22,7 +22,7 @@ const value = (key: Metric, n: number | null) => {
 export function callMetrics(call: MetricCall) {
   const project = call.projectId ? call.projectName + ' · ' + call.projectId
     : call.space === 'studio' ? '工作台' : call.space === 'local' ? '共享' : '旧记录';
-  const streamed = ['speech_stream', 'realtime', 'realtime_transcript'].includes(call.purpose);
+  const streamed = call.purpose === 'realtime';
   const time = (date: string) => new Date(date).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
   return [
     ['项目与空间', project], ['主用途', names[call.purpose]],

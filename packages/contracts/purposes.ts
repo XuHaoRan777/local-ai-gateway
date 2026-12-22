@@ -1,8 +1,6 @@
 import type { ImagesCatalog, ImageOperation } from './operations.ts';
 import type { DetectionCatalog } from './detection.ts';
-import type { AlignmentCatalog, SpeechCatalog } from './speech.ts';
-import type { TranscriptionCatalog, TranscriptionJobsCatalog } from './transcription.ts';
-import type { AsrCatalog, TranscriptCatalog } from './realtime.ts';
+import type { SpeechCatalog } from './speech.ts';
 
 export const defaultKinds = {
   chat: 'text',
@@ -11,7 +9,6 @@ export const defaultKinds = {
   speech: 'speech',
   transcription: 'transcription',
   realtime: 'realtime',
-  realtime_asr: 'realtime_asr',
 } as const;
 export type BasePurpose = keyof typeof defaultKinds;
 export const follows = {
@@ -20,11 +17,6 @@ export const follows = {
   chat_stream: 'chat',
   chat_tools: 'chat',
   image_detect: 'chat',
-  speech_stream: 'speech',
-  speech_alignment: 'speech',
-  transcription_detailed: 'transcription',
-  transcription_job: 'transcription',
-  realtime_transcript: 'realtime',
 } as const satisfies Record<string, BasePurpose>;
 export type SpecialPurpose = keyof typeof follows;
 export type Purpose = BasePurpose | SpecialPurpose;
@@ -36,20 +28,9 @@ export const purposes = (Object.keys(defaultKinds) as BasePurpose[]).flatMap((ba
   ...specials.filter((p) => follows[p] === base),
 ]);
 
-type Catalog = DetectionCatalog | TranscriptionCatalog | TranscriptionJobsCatalog | AsrCatalog;
-type Limits =
-  | Extract<ImageOperation | Catalog['operations'][number], { status: 'callable' }>['limits']
-  | Omit<
-      Extract<TranscriptCatalog['operations'][number], { status: 'callable' }>['limits'],
-      'inputRecognition' | 'voices'
-    >;
-type Sample = (
-  Catalog | ImagesCatalog | AlignmentCatalog | SpeechCatalog | TranscriptCatalog
-)['verification'][number];
-type Voices =
-  | SpeechCatalog['operations'][number]['voices']
-  | AlignmentCatalog['operations'][number]['voices']
-  | readonly string[];
+type Limits = Extract<ImageOperation | DetectionCatalog['operations'][number], { status: 'callable' }>['limits'];
+type Sample = (DetectionCatalog | ImagesCatalog | SpeechCatalog)['verification'][number];
+type Voices = SpeechCatalog['operations'][number]['voices'] | readonly string[];
 
 export type ProjectMode = 'inherit' | 'assign' | 'off';
 export type PurposeEntry = {

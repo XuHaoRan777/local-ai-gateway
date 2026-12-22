@@ -4,7 +4,7 @@ export async function api(
   data?: unknown,
   method = data ? 'POST' : 'GET',
   idem?: string,
-  target?: { targetRef: string; signal: AbortSignal },
+  target?: { targetRef?: string; signal: AbortSignal },
 ) {
   const form = data instanceof FormData;
   const res = await studioFetch('/studio/' + path, {
@@ -12,7 +12,7 @@ export async function api(
     signal: target?.signal,
     headers: {
       'X-Studio': '1',
-      ...(target ? { 'X-Studio-Target': target.targetRef } : {}),
+      ...(target?.targetRef ? { 'X-Studio-Target': target.targetRef } : {}),
       ...(form || !data ? {} : { 'Content-Type': 'application/json' }),
       ...(idem ? { 'Idempotency-Key': idem } : {}),
     },

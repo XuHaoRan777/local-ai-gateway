@@ -1,11 +1,8 @@
 import sharp from 'sharp';
 import { detectionPrompt, normalize, requireThat, selectVoice, speechPlan } from '@gateway/ai-core';
 import type { Model, Connection } from '@gateway/contracts';
-import { voiceList } from '@gateway/contracts/catalog.ts';
-import { alignmentOptions, synthesisOptions } from '@gateway/contracts/speech.ts';
-import type { TranscriptionOptions } from '@gateway/contracts/transcription.ts';
+import { synthesisOptions } from '@gateway/contracts/speech.ts';
 import { checks, type Check, type TestCase } from '@gateway/contracts/capability-tests.ts';
-import type { Transcription } from '@gateway/contracts/realtime.ts';
 import { outputLimits } from '@gateway/contracts/image-output.ts';
 import { detectionInput } from '@gateway/contracts/detection.ts';
 import { prepareFrame } from '../chat/detection.ts';
@@ -112,46 +109,17 @@ export function imageInput(m: Model, id: Check, asset = photoIds[0]) {
   return { input, output };
 }
 
-export function speechSample(m: Model, c: Connection, id: Check) {
-  const stream = id === 'speech_stream';
-  if (id === 'speech_alignment') {
-    const option = voiceList(m, c.base).flatMap((v) => alignmentOptions(m, v) ?? [])[0];
-    const rates = option?.formats.find((f) => f.format === 'wav')?.sampleRates;
-    requireThat(rates?.length, '缺少字级时间轴对应音色', 422, 'UNAVAILABLE');
-    return {
-      input: speechText,
-      voice: option.voice,
-      sampleRate: rates.includes(24000) ? 24000 : rates[0],
-      format: 'wav' as const,
-      alignment: { granularity: 'character' as const },
-    };
-  }
+export function speechSample(m: Model, c: Connection) {
   const voice = selectVoice(m, undefined, c.base);
-  const { formats } = synthesisOptions(m, voice, stream);
+  const { formats } = synthesisOptions(m, voice);
   const format = formats.some((f) => f.format === 'wav') ? ('wav' as const) : ('mp3' as const);
   return { input: speechText, voice, format };
 }
-export function recordingOptions(m: Model, id: Check): TranscriptionOptions | undefined {
-  if (id !== 'transcription_detailed') return;
-  if (m.upstream === 'whisper-1') return { timestamps: 'segment' };
-  if (m.upstream === 'gpt-4o-transcribe-diarize') return { diarization: true };
-  return { language: 'zh' };
-}
 export function liveSample(m: Model, c: Connection, id: Check) {
-  const transcription: Transcription | undefined =
-    id === 'transcript_both'
-      ? 'both'
-      : id === 'transcript_input'
-        ? 'input'
-        : id === 'transcript_output'
-          ? 'output'
-          : undefined;
   const mode = id === 'realtime_auto' ? ('auto' as const) : ('manual' as const);
-  if (id === 'realtime_asr') return { model: m.alias, mode };
   return {
     model: m.alias,
     mode,
-    transcription,
     voice: selectVoice(m, undefined, c.base),
     instructions: liveText,
   };
@@ -217,36 +185,26 @@ export function describeSample(
       notice += '只检查请求，不执行工具。';
     }
     if (id === 'chat_stream') sample.parameters = 'stream = true';
-  } else if (purpose.startsWith('speech')) {
-    const { input, ...parameters } = speechSample(m, c, id);
-    speechPlan(c, m, '', { input, ...parameters, model: m.alias }, id === 'speech_stream');
+  } else if (purpose === 'speech') {
+    const { input, ...parameters } = speechSample(m, c);
+    speechPlan(c, m, '', { input, ...parameters, model: m.alias });
     sample.text = input;
     sample.parameters = JSON.stringify(parameters);
-    conditions = [
-      parameters.voice,
-      parameters.format.toUpperCase(),
-      parameters.sampleRate && parameters.sampleRate + ' Hz',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    if (m.protocol === 'Qwen TTS' && id === 'speech')
+    conditions = [parameters.voice, parameters.format.toUpperCase()].join(' · ');
+    if (m.protocol === 'Qwen TTS')
       estimatedCalls = '推理 1 次，按上游返回地址匿名下载 0–2 次（含重读）';
-  } else if (purpose.startsWith('transcription')) {
+  } else if (purpose === 'transcription') {
     sample.text = '自行选择并试听有权发送的短录音，不自动合成。';
-    const options = recordingOptions(m, id);
-    sample.parameters = options ? JSON.stringify(options) : '基础文字';
-    conditions = id === 'transcription_job' ? '任务协议 · 基础文字' : sample.parameters;
-    notice += '不留文件名、录音或字幕，不创建可查询的公共任务。';
+    sample.parameters = conditions = '基础文字';
+    notice += '不留文件名、录音或识别文本。';
   } else {
-    const { instructions, mode, voice, transcription } = liveSample(m, c, id);
-    sample.text = instructions ?? '仅识别麦克风输入，无对话或合成。';
+    const { instructions, mode, voice } = liveSample(m, c, id);
+    sample.text = instructions;
     const rounds = id === 'realtime_interrupt' ? '2 轮，第一轮提交后打断，第二轮完整回复' : '1 轮';
-    conditions = [mode === 'auto' ? '自动断句' : '手动断句', rounds, voice, transcription]
+    conditions = [mode === 'auto' ? '自动断句' : '手动断句', rounds, voice]
       .filter(Boolean)
       .join(' · ');
-    notice += '连接后另点收音才会使用麦克风。不留音频和字幕。';
-    if (transcription && transcription !== 'output')
-      notice += '同一会话启用百炼内置识别，可能另收费。';
+    notice += '连接后另点收音才会使用麦克风。不留音频和回复文字。';
     estimatedCalls = '连接 1 次，无重连';
   }
   return { conditions, sample, notice: notice + '厂商可能留存并收费。', estimatedCalls };

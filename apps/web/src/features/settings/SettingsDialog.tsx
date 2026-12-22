@@ -15,7 +15,7 @@ export function ModelDialog(props: ModelProps & { following: string }) {
         <fieldset disabled={busy}>
           <ModelFields form={form} hasKey={editing && !!props.row?.endpoint.mask} />
         </fieldset>
-        {props.following && form.draft.protocol !== 'Qwen ASR Realtime' && (
+        {props.following && (
           <p>更改基础默认会同时影响{props.following}。</p>
         )}
         {preview && (

@@ -42,7 +42,6 @@ export function voiceEntries(model: Model, base: string): VoiceEntry[] {
       };
     }
     const caps = voiceCapabilities(model, id);
-    const stream = speechLimits(caps, true);
     return {
       ...identity,
       kind,
@@ -50,8 +49,7 @@ export function voiceEntries(model: Model, base: string): VoiceEntry[] {
       limits: {
         maxInputLength: caps.maxInputLength,
         speed: caps.speed,
-        speech: speechLimits(caps, false),
-        ...(stream.formats.length ? { speech_stream: stream } : {}),
+        speech: speechLimits(caps),
       },
     };
   });

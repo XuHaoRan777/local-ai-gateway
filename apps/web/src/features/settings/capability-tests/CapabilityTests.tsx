@@ -16,10 +16,7 @@ import { identify, TestRun, underway, type Recording } from './run';
 import type { MicAction } from './live';
 import './tests.css';
 
-const category = (c: TestCase) => {
-  const kind = defaultKinds[baseOf(c.purpose)];
-  return kind === 'realtime_asr' ? 'transcription' : kind;
-};
+const category = (c: TestCase) => defaultKinds[baseOf(c.purpose)];
 const reason = { ...reasonNames, unadapted: '尚未适配', sample: '请先选择录音' };
 function target(c: TestCase) {
   const by = {

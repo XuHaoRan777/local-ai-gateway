@@ -7,8 +7,8 @@ import { describeFailure, failureOf, isCall } from './diagnostic.ts';
 // Zod 的路径可含用户定义的 Schema、工具或模板字段名。
 const publicFields = new Set([
   'messages', 'response_format', 'tools', 'tool_choice', 'stream', 'input', 'format',
-  'model', 'mode', 'voice', 'instructions', 'alignment', 'sampleRate', 'speed', 'pitch',
-  'volume', 'emotion', 'language', 'transcription', 'assetId', 'crop', 'target', 'keypoints',
+  'model', 'mode', 'voice', 'instructions', 'sampleRate', 'speed', 'pitch',
+  'volume', 'emotion', 'language', 'assetId', 'crop', 'target', 'keypoints',
   'source', 'count', 'prompt', 'referenceAssetIds', 'output', 'operation', 'resolution',
   'aspectRatio', 'alias', 'text', 'images', 'connection', 'template',
 ]);

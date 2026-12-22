@@ -7,8 +7,6 @@ import { preset } from '../../packages/contracts/index.ts';
 import { qwenFileModel, qwenFileProtocol, qwenFileRoute } from '../../packages/contracts/qwen-file.ts';
 import type { TranscriptionCheck } from '../../packages/contracts/operations.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
-import { bind } from './purposes.ts';
-import { jobsBeforeRestart, rejectUnsupportedJob } from './transcription-jobs.ts';
 import { sql } from './legacy-fixture.ts';
 import {
   baseURL,
@@ -73,28 +71,7 @@ export async function beforeRestart() {
   const ref = (await checks(name))[0].targetRef;
   await post(form(bytes, name), ref);
   assert.equal((await checks(name))[1].status, 'verified');
-  const enhanced = 'gpt-transcribe';
-  const view = '/v1/models?view=transcription';
-  await model(enhanced, 'OpenAI Transcription', false);
-  await bind('transcription_detailed', enhanced);
-  await bind('transcription_job', enhanced);
-  await bind('speech_alignment', null);
-  const upload = form(bytes, '');
-  upload.set('options', '{"language":"auto"}');
-  await marked(publicPath, upload);
-  const verification = async () => (await (await fetch(baseURL + view)).json()).verification[1].status;
-  assert.equal(await verification(), 'verified');
-  const checkReset = await jobsBeforeRestart(bytes);
   return async () => {
-    await checkReset();
-    assert.equal(await verification(), 'unverified');
-    const { purposeDefaults } = await settings();
-    for (const p of ['transcription_job', 'transcription_detailed', 'speech_alignment'] as const) {
-      const row = purposeDefaults.find((item: { purpose: string }) => item.purpose === p);
-      assert.equal(row.source, p === 'speech_alignment' ? 'off' : 'assigned');
-      await bind(p);
-    }
-    await studio('models/' + enhanced, undefined, 'DELETE');
     const reset = await checks(name);
     assert.equal(reset[1].status, 'unverified');
     assert.notEqual(reset[1].targetRef, ref);
@@ -407,12 +384,9 @@ export async function checkQwenFile(wav: Buffer, mp3: Buffer) {
   const op = (await verifiedView()).operations.find(o => o.operation === 'transcription')!;
   assert.equal(op.alias, qwenFileModel);
   assert.equal(op.status, 'callable');
-  for (const view of ['transcription', 'transcription_jobs'])
-    assert.equal((await request('/v1/models?view=' + view)).operations[0].status, 'unsupported');
-  await rejectUnsupportedJob(wav);
   const options = form(mp3, '');
   options.set('options', '{"language":"auto"}');
-  await request(publicPath, options, 422);
+  await request(publicPath, options, 400);
   const timed = (seconds: number) => {
     const bytes = Buffer.alloc(44 + 16000 * seconds);
     wav.copy(bytes, 0, 0, 44);

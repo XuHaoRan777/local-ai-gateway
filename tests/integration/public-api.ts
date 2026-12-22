@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import { expected, logFor } from './diagnostics.ts';
 import { checkSpeechControls, unsupportedSpeech } from './speech-controls.ts';
-import { checkAlignment, unsupportedAlignment } from './speech-alignment.ts';
-import { checkRealtimeAsr } from './realtime-asr.ts';
-import { checkRealtimeTranscripts } from './realtime-transcripts.ts';
 import { checkChatTools } from './chat-tools.ts';
-import { checkTranscriptionJobs } from './transcription-jobs.ts';
-import { checkDetailedTranscription } from './transcription-options.ts';
 import { checkChatStream } from './chat-stream.ts';
 import { randomUUID } from 'node:crypto';
 import { on, once } from 'node:events';
@@ -15,7 +10,7 @@ import WebSocket from 'ws';
 import { chromium } from 'playwright-core';
 import { capabilitiesList } from '../../packages/contracts/catalog.ts';
 import type { CapabilityCatalog, Operation } from '../../packages/contracts/operations.ts';
-import { api, checkResponse, matches, matchesLegacyModels } from '../unit/public-contract.ts';
+import { api, matches } from '../unit/public-contract.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 
@@ -55,10 +50,7 @@ import { checkVerification } from './verification.ts';
 
 // 工作台历史测试先核对初始条数，随后再生成能力测试的调用记录。
 await checkCapabilities();
-// 先验证并清理独立的转录配置，再建立通用目录的默认项。
 await checkPurposes();
-await checkRealtimeTranscripts();
-await checkRealtimeAsr();
 const setImage = await model('illustrator', 'OpenAI');
 const setSecond = await model('alternative', 'OpenAI', false);
 const setWriter = await model('writer', 'Chat Completions');
@@ -81,7 +73,7 @@ const discover = async (): Promise<CapabilityCatalog> => {
   const result = await request(extended);
   assert(matches(api.components.schemas.CapabilityCatalog, result));
   const { operations, ...legacy } = result;
-  assert(matchesLegacyModels(legacy));
+  assert(matches(api.components.schemas.DefaultCatalog, legacy));
   assert.deepEqual(legacy, await models());
   for (const op of operations) {
     if (op.alias) assert(result.catalog.some((entry: SavedModel) => entry.alias === op.alias));
@@ -201,10 +193,10 @@ for (const suffix of [
   '?view=capabilities&view=',
 ]) {
   const legacy = await request('/v1/models' + suffix);
-  assert(matchesLegacyModels(legacy));
+  assert(matches(api.components.schemas.DefaultCatalog, legacy));
   assert.deepEqual(legacy, catalog);
 }
-assert.equal(matchesLegacyModels(shared), false);
+assert.equal(matches(api.components.schemas.DefaultCatalog, shared), false);
 for (const [path, expected] of [
   ['/v1/models?admin=1', catalog],
   [extended + '&admin=1&studio=1&model=reader', shared],
@@ -271,11 +263,13 @@ assert.deepEqual(operation(shared, 'transcription').limits, {
   maxBytes: 12582912,
 });
 assert.equal(operation(shared, 'speech').providerSupport, null);
-assert.deepEqual(operation(shared, 'speech_stream').limits, {
-  formats: [
-    { format: null, sampleRates: [] },
-    { format: 'mp3', sampleRates: [] },
-  ],
+await unchanged(async () => {
+  await request(speech, { input: 'test', stream: true }, 400);
+  await request(speech, { input: 'test', alignment: { granularity: 'character' } }, 400);
+  for (const transcription of ['input', 'output', 'both']) {
+    const error = await request(sessions, { transcription }, 400);
+    assert(!('ticket' in error));
+  }
 });
 assert.equal((await request(speech, { input: 'test', sampleRate: 16000 }, 422)).code, 'OPTIONS');
 assert.equal((await request(speech, { input: 'test', voice: 'unknown' }, 422)).code, 'VOICE');
@@ -336,7 +330,7 @@ const workbench = await studio('models', undefined, 'GET');
 assert.deepEqual(await studio('models?view=capabilities', undefined, 'GET'), workbench);
 assert.deepEqual(await studio('models?view=verification', undefined, 'GET'), workbench);
 assert(!('operations' in workbench));
-assert.equal((await verifiedView()).verification.length, 11);
+assert.equal((await verifiedView()).verification.length, 9);
 await marked(chat, { ...example(chat), verification: { status: 'verified' } }, 400);
 await marked(speech, { input: 'test', voice: 'unknown' }, 422);
 assert((await verifiedView()).verification.every((s) => s.status === 'unverified'));
@@ -349,7 +343,6 @@ for (const [route, model] of [
   [edits, 'illustrator'],
   [chat, 'writer'],
   [speech, 'reader'],
-  ['/v1/audio/speech/stream', 'reader'],
   [sessions, 'interrupt-fixture'],
 ]) {
   const fault = await request(route, { ...example(route), model }, 400);
@@ -519,8 +512,6 @@ assert.equal(voice.mime, 'audio/mpeg');
 assert.equal(voice.bytes.readUInt16BE(), 0xfffb);
 await setReader(true);
 const reader = await discover();
-assert.equal(operation(reader, 'speech_stream').status, 'unsupported');
-assert(!(await verifiedView()).verification.some((s) => s.operation === 'speech_stream'));
 const wav = await marked(speech, {
   input: 'test',
   voice: reader.catalog.find((m) => m.alias === 'reader')!.voices[0],
@@ -599,8 +590,7 @@ assert.equal(error.type, 'error');
 assert.match(error.message, /模型配置/);
 assert.equal((await closed)[0], 1011);
 assert.equal((await request(sessions, {}, 422)).code, 'UNAVAILABLE');
-const recognize = '/v1/audio/transcriptions',
-  stream = '/v1/audio/speech/stream';
+const recognize = '/v1/audio/transcriptions';
 function recording(extra = false) {
   const form = new FormData();
   form.append('file', new Blob([wav.bytes]), 'secret-name.wav');
@@ -645,22 +635,17 @@ assert.deepEqual((await request(speech, { input: 'wrapped' })).bytes, wav.bytes)
 for (const input of ['truncated', 'max-tokens']) await request(speech, { input }, 502);
 for (const input of ['odd-pcm', 'mp3-as-pcm', 'short-mp3-as-pcm'])
   assert.equal((await request(speech, { input }, 502)).code, 'FORMAT');
-await request(stream, example(stream), 422);
 await setReader(false);
 assert(!(await request('/v1/voices')).voices.some((v: {kind:string}) => v.kind === 'speech'));
 const beforeMissing = await stats();
 const missingUsage = await usage();
-for (const name of ['speech', 'speech_stream'] as const)
-  assert.equal(operation(await discover(), name).status, 'unconfigured');
-await request(stream, example(stream), 422);
+assert.equal(operation(await discover(), 'speech').status, 'unconfigured');
 assert.equal((await request(speech, { input: 'test' }, 422)).code, 'UNAVAILABLE');
 assert.deepEqual(await stats(), beforeMissing);
 assert.deepEqual(await usage(), missingUsage);
 await unsupportedSpeech();
-await unsupportedAlignment('unconfigured');
 await model('public-speaker', 'OpenAI Speech');
 await unsupportedSpeech();
-await unsupportedAlignment('unsupported');
 const binaryWave = await marked(speech, { input: 'sample', format: 'wav' });
 assert.equal(binaryWave.mime, 'audio/wav');
 assert.deepEqual(binaryWave.bytes, wav.bytes);
@@ -668,7 +653,6 @@ assert.equal((await marked(speech, { input: 'wrong-default' }, 502)).code, 'FORM
 await expectResult('speech', 'failed', null, 'FORMAT');
 await expectResult('speech', 'verified', 'wav');
 await request(speech, { input: 'broken-audio' }, 502);
-assert.equal((await request(stream, example(stream))).mime, 'audio/mpeg');
 console.log(
   'PASS expired ticket, 429, model removal, ASR, complete WAV and OpenAPI responses',
 );
@@ -687,74 +671,32 @@ duplicate.append('file', new Blob([wav.bytes]), 'second.wav');
 const oversized = new FormData();
 oversized.set('file', new Blob([new Uint8Array(12 * 1024 * 1024 + 1)]), 'too-big.wav');
 const asrBefore = await settled();
+const beforeBadAudio = await stats();
 await request(recognize, {}, 400);
+const withOptions = recording();
+withOptions.append('options', '{"language":"zh"}');
+await request(recognize, withOptions, 400);
+const unfinished = new Request(baseURL + recognize, { method: 'POST', body: recording() });
+const partialForm = await fetch(unfinished.url, {
+  method: 'POST', headers: unfinished.headers, body: (await unfinished.arrayBuffer()).slice(0, -6),
+});
+assert.equal(partialForm.status, 400);
+assert.equal((await partialForm.json()).code, 'INVALID');
 const badField = recording();
 badField.append('constructor', 'ignored');
 await request(recognize, badField, 400);
 await request(recognize, duplicate, 400);
 await request(recognize, oversized, 413);
 assert.deepEqual(await usage(), asrBefore);
+assert.deepEqual(await stats(), beforeBadAudio);
 const spoken = recording();
 spoken.set('file', new Blob([voice.bytes]), 'secret-name.mp3');
 assert.equal((await marked(recognize, spoken)).text, '早上好');
 await expectResult('transcription', 'verified', 'mp3');
 await expectResult('transcription', 'stale', 'wav');
 await checkTranscription(wav.bytes, voice.bytes);
-await checkDetailedTranscription(wav.bytes, voice.bytes);
-await checkTranscriptionJobs(wav.bytes, voice.bytes, first.jobId, issued.ticket);
 await checkQwenFile(wav.bytes, voice.bytes);
 await setTranscriber(true);
-function streaming(body: object) {
-  return fetch(baseURL + stream, {
-    method: 'POST',
-    headers: { 'X-Verify-Capability': '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(6000),
-  });
-}
-const cancelled = (await stats()).cancelledAudio ?? 0;
-for (const input of ['early-audio', 'cancel-audio']) {
-  const beforeStream = await settled();
-  const previousStream = await sampleFor('speech_stream', null);
-  const res = await streaming({ input });
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
-  assert.equal(res.headers.get('cache-control'), 'no-store');
-  assert(res.headers.get('x-request-id'));
-  const reader = res.body!.getReader();
-  // The server will not send the rest until we have read the first complete MP3 frame.
-  assert.deepEqual(Buffer.from((await reader.read()).value!), voice.bytes.subarray(0, 417));
-  assert.equal((await usage()).active, 1);
-  assert.deepEqual(await sampleFor('speech_stream', null), previousStream);
-  if (input === 'early-audio') {
-    await fetch(mock + '/finish-audio');
-    const chunks = [];
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-    }
-    assert.deepEqual(Buffer.concat(chunks), voice.bytes.subarray(417));
-  } else await reader.cancel();
-  const end = await settled();
-  const streamResult = await expectResult('speech_stream', 'verified', null);
-  if (input === 'cancel-audio') assert.deepEqual(streamResult, previousStream);
-  assert.equal(end.calls, beforeStream.calls + 1);
-  assert.equal(end.failed, beforeStream.failed + Number(input === 'cancel-audio'));
-}
-for (let i = 0; i < 20 && ((await stats()).cancelledAudio ?? 0) === cancelled; i++) await wait(50);
-assert.equal((await stats()).cancelledAudio, cancelled + 1);
-async function brokenStream(body: object) {
-  const before = await settled();
-  const res = await streaming(body);
-  assert.equal(res.status, 200);
-  await assert.rejects(res.arrayBuffer());
-  assert.equal((await settled()).failed, before.failed + 1);
-}
-await brokenStream({ input: 'late-failure' });
-await expectResult('speech_stream', 'failed', null);
-await expectResult('speech_stream', 'unverified', 'mp3');
-await request(stream, { input: 'broken-audio' }, 502);
 await model('mini-speech', 'MiniMax T2A');
 const hex = await request(speech, { input: 'test' });
 assert.equal(hex.mime, 'audio/mpeg');
@@ -774,13 +716,6 @@ const currentSpeech = async () =>
 assert.equal((await currentSpeech()).capabilities.maxInputLength, 600);
 const classic = await discover();
 assert.equal(operation(classic, 'speech').providerSupport, true);
-assert.deepEqual(operation(classic, 'speech_stream'), {
-  operation: 'speech_stream',
-  providerSupport: null,
-  adapted: true,
-  alias: 'qwen3-tts-flash',
-  status: 'unsupported',
-});
 assert.deepEqual(operation(classic, 'speech').limits, {
   formats: [
     { format: null, sampleRates: [] },
@@ -791,7 +726,6 @@ const rejected = await usage();
 const beforeRejected = await stats();
 assert.equal((await request(speech, { input: '中'.repeat(601) }, 422)).code, 'INPUT_LENGTH');
 await request(speech, { input: 'test', volume: 1 }, 422);
-await request(stream, { input: 'test' }, 422);
 assert.equal((await request(speech, { input: 'test', format: 'mp3' }, 422)).code, 'FORMAT');
 const studioRejected = await fetch(baseURL + '/studio/audio/speech', {
   method: 'POST',
@@ -804,37 +738,21 @@ assert.deepEqual(await usage(), rejected);
 assert.deepEqual(await stats(), beforeRejected);
 await request(speech, { input: '中'.repeat(600) });
 await model('qwen-audio-3.1-tts-flash', 'Qwen TTS');
-assert((await currentSpeech()).capabilities.streaming);
+assert(!('streaming' in (await currentSpeech()).capabilities));
 const qwenOptions = { speed: 1.2, pitch: 1.1, volume: 0, sampleRate: 24000, instructions: 'demo' };
-const streamingChoice = operation(await discover(), 'speech_stream');
-assert(streamingChoice.status === 'callable' && streamingChoice.operation === 'speech_stream');
-assert.equal(streamingChoice.providerSupport, true);
-assert.deepEqual(
-  streamingChoice.limits.formats.map((f) => f.format),
-  [null, 'mp3'],
-);
-for (const row of streamingChoice.limits.formats)
-  assert(row.sampleRates.includes(qwenOptions.sampleRate));
+const flash = operation(await discover(), 'speech');
+assert(flash.status === 'callable' && flash.operation === 'speech');
+assert.equal(flash.providerSupport, true);
+assert.deepEqual(flash.limits.formats.map(f => f.format), [null, 'mp3', 'wav']);
+for (const row of flash.limits.formats) assert(row.sampleRates.includes(qwenOptions.sampleRate));
 await unchanged(async () => {
-  const res = await streaming({ input: 'test', format: 'wav' });
-  assert.equal(res.status, 422);
-  const error = await res.json();
-  assert.equal(error.code, 'FORMAT');
-  checkResponse(api.paths[stream].post, 422, 'application/json', error);
-  await request(stream, { input: 'test', sampleRate: 9000 }, 422);
+  await request(speech, { input: 'test', sampleRate: 9000 }, 422);
 });
-const beforeQwen = await usage();
-const mp3 = await marked(stream, { input: 'test', ...qwenOptions });
-const streamSample = await expectResult('speech_stream', 'verified', null);
-assert.equal('sampleRate' in streamSample.conditions && streamSample.conditions.sampleRate, 24000);
+const mp3 = await marked(speech, { input: 'test', format: 'mp3', ...qwenOptions });
+const flashSample = await expectResult('speech', 'verified', 'mp3');
+assert.equal('sampleRate' in flashSample.conditions && flashSample.conditions.sampleRate, 24000);
 assert.equal(mp3.mime, 'audio/mpeg');
-assert.equal(Number((await usage()).tokens), Number(beforeQwen.tokens) + 6);
-await brokenStream({ input: 'missing-stop', ...qwenOptions });
-await expectResult('speech_stream', 'failed', null, 'INCOMPLETE');
-assert.equal((await request(stream, { input: 'wrong-rate', ...qwenOptions }, 502)).code, 'FORMAT');
-console.log(
-  'PASS ASR upload limits, native MP3 first frame, cancellation, truncated streams and cumulative SSE usage',
-);
+console.log('PASS file upload limits and complete MP3 with voice controls');
 
 await model('qwen-audio-3.1-tts-plus', 'Qwen TTS', true, { ...standard, timeout: 3, parallel: 6 });
 const synthesisPath = '/api/v1/services/audio/tts/SpeechSynthesizer';
@@ -940,7 +858,6 @@ console.log(
 );
 
 await checkSpeechControls(wav.bytes.subarray(44));
-await checkAlignment();
 
 function queue(ws: WebSocket) {
   const messages = on(ws, 'message', { signal: AbortSignal.timeout(10000), close: ['close'] });

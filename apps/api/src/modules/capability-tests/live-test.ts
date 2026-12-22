@@ -9,7 +9,6 @@ export class LiveTest {
   private done = false;
   private detectedEnd = false;
   private audio = 0;
-  private finals = new Set<string>();
   private readonly interrupt: boolean;
   constructor(readonly attempt: Attempt) {
     this.interrupt = attempt.choice.caseId === 'realtime_interrupt';
@@ -29,20 +28,9 @@ export class LiveTest {
     );
     this.started++;
     this.audio = 0;
-    this.finals.clear();
   };
   observe(msg: unknown) {
     if (!msg || typeof msg !== 'object' || !('type' in msg)) return;
-    if (
-      msg.type === 'caption' &&
-      'phase' in msg &&
-      msg.phase === 'final' &&
-      'direction' in msg &&
-      'text' in msg &&
-      typeof msg.text === 'string' &&
-      msg.text.trim()
-    )
-      this.finals.add(String(msg.direction));
     if (msg.type === 'interrupted' && this.started === 1) this.interrupted = true;
     if (msg.type === 'done') this.done = true;
   }
@@ -62,25 +50,19 @@ export class LiveTest {
         return end('unknown');
       if (code === 'SESSION_LIMIT' || (code === 'TIMEOUT' && detail.stage !== 'upstream'))
         return end('incomplete');
-      if (['FRAME', 'CANCELLED', 'CONFIG_CHANGED', 'AUDIO_LIMIT'].includes(code))
+      if (['FRAME', 'CANCELLED', 'CONFIG_CHANGED'].includes(code))
         return end('cancelled');
       return end('failed');
     }
     const id = attempt.choice.caseId;
-    const asr = id === 'realtime_asr';
-    const input = asr || id === 'transcript_both' || id === 'transcript_input';
-    const output = id === 'transcript_both' || id === 'transcript_output';
     const passed =
       this.done &&
       this.started === (this.interrupt ? 2 : 1) &&
       this.interrupted === this.interrupt &&
-      (asr || this.audio > 0) &&
-      (id !== 'realtime_auto' || this.detectedEnd) &&
-      (!input || this.finals.has('input')) &&
-      (!output || this.finals.has('output'));
+      this.audio > 0 &&
+      (id !== 'realtime_auto' || this.detectedEnd);
     const result =
-      `发言 ${this.started} 轮 · 打断 ${Number(this.interrupted)} 轮 · 终稿 ${this.finals.size} 个方向` +
-      (asr ? '' : ` · 末轮音频 ${this.audio / 2} 样本`);
+      `发言 ${this.started} 轮 · 打断 ${Number(this.interrupted)} 轮 · 末轮音频 ${this.audio / 2} 样本`;
     attempt.finish(passed ? 'passed' : 'incomplete', passed ? undefined : 'INCOMPLETE', result);
   }
 }

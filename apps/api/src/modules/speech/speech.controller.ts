@@ -1,19 +1,17 @@
 import { Controller, Post, Req, Res, HttpCode } from '@nestjs/common';
-import { once } from 'node:events';
 import { requireThat } from '@gateway/ai-core';
-import type { AudioMetadata } from '@gateway/contracts/speech.ts';
 import type { FastifyReply } from 'fastify';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { speech, transcribe } from './speech.service.ts';
 import { readRecording } from './recording.ts';
 
 export async function synthesize(
-  req: GatewayRequest, reply: FastifyReply, stream: boolean,
+  req: GatewayRequest, reply: FastifyReply,
   designed?: { body: object; design: NonNullable<Parameters<typeof speech>[3]>['design'] },
 ) {
   const verify = wantsVerification(req);
   requireThat(req.admin || req.headers['x-studio-target'] === undefined, '不支持工作台试听标识');
-  const ref = req.admin && !stream ? req.headers['x-studio-target'] : undefined;
+  const ref = req.admin ? req.headers['x-studio-target'] : undefined;
   if (ref !== undefined)
     requireThat(
       typeof ref === 'string' && ref && !ref.includes(','),
@@ -26,46 +24,23 @@ export async function synthesize(
   const cancel = () => aborter.abort();
   out.once('close', cancel);
   if (out.destroyed || req.raw.socket.destroyed) cancel();
-  const describe = (meta: AudioMetadata) => {
-    reply
-      .header('X-Audio-Format', meta.format)
-      .header('X-Audio-Codec', meta.codec)
-      .header('X-Audio-Sample-Rate', meta.sampleRate)
-      .header('X-Audio-Channels', meta.channels)
-      .header('X-Audio-Source', meta.source);
-    if (meta.durationMs !== undefined) reply.header('X-Audio-Duration-Ms', meta.durationMs);
-  };
-  const write = async (chunk: Buffer, meta: AudioMetadata) => {
-    aborter.signal.throwIfAborted();
-    if (!out.headersSent) {
-      describe(meta);
-      reply.hijack();
-      for (const [name, value] of Object.entries(reply.getHeaders()))
-        if (value !== undefined) out.setHeader(name, value);
-      out.writeHead(200, {
-        'Content-Type': meta.format === 'pcm' ? 'application/octet-stream' : 'audio/mpeg',
-      });
-    }
-    if (!out.write(chunk)) await once(out, 'drain', { signal: aborter.signal });
-  };
   try {
     const result = await speech(req.owner, req.id, designed?.body ?? req.body, {
       design: designed?.design,
       verify,
       targetRef: designed ? undefined : ref,
       signal: aborter.signal,
-      write: stream ? write : undefined,
     });
-    if (result) {
-      if ('alignment' in result) return reply.type('application/json').send(result);
-      describe(result.metadata);
-      return reply.type(result.mime).send(result.bytes);
-    }
-    out.end();
-  } catch (e) {
-    // After the first audio bytes a JSON error would corrupt the recording.
-    if (out.headersSent || out.destroyed) out.destroy();
-    else throw e;
+    const meta = result.metadata;
+    return reply
+      .header('X-Audio-Format', meta.format)
+      .header('X-Audio-Codec', meta.codec)
+      .header('X-Audio-Sample-Rate', meta.sampleRate)
+      .header('X-Audio-Channels', meta.channels)
+      .header('X-Audio-Source', meta.source)
+      .header('X-Audio-Duration-Ms', meta.durationMs)
+      .type(result.mime)
+      .send(result.bytes);
   } finally {
     out.off('close', cancel);
   }
@@ -76,13 +51,7 @@ export class SpeechController {
   @Post('audio/speech')
   @HttpCode(200)
   async synthesize(@Req() req: GatewayRequest, @Res() reply: FastifyReply) {
-    return synthesize(req, reply, false);
-  }
-
-  @Post('audio/speech/stream')
-  @HttpCode(200)
-  stream(@Req() req: GatewayRequest, @Res() reply: FastifyReply) {
-    return synthesize(req, reply, true);
+    return synthesize(req, reply);
   }
 
   @Post('audio/transcriptions')
@@ -119,7 +88,7 @@ async function recognize(req: GatewayRequest, reply: FastifyReply, targetRef?: s
     return await transcribe(req.owner, req.id, model, input, {
       verify, targetRef,
       // 隔离项目在提交前统一检查断连。基础转写受理后断连只阻止更新验证样本。
-      signal: input.options || targetRef ? aborter.signal : undefined,
+      signal: targetRef ? aborter.signal : undefined,
       cancelled: () => aborter.signal.aborted,
     });
   } finally {

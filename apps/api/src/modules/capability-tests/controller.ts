@@ -22,7 +22,6 @@ function validate(req: GatewayRequest, action: 'create' | 'execute' | 'read' = '
       !req.url.includes('?') &&
       ![
         'x-verify-capability',
-        'x-transcription-key',
         'idempotency-key',
         'x-owner',
         'x-project',

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { requireThat } from '@gateway/ai-core';
 import type { Model } from '@gateway/contracts';
-import { purposeOf } from '@gateway/contracts/catalog.ts';
+import { kindOf } from '@gateway/contracts/catalog.ts';
 import {
   baseOf,
   isSpecial,
@@ -43,7 +43,7 @@ export function changeBinding(purpose: Purpose, owner?: string) {
   versions.set(key(purpose, owner), randomUUID());
 }
 
-export function basePurpose(kind: ReturnType<typeof purposeOf>, edit = false) {
+export function basePurpose(kind: ReturnType<typeof kindOf>, edit = false) {
   return kind === 'image'
     ? edit
       ? 'image_edit'
@@ -56,7 +56,7 @@ export function basePurpose(kind: ReturnType<typeof purposeOf>, edit = false) {
 // 仅在提交后换代。基础角色与模型配置分开，避免全局切换影响独立指定的同一模型。
 export function changeRoles(before?: Model, after?: Model) {
   for (const role of ['primary', 'editPrimary'] as const) {
-    const purpose = (m?: Model) => m?.[role] && basePurpose(purposeOf(m), role === 'editPrimary');
+    const purpose = (m?: Model) => m?.[role] && basePurpose(kindOf(m), role === 'editPrimary');
     const prev = purpose(before),
       next = purpose(after);
     if (prev === next) continue;

@@ -182,7 +182,6 @@ export async function access(alias: string) {
     }
     for (const name of [
       'X-Verify-Capability',
-      'X-Transcription-Key',
       'X-Owner',
       'X-Source',
       'X-Result',

@@ -80,7 +80,6 @@ pg.Client.prototype.query = function (text, ...args) {
         text = text.replaceAll('clock_timestamp()', "timestamptz '" + at + "'");
       }
       if ((text.startsWith('insert into calls') && ['commit','rollback','failed'].includes(mode)) ||
-          (mode === 'follower' && text.includes('diagnostic from calls')) ||
           (text.startsWith('update calls set ended') && ['settle', 'unsettled'].includes(mode))) {
         writeFileSync(marker, 'reset');
         if (mode === 'failed') return Promise.reject(new Error('QA write rejected'));

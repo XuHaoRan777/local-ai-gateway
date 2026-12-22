@@ -207,11 +207,6 @@
 - 2026-12-20 实测 `qwen-audio-3.1-tts-plus` 默认与 WAV 24000 Hz 各一次，收到 stop 且完成下载，RIFF 与 data 仍分别声明为 `0x7fffffbf` 和 `0x7fffff9b`。直接按 RIFF 声明长度校验会返回 502 FORMAT。
 - 仅在[下载完成](../apps/api/src/common/http.ts)且命中[已知头部结构](../apps/api/src/modules/speech/audio.ts)时按实际长度修正这两个值。禁止对任意截断文件或上传录音套用。用 `python scripts/gate.py unit qa` 检查[实测布局与反例](../tests/unit/audio.test.ts)及[传输截断](../tests/integration/public-api.ts)。厂商更改封装或结束信号时复核。首次记录于 `AIG-004`。
 
-### 多句 SSE 中的 WAV 头不能计作样本
-
-- 将两句独立的 100 ms 未定长 WAV 拼接时，第二个文件头会落进第一段的 data 区。只查文件首部、总长度和样本对齐会多出 22 个样本，24 kHz 下被误报为 200.9167 ms。只检查每句收到非空音频块还会把仅有文件头的一句判为成功。
-- 对齐模式统计每句实际收到的样本字节，完整拼接后检查数据区的额外 RIFF/WAVE 头。用 `python scripts/gate.py unit qa` 复验[跨片文件头、跨句缺样本](../tests/unit/speech-alignment.test.ts)和[整组失败与计量](../tests/integration/speech-alignment.ts)。这是模拟反例，未认定厂商会这样返回。首次记录于 AIG-017。
-
 ### 同值重加密导致验证样本误过期
 
 - 重填相同密钥仍会生成新密文。旧共享连接在单独编辑时也会分配新 ID，保留的密钥须重新加密。如果用密文或新 ID 判断验证失效，单独切换图生图默认项也会误清文生图结论。
@@ -257,47 +252,27 @@
 ### 文件超限后断开可能卡住上传
 
 - `@fastify/multipart` 9.4.0 自动抛出超限错误时会清空当前文件引用。遇到超过上限又没有结束边界的上传，Busboy 3.2.7 仍需等分段结束才结束文件流。此时请求断开，插件清理已无法销毁该文件流，`toBuffer()` 可能一直等待。
-- [录音解析](../apps/api/src/modules/speech/recording.ts)关闭自动超限抛错，按 `file.truncated` 返回 413。升级解析器时用 `python scripts/gate.py qa` 核对[长录音上传](../tests/integration/transcription-jobs.ts)的完整超限、超限后停写断线、上传窗口恢复和超时释放。首次记录于 AIG-019。
+- [录音解析](../apps/api/src/modules/speech/recording.ts)关闭自动超限抛错，按 `file.truncated` 返回 413。升级解析器时用 `python scripts/gate.py qa` 核对[同步上传](../tests/integration/public-api.ts)超限时的响应和零外发，另检查停写断线时的清理。首次记录于 AIG-019。
 
 ### 已读完录音仍可能缺少最后一个表单字段
 
-- `@fastify/multipart` 9.4.0 将部分意外结束当成迭代完成。录音先到而后续选项被截断时，仅凭读到了文件就可能按基础请求发送。
-- [录音上传](../apps/api/src/modules/speech/recording.ts)检查文件、字段截断和实际结束边界。换解析器时用 `python scripts/gate.py qa` 复验[截断选项及末尾边界](../tests/integration/transcription-options.ts)，应返回 400 且无调用。首次记录于 AIG-018。
+- `@fastify/multipart` 9.4.0 将部分意外结束当成迭代完成。即使文件本身完整，也需要检查表单是否正常结束。
+- [录音上传](../apps/api/src/modules/speech/recording.ts)检查文件、字段截断和实际结束边界。换解析器时用 `python scripts/gate.py qa` 复验[不完整表单](../tests/integration/public-api.ts)，应返回 400 且无调用。首次记录于 AIG-018。
 
 ### 取消排队的上传还可能占用内存
 
-- 等待方先收到取消后，`p-limit` 队列仍保留回调。若回调一直引用发送函数，反复取消可在慢连接后积压录音、热词和凭据。
-- [传输队列](../apps/api/src/common/http.ts)取消时释放原工作闭包，轮到时复查信号，不清空其他调用。改用可单独出队的调度器时复核。用 `python scripts/gate.py qa` 对照[五个传输和一个排队取消](../tests/integration/transcription-options.ts)的外呼与结算次数，内存引用还须审查代码。首次记录于 AIG-018。
+- 等待方先收到取消后，`p-limit` 队列仍保留回调。若回调一直引用发送函数，反复取消可在慢连接后积压录音和凭据。
+- [传输队列](../apps/api/src/common/http.ts)取消时释放原工作闭包，轮到时复查信号，不清空其他调用。改用可单独出队的调度器时复核。用 `python scripts/gate.py qa` 对照[五个传输和一个排队取消](../tests/integration/project-limits.ts)的外呼与结算次数，内存引用还须审查代码。首次记录于 AIG-018。
 
 ### 客户端关闭和网关观察到断开有时间差
 
 - 隔离 QA 中，客户端主动断开后等 100 毫秒再释放受理锁，仍出现过额外的流式调用和实时建连。慢上传也可能在同一时间内仍占上传窗口。
-- [QA 夹具](../tests/fixtures/upgrade.mjs)只按随机 ID 记录响应或升级连接的关闭，不能用客户端的关闭时间代替。用 `python scripts/gate.py qa` 复核 [HTTP 受理事务](../tests/integration/vision.ts)、[实时握手](../tests/integration/live-fixture.ts)和[上传窗口回收](../tests/integration/transcription-jobs.ts)。首次记录于 AIG-027。
+- [QA 夹具](../tests/fixtures/upgrade.mjs)只按随机 ID 记录响应或升级连接的关闭，不能用客户端的关闭时间代替。用 `python scripts/gate.py qa` 复核 [HTTP 受理事务](../tests/integration/vision.ts)和[实时握手](../tests/integration/live-fixture.ts)。首次记录于 AIG-027。
 
 ### 等齐响应首段会错过排队占用
 
 - 模型连接可同时受理六路时，[传输队列](../apps/api/src/common/http.ts)仍只同时提交五路。若前五条流一直不结束，等待第六条也收到首段会把观测推迟到其他流释放之后。
 - 用 `python scripts/gate.py qa` 对照[项目并发用例](../tests/integration/project-limits.ts)，在第六条等待时分别核对项目在途数和模拟厂商请求数，再分开取消排队和已发送的流。修改传输并发时同步复核。首次记录于 AIG-027。
-
-### 逐段检查会漏掉跨片段的凭据和错配的说话人
-
-- 各段不含完整凭据时，逐条校验仍可能在拼接后泄漏。若把说话人前缀与标点一起去掉，`ABC` 也可被误认成 `A: BC`。
-- [结果检查](../packages/ai-core/src/speech/transcript.ts)同时比对原始片段拼接值和含分隔符的标签。变更上游协议或字幕拼接时用 `python scripts/gate.py unit` 复验[跨段、标签冲突与时间边界](../tests/unit/transcription.test.ts)。首次记录于 AIG-018。
-
-### 拆分共享连接时，留在原连接上的模型也可能继承凭据
-
-- 旧数据中实时识别与文件识别共用连接时，只拦截对实时识别项的编辑仍有遗漏。编辑或删除另一项后，实时识别会变成原凭据的唯一使用者。
-- [模型管理](../apps/api/src/modules/models/models.service.ts)在锁内检查拆分后留下的模型。调整连接复用或删除逻辑时，用 `python scripts/gate.py qa` 复验[两侧编辑、反向删除与原配置不变](../tests/integration/realtime-asr.ts)。首次记录于 AIG-021。
-
-### 百炼确认手动断句时可能省略空字段
-
-- 工作台点击连接后，领票为 201，WebSocket 在 ready 前就收到 UPSTREAM_RESPONSE 并以 1011 结束。空音频握手同样复现。[客户端事件](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-client-events)要求请求显式发送 `turn_detection: null`。实测 session.updated 可以省略该字段，模拟服务照抄请求会漏检。
-- [握手校验](../packages/ai-core/src/realtime/asr.ts)区分创建时默认值与配置确认，确认中仅允许省略或 null。用 `python scripts/gate.py unit qa` 对照[省略和显式空值](../tests/unit/realtime-asr.test.ts)与[上游仍开 VAD](../tests/integration/realtime-asr.ts)。改断句协议时复核。首次记录于 AIG-021。
-
-### 百炼接受音频后未必随确认返回识别项标识
-
-- 连接已经 ready，提交短句后立即失败。实测 `input_audio_buffer.committed` 与临时稿都可能没有可用的 `item_id`，按[服务端事件样例](https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-server-events)总是回传标识的模拟服务覆盖不到。
-- [轮次关联](../apps/api/src/modules/realtime/asr-turns.ts)遇到无标识确认时保留唯一待绑定轮，不把下一轮发出去。后续识别项只能绑定一次，迟到的已知标识仍属于原轮。提交确认和创建通知都没有标识时，只允许唯一在途轮接收带独立事件标识的结果。保留去重，等终态再发下一轮。不能按最新录音覆盖上一轮的归属。用 `python scripts/gate.py unit qa` 对照[两种确认、打断和迟到](../tests/unit/realtime-asr.test.ts)及[连续两轮的验证与计量](../tests/integration/realtime-asr.ts)。首次记录于 AIG-021。
 
 ### 百炼文件识别不能照搬兼容转写表单
 

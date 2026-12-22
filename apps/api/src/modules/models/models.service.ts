@@ -1,7 +1,6 @@
 import { authorizedTransaction, projectOwner } from '../projects/grants.ts';
 import type { SpecialPurpose } from '@gateway/contracts/purposes.ts';
 import { basePurpose, changeRoles, modelVersion, readBindings, readOverrides, routeSnapshot } from './purpose-routing.ts';
-import { supportsAsr } from './realtime-catalog.ts';
 import { catalogRows, settingsRows } from './purpose-settings.ts';
 import { PurposeViews } from './purpose-catalog.ts';
 import { checkSavedVoices, voiceEntries } from './voices.ts';
@@ -9,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
   requireThat,
-  livePlan, asrPlan,
+  livePlan,
   speechPlan,
   transcriptionPlan,
   textPlan,
@@ -18,7 +17,7 @@ import {
   assistant,
 } from '@gateway/ai-core';
 import { model, isImage, capabilities, type Connection, type Model } from '@gateway/contracts';
-import { purposeOf, asrProtocol, kindOf, protocols, describe, type Capability } from '@gateway/contracts/catalog.ts';
+import { kindOf, protocols, describe, type Capability } from '@gateway/contracts/catalog.ts';
 import { q, decrypt, hash } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target, testOnly } from '@api/common/http.ts';
@@ -41,7 +40,7 @@ import {
 
 type CatalogView =
   | 'purposes' | 'capabilities' | 'verification' | 'multimodal' | 'conversation' | 'images' | 'detection'
-  | 'speech' | 'alignment' | 'transcription' | 'transcription_jobs' | 'realtime_transcripts' | 'realtime_asr';
+  | 'speech';
 
 export function listModels(admin: boolean, view?: CatalogView) {
   return withConfiguration(() => catalogView(admin, view));
@@ -52,18 +51,12 @@ export function listVoices(admin: boolean) {
     const rows = catalogRows(await settingsRows());
     const views = new PurposeViews(rows, await readBindings(), await readOverrides(projectOwner()));
     const ops = views.operations();
-    const stream = ops.find(op => op.operation === 'speech_stream');
     const voices = rows.flatMap(({ cfg, base, connected }) => {
       if (!enabled(cfg, connected) || (!admin && !ops.some(op =>
         op.status === 'callable' && (op.operation === 'speech' || op.operation === 'realtime') &&
           op.alias === cfg.alias))) return [];
       const entries = voiceEntries(cfg, base);
-      if (kindOf(cfg) !== 'speech') return entries;
-      if (!admin) {
-        if (stream?.status !== 'callable' || stream.alias !== cfg.alias)
-          for (const entry of entries) if (entry.kind === 'speech') delete entry.limits.speech_stream;
-        return entries;
-      }
+      if (!admin || kindOf(cfg) !== 'speech') return entries;
       const targetRef = studioTarget(cfg.alias);
       return entries.map(entry => ({ ...entry, targetRef }));
     });
@@ -75,18 +68,12 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   const all = catalogRows(await settingsRows());
   const overrides = await readOverrides(projectOwner());
   const views = new PurposeViews(all, !admin && view ? await readBindings() : new Map(), overrides);
-  if (!admin && view === 'realtime_asr') return views.asr();
   if (!admin && view === 'purposes') return views.catalog();
-  if (!admin && view === 'realtime_transcripts') return views.transcripts();
   if (!admin && view === 'speech') return views.speech();
-  if (!admin && view === 'alignment') return views.alignment();
-  if (!admin && view === 'transcription_jobs') return views.jobs();
-  if (!admin && view === 'transcription') return views.detailed();
-  const rows = overrides ? views.defaults() : all.filter(({ cfg }) => cfg.protocol !== asrProtocol &&
-    (admin || cfg.primary || cfg.editPrimary));
+  const rows = overrides ? views.defaults() : all.filter(({ cfg }) => admin || cfg.primary || cfg.editPrimary);
   const visible = rows.filter(({ cfg, connected, base, auth, keyed, voiceBlocked }) =>
     !voiceBlocked && enabled(cfg, connected) &&
-    (purposeOf(cfg) !== 'transcription' || fileAvailable(cfg, { base, auth }, !!keyed)));
+    (kindOf(cfg) !== 'transcription' || fileAvailable(cfg, { base, auth }, !!keyed)));
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
   const defaults = { catalog, models: models.filter(isImage).map(capabilities) };
@@ -117,13 +104,12 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   };
 }
 
-type Purpose = Capability | 'realtime_asr';
-const protocolsFor = (kind: Purpose) => protocols.filter((protocol) => purposeOf({ protocol }) === kind);
+const protocolsFor = (kind: Capability) => protocols.filter((protocol) => kindOf({ protocol }) === kind);
 
 // 工作台指定别名，本机 API 只读该类别的默认项。生图在受理事务中锁定快照。
 export async function readModel(
   alias: string | undefined,
-  kind: Purpose,
+  kind: Capability,
   db?: PoolClient,
   operation: 'generate' | 'edit' = 'generate',
   special?: SpecialPurpose,
@@ -145,18 +131,15 @@ export async function readModel(
   const args = byDefault ? [protocolsFor(kind), field] : [selected];
   const rows = db
     ? (await db.query('select m.cfg model,c.cfg conn' + from + ' for share', args)).rows
-    : await q('select m.cfg model,c.cfg conn,c.secret' + (kind === 'realtime_asr'
-      ? ',exists(select 1 from models other where other.cid=m.cid and other.alias<>m.alias) as shared'
-      : '') + from, args);
+    : await q('select m.cfg model,c.cfg conn,c.secret' + from, args);
   const row = rows[0];
   const m: Model = row?.model,
     c: Connection = row?.conn;
   requireThat(
     rows.length === 1 &&
       enabled(m, c.enabled) &&
-      purposeOf(m) === kind &&
+      kindOf(m) === kind &&
       (kind !== 'transcription' || fileAvailable(m, c, !!row.secret)) &&
-      (kind !== 'realtime_asr' || (!row.shared && row.secret && supportsAsr(m, c))) &&
       (operation !== 'edit' || acceptsReferences(m)),
     byDefault ? '请在设置中为该用途启用一个默认模型' : '未找到该用途的可用模型',
     422,
@@ -169,7 +152,7 @@ export async function readModel(
 
 export async function resolveModel(
   alias: string | undefined,
-  kind: Purpose,
+  kind: Capability,
   verify = false,
   targetRef?: string,
   special?: SpecialPurpose,
@@ -216,12 +199,6 @@ export async function preview(raw: unknown, c: Connection) {
   const key = '••••••••',
     prompt = '[示例提示词]';
   const sample = { mime: 'image/png', data: '[图片]' };
-  if (m.protocol === asrProtocol) {
-    requireThat(supportsAsr(m, c), '请使用百炼北京或新加坡业务空间、实时识别型号、标准路径及 Bearer 认证');
-    const live = asrPlan(c, m, key);
-    return [{ url: target(live.url).href.replace(/^http/, 'ws'), auth: c.auth,
-      setup: live.setup, inputRate: live.inputRate }];
-  }
   if (kindOf(m) === 'realtime') {
     requireThat(c.auth !== 'custom', '实时语音请选择标准认证');
     const live = livePlan(c, { ...m, system: m.system ? '[系统提示词]' : '' }, key);
@@ -285,7 +262,7 @@ export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
     const replaced = await db.query(
       `update models set cfg=jsonb_set(cfg,array[$2::text],'false')
        where cfg->>'protocol'=any($1::text[]) and (cfg->>$2::text)::boolean and alias<>$3 returning alias`,
-      [protocolsFor(purposeOf(m)), role, m.alias],
+      [protocolsFor(kindOf(m)), role, m.alias],
     );
     for (const { alias } of replaced.rows) displaced.push({ alias, role });
   }
@@ -295,15 +272,6 @@ export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
   );
   requireThat(r.rowCount, '模型已删除', 404);
   return displaced;
-}
-
-// 反向拆分也不能把其他用途的原密钥留给独立识别。调用方已锁定配置表。
-export async function checkAsrDetach(db: PoolClient, cid: string, alias: string, asr: boolean) {
-  const other = await db.query(
-    `select 1 from models where cid=$1 and alias<>$2 and ($3 or cfg->>'protocol'=$4) limit 1`,
-    [cid, alias, asr, asrProtocol],
-  );
-  requireThat(!other.rowCount, '实时识别不能继承共享连接，请先删除共享的实时识别项再单独新增');
 }
 
 export function deleteModel(id: string) {
@@ -330,7 +298,6 @@ async function removeModel(id: string) {
       409,
       'CONFLICT',
     );
-    if (row.cfg.protocol !== asrProtocol) await checkAsrDetach(db, row.cid, id, false);
     await db.query('delete from models where alias=$1', [id]);
     await db.query(
       `delete from connections c where c.id=$1 and not exists(select 1 from models where cid=c.id)

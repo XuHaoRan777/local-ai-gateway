@@ -4,11 +4,10 @@ import { access } from '../projects/grants.ts';
 import { z } from 'zod';
 import { requireThat, plan, normalize } from '@gateway/ai-core';
 import { settingsRows, purposeDefaults } from '../models/purpose-settings.ts';
-import { asrProtocol, purposeOf } from '@gateway/contracts/catalog.ts';
+import { kindOf } from '@gateway/contracts/catalog.ts';
 import { alias, connection, isImage } from '@gateway/contracts';
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
-import { realtimeTargets } from '../models/realtime-catalog.ts';
 import { enabled, fileAvailable } from '../models/operations.ts';
 import { transcriptionChecks, withConfiguration } from '../models/verification.ts';
 import { one, encrypt, decrypt } from '@api/database/db.ts';
@@ -22,12 +21,8 @@ export async function settings() {
         ...model,
         endpoint: { ...endpoint, mask: keyed ? '••••••••' : '' },
       })),
-      realtimeTargets: rows.flatMap(({ model, endpoint, keyed }) =>
-        model.protocol === asrProtocol && (!keyed || rows.some(other =>
-          other.model.alias !== model.alias && other.endpoint.id === endpoint.id))
-          ? [] : realtimeTargets(model, endpoint)),
       transcriptionChecks: rows.flatMap(({ model, endpoint, keyed }) =>
-        purposeOf(model) === 'transcription' && enabled(model, endpoint.enabled) &&
+        kindOf(model) === 'transcription' && enabled(model, endpoint.enabled) &&
           fileAvailable(model, endpoint, keyed)
           ? transcriptionChecks(model.alias)
           : [],

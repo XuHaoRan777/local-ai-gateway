@@ -122,49 +122,9 @@ export async function routedCalls(
   assert.deepEqual(await snapshot(), quiet);
 
   actual(await client.speech({ input: 'project-default' }), 'project-speech');
-  const audio = await client.speechStream({ input: 'sample', voice: 'nova' });
-  for await (const chunk of audio.data) assert(chunk.length);
-  actual(audio, 'route-stream');
-  actual(
-    await client.speechAligned({
-      input: '一，二。三，四。',
-      voice: 'xunanchuan_v3.1',
-      language: 'zh',
-      emotion: 'happy',
-      speed: 1.2,
-      format: 'pcm',
-      sampleRate: 24000,
-      alignment: { granularity: 'character' },
-    }),
-    'route-align',
-  );
   actual(await client.transcribe(await file()), 'route-basic');
-  actual(
-    await client.transcribeDetailed(await file('BOTH'), {
-      language: 'zh',
-      timestamps: 'both',
-      subtitle: 'srt',
-    }),
-    'route-file',
-  );
-  const hot = { language: 'zh' as const, keywords: ['取景样词', 'Codexu'], punctuation: true };
-  const key = client.createTranscriptionKey();
-  const recording = await file('HOTS');
-  const accepted = await client.submitTranscription(recording, key, hot);
-  await set('transcription_job', 'route-file');
-  await waitUntil(async () => (await client.getTranscription(key)).data.status === 'succeeded');
-  check(id, accepted.data.requestId, 'project-file');
-  const after = await snapshot();
-  assert.equal(
-    (await client.submitTranscription(recording, key, hot)).data.requestId,
-    accepted.data.requestId,
-  );
-  const foreign = { ...b, 'X-Transcription-Key': key };
-  await send('/v1/audio/transcription-jobs', 404, foreign);
-  await send('/v1/audio/transcription-jobs/cancel', 404, foreign, undefined, 'POST');
-  assert.deepEqual(await snapshot(), after);
   console.log(
-    'PASS project-specific chat, image, audio and enhanced long recording targets, original keys and accounting',
+    'PASS project-specific chat, image, speech and file targets, original image keys and accounting',
   );
 }
 
@@ -176,20 +136,13 @@ export async function liveRoutes(
   set: SetRoute,
   primary: (alias: string) => Promise<void>,
 ) {
-  const routes = ['realtime', 'realtime_transcript', 'realtime_asr'] as const;
-  const names = ['route-live', 'project-live', 'route-asr'];
-  const unused = await Promise.all(routes.map((_, k) => ticket(a, k)));
+  const unused = await ticket(a);
   const inherited = await ticket(b);
   await primary('route-live');
   await primary('project-live');
   await refuse(inherited, b);
-  const sessions = await Promise.all(
-    routes.map(async (_, k) => {
-      const ws = open(unused[k], a);
-      assert.equal(await ws.next(), 'ready');
-      return ws;
-    }),
-  );
+  const session = open(unused, a);
+  assert.equal(await session.next(), 'ready');
   const other = open(await ticket(b), b);
   assert.equal(await other.next(), 'ready');
   const studio = open(
@@ -200,17 +153,13 @@ export async function liveRoutes(
     { Origin: baseURL },
   );
   assert.equal(await studio.next(), 'ready');
-  const stale = await Promise.all(routes.map((_, k) => ticket(a, k)));
+  const stale = await ticket(a);
   const before = await stats();
-  for (const [i, purpose] of routes.entries()) {
-    await set(purpose, null);
-    await set(purpose, names[i]);
-    await refuse(stale[i], a);
-  }
-  for (const s of sessions) {
-    assert.equal(await s.next(), 'error');
-    assert.equal((await s.closed)[0], 1011);
-  }
+  await set('realtime', null);
+  await set('realtime', 'route-live');
+  await refuse(stale, a);
+  assert.equal(await session.next(), 'error');
+  assert.equal((await session.closed)[0], 1011);
   assert.deepEqual(await stats(), before);
   for (const s of [other, studio]) {
     s.say();
@@ -224,9 +173,9 @@ export async function liveRoutes(
   assert.equal(
     sql(`select string_agg(alias,',' order by alias) from calls
     where owner='project:${id}' and code='CONFIG_CHANGED'`),
-    [...names].sort().join(','),
+    'route-live',
   );
   console.log(
-    'PASS three real-time purpose generations, old upgrades denied, unrelated studio and project remained live',
+    'PASS realtime rebinding, stale upgrades denied, unrelated studio and project remained live',
   );
 }

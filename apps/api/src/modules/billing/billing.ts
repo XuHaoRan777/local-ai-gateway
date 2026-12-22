@@ -3,7 +3,7 @@ import { occupancy } from '../projects/limits.ts';
 import type { ProjectLimitCode } from '@gateway/contracts/projects.ts';
 import { checkRoute, type RouteSnapshot } from '../models/purpose-routing.ts';
 import type { PoolClient } from 'pg';
-import { asrProtocol, kindOf } from '@gateway/contracts/catalog.ts';
+import { kindOf } from '@gateway/contracts/catalog.ts';
 import type { Connection, Model } from '@gateway/contracts';
 import type { Units, UsagePurpose, Measurements } from '@gateway/contracts/billing.ts';
 import { Fault, requireThat } from '@gateway/ai-core';
@@ -44,12 +44,8 @@ export function tokenUnits(raw: Units) {
   return clean;
 }
 
-export class ProjectLimit extends Fault {
-  constructor(
-    code: ProjectLimitCode,
-    readonly request: string,
-    readonly id: string,
-  ) {
+class ProjectLimit extends Fault {
+  constructor(code: ProjectLimitCode) {
     super(
       code === 'PROJECT_MONTHLY_LIMIT'
         ? '项目本月受理次数已用尽，可等到下月。月限为 0 时须请管理员调高或解除'
@@ -67,24 +63,6 @@ async function lockProject(db: PoolClient, project: string) {
     project,
   ]);
   requireThat(current.rowCount && access().valid, '访问已失效', 403, 'FORBIDDEN');
-}
-
-// 长录音并发同键共用第一次受理判定。每个跟随者仍要按自己的请求 ID 留痕。
-export async function recordSharedBlock(error: ProjectLimit, request: string) {
-  const { owner } = access();
-  await admission(async (db) => {
-    await lockProject(db, owner.slice(8));
-    const result = await db.query(
-      `insert into calls(request,owner,project,vendor,connection,alias,upstream,kind,source,
-                         started,month,ended,status,code,units,purpose,metrics,diagnostic)
-       select $1,owner,project,vendor,connection,alias,upstream,kind,source,
-              started,month,ended,status,code,'{}',purpose,metrics,diagnostic from calls
-       where id=$2 and owner=$3 and status='blocked' returning id`,
-      [request, error.id, owner],
-    );
-    requireThat(result.rowCount === 1, '无法确认拦截记录', 500, 'INTERNAL');
-    return { decision: { id: result.rows[0].id, blocked: error } };
-  });
 }
 
 type Decision = { id: string; blocked?: ProjectLimit };
@@ -140,9 +118,8 @@ export async function recordCall(
   }
   const space = limits?.name ?? (owner === 'studio' ? '个人工作台' : '本机 API');
   // 实时识别的自定义连接名通常包含业务空间域名，不能进入历史。
-  const asr = m.protocol === asrProtocol;
   const design = source === 'voice_design' || (source === 'speech' && intentDesign);
-  const vendor = asr || design ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
+  const vendor = design ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(
     `insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
                        started,month,status,units,ended,code,diagnostic,purpose,metrics)
@@ -155,7 +132,7 @@ export async function recordCall(
       owner,
       space,
       vendor,
-      asr ? '百炼实时识别' : design ? '百炼音色设计' : c.name,
+      design ? '百炼音色设计' : c.name,
       m.alias,
       m.upstream,
       kindOf(m),
@@ -173,7 +150,7 @@ export async function recordCall(
     await beforeAccept?.(db);
   }
   const id: string = rows[0].id;
-  return { id, started: rows[0].started as Date, blocked: code && new ProjectLimit(code, request, id) };
+  return { id, started: rows[0].started as Date, blocked: code && new ProjectLimit(code) };
 }
 
 export async function lockDesignId(db: PoolClient, owner: string, id: string) {

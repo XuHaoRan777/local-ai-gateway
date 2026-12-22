@@ -159,14 +159,14 @@ async function preflight() {
 async function rounds() {
   const catalog = (await sdk.conversation()).data;
   assert.deepEqual(catalog, await request(view));
-  assert.equal(catalog.operations.length, 10);
+  assert.equal(catalog.operations.length, 9);
   const op = catalog.operations.find((o) => o.operation === 'chat_tools');
   assert(op?.status === 'callable' && op.operation === 'chat_tools' && op.providerSupport);
   assert.equal(op.limits.maxTools, 16);
   assert(!op.limits.images && !op.limits.stream && op.limits.textWithCalls);
   const old = await verifiedView(),
     multi = (await sdk.multimodal()).data;
-  assert.equal(multi.operations.length, 8);
+  assert.equal(multi.operations.length, 7);
   const before = await usage(),
     count = (await stats())[chat];
   const body = { ...input(), max_tokens: 512, tool_choice: 'required' as const };

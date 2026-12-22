@@ -72,13 +72,12 @@ export function failureOf(error: unknown, mapped: Fault) {
 
 const calls = new Set([
   ...['/v1/', '/studio/'].flatMap((prefix) =>
-    ['voice-designs', 'voice-designs/:id/speech', 'chat/completions', 'images/generations', 'audio/speech', 'audio/speech/stream',
-      'audio/transcriptions', 'realtime/sessions', 'realtime/transcription-sessions']
+    ['voice-designs', 'voice-designs/:id/speech', 'chat/completions', 'images/generations', 'audio/speech',
+      'audio/transcriptions', 'realtime/sessions']
       .map((path) => prefix + path),
   ),
   '/v1/images/edits',
   '/v1/images/detections',
-  '/v1/audio/transcription-jobs',
   '/studio/audio/transcriptions/test',
   '/studio/assist',
 ]);

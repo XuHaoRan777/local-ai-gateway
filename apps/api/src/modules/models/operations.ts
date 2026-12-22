@@ -5,7 +5,7 @@ import type { Connection, Model } from '@gateway/contracts';
 import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
 import { testOnly } from '@api/common/http.ts';
 import type { ResponseFormat } from '@gateway/contracts/structured.ts';
-import { purposeOf, speechCapabilities, type Capability } from '@gateway/contracts/catalog.ts';
+import { kindOf, speechCapabilities, type Capability } from '@gateway/contracts/catalog.ts';
 import { qwenAudio } from '@gateway/contracts/qwen-audio.ts';
 import {
   chatLimits,
@@ -40,7 +40,6 @@ const kinds = {
   image_generate: 'image',
   image_edit: 'image',
   speech: 'speech',
-  speech_stream: 'speech',
   transcription: 'transcription',
   realtime: 'realtime',
 } as const satisfies Record<Operation, Capability>;
@@ -69,7 +68,7 @@ function describeOperation(
   const defaults = rows.filter(
     ({ cfg }) =>
       cfg[field] &&
-      purposeOf(cfg) ===
+      kindOf(cfg) ===
         (operation === 'chat_stream' || operation === 'chat_tools' ? 'text' : kinds[operation]),
   );
   const hidden = { operation, adapted, providerSupport: null };
@@ -112,13 +111,7 @@ function describeOperation(
         ? { ...callable, operation, limits: editLimits }
         : { ...visible, operation, status: 'unsupported' };
     case 'speech':
-    case 'speech_stream': {
-      const limits = speechLimits(speechCapabilities(cfg), operation === 'speech_stream');
-      // 旧千问没有适配公共 MP3 流，不能据此否定厂商的其他流式能力。
-      return limits.formats.length
-        ? { ...callable, operation, limits }
-        : { ...visible, operation, status: 'unsupported', providerSupport: null };
-    }
+      return { ...callable, operation, limits: speechLimits(speechCapabilities(cfg)) };
     case 'transcription': {
       const { base, auth = 'none', keyed } = defaults[0];
       if (!fileAvailable(cfg, { base, auth }, !!keyed)) return { ...hidden, status: 'unsupported' };

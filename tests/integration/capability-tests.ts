@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checks, type Check } from '../../packages/contracts/capability-tests.ts';
 import { preset } from '../../packages/contracts/index.ts';
-import { asrModel, asrProtocol, type Protocol } from '../../packages/contracts/catalog.ts';
+import { type Protocol } from '../../packages/contracts/catalog.ts';
 import { omni38 } from '../../packages/contracts/qwen-omni.ts';
 import { baseURL, key, mock, standard, stats, studio, verifiedView } from './public-helpers.ts';
 import { edit } from './verification.ts';
@@ -57,7 +57,7 @@ async function runGroup(alias: string, ...ids: Check[]) {
     assert.equal(call.metrics.upstreamCalls, 1);
     if (id === 'vision_schema') assert.equal(call.metrics.inputImages, 2);
     if (id === 'image_detect') assert.equal(call.metrics.inputImages, 1);
-    if (id === 'speech_stream') assert(call.metrics.outputAudioMs! > 0);
+    if (id === 'speech') assert(call.metrics.outputAudioMs! > 0);
     if (id.endsWith('_stream')) assert(typeof item.firstOutputMs === 'number');
     assert.equal((await b.read()).reservedCalls, i + 1);
   }
@@ -274,10 +274,7 @@ async function recordings() {
   const wave = Buffer.from(await (await fetch(mock + '/voice.wav')).arrayBuffer());
   for (const [id, flag, status] of [
     ['transcription', 'BASE', 'passed'],
-    ['transcription_job', 'BASE', 'passed'],
-    ['transcription_detailed', 'DETA', 'passed'],
-    ['transcription_detailed', 'PAST', 'failed'],
-    ['transcription_job', 'FAIL', 'failed'],
+    ['transcription', 'FAIL', 'failed'],
     ['transcription', 'NONE', 'incomplete'],
   ] as const) {
     const bytes = Buffer.from(wave);
@@ -304,8 +301,8 @@ async function recordings() {
     bytes.write(flag, bytes.length - 4);
     const b = await make(
       data,
-      [pick(data, 'transcription', file), pick(data, 'transcription_job', file)],
-      2,
+      [pick(data, 'transcription', file)],
+      1,
       bytes,
     );
     const form = new FormData();
@@ -316,7 +313,6 @@ async function recordings() {
     assert.equal(item.code, code);
     assert.equal(item.status, code === 'REJECTED' ? 'failed' : 'incomplete');
     assert.equal((await logFor(item.requestId!)).units.total, 7);
-    assert.equal((await b.run(1, form)).status, 409);
   }
   const mismatch = Buffer.from(wave);
   mismatch.write('BASE', mismatch.length - 4);
@@ -332,18 +328,16 @@ async function recordings() {
   }
   assert.deepEqual((await settings()).transcriptionChecks, original);
   console.log(
-    'PASS short recordings, long-job protocol, malformed timing, file binding and old tests isolated',
+    'PASS full transcription, malformed output, file binding and isolated samples',
   );
 }
 
 async function live() {
   await add(talk, 'OpenAI Realtime');
   await add('check-omni', 'Qwen Omni Realtime', omni38, { voices: ['Theo Calm'] });
-  await add('check-asr', asrProtocol, asrModel);
   const headers = { Origin: baseURL };
   const chat = baseURL.replace('http:', 'ws:') + '/v1/realtime';
-  const socket = (asr = false) =>
-    liveFixture(chat + (asr ? '/transcription' : ''), talk, '', async () => ({ ticket: '' }));
+  const socket = () => liveFixture(chat, talk, '', async () => ({ ticket: '' }));
   const quietBefore = await quiet();
   for (const change of ['stop', 'key']) {
     const b = await batch(talk, 'realtime', 'realtime_auto');
@@ -365,13 +359,12 @@ async function live() {
       { 'X-Studio-Target': 'x' },
       { 'X-Result': 'passed' },
       { 'X-Source': 'mock' },
-      { 'X-Transcription-Key': 'other' },
       { 'Idempotency-Key': 'other' },
       { 'Sec-Fetch-Site': 'cross-site' },
     ])
       await refuse(ticket, { ...headers, ...h });
     await refuse(ticket, headers, '?owner=local');
-    await socket(true).refuse(ticket, headers);
+    await refuse(ticket, headers, '/transcription');
     if (change === 'stop') await b.stop();
     else await edit(talk, { key: randomUUID() });
     await refuse(ticket, headers);
@@ -382,18 +375,10 @@ async function live() {
     'realtime',
     'realtime_auto',
     'realtime_interrupt',
-    'transcript_input',
-    'transcript_output',
-    'transcript_both',
-    'realtime_asr',
   ] as const) {
-    const asr = id === 'realtime_asr';
-    const b = await batch(
-      asr ? 'check-asr' : id.startsWith('transcript') ? 'check-omni' : talk,
-      id,
-    );
+    const b = await batch(id === 'realtime' ? 'check-omni' : talk, id);
     const state = await b.start();
-    const { open, refuse } = socket(asr);
+    const { open, refuse } = socket();
     const ticket = state.ticket!;
     const s = open(ticket, headers);
     const { inputRate } = await s.next('ready');
@@ -418,7 +403,7 @@ async function live() {
     await s.end();
     const item = await b.end();
     assert.equal(item.requestId, state.items[0].requestId);
-    assert.equal((await logFor(item.requestId!)).source, asr ? 'transcription' : 'realtime');
+    assert.equal((await logFor(item.requestId!)).source, 'realtime');
   }
   for (const action of ['disconnect', 'stop', 'extra', 'change']) {
     const b = await batch(talk, 'realtime', 'realtime_auto');
@@ -437,7 +422,7 @@ async function live() {
     assert.equal((await b.run(1)).status, 409);
   }
   console.log(
-    'PASS studio tickets, wrong paths and intent, terminal rounds, captions, ASR, turn limits and stop',
+    'PASS studio tickets, wrong paths and intent, terminal rounds, turn limits and stop',
   );
 }
 
@@ -472,11 +457,11 @@ export async function checkCapabilities() {
   const { metrics } = await metricFor(rejected.requestId!);
   assert.deepEqual([metrics.upstreamCalls, metrics.firstAudioMs, metrics.outputAudioMs], [1, null, null]);
   await add('check-speech', 'OpenAI Speech');
-  await runGroup('check-speech', 'speech', 'speech_stream');
-  await add('check-align', 'Qwen TTS', 'qwen-audio-3.1-tts-plus', { voices: ['xunanchuan_v3.1'] });
-  await runGroup('check-align', 'speech', 'speech_alignment');
+  await runGroup('check-speech', 'speech');
+  await add('check-plus', 'Qwen TTS', 'qwen-audio-3.1-tts-plus', { voices: ['xunanchuan_v3.1'] });
+  await runGroup('check-plus', 'speech');
   assert.equal(
-    pick(await preview(), 'speech', 'check-align').latest.some(
+    pick(await preview(), 'speech', 'check-plus').latest.some(
       (r) => 'downloads' in r && r.downloads === 1,
     ),
     true,
@@ -485,7 +470,7 @@ export async function checkCapabilities() {
   await live();
   assert.equal(
     sql(`select count(*) from calls where alias like 'check-%' and
-    (owner <> 'studio' or row_to_json(calls)::text ~ 'secret-name|choose_slot|private-response|春天|早上好|模型终稿|http://mock|targetRef|confirmationRef|ticket\.')`),
+    (owner <> 'studio' or row_to_json(calls)::text ~ 'secret-name|choose_slot|private-response|春天|早上好|录音样本|http://mock|targetRef|confirmationRef|ticket\.')`),
     '0',
   );
   assert.deepEqual(await verifiedView(), original);

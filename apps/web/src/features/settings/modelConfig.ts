@@ -2,7 +2,7 @@ import { connection, type Connection, type Model } from '@gateway/contracts';
 import { qwenFileMode, qwenFileProtocol, qwenFileRoute } from '@gateway/contracts/qwen-file';
 import { qwenAudio } from '@gateway/contracts/qwen-audio';
 import { modelAuth } from '@gateway/contracts/presets';
-import { asrProtocol, purposeOf, specs, providers, vendors, type Protocol } from '@gateway/contracts/catalog';
+import { kindOf, providers, vendors, type Protocol } from '@gateway/contracts/catalog';
 
 export type SavedModel = Model & { endpoint: Connection & { mask: string } };
 export const shownProtocol = (m: SavedModel) =>
@@ -16,7 +16,7 @@ export function snapshot({ endpoint, ...model }: SavedModel) {
 }
 export const enabled = (m: SavedModel) => m.enabled && m.endpoint.enabled;
 export const firstModel = (models: SavedModel[], p: Protocol) =>
-  p !== asrProtocol && !models.some((m) => purposeOf(m) === purposeOf({ protocol: p }));
+  !models.some((m) => kindOf(m) === kindOf({ protocol: p }));
 
 export function presetBase(protocol: Protocol) {
   const vendor = vendors.find((v) => providers[v].protocols.includes(protocol));
@@ -43,12 +43,6 @@ export function qwenFormUrl(protocol: Protocol, upstream: string, raw: string) {
     const full = url.includes('://') ? url : 'https://' + url;
     return /^https?:\/\/[^/?#\s\\]+(?:\/api\/v1)?\/?$/.test(full)
       ? full.replace(/(?:\/api\/v1)?\/?$/, '') + qwenFileRoute : full;
-  }
-  if (protocol === asrProtocol) {
-    const url = raw.trim().replace(/^https:/, 'wss:');
-    const full = url.includes('://') ? url : 'wss://' + url;
-    return URL.canParse(full) && new URL(full).pathname === '/' && !/[?#]/.test(full)
-      ? full.replace(/\/$/, '') + specs[protocol].route : url;
   }
   const audio = qwenAudio(protocol);
   if (!audio) return raw;

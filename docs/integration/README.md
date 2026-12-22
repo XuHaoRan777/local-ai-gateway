@@ -4,9 +4,9 @@
 
 - 无需安装客户端。默认共享直连，省略 `Authorization`。启用[项目隔离](#项目隔离)后必须带项目令牌。两种模式都不要发送厂商密钥或请求字段 `model`。有正文的 POST 除素材上传和语音识别外使用 `Content-Type: application/json`。
 - 新请求只使用对应用途的默认配置。该配置缺失或停用时返回 `422`。图像分文生图和图生图，升级后请在「设置 → 图像」单独指定图生图默认模型。已受理的图像任务继续按原配置执行。
-- 默认各调用方共享本机图像任务、素材和用量。隔离时按项目分开。工作台作品独立。异步转写还需独立任务凭据才能读回或取消。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
+- 默认各调用方共享本机图像任务、素材和用量。隔离时按项目分开。工作台作品独立。其他端口的网页通过自己的后端调用。真实模型调用可能计费。
 
-[文生图](#文生图) · [图生图](#图生图) · [输出条件和报告](#输出条件和报告) · [文本对话](#文本对话) · [文本流](#文本流) · [工具调用](#工具调用) · [音色查询](#音色查询) · [文字设计音色](#文字设计音色) · [合成参数](#合成参数与音频规格) · [语音合成](#语音合成) · [字级时间轴](#合成与字级时间轴) · [流式合成](#流式合成) · [语音识别](#语音识别) · [长录音任务](#长录音任务) · [独立实时识别](#独立实时识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [最近验证](#最近验证) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
+[文生图](#文生图) · [图生图](#图生图) · [输出条件和报告](#输出条件和报告) · [文本对话](#文本对话) · [文本流](#文本流) · [工具调用](#工具调用) · [音色查询](#音色查询) · [文字设计音色](#文字设计音色) · [合成参数](#合成参数与音频规格) · [语音合成](#语音合成) · [语音识别](#语音识别) · [实时语音](#实时语音) · [默认配置](#默认配置) · [能力查询](#能力查询) · [最近验证](#最近验证) · [用量](#用量) · [健康检查](#健康检查) · [错误处理](#错误处理) · [OpenAPI](http://127.0.0.1:8787/openapi.json)
 
 Node.js 24 可直接运行[独立 HTTP 和 WebSocket 示例](../../examples/direct.ts)，或使用[同版本 TypeScript SDK](sdk.md)。[接入步骤](sdk.md#取得相同版本)含只读发现、严格类型检查、故意失败的排错示例和升级方法。后续规划见[尚未开放](sdk.md#尚未开放)。
 
@@ -15,9 +15,9 @@ Node.js 24 可直接运行[独立 HTTP 和 WebSocket 示例](../../examples/dire
 先让所有脚本支持按需添加认证头，再按[本机管理步骤](../../deploy/deploy.md#项目隔离与工作台解锁)启用隔离、创建项目和签发令牌。健康检查和公开页面无需凭据。所有 `/v1` 业务请求（含目录、下载、用量、领票和两条 WebSocket 握手）统一带唯一的 `Authorization: Bearer <项目令牌>`。仅从调用方的安全存储读取，固定本机网关地址，禁止跟随重定向。不要把凭据放在 URL、正文、日志或截图中。浏览器页面请通过本机后端接入。
 
 - 项目逐项继承全局默认，管理员可在「设置 → 项目管理 → 用途默认项」更改。名称相同也不能互相访问。普通合成和实时领票只用目录中可确认的系统音色，允许省略音色时取可见的第一项。手填、自定义 ID 或无可用音色会被拒绝。本项目的[文字设计音色](#文字设计音色)通过专用入口使用。
-- 项目内两个图像入口共用幂等键范围。恢复时用原项目当前令牌、原键和原请求体。异步转写另带原 `X-Transcription-Key`，沿用 600 秒过期和网关重启失效规则。其他项目拿到任务 ID 或任务凭据也无法读取。
+- 项目内两个图像入口共用幂等键范围。恢复时用原项目当前令牌、原键和原请求体。其他项目拿到图像任务 ID 也无法读取。
 - 停用和撤销会立即拒绝新请求，关闭实时连接并作废未用票据。恢复项目只恢复未撤销的令牌。重发令牌后仍可取回原项目可用的资源。遇到 403 先检查身份和当前模式，不要自动去掉认证重发。
-- **已受理的调用仍可能外发并计费**，包含排队中的图像和长录音。图像可跨重启继续，结果未知时先核实。切换模式不迁移旧数据，只有共享模式能继续使用原本机空间。旧版凭据不可用。
+- **已受理的调用仍可能外发并计费**，包含排队中的图像。图像可跨重启继续，结果未知时先核实。切换模式不迁移旧数据，只有共享模式能继续使用原本机空间。旧版凭据不可用。
 
 ## 文生图
 
@@ -203,7 +203,7 @@ data: {"type":"done","finish_reason":"stop","usage":{"total_tokens":23}}
 
 - 只有 `done` 且 `finish_reason: "stop"` 表示完整。`length` 表示输出被截断。二者均按有效普通正文记一次成功，但显式验证只在前者通过。后者记 `failed / INCOMPLETE`。在同一目录按 `chat_stream` 查样本，`conditions` 为空对象。
 - 首段前失败读取 HTTP 错误 JSON。首段后可能以 `{"type":"error","code":"INCOMPLETE","message":"上游文本流未完整结束","requestId":"…","retryable":false,"usage":{}}` 结束。非法输出为 `FORMAT`，上游事件超过 4 MiB 或全流超过 64 MiB 为 `LIMIT`，超时或连接故障为 `TRANSPORT`。错误、取消或缺终态的 EOF 都要按未完成处理。不要自动重试。
-- 需要区分外发进度时，给本次流式 POST 加一个 `X-Error-Details: 1`。只有错误终态增加 [diagnostic](#请求追踪与重试)，原有用量和 ID 保留。普通非流式对话不读该选择头。二进制音频流首段后出错只会中断，丢弃已收字节，按首段的请求 ID 核对。
+- 需要区分外发进度时，给本次流式 POST 加一个 `X-Error-Details: 1`。只有错误终态增加 [diagnostic](#请求追踪与重试)，原有用量和 ID 保留。普通非流式对话不读该选择头。
 - 不再读取时主动关闭连接，网关中止上游传输，不能保证厂商停算费用。受理前拒绝或已发现的取消不计量。已受理的异常和终态前取消按请求 ID 记一次失败，取消不覆盖验证。只在终态返回一次已知累计用量，连续快照不相加，未知字段省略，全未知为 `{}`。
 
 ## 工具调用
@@ -395,7 +395,7 @@ const wav = await response.arrayBuffer()
 ```
 
 - `languages` 和 `styles` 的空数组表示缺资料，不能命中指定条件。标签来自百炼的 [Qwen-Audio](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)、[非实时 Qwen3 TTS](https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list)和 [Omni](https://help.aliyun.com/zh/model-studio/omni-voice-list) 清单，按具体型号和地区取值。标签用于查找，不会自动设置语言或指令。
-- `limitsSource: "model"` 表示仅有模型依据，`"voice"` 表示已与音色限制取交集。合成先核对 `maxInputLength` 和 `speed`（为 `null` 时省略），再按 `speech` 或 `speech_stream` 选同一行格式和采样率。`format: null` 代表省略格式，空采样率列表代表不能传采样率。缺少流式、音调、音量或指令长度字段时不可使用对应选项。例如上面的沧明子不能传语速、采样率或指令，也不能请求流式。
+- `limitsSource: "model"` 表示仅有模型依据，`"voice"` 表示已与音色限制取交集。合成先核对 `maxInputLength` 和 `speed`（为 `null` 时省略），再按 `speech` 选同一行格式和采样率。`format: null` 代表省略格式，空采样率列表代表不能传采样率。缺少音调、音量或指令长度字段时不可使用对应选项。例如上面的沧明子不能传语速、采样率或指令。
 - 请求时重新按当前默认模型校验。无默认项返回 422，音色不在清单返回 `422 VOICE`，不支持的参数返回 422，输入不合法返回 400。配置可能变化，请重新查询和确认，避免自动改用首项或重发。
 
 ## 文字设计音色
@@ -453,7 +453,7 @@ const wav = await response.arrayBuffer()
 
 `POST http://127.0.0.1:8787/v1/voice-designs/{id}/speech`
 
-仅 `available: true` 可用。只收非空白 `input`，最多 4000 个 Unicode 码点。每次都发起一次正式整段合成。不可用时不会改用其他音色。不能将设计 ID 填到普通合成、流式、对齐或实时入口的 `voice`。
+仅 `available: true` 可用。只收非空白 `input`，最多 4000 个 Unicode 码点。每次都发起一次正式整段合成。不可用时不会改用其他音色。不能将设计 ID 填到普通合成或实时入口的 `voice`。
 
 ```json
 {"input":"欢迎来到今天的自然课堂。"}
@@ -487,12 +487,12 @@ Content-Type: audio/wav
 
 `GET http://127.0.0.1:8787/v1/models?view=speech`
 
-该视图只含 `operations` 与 `verification`。按操作找 `speech`（整段）或 `speech_stream`（流），只有 `status: "callable"` 可用。两者都一次提交全文。按 `voices[].voice` 选择 ID，省略时使用首项。每项只列该音色的组合和范围。语言、风格资料另查[音色查询](#音色查询)，不要把资料当作合成参数。
+该视图只含 `operations` 与 `verification`。查找 `speech`，只有 `status: "callable"` 可用。一次提交全文。按 `voices[].voice` 选择 ID，省略时使用首项。每项只列该音色的组合和范围。语言、风格资料另查[音色查询](#音色查询)，不要把资料当作合成参数。
 
 - 在 `formats` 内按同一行取 `format`、`sampleRates`（Hz）、`sampleRateRequired` 和可能的 `source`。未列出的格式不支持，空采样率列表须省略采样率，格式为 `null` 代表省略。缺省看 `defaults`，`provider` 由厂商决定。语速、音调为倍数，音量为整数档位，文本和指令长度按 Unicode 码点。范围含端点，缺少或为 null 的控制项不可用。
 - 仅精确的千问 3.1 Plus 四个系统音色开放 `languages` 中的 `language`（`zh` 或 `en` 语言提示）和 `emotions` 中的 `emotion`（`happy` 或 `sad` 朗读预设）。二者都可省略。预设生成开心或悲伤的朗读指令，与 `instructions` 互斥，同传返回 400。提示和指令不保证口音或情绪强度。
-- 这些音色还可请求 `format: "pcm"`，此时必填 `sampleRate`。例如向任一合成入口提交 `{"input":"早上好","voice":"xunanchuan_v3.1","language":"zh","emotion":"happy","format":"pcm","sampleRate":24000}`。网关向厂商请求同采样率 WAV，仅输出有效样本。响应为 `application/octet-stream`，单声道有符号小端 PCM16，不能直接当 WAV 播放。
-- 读取 `X-Audio-Format`、`X-Audio-Codec`、`X-Audio-Sample-Rate`、`X-Audio-Channels` 和 `X-Audio-Source`。来源 `native` 为厂商格式，`wrapped` 为本地加 WAV 头，`unwrapped` 为本地解封装。整段另有 `X-Audio-Duration-Ms`。MP3 按完整 Layer III 帧的样本总数计算，包含可能的编码延迟与填充。流开始时不报总长。裸 PCM 正常结束后按总字节数 ÷ 2 ÷ 采样率得到秒数，网络分块可能拆开样本。
+- 这些音色还可请求 `format: "pcm"`，此时必填 `sampleRate`。例如向合成入口提交 `{"input":"早上好","voice":"xunanchuan_v3.1","language":"zh","emotion":"happy","format":"pcm","sampleRate":24000}`。网关向厂商请求同采样率 WAV，仅输出有效样本。响应为 `application/octet-stream`，单声道有符号小端 PCM16，不能直接当 WAV 播放。
+- 读取 `X-Audio-Format`、`X-Audio-Codec`、`X-Audio-Sample-Rate`、`X-Audio-Channels` 和 `X-Audio-Source`。来源 `native` 为厂商格式，`wrapped` 为本地加 WAV 头，`unwrapped` 为本地解封装。总时长见 `X-Audio-Duration-Ms`。MP3 按完整 Layer III 帧的样本总数计算，包含可能的编码延迟与填充。裸 PCM 按总字节数 ÷ 2 ÷ 采样率得到秒数。
 - 带[验证头](#最近验证)且使用语言、情绪或 PCM 的二进制调用只更新本视图的对应操作和请求格式组，省略格式单列。验证条件里的 `instructions` 布尔值指是否传入自由指令，不保留原文。其余二进制验证仍查旧组。受理后失败也更新该组，主动取消不覆盖。配置变更使原样本过期，重启清空。
 - 公共接口不接受工作台试听标识。预检拒绝与受理事务提交前已观察到的断开不外发、不计量。受理后即使取消也可能计费，每次合成记一次 speech 调用，保留已知累计 Token。下载仅匿名 HTTPS，不跟随重定向。传输失败可重读一次下载，不重新合成。
 
@@ -504,14 +504,10 @@ Content-Type: audio/wav
 {"input":"早上好"}
 ```
 
-不传 `alignment` 时返回二进制。显式请求[字级时间轴](#合成与字级时间轴)时，成功返回 `200 application/json`。下例只演示响应结构，用 16 个静音样本表示 1 ms。
-
-```json
-{"audio":{"base64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","format":"pcm","codec":"pcm_s16le","sampleRate":16000,"channels":1,"source":"unwrapped"},"durationMs":1,"alignment":{"source":"provider","granularity":"character","characters":[{"text":"一","startMs":0,"endMs":1}]}}
-```
+成功时返回完整的二进制音频，按响应头的格式和采样率读取。
 
 - `input` 必填，非空文本。按 `catalog` 中 `speech.capabilities.maxInputLength` 限制，经典千问合成型号最多 600 个字符，其他型号网关上限 4000。超过网关上限返回 400，在网关范围内超过型号限制返回 `422 INPUT_LENGTH`，不会自动拆分。
-- 二进制合成可省略 `voice`，默认使用[默认配置](#默认配置)中 `speech.voices` 的首项。请求[字级时间轴](#合成与字级时间轴)时须从对齐目录显式选择音色、格式和采样率。
+- 可省略 `voice`，默认使用[默认配置](#默认配置)中 `speech.voices` 的首项。
 - `speed` 可选，仅当该配置的 `speed` 为 `true` 时可传，范围 0.5 至 2。
 - 二进制合成按[合成参数与音频规格](#合成参数与音频规格)中同一行选择格式和采样率。普通 MP3、WAV 也可查[音色查询](#音色查询)的 `limits.speech.formats`。旧列表分别枚举选项，不保证任意配对可用。仅在对应能力为真时传 `volume`（整数 0 至 100）、`pitch`（0.5 至 2）或 `instructions`（非空朗读指令，最多 4096 字符）。
 - 只有完整的响应可以保存。取消、断线或超时后厂商可能已经受理，保留响应头 `X-Request-Id` 在工作台用量中核对，请勿自动重发。
@@ -537,49 +533,15 @@ Content-Type: audio/mpeg
 <MP3 二进制数据>
 ```
 
-## 合成与字级时间轴
-
-`GET http://127.0.0.1:8787/v1/models?view=alignment`
-
-查 `operations` 中状态为 `callable` 的 `speech_alignment`，选同一个 `voices[]` 下的 `voice`、`granularities`、`formats[].format` 和该行的 `sampleRates`。来源 `provider` 代表厂商字级片段。仅千问 3.1 Plus 的龙安灵心、许南川、龙安欢、龙安风悦开放。其余控制项沿用[合成参数](#合成参数与音频规格)。只读查询不发起合成。
-
-向[整段合成](#语音合成)提交以下请求。每次都必须指定音色、格式、采样率和粒度。流式和工作台入口、音频上传或 URL 参数、非法或缺失字段返回 400。无可用默认项或不支持的组合（如 MP3）返回 422。
-
-```json
-{"input":"一，二。三，四。","voice":"xunanchuan_v3.1","format":"pcm","sampleRate":24000,"speed":1.2,"language":"zh","emotion":"happy","alignment":{"granularity":"character"}}
-```
-
-- 一次 [SSE 合成](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)取得字级时间和同次 WAV，无额外下载。完整收尾后一次返回 JSON。解码 `audio.base64` 得到单声道小端 PCM16 的 WAV（`native`，未定长流收齐后填写长度）或无损取出的裸 PCM（`unwrapped`）。首样本为 0，包含首尾静音，`durationMs` 按实际样本计算，可能有小数。
-- 按顺序读取 `alignment.characters[]` 的 `text` 和毫秒区间 `[startMs, endMs)`。厂商可能合并标点、规范化文本或返回整词，勿用数组下标定位原文。片段可有间隔。时间轴缺失、冲突、重叠、越界或音频不合格返回 `502 FORMAT`，缺少正常结束返回 `502 INCOMPLETE`。音频上限 32 MiB，SSE 合计 64 MiB、单事件及字级列表各 4 MiB，超限返回 `502 LIMIT`。失败不交付部分音频，不自动重发。
-- 将音频和时间轴一起使用。实测相同参数的两次合成总时长相差 400 ms，同一份标注不能跨次复用。原生区间可能包含停顿，也可能漏掉轻音或尾音。用于逐字高亮或剪辑前，请试听首尾与停顿处。
-- [显式验证](#最近验证)只更新本视图的对应请求格式，结论附音色、采样率与粒度。取消不覆盖，配置变化和迟到规则同其他操作。受理后断开停止传输，厂商仍可能计费。按 `speech` 记一次，保留已知累计 Token，凭请求 ID 查询。本机日志不保存声音、原文和时间轴。
-
-## 流式合成
-
-`POST http://127.0.0.1:8787/v1/audio/speech/stream`
-
-```json
-{"input":"早上好"}
-```
-
-提交一段完整文本，参数沿用[语音合成](#语音合成)，接受省略格式、指定 `mp3` 或按[合成参数与音频规格](#合成参数与音频规格)显式选择 `pcm`，不支持流式 WAV。要求 `capabilities.streaming` 为真，当前支持 OpenAI Speech 和已匹配的 Qwen-Audio 3.0、3.1。网关校验首个完整音频帧或 PCM 样本后返回 `200`，按收到的顺序边读边播。首帧前出现错误时读取 JSON。开始返回音频后出错会中断传输，丢弃未完成的结果。客户端关闭连接会取消上游传输。
-
-```http
-HTTP/1.1 200 OK
-Content-Type: audio/mpeg
-
-<连续 MP3 音频>
-```
-
 ## 语音识别
 
 `POST http://127.0.0.1:8787/v1/audio/transcriptions`
 
 使用 `multipart/form-data`，基础转写只上传一个 `file` 字段，支持 MP3 或 WAV，最多 12 MiB。使用 `transcription` 的独立默认模型，录音发送给所选厂商。不要附带模型、密钥或自定义字段。
 
-用阿里百炼时，在「设置 → 语音识别」选择「阿里百炼 · 文件转写」并设为文件默认模型。已用 OpenAI Transcription 填写相同业务空间原生地址、型号及标准 Bearer 认证的配置无需重存。工作台可直接选用已启用的模型，实时字幕另设默认项。
+用阿里百炼时，在「设置 → 语音识别」选择「阿里百炼 · 文件转写」并设为文件默认模型。已用 OpenAI Transcription 填写相同业务空间原生地址、型号及标准 Bearer 认证的配置无需重存。工作台可直接选用已启用的模型。
 
-[百炼 Qwen-Audio-ASR](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api) 的 `qwen-audio-3.1-asr-flash` 在本机支持可确定时长且不超过 5 分钟的基础转写，仍限 12 MiB。网关将录音内联在单次请求中发送给厂商，无需公网文件地址。增强选项、异步任务和超时长录音在转发前返回 `422 UNAVAILABLE`。
+[百炼 Qwen-Audio-ASR](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api) 的 `qwen-audio-3.1-asr-flash` 在本机支持可确定时长且不超过 5 分钟的基础转写，仍限 12 MiB。网关将录音内联在单次请求中发送给厂商，无需公网文件地址。时长未知或超过 5 分钟的录音在转发前返回 `422 UNAVAILABLE`。
 
 ```powershell
 curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/transcriptions
@@ -590,29 +552,6 @@ curl.exe --noproxy "*" -F "file=@speech.wav" http://127.0.0.1:8787/v1/audio/tran
 ```json
 {"text":"早上好"}
 ```
-
-### 增强文件转写
-
-`GET http://127.0.0.1:8787/v1/models?view=transcription`
-
-只读返回 `operations` 和 `verification`。查找 `transcription_detailed`，仅在 `callable` 时按同一项的 `limits` 选组合。无默认为 `unconfigured`，停用为 `disabled`，多默认或未匹配为 `unsupported`。兼容站点能否执行须另验。目录不外发，提交时复核默认配置，不切模、不追加请求。
-
-在同一个 POST 中附加唯一的文本字段 `options`，值为非空 JSON 对象。例如默认项是 `gpt-transcribe` 且录音获准外发时，可发一次中文识别。以下 PowerShell 示例使用 Node.js 24，实际请求可能收费。
-
-```powershell
-node --input-type=module -e 'import { readFile } from "node:fs/promises"; const data = new FormData(); data.set("file", new Blob([await readFile("speech.wav")]), "voice"); data.set("options", JSON.stringify({language:"zh",keywords:["取景","Codexu"],punctuation:true})); const r = await fetch("http://127.0.0.1:8787/v1/audio/transcriptions",{method:"POST",body:data,redirect:"error"}); const result = await r.json(); console.log(r.status,r.headers.get("x-request-id"),result.outcome ?? result.code);'
-```
-
-| 精确上游型号 | 可用组合 |
-| --- | --- |
-| `gpt-transcribe` | `language` 省略或 `auto` 不发语言，`zh` 或 `en` 通过 `languages[]` 提示。可加 `keywords`，按顺序逐个发 `keywords[]`。仅显式指定中英文时可传 `punctuation:true`，用同语言 `prompt` 提示恢复标点。返回 json。 |
-| `whisper-1` | 可选相同的语言，用 `language` 单值提示。仅语言时取 json。要时间可传 `timestamps` 为 `segment`、`word` 或 `both`，按原生粒度取 verbose_json。分段可加 `subtitle:"srt"`。 |
-| `gpt-4o-transcribe-diarize` | 必须显式传 `diarization:true`，仅自动语言和分段，可加字幕。用 diarized_json 与自动分块，无参考声音。说话人标签只在本次录音内有意义。 |
-
-- 热词限 1 至 32 个互异、非空白的单行字符串，每个最多 64 个 Unicode 码点，禁止尖括号及控制字符。热词和标点只是提示。关闭标点不支持。字幕或分人省略粒度时取分段，和仅词级冲突返回 400。未知字段、重名键、重复或截断表单也返回 400。合法选项超出当前组合或录音无法可靠计时却要求时间时返回 422，不外发、不计量。
-- 增强成功返回 `text`、`outcome` 和 `applied`。有文字为 `recognized`。无文字且样本可证实静音为 `silence`，其余空文为 `unrecognized`，包括没有解码判定音量的 MP3。`applied` 列出语言及字段、热词数量及字段、标点提示方式和实际请求的时间、分人、字幕选项。仅上游提供时有 `detectedLanguages`，与请求的语言提示分开。
-- 时间输出以录音起点为零，`durationMs` 由实际样本或完整 MP3 帧计算，含编码延迟和填充。按需返回 `segments`、`words`，每项为 `text` 与毫秒区间 `[startMs,endMs)`。分人段另带 `speaker`。`subtitle` 为按原始分段生成的 SRT，保留间隔和说话人。自然分段未必是完整语句。缺请求标注、越界、文本错配、错误与正文混入或部分响应整单失败。协议检查无法证明识别准确。
-- 仅显式标记验证的增强请求在新视图按 MP3、WAV 分组记录，工作台和基础样本独立。受理一次最多转发一次。取消会中止本机传输，厂商可能已处理和计费。失败仍计已知 Token，未知不填零。网关不留同步录音、热词、文字或字幕，外发前核实服务商、费用及留存。参见[文件协议](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create/)和[退役公告](https://developers.openai.com/api/docs/deprecations/)，两种时间标注型号计划于 2027-02-26 关闭。后续需重新核实替代型号的分段、词和分人能力。
 
 ### 配置和试转写
 
@@ -630,64 +569,6 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 | 502 `TRANSPORT` | 连接中断、超时或上游服务异常。先查调用记录和厂商账单，再决定是否重试。 |
 
 没有真实厂商时，开发者可按[隔离 QA](../howto/verification.md#隔离-qa)运行 `python scripts/gate.py qa`。测试栈会配置模拟协议、检查缺默认时零外发，再分别验证工作台和公共调用，无需个人密钥。
-
-## 长录音任务
-
-`GET http://127.0.0.1:8787/v1/models?view=transcription_jobs`
-
-在 `operations` 查 `transcription_job`。仅 `callable` 时可用，`alias` 为当前默认项。状态、适配、型号声明和增强组合沿用[增强文件转写](#增强文件转写)。`limits` 另列本入口的 `maxBytes: 24000000`、`retentionSeconds: 600`、连接的 `timeoutSeconds`、`maxUpstreamCalls: 1` 和 `cancel: "local"`。超时按实际传输计，排队另耗时。同步入口仍限 12 MiB。
-
-`POST http://127.0.0.1:8787/v1/audio/transcription-jobs`
-
-调用方在上传前为每个任务生成 32 个安全随机字节，以规范无填充 base64url 编码。Node.js 可用 `randomBytes(32).toString('base64url')`。三个入口均通过唯一的 `X-Transcription-Key` 请求头传递这 43 个字符。凭据持有人能读取和取消该任务。保存在调用方受保护的空间，勿用请求 ID、别名、文件名推导，勿写进地址、命令行、正文或日志。
-
-用 multipart 提交一份 MP3 或 WAV（字段示意 `file=@speech.wav`）。只传文件时，三种型号都请求 json 文字，分人型号加自动分块，不请求说话人。可加与同步完全相同的 `options` 文本字段。禁止指定模型、工作台目标或空间。首次受理即返回 `202`。见[可运行示例](sdk.md#长录音示例)。
-
-```json
-{"requestId":"22222222-2222-4222-8222-222222222222","status":"running"}
-```
-
-- 受理后断开不影响任务。**丢应答时仅用原凭据查询**。在任务有效期内，重复提交相同字节及等价选项只返回原任务当前摘要，即使已换默认或容量已满。忽略字段顺序、隐含默认值和验证标记，区分基础与增强、热词内容和顺序。不同输入返回 409。换凭据或在过期、重启后重新上传可能重复收费。
-- 首次受理前检查文件、默认、配置、凭据和连接并发。上传窗口独立于任务，最多同时读取 8 份表单，30 秒未读完断开连接。受理中的任务与正在处理的任务合计最多 8 个，连同尚未过期的终态最多 64 个。满额时拒绝新任务，返回 `429 BUSY`。结果 JSON 最多 1 MiB，超限记 `failed` 和 `LIMIT`。每次受理仅记一笔转写，失败或取消保留已知 Token。查询、重放和取消不另计。
-- 首次提交带 `X-Verify-Capability: 1` 才按最终结论更新本视图 `verification`，分组看 `conditions.format`（mp3、wav）和 `mode`（basic、detailed）。增强结论只记录实际选项条件和热词数量。取消、未受理和过期配置的迟到响应不回填。
-
-### 查询和取消
-
-`GET http://127.0.0.1:8787/v1/audio/transcription-jobs`
-
-无正文，返回 `200`。响应体的 `requestId` 始终指向原受理请求，每次 HTTP 另有自己的 `X-Request-Id`。处理中只有 ID 和 `running`。成功的 `result` 沿用同步结构，失败为 `failed` 和脱敏的 `error.code`、`error.message`。所有终态含 UTC 失效时间 `expiresAt`。
-
-```json
-{"requestId":"22222222-2222-4222-8222-222222222222","status":"succeeded","expiresAt":"2026-12-21T08:40:00.000Z","result":{"text":"早上好"}}
-```
-
-`POST http://127.0.0.1:8787/v1/audio/transcription-jobs/cancel`
-
-无正文，返回 `200` 和当前摘要。排队时生效就不再发送，传输中尝试本机中止，不能保证厂商停止处理或退款。完成先于取消时返回原状态。重复取消不改变终态。
-
-```json
-{"requestId":"33333333-3333-4333-8333-333333333333","status":"cancelled"}
-```
-
-结果仅在进程内从终态起保留 600 秒，读取和重放不续期。凭据格式无效返回 400，未知、过期和重启前的凭据统一返回 404。网关不保存录音或选项原文，不恢复未完成任务。重启时活动调用按中断清算。真实外发前核实厂商留存和费用。
-
-## 独立实时识别
-
-先查 `GET http://127.0.0.1:8787/v1/models?view=realtime_asr`，仅当 `realtime_asr` 为 `callable` 时继续。核对别名和费用提示。语音送往百炼，可能按时长收费，留存由厂商决定。打断无法撤销已发录音。
-
-`POST http://127.0.0.1:8787/v1/realtime/transcription-sessions`
-
-```json
-{"mode":"manual"}
-```
-
-成功返回 `201`。仅可传 mode，省略为 manual，也可用 auto。显式验证用 `X-Verify-Capability: 1`，两种模式独立记录。
-
-```json
-{"ticket": "0000000000000000000000000000000000000000000000000000000000000000", "path": "/v1/realtime/transcription", "expiresIn": 30, "inputRate": 16000, "format": "pcm_s16le", "channels": 1}
-```
-
-用同源主机和返回路径连接[独立识别通道](realtime.md#独立实时识别)，不接受对话票。领票不产生模型调用。
 
 ## 实时语音
 
@@ -709,10 +590,6 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 }
 ```
 
-需要按轮转录时先查 `GET /v1/models?view=realtime_transcripts`。仅当 `operations` 中的 `realtime_transcript` 为 `callable` 时才可使用。查看 `limits.directions`、音色 `voices`、采样率、断句模式、时限和 `notice`。仅适用于北京或新加坡百炼业务空间的 Qwen Omni Realtime 精确型号 `qwen3.8-omni-flash-realtime`。不支持时领票返回 422。
-
-在原领票请求中传 `{"transcription":"both"}` 选双向，`input` 只看本人字幕，`output` 只看模型字幕。三种方式均进行语音对话、生成回复音频。本人或双向会把输入语音交给百炼同一连接内的语音识别模型，可能额外收费，留存由厂商决定。仅查看目录、选择方向或领票不会连接厂商。方向随票据响应和 ready 返回，未指定则维持原协议。验证结果见新目录的 `verification`，按方向分组。
-
 接下来按[实时语音 WebSocket 接入](realtime.md)建立连接、发送音频帧并接收回复。
 
 ## 按用途查默认模型
@@ -729,7 +606,7 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 
 `GET http://127.0.0.1:8787/v1/models?view=purposes`
 
-返回 `200` 和 `purposes[]`，每个用途一项。单个精确的 `view` 才生效。下面的命令只读本机配置，不领票、不创建任务、不外发。
+返回 `200` 和 `purposes[]`，共 11 项，每个用途一项。单个精确的 `view` 才生效。下面的命令只读本机配置，不领票、不创建任务、不外发。
 
 ```powershell
 (Invoke-RestMethod 'http://127.0.0.1:8787/v1/models?view=purposes').purposes |
@@ -739,14 +616,14 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 | 基础默认 `base` | 请求对应的 `purpose` |
 | --- | --- |
 | `chat` | 普通整段文字用基础项。文本流用 `chat_stream`，工具对话用 `chat_tools`。整段任一轮有图片（包括图文 JSON）用 `vision`，无图 JSON 用 `structured`。定位单用 `image_detect` |
-| `speech` | 整段二进制用基础项，流式用 `speech_stream`，同次字级对齐用 `speech_alignment` |
-| `transcription` | 只传文件用基础项，同步带增强选项用 `transcription_detailed`。长录音无论是否带增强选项都用 `transcription_job` |
-| `realtime` | 显式请求分轮转录用 `realtime_transcript`，其他对话用基础项 |
-| `image_generate`、`image_edit`、`realtime_asr` | 文生图、图生图、独立实时识别各自独立 |
+| `speech` | 整段语音合成 |
+| `transcription` | MP3 或 WAV 文件转写 |
+| `realtime` | 实时语音对话 |
+| `image_generate`、`image_edit` | 文生图、图生图各自独立 |
 
 `source` 为基础默认 `default`、跟随基础项 `inherited`、独立指定 `assigned` 或单独停用 `off`。升级后专项均跟随。只有 `status=callable` 且 `reason=selected` 才有 `alias`、`verification` 和适用的 `limits`、`voices`。其他状态为 `unconfigured`、`disabled`、`unsupported`，原因分别可见缺省 `missing`、主动停用 `off`、模型或连接停用 `model_disabled` / `connection_disabled`、重复默认 `conflict` 或能力不符 `unsupported`。配置只在桌面设置修改。
 
-按选定用途核对全部输入、音色、格式和验证条件。纯文本 JSON 的验证沿用 `operation=chat` 和相应格式。旧文本视图仅在同一别名承接时列 JSON，旧音色查询只在同一别名承接流式时列流式限制。专用操作的别名可能不在基础目录。请求仍按原协议提交，不能指定用途、模型或项目。查询不会锁定后续调用，受理前目标变化返回 409。受理后按原任务、票据和幂等规则处理，不会因专项失效而改投基础项。
+按选定用途核对全部输入、音色、格式和验证条件。纯文本 JSON 的验证沿用 `operation=chat` 和相应格式。旧文本视图仅在同一别名承接时列 JSON。专用操作的别名可能不在基础目录。请求仍按原协议提交，不能指定用途、模型或项目。查询不会锁定后续调用，受理前目标变化返回 409。受理后按原任务、票据和幂等规则处理，不会因专项失效而改投基础项。
 
 ## 默认配置
 
@@ -785,7 +662,6 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
     {"operation":"image_generate","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator"},
     {"operation":"image_edit","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator","limits":{"formats":["png","jpeg","webp"],"maxBytes":12582912,"maxPixels":32000000,"maxTotalBytes":25165824}},
     {"operation":"speech","providerSupport":null,"adapted":true,"status":"unconfigured"},
-    {"operation":"speech_stream","providerSupport":null,"adapted":true,"status":"unconfigured"},
     {"operation":"transcription","providerSupport":null,"adapted":true,"status":"unconfigured"},
     {"operation":"realtime","providerSupport":null,"adapted":true,"status":"unconfigured"}
   ]
@@ -801,7 +677,7 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 | `chat` | [文本对话](#文本对话)按 `maxMessages`、`maxMessageLength`、`maxTotalLength` 检查条数、单条与合计长度（UTF-16 码元），`max_tokens` 不超过 `maxOutputTokens`。超限返回 400。`contextTokens: null` 表示厂商上下文未知。 |
 | `vision` | 旧视图固定为未适配，图片能力请查[多轮图文](#多轮图文)。传 `{"messages":[{"role":"user","content":[{"type":"image_url"}]}]}` 返回 400。 |
 | `image_generate`、`image_edit` | 分别按别名取比例、分辨率、数量和默认值。文生图带参考图、图生图超过 `maxReferences` 均返回 400。参考图按 `formats`、单张 `maxBytes`、`maxPixels` 和合计 `maxTotalBytes` 检查。 |
-| `speech`、`speech_stream` | 分开查 `limits.formats`，按下例选一行。型号上限见 `catalog` 的 `capabilities`。发请求前按[音色查询](#音色查询)核对该 ID 的有效范围。仅有对应范围时传音量、音调和指令，流式传 WAV 返回 422。 |
+| `speech` | 查 `limits.formats`，按下例选一行。型号上限见 `catalog` 的 `capabilities`。发请求前按[音色查询](#音色查询)核对该 ID 的有效范围。仅有对应范围时传音量、音调和指令。 |
 | `transcription` | 按 `formats` 和 `maxBytes` 上传[录音](#语音识别)。改扩展名不能转换格式，损坏或非 MP3/WAV 返回 400，超限返回 413。 |
 | `realtime` | 按 `voices`、`modes` [领票](#实时语音)，错误音色返回 422。按 `inputRate/outputRate`、`format` 和 `channels` 收发音频。`interrupt` 表示可打断，`transcript: "output"` 仅转录模型回复。 |
 
@@ -838,7 +714,6 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
     {"operation":"image_generate","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator"},
     {"operation":"image_edit","providerSupport":null,"adapted":true,"status":"callable","alias":"illustrator","limits":{"formats":["png","jpeg","webp"],"maxBytes":12582912,"maxPixels":32000000,"maxTotalBytes":25165824}},
     {"operation":"speech","providerSupport":null,"adapted":true,"status":"unconfigured"},
-    {"operation":"speech_stream","providerSupport":null,"adapted":true,"status":"unconfigured"},
     {"operation":"transcription","providerSupport":null,"adapted":true,"status":"unconfigured"},
     {"operation":"realtime","providerSupport":null,"adapted":true,"status":"unconfigured"}
   ],
@@ -849,7 +724,7 @@ node --input-type=module -e 'import { readFile } from "node:fs/promises"; const 
 }
 ```
 
-要验证某次调用，在[文本对话](#文本对话)、文生图、图生图、[目标定位](#目标定位与坐标)、整段或流式合成、录音转写、长录音任务提交、实时领票的 POST 上加一次 `X-Verify-Capability: 1`。重复或其他值返回 `400 INVALID`。请求体和返回不变，**仍会按正常调用产生费用**。例如确认文本可调用后，在 PowerShell 中执行一次，再读取该操作的结果。
+要验证某次调用，在[文本对话](#文本对话)、文生图、图生图、[目标定位](#目标定位与坐标)、整段合成、录音转写、实时领票的 POST 上加一次 `X-Verify-Capability: 1`。重复或其他值返回 `400 INVALID`。请求体和返回不变，**仍会按正常调用产生费用**。例如确认文本可调用后，在 PowerShell 中执行一次，再读取该操作的结果。
 
 ```powershell
 $base = 'http://127.0.0.1:8787/v1'
@@ -860,7 +735,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 
 - `unverified` 表示当前进程没有该组结论，重启或删除重建后从这里开始。`stale` 表示配置、默认项或密钥改变，改回也不会恢复旧结论。停用时隐藏。
 - `verified` 和 `failed` 都给出 UTC 完成时间 `checkedAt`、条件 `conditions` 及来源 `source`。隔离模拟为 `mock`，走配置的上游为 `upstream`。一次通过不能证明账号持续可用、其他参数可用或输出质量。失败时结合操作与 `code` 排查，例如 `REJECTED` 检查上游拒绝，`FORMAT` 检查响应格式，`TRANSPORT` 检查超时或传输中断，`INCOMPLETE` 检查缺图或未完整结束。先核对用量，勿自动重试。
-- 按操作找样本。整段和流式合成再按请求的 `format` 区分，省略为 `null`。音色和请求采样率（省略为 `null`）描述最近样本。流须正常结束。使用[语言、情绪或 PCM](#合成参数与音频规格)的二进制调用查 `view=speech`。请求[字级时间轴](#合成与字级时间轴)时只查 `view=alignment`。转写按文件实际格式分组，返回空字符串也算协议通过。整段普通文本因长度结束但有有效正文仍通过。[文本流](#文本流)须正常 stop，查 `view=conversation`。[结构化输出](#结构化输出)须完整且通过终验，查 `view=purposes` 的 `structured` 或 `vision`。
+- 按操作找样本。整段合成再按请求的 `format` 区分，省略为 `null`。音色和请求采样率（省略为 `null`）描述最近样本。使用[语言、情绪或 PCM](#合成参数与音频规格)的二进制调用查 `view=speech`。转写按文件实际格式分组，返回空字符串也算协议通过。整段普通文本因长度结束但有有效正文仍通过。[文本流](#文本流)须正常 stop，查 `view=conversation`。[结构化输出](#结构化输出)须完整且通过终验，查 `view=purposes` 的 `structured` 或 `vision`。
 - 图像记录请求张数和参考图数。仅首次提交可标记，幂等恢复不会补记。等任务结束再查，缺图即使任务成功也记验证失败。实时见[会话结束规则](realtime.md#结束与重连)。
 - 同一空间共享结论，隔离模式下不同项目彼此独立。组内按受理顺序保留最近一次有确定结果的样本，不能用来追踪某个请求。普通调用、工作台、未受理、本机校验失败、主动取消和待核实均不覆盖。验证结果不影响选模和操作限制。
 
@@ -885,7 +760,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 
 - `calls` 等于成功、失败与活动之和。失败含取消、中断。成功率为成功数除以已结束的受理数，尚未结束过返回 null。`failures` 和 `blocks` 分列失败与拦截的原因码和次数，不能确认的归 `unknown`。
 - `reported`、`inputReported`、`outputReported` 分别表示总、输入、输出 Token 的有效样本数。其他指标的 `samples` 是本项有效样本数，缺失或不适用不计，已知零计入。无样本的 `value` 为 null。
-- `upstreamCalls` 统计实际发起的推理或实时建连，`polls` 与 `downloads` 统计对厂商的轮询和下载，含重读。均按尝试求和，含失败。未发出的限额拦截为零。输入、输出图片按实际送入和交付张数求和，音频按实际输入和输出毫秒求和，流式中断保留可确认的已传部分。
+- `upstreamCalls` 统计实际发起的推理或实时建连，`polls` 与 `downloads` 统计对厂商的轮询和下载，含重读。均按尝试求和，含失败。未发出的限额拦截为零。输入、输出图片按实际送入和交付张数求和，音频按实际输入和输出毫秒求和，实时会话中断保留可确认的已传部分。
 - 五项耗时均为逐调用的平均毫秒，拦截不参与。总耗时从受理到本机终态，排队只计首次外发前的网关队列等待，首文与首音从受理到首次可交付。生图从提交到网关首次观测结果可取，含轮询等待，排除结果下载与保存。
 
 ```json
@@ -935,7 +810,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 
 任一上限为 0 时，等待无法恢复调用。须请管理员调高或解除该限制，两项都有余量后再提交。
 
-每个被限额拒绝的请求只增加当月 `blocked`，不生成任务、不计 `calls` 和 Token，不覆盖验证样本。同一请求体可在恢复后使用原图像幂等键或长录音凭据提交。已有任务仍可用原键和原输入恢复。实时连接在升级后检查，按[实时错误](realtime.md#结束与重连)处理。
+每个被限额拒绝的请求只增加当月 `blocked`，不生成任务、不计 `calls` 和 Token，不覆盖验证样本。同一请求体可在恢复后使用原图像幂等键提交。已有任务仍可用原键和原输入恢复。实时连接在升级后检查，按[实时错误](realtime.md#结束与重连)处理。
 
 ## 健康检查
 
@@ -959,11 +834,11 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 | --- | --- |
 | 400、413 | 参数、是否传了 `model`、文件或请求大小 |
 | 403 | 共享时是否误带认证、隔离时是否缺少或重复项目令牌、项目或票据是否失效、是否跨源 |
-| 404、410 | 图像任务号、素材 ID、文件是否存在。异步转写查不到时，核对凭据、时效和网关是否重启，勿自动重提 |
-| 409 | 生图或转写是否同键异体，设计音色 ID 是否已受理或状态不允许，受理前是否切换了配置 |
+| 404、410 | 图像任务号、素材 ID、文件是否存在 |
+| 409 | 生图是否同键异体，设计音色 ID 是否已受理或状态不允许，受理前是否切换了配置 |
 | 422 | 重新查[能力](#能力查询)。`UNAVAILABLE` 检查默认项和连接，`VOICE` 核对音色 ID，`STREAM`、`FORMAT`、`OPTIONS` 检查合成方式、格式和同一行的采样率，`SPEED`、`INPUT_LENGTH` 核对语速与长度 |
-| 429 | `BUSY` 表示连接、转写任务或待连接票据容量不足。两种[项目限额](#项目限额)错误须先等对应条件恢复 |
-| 5xx | 查看错误消息和网关状态。结果不明时先核实调用记录，异步转写仅用原凭据查询，生图可按原幂等键恢复 |
+| 429 | `BUSY` 表示连接或待连接票据容量不足。两种[项目限额](#项目限额)错误须先等对应条件恢复 |
+| 5xx | 查看错误消息和网关状态。结果不明时先核实调用记录，生图可按原幂等键恢复 |
 
 ## 请求追踪与重试
 
@@ -979,8 +854,7 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 布尔头为小写 `true` 或 `false`，事件中为 JSON 布尔值。缺项、重复或矛盾时按风险未知处理。HTTP 408、5xx、无 Token、取消、断线都不能证明厂商没受理。比如本机不支持格式会报 `FORMAT` 且未发出，收到音频后解码失败也会报 `FORMAT`，此时可能已经计费。网关不自动重发推理。按受理月份在「用量 → 调用日志」用请求、调用或图像任务 ID 查询。除项目限额拦截按判定月留痕，未受理的预检失败没有调用记录。
 
 - 图像提交和同键同体恢复的成功响应，以及普通或 `view=output` 单任务查询，若能关联调用，`X-Original-Request-Id` 均指向首次受理。提交遇 503 后先查任务。轮询遇 503 只说明查询失败，不能据此新建任务。只有任务号时进度为 `possible`。重启前已经保存成图或逐张报告时，恢复查询再失败也保留 `received`。部分成功先用已交付的图并核对缺图提示。
-- 长录音以响应体 `requestId` 指向首次受理。仅用原 `X-Transcription-Key` 查询，重放和取消只返回摘要。查询或取消本身失败不附原任务诊断。过期或重启后查不到时也不要自动重传。
-- 文本流及两种[实时领票](realtime.md#建立连接)可选单个 `X-Error-Details: 1`，其他值或重复头均返回 400。默认事件不变。选择后只有 `error` 事件增加例如 `"diagnostic":{"stage":"upstream","upstreamState":"possible","retryable":false,"duplicateChargeRisk":true}`。没有收到事件时保留已知的请求 ID。
+- 文本流及[实时领票](realtime.md#建立连接)可选单个 `X-Error-Details: 1`，其他值或重复头均返回 400。默认事件不变。选择后只有 `error` 事件增加例如 `"diagnostic":{"stage":"upstream","upstreamState":"possible","retryable":false,"duplicateChargeRisk":true}`。没有收到事件时保留已知的请求 ID。
 
 ## 目标定位与坐标
 

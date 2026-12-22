@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { preset, type Connection } from '@gateway/contracts';
 import { protocolAuth, modelAuth } from '@gateway/contracts/presets';
-import { asrProtocol, asrModel, specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
+import { specs, voiceList, type Capability, type Protocol } from '@gateway/contracts/catalog';
 import { qwenFileModel, qwenFileProtocol } from '@gateway/contracts/qwen-file';
 import { qwenAudio } from '@gateway/contracts/qwen-audio';
 import { api } from '../../api/studio';
@@ -132,12 +132,8 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
         primary: editing ? draft.primary : false });
       return;
     }
-    if (protocol === asrProtocol) {
-      update({ ...next, upstream: asrModel, url: '', key: '', clear: false, enabled: false, primary: false });
-      return;
-    }
     update({ ...next, key: '', clear: false, primary: firstModel(models, protocol),
-      ...(draft.protocol === asrProtocol || draft.protocol === qwenFileProtocol ? { upstream: '' } : {}) });
+      ...(draft.protocol === qwenFileProtocol ? { upstream: '' } : {}) });
   }
   async function submit(check: boolean) {
     working(true);
@@ -164,7 +160,7 @@ export function useSettingsForm({ row, copy, kind: category, models, saved }: Mo
       let headers: Record<string, string> = {};
       let auth: Connection['auth'] = protocolAuth(draft.protocol);
       const enteredKey = !!draft.key.trim();
-      if (draft.protocol === asrProtocol || draft.protocol === qwenFileProtocol) auth = 'bearer';
+      if (draft.protocol === qwenFileProtocol) auth = 'bearer';
       else if (kind === 'realtime') {
         if (current?.auth === 'none' && !enteredKey) auth = 'none';
         else if (row && row.protocol === draft.protocol && row.endpoint.auth !== 'none')

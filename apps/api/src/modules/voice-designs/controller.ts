@@ -67,6 +67,6 @@ export class VoiceDesignController {
     const design = await forSynthesis(req.owner, designId.parse(id), ref);
     const body = { input, format: 'wav', sampleRate: 24000,
       ...(req.admin ? { model: design.selection.m.alias } : {}) };
-    return synthesize(req, reply, false, { body, design });
+    return synthesize(req, reply, { body, design });
   }
 }

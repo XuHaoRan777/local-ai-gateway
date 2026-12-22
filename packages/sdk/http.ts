@@ -18,7 +18,7 @@ export function localOrigin(baseUrl: string, token?: string): Origin {
 
 type Body = object | File;
 const jsonType = 'application/json';
-type Command = { key: string; cancel?: true } | 'POST' | 'DELETE';
+type Command = 'POST' | 'DELETE';
 type RequestOptions = ImageOptions & { errorDetails?: boolean };
 
 function metadata(res: IncomingMessage, path: string, hasBody: boolean): ResponseInfo {
@@ -33,10 +33,9 @@ function metadata(res: IncomingMessage, path: string, hasBody: boolean): Respons
   const status = res.statusCode!;
   const ok = status >= 200 && status < 300;
   const imageJob = path.startsWith('/v1/jobs/');
-  const jobRead = imageJob || (!hasBody && path === '/v1/audio/transcription-jobs');
   const image = imageJob || path === '/v1/images/generations' || path === '/v1/images/edits';
-  // 查询、取消本身失败和成功的流式响应都不能给出原调用的重试结论。
-  const applicable = ok ? jobRead : hasBody && path !== '/v1/assets';
+  // 成功响应中只有图像任务查询的响应头可带原调用诊断。
+  const applicable = ok ? imageJob : hasBody && path !== '/v1/assets';
   const diagnostic = applicable && readDiagnostic({
     stage: single('x-failure-stage'),
     upstreamState: single('x-upstream-state'),
@@ -55,17 +54,10 @@ function metadata(res: IncomingMessage, path: string, hasBody: boolean): Respons
 }
 
 async function open(origin: Origin, path: string, options: RequestOptions, body?: Body, command?: Command) {
-  const job = typeof command === 'object' ? command : undefined;
   const { signal, idempotencyKey, verify } = options;
   if (signal?.aborted) throw new GatewayError('cancelled');
   const headers: Record<string, string> = {};
   if (origin.authorization && path.startsWith('/v1/')) headers.Authorization = origin.authorization;
-  if (job) {
-    const { key } = job;
-    if (typeof key !== 'string' || key.length !== 43 || Buffer.from(key, 'base64url').toString('base64url') !== key)
-      throw new GatewayError('invalid');
-    headers['X-Transcription-Key'] = key;
-  }
   if (idempotencyKey !== undefined) {
     if (typeof idempotencyKey !== 'string' || !/^[!-~]{1,128}$/.test(idempotencyKey))
       throw new GatewayError('invalid');
@@ -73,14 +65,13 @@ async function open(origin: Origin, path: string, options: RequestOptions, body?
   }
   if (verify === true) headers['X-Verify-Capability'] = '1';
   if (options.errorDetails === true && (path === '/v1/realtime/sessions' ||
-      path === '/v1/realtime/transcription-sessions' ||
       path === '/v1/chat/completions'))
     headers['X-Error-Details'] = '1';
   let payload: Buffer | undefined;
   try {
-    if (body instanceof File || body instanceof FormData) {
-      const form = body instanceof FormData ? body : new FormData();
-      if (body instanceof File) form.set('file', body);
+    if (body instanceof File) {
+      const form = new FormData();
+      form.set('file', body);
       const encoded = new Response(form);
       headers['Content-Type'] = encoded.headers.get('content-type')!;
       payload = Buffer.from(await encoded.arrayBuffer());
@@ -97,7 +88,7 @@ async function open(origin: Origin, path: string, options: RequestOptions, body?
     // One direct socket per request. No redirects, implicit retries or caller-supplied headers.
     const req = request(
       origin.url + path,
-      { method: typeof command === 'string' ? command : payload || job?.cancel ? 'POST' : 'GET',
+      { method: command ?? (payload ? 'POST' : 'GET'),
         headers, signal, agent: false },
       resolve,
     );
@@ -168,10 +159,8 @@ export async function json<T>(
   expectType(res, info, [jsonType]);
   const bytes = await collect(res, info, options.signal);
   try {
-    const job = typeof command === 'object';
     const design = path.startsWith('/v1/voice-designs/') && !command;
-    const data = job || design ? uniqueJSON(bytes.toString()) : JSON.parse(bytes.toString());
-    if (job && typeof data?.requestId === 'string') info.originalRequestId = data.requestId;
+    const data = design ? uniqueJSON(bytes.toString()) : JSON.parse(bytes.toString());
     if (design) {
       const diagnostic = readDiagnostic(data?.diagnostic);
       if (typeof data?.originalRequestId !== 'string' ||
@@ -186,7 +175,7 @@ export async function json<T>(
   }
 }
 
-function audioInfo(res: IncomingMessage, info: ResponseInfo, stream: boolean) {
+function audioInfo(res: IncomingMessage, info: ResponseInfo) {
   const h = res.headers;
   const format = h['x-audio-format'];
   const codec = h['x-audio-codec'];
@@ -214,7 +203,7 @@ function audioInfo(res: IncomingMessage, info: ResponseInfo, stream: boolean) {
     sampleRate > 0 &&
     Number.isSafeInteger(channels) &&
     channels > 0 &&
-    (stream || (Number.isFinite(durationMs) && durationMs > 0))
+    Number.isFinite(durationMs) && durationMs > 0
   ) {
     const audio: AudioMetadata = {
       format,
@@ -222,7 +211,7 @@ function audioInfo(res: IncomingMessage, info: ResponseInfo, stream: boolean) {
       sampleRate,
       channels,
       source,
-      ...(stream ? {} : { durationMs }),
+      durationMs,
     };
     return audio;
   }
@@ -246,7 +235,7 @@ export async function binary(
         : ['audio/wav', 'audio/mpeg']
       : ['image/png', 'image/jpeg', 'image/webp'],
   );
-  const audio = body ? audioInfo(res, info, false) : undefined;
+  const audio = body ? audioInfo(res, info) : undefined;
   return {
     ...info,
     ...(audio ? { audio } : {}),
@@ -254,21 +243,9 @@ export async function binary(
   };
 }
 
-export async function stream(origin: Origin, body: Body, options: ImageOptions) {
-  return openStream(
-    origin,
-    '/v1/audio/speech/stream',
-    'format' in body && body.format === 'pcm' ? 'application/octet-stream' : 'audio/mpeg',
-    body,
-    options,
-    (parts) => parts,
-  );
-}
-
 export async function openStream<T>(
   origin: Origin,
   path: string,
-  mime: string,
   body: Body,
   options: RequestOptions,
   decode: (
@@ -281,15 +258,11 @@ export async function openStream<T>(
   const signal = options.signal ? AbortSignal.any([options.signal, ctrl.signal]) : ctrl.signal;
   const { res, info } = await open(origin, path,
     { signal, verify: options.verify, errorDetails: options.errorDetails }, body);
-  expectType(res, info, [mime]);
-  if (
-    mime === 'text/event-stream' &&
-    (info.status !== 200 || res.headers['content-range'] !== undefined)
-  ) {
+  expectType(res, info, ['text/event-stream']);
+  if (info.status !== 200 || res.headers['content-range'] !== undefined) {
     res.destroy();
     throw new GatewayError('protocol', info);
   }
-  const audio = mime === 'text/event-stream' ? undefined : audioInfo(res, info, true);
   const source = decode(chunks(res, info, signal), info, signal);
   const cancel = () => ctrl.abort();
   const data = {
@@ -303,5 +276,5 @@ export async function openStream<T>(
       return source.return(value);
     },
   };
-  return { ...info, ...(audio ? { audio } : {}), data, cancel };
+  return { ...info, data, cancel };
 }

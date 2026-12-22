@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireThat } from '@gateway/ai-core';
 import { alias, type Model, type Connection } from '@gateway/contracts';
-import { purposeOf } from '@gateway/contracts/catalog.ts';
+import { kindOf } from '@gateway/contracts/catalog.ts';
 import {
   baseOf,
   defaultKinds,
@@ -32,10 +32,9 @@ export async function settingsRows(db?: PoolClient) {
       select 1 from voice_designs d where d.provider_voice_id = any(
         array(select jsonb_array_elements_text(m.cfg->'voices'))
       )
-    ) then m.cfg-'voices' else m.cfg end model, c.cfg endpoint, c.secret is not null as keyed,
-    exists(select 1 from models other where other.cid=m.cid and other.alias<>m.alias) as shared
+    ) then m.cfg-'voices' else m.cfg end model, c.cfg endpoint, c.secret is not null as keyed
     from models m join connections c on c.id=m.cid order by m.alias`;
-  const rows: { model: Model; endpoint: Connection; keyed: boolean; shared: boolean }[] = db
+  const rows: { model: Model; endpoint: Connection; keyed: boolean }[] = db
     ? (await db.query(sql)).rows
     : await q(sql);
   return rows;
@@ -45,10 +44,10 @@ export function catalogRows(
   rows: Awaited<ReturnType<typeof settingsRows>>,
   owner = projectOwner(),
 ): CatalogRow[] {
-  return rows.map(({ model: cfg, endpoint: { base, auth, enabled, timeout }, keyed, shared }) => {
-    const row = { cfg, base, auth, connected: enabled, timeout, keyed, shared };
+  return rows.map(({ model: cfg, endpoint: { base, auth, enabled }, keyed }) => {
+    const row = { cfg, base, auth, connected: enabled, keyed };
     if (!owner) return row;
-    if (!['speech', 'realtime'].includes(purposeOf(cfg)))
+    if (!['speech', 'realtime'].includes(kindOf(cfg)))
       return { ...row, cfg: { ...cfg, voices: [] } };
     const voices = systemVoices(cfg, base);
     return { ...row, cfg: { ...cfg, voices }, voiceBlocked: !voices.length };
@@ -56,7 +55,7 @@ export function catalogRows(
 }
 
 function choices(rows: CatalogRow[], purpose: Purpose) {
-  const family = rows.filter((row) => purposeOf(row.cfg) === defaultKinds[baseOf(purpose)]);
+  const family = rows.filter((row) => kindOf(row.cfg) === defaultKinds[baseOf(purpose)]);
   const candidates = family.flatMap((row) => {
     const cfg = { ...row.cfg, [purpose === 'image_edit' ? 'editPrimary' : 'primary']: true };
     const option = new PurposeViews([{ ...row, cfg }], new Map()).entry(purpose);

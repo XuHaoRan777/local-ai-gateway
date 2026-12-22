@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { requireThat } from '@gateway/ai-core';
-import { purposeOf } from '@gateway/contracts/catalog.ts';
+import { kindOf } from '@gateway/contracts/catalog.ts';
 import { baseOf, defaultKinds, purposes, type Purpose } from '@gateway/contracts/purposes.ts';
 import {
   checks,
@@ -26,7 +26,7 @@ export type Choice = {
   conditions: string;
   targetRef: string;
 };
-const unadapted = new Set<Check>(['segmentation', 'mask', 'alignment']);
+const unadapted = new Set<Check>(['segmentation', 'mask']);
 export const source = testOnly ? 'mock' : 'upstream';
 const supportedCases = Object.keys(checks) as Check[];
 
@@ -71,7 +71,7 @@ export async function catalog(confirmationRef: string = randomUUID()) {
       }
       const version = generation(group);
       const targetRef = hash(JSON.stringify([confirmationRef, group, version, item.conditions]));
-      const recording = purpose.startsWith('transcription');
+      const recording = purpose === 'transcription';
       item.targetRef = targetRef;
       item.status = recording ? 'recording' : 'ready';
       if (recording) item.reason = 'sample';
@@ -89,7 +89,7 @@ export async function catalog(confirmationRef: string = randomUUID()) {
     const cfg = { ...row.cfg, primary: true, editPrimary: true };
     const direct = new PurposeViews([{ ...row, cfg }], new Map());
     for (const p of purposes)
-      if (defaultKinds[baseOf(p)] === purposeOf(cfg)) add(direct, p, 'model');
+      if (defaultKinds[baseOf(p)] === kindOf(cfg)) add(direct, p, 'model');
   }
   const preview: TestCatalog = { confirmationRef, cases, source };
   return { preview, choices };

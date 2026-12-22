@@ -146,13 +146,13 @@ export async function lateSample(user: Headers, a: Headers, b: Headers, local: u
   return admin((await pair('enable')).session);
 }
 
-export async function interruptedAsr(token: string) {
+export async function interruptedLive(token: string) {
   const client = sdk(token);
-  const ticket = await client.asrTicket({}, { errorDetails: true });
+  const ticket = await client.ticket({}, { errorDetails: true });
   let ready = false,
     complete = false;
   const check = assert.rejects(
-    client.connectAsr(ticket.data, (event, write) => {
+    client.connect(ticket.data, (event, write) => {
       if (event.type === 'ready') {
         ready = true;
         write('start');

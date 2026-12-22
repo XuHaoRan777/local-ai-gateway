@@ -19,10 +19,6 @@ export function guideExample(method: string, path: string) {
 
 const ajv = new Ajv2020({ strict: false });
 addFormats(ajv);
-// AIG-005 之前的 4.0.0 响应及其全部引用独立编译，不能被新版组件覆盖。
-export const matchesLegacyModels = ajv.compile(
-  JSON.parse(readFileSync('tests/fixtures/models-v4.json', 'utf8')),
-);
 const validators = new Map<object, ValidateFunction>();
 
 export function responseFor(operation: any, status: string | number) {

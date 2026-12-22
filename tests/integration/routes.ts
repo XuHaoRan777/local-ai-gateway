@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { checkAsrAlone } from './realtime-asr.ts';
+import { randomUUID } from 'node:crypto';
 import { api, checkResponse } from '../unit/public-contract.ts';
 import { details, expected, noDetails } from './diagnostics.ts';
 
@@ -31,7 +30,7 @@ async function check(
   if (code) {
     const key = path.replace('/studio/', '/v1/').replace(/(voice-designs[/])[^/]+[/]/, '$1{id}/');
     if (method === 'POST' && (posts.includes(key) || path === '/studio/assist') &&
-        !path.endsWith('/cancel') && !path.endsWith('/refresh')) {
+        !path.endsWith('/refresh')) {
       assert.deepEqual(details(response.headers), expected(status === 422 ? 'selection' : 'validation', 'not_sent'));
     } else noDetails(response.headers);
     assert(!response.headers.has('x-original-request-id'));
@@ -63,8 +62,6 @@ for (const path of ['/v1/models', extended, view, purposes, '/studio/settings', 
 for (const path of posts) {
   const params = api.paths[path].post.parameters ?? [];
   const verifies = params.some((p: { $ref?: string }) => p.$ref === '#/components/parameters/VerifyCapability');
-  const credential = path.startsWith('/v1/audio/transcription-jobs')
-    ? { 'X-Transcription-Key': randomBytes(32).toString('base64url') } : {};
   for (const invalid of [
     { Host: 'example.invalid' },
     { 'X-Verify-Capability': ['1', '1'] },
@@ -74,7 +71,7 @@ for (const path of posts) {
     const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
       request(
         base + path,
-        { method: 'POST', headers: { ...credential, ...mark, ...invalid, 'Content-Type': 'application/json' } },
+        { method: 'POST', headers: { ...mark, ...invalid, 'Content-Type': 'application/json' } },
         resolve,
       )
         .on('error', reject)
@@ -86,7 +83,7 @@ for (const path of posts) {
     const error = JSON.parse(raw);
     assert.equal(error.code, invalid.Host ? 'FORBIDDEN' : 'INVALID');
     assert.equal(error.requestId, res.headers['x-request-id']);
-    if (!path.endsWith('/cancel') && !path.endsWith('/refresh')) {
+    if (!path.endsWith('/refresh')) {
       assert.equal(res.headers['x-upstream-state'], 'not_sent', path);
       assert.equal(res.headers['x-duplicate-charge-risk'], 'false');
     }
@@ -104,7 +101,7 @@ for (const headers of [{}, { 'X-Studio': '1' }, { 'Sec-Fetch-Site': 'same-origin
   const error = await check('/studio/assist', 403, 'FORBIDDEN', { ...headers, ...fake }, 'POST', {});
   assert.notEqual(error.requestId, spoof);
 }
-for (const path of ['/v1/chat/completions', '/v1/realtime/sessions', '/v1/realtime/transcription-sessions']) {
+for (const path of ['/v1/chat/completions', '/v1/realtime/sessions']) {
   for (const value of ['0', '1, 1', ['1', '1']]) {
     const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) =>
       request(base + path, { method: 'POST', headers: { ...fake, 'X-Error-Details': value,
@@ -130,6 +127,7 @@ for (const headers of [
   { Origin: 'http://127.0.0.1:5173' },
   { Origin: 'null' },
   { Authorization: 'Bearer obsolete' },
+  { 'X-Studio-Session': 'invalid' },
 ] as Record<string, string>[]) {
   await check(purposes, 403, 'FORBIDDEN', headers);
   await check('/studio/settings', 403, 'FORBIDDEN', { ...studio, ...headers });
@@ -159,7 +157,7 @@ for (const missing of [{}, { 'X-Studio': '1' }, { 'Sec-Fetch-Site': 'same-origin
 await check('/v1/purpose-defaults', 404, 'NOT_FOUND', studio, 'PUT', {});
 await check(purposes, 404, 'NOT_FOUND', studio, 'PUT', {});
 const initial = await check(purposes, 200);
-assert.equal(initial.purposes.length, 17);
+assert.equal(initial.purposes.length, 11);
 assert(initial.purposes.every((p: { reason: string }) => p.reason === 'missing'));
 checkResponse(api.paths['/v1/models'].get, 200, 'application/json', initial);
 await check('/studio/models', 403, 'FORBIDDEN', { 'X-Studio': '1' });
@@ -195,10 +193,25 @@ for (const [path, method] of [
   await check('/studio/' + path, 403, 'FORBIDDEN', {}, method, {});
   await check('/studio/' + path, 403, 'FORBIDDEN', { ...studio, ...headers }, method, {});
 }
-await check('/v1/models', 200);
+const baseCatalog = await check('/v1/models', 200);
+assert(!('realtimeTargets' in settings));
+for (const name of ['alignment', 'realtime_transcripts', 'transcription', 'transcription_jobs', 'realtime_asr'])
+  assert.deepEqual(await check('/v1/models?view=' + name, 200), baseCatalog);
+for (const prefix of ['/v1', '/studio']) {
+  const scope: Record<string, string> = prefix === '/studio' ? studio : {};
+  for (const suffix of ['/audio/speech/stream', '/realtime/transcription-sessions'])
+    await check(prefix + suffix, 404, 'NOT_FOUND', scope, 'POST', {});
+}
+await check('/v1/audio/transcription-jobs', 404, 'NOT_FOUND');
+for (const suffix of ['', '/cancel'])
+  await check('/v1/audio/transcription-jobs' + suffix, 404, 'NOT_FOUND', {}, 'POST', {});
+await check('/studio/realtime/sessions', 400, 'INVALID', studio, 'POST',
+  { model: 'missing', transcription: 'both' });
+await check('/studio/audio/speech', 400, 'INVALID', studio, 'POST',
+  { model: 'missing', input: 'test', alignment: { granularity: 'character' } });
 const empty = await check(extended, 200);
 assert.deepEqual([empty.models, empty.catalog], [[], []]);
-assert.equal(empty.operations.length, 8);
+assert.equal(empty.operations.length, 7);
 for (const op of empty.operations) {
   assert.deepEqual(op, {
     operation: op.operation,
@@ -221,7 +234,6 @@ for (const [path, body] of [
   ['images/generations', { prompt: 'test' }],
   ['chat/completions', { messages: [{ role: 'user', content: 'test' }] }],
   ['audio/speech', { input: 'test' }],
-  ['audio/speech/stream', { input: 'test' }],
   ['realtime/sessions', {}],
 ] as const) {
   await check('/v1/' + path, 422, 'UNAVAILABLE', {}, 'POST', body);
@@ -237,5 +249,3 @@ await check('/v1/jobs/bad', 400, 'INVALID');
 console.log(
   'PASS all local routes reject cross-origin and legacy credentials, management routes stay separate',
 );
-
-await checkAsrAlone();

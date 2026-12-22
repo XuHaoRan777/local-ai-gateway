@@ -40,7 +40,7 @@ test('only public plain text can stream, old catalog and studio stay closed', ()
   assert(!matches(s.MultimodalVerification, sample));
   assert(matches(s.ConversationVerification, sample));
   assert(!matches(s.ConversationVerification, { ...sample, conditions: { format: 'text' } }));
-  assert(s.ConversationCatalog.properties.verification.maxItems >= 17);
+  assert(s.ConversationCatalog.properties.verification.maxItems === 16);
 });
 
 const data = (raw: object) => 'data: ' + JSON.stringify(raw) + '\r\n\r\n';

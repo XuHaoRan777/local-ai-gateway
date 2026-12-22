@@ -1,5 +1,3 @@
-import { asrLimits } from '@gateway/contracts/realtime.ts';
-
 // 建连、空闲和总时长互相独立。定期复查不叠加，异常时不能沿用上次结果。
 export function watchLive(
   unchanged: () => Promise<boolean>,
@@ -9,7 +7,7 @@ export function watchLive(
   let checking = false,
     closed = false;
   let idle = setTimeout(() => stop('上游握手超时', 'HANDSHAKE_TIMEOUT'), 15000);
-  function reset(ms = asrLimits.idleSeconds * 1000) {
+  function reset(ms = 90_000) {
     clearTimeout(idle);
     idle = setTimeout(() => stop('会话等待超时', 'TIMEOUT'), ms);
   }
@@ -29,7 +27,7 @@ export function watchLive(
     ready() {
       limit = setTimeout(
         () => stop('本次会话已达 10 分钟', 'SESSION_LIMIT'),
-        asrLimits.sessionSeconds * 1000,
+        600_000,
       );
       reset();
     },

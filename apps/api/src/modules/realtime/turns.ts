@@ -1,5 +1,4 @@
-import type { Transcription } from '@gateway/contracts/realtime.ts';
-import { OmniCaptions, events, type LivePlan, type LiveEvent, requireThat } from '@gateway/ai-core';
+import { events, type LivePlan, type LiveEvent, requireThat } from '@gateway/ai-core';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reportedTokens } from '../billing/billing.ts';
 import { VoiceActivity } from './voice-activity.ts';
@@ -29,8 +28,6 @@ type Transport = {
 
 export class LiveTurns {
   private state: 'ready' | 'record' | 'reply' = 'ready';
-  private turnId = 0;
-  readonly captions?: OmniCaptions;
   private bytes = 0;
   private played = false;
   private answered = false;
@@ -55,35 +52,13 @@ export class LiveTurns {
     private readonly auto: boolean,
     private readonly timeout: number,
     private readonly io: Transport,
-    transcription?: Transcription,
-  ) {
-    if (transcription)
-      this.captions = new OmniCaptions(transcription, {
-        upstream: io.upstream,
-        caption: io.notify,
-        play: (data) => {
-          io.play(data);
-          this.played = true;
-        },
-        // 原始回复结束即可结算，所选终稿未齐则仍保持等待。
-        settled: (usage) => {
-          this.completed = sessionTokens(this.completed, reportedTokens(usage));
-        },
-        end: (interrupted) =>
-          this.receive(interrupted ? { type: 'interrupted' } : { type: 'done', usage: {} }),
-      });
-  }
-
-  private terminal(type: 'done' | 'interrupted') {
-    this.io.notify(this.captions ? { type, turnId: this.turnId } : { type });
-  }
+  ) {}
 
   get units() {
     return this.last ? sessionTokens(this.completed, this.last) : this.completed;
   }
 
   private forward(type: Parameters<typeof events>[1], data?: Buffer) {
-    if (this.captions && type === 'commit') return this.captions.commit(this.turnId);
     for (const event of events(this.plan, type, data?.toString('base64'))) this.io.upstream(event);
     if (type === 'audio' && data) this.io.inputBytes?.(data.length);
   }
@@ -93,8 +68,7 @@ export class LiveTurns {
     // cancellation is needed once its final event has already arrived.
     if (this.state === 'ready' || (this.auto && this.state === 'record')) return;
     requireThat(this.state === 'reply', '发言尚未提交');
-    if (!this.draining && this.captions) this.draining = this.captions.interrupt();
-    else if (!this.draining) {
+    if (!this.draining) {
       this.forward('interrupt');
       this.activityStarted = this.plan.gem;
       this.draining = true;
@@ -107,7 +81,7 @@ export class LiveTurns {
     this.partial = {};
     this.state = 'ready';
     this.io.reset();
-    this.terminal('interrupted');
+    this.io.notify({ type: 'interrupted' });
   }
 
   private start() {
@@ -115,7 +89,6 @@ export class LiveTurns {
     if (this.auto && this.state === 'reply') this.interrupt();
     requireThat(this.state === 'ready', '请等待本轮结束');
     this.state = 'record';
-    if (this.captions) this.io.notify({ type: 'turn_started', turnId: ++this.turnId });
     this.bytes = 0;
     this.io.reset(65000);
     if (!this.draining) this.beginInput();
@@ -212,10 +185,10 @@ export class LiveTurns {
       this.endInterrupted();
     } else if (event.type === 'done') {
       this.answered ||= this.played;
-      if (!this.captions) this.last = { ...this.partial, ...reportedTokens(event.usage) };
+      this.last = { ...this.partial, ...reportedTokens(event.usage) };
       this.state = 'ready';
       this.io.reset();
-      this.terminal('done');
+      this.io.notify({ type: 'done' });
     } else if (event.type === 'audio') {
       this.io.play(event.data);
       this.played = true;

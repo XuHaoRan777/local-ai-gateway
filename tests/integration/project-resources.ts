@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import sharp from 'sharp';
-import { createGateway, GatewayError } from '../../packages/sdk/index.ts';
+import { createGateway } from '../../packages/sdk/index.ts';
 import { baseURL, chat, images, edits, mock, speech, stats } from './public-helpers.ts';
 import { blocked, send, snapshot, type Headers } from './project-fixture.ts';
 import { waitUntil } from './vision.ts';
@@ -142,32 +142,11 @@ export async function resources(
   await job(b, independent.jobId);
   const sid = await send('/studio/jobs/' + one.data.jobId, 404, user);
   assert.notEqual(sid.requestId, one.originalRequestId);
-  const key2 = client.createTranscriptionKey();
-  const recording = await file();
-  const created = await client.submitTranscription(recording, key2);
-  const credential = { 'X-Transcription-Key': key2 };
-  const long = '/v1/audio/transcription-jobs';
-  await send(long, 404, { ...b, ...credential });
-  await send(long + '/cancel', 404, { ...b, ...credential }, undefined, 'POST');
-  await send(long, 400, a);
-  const repeat = await client.submitTranscription(recording, key2);
-  assert.equal(repeat.data.requestId, created.data.requestId);
-  await assert.rejects(
-    client.submitTranscription(await file('FAIL'), key2),
-    (e) => e instanceof GatewayError && e.details.status === 409,
-  );
-  const upload = new FormData();
-  upload.set('file', recording);
-  const separate = await send(long, 202, { ...b, ...credential }, upload);
-  assert.notEqual(separate.requestId, created.data.requestId);
-  await waitUntil(async () => (await client.getTranscription(key2)).data.status === 'succeeded');
-  await client.cancelTranscription(key2);
   console.log(
     'PASS projects own upload, full image, thumbnail, download, mixed vision, detection, alpha and independent job keys',
   );
   return {
     key,
-    key2,
     input,
     id: one.data.jobId,
     request: one.originalRequestId,
@@ -205,17 +184,12 @@ export async function delayedUpload(a: Headers, pauseAndRestore: () => Promise<v
   await blocked('calls', () => send(images, 403, a, { prompt: 'never' }), pauseAndRestore);
 }
 
-export async function accepted(a: Headers, token: string, revoke: () => Promise<void>) {
-  // 长录音返回 202 时模拟厂商可能还没收到文件。必须在提交前计数，连同同步转写共两次。
+export async function accepted(a: Headers, revoke: () => Promise<void>) {
   const before = await stats();
-  const client = sdk(token);
-  const key = client.createTranscriptionKey();
-  await client.submitTranscription(await file('HOLD'), key);
   const requests = [
     [chat, body('vision-delay')],
     [chat, { ...body('sse-delay'), stream: true }],
     [speech, { input: 'verify-delayed' }],
-    [speech + '/stream', { input: 'verify-delayed' }],
     [
       '/v1/images/detections',
       {
@@ -231,7 +205,7 @@ export async function accepted(a: Headers, token: string, revoke: () => Promise<
   const results = Promise.all(promises);
   const delta = (counts: Record<string, number>) =>
     [chat, speech, '/v1/audio/transcriptions'].map((url) => counts[url] - (before[url] ?? 0));
-  const expected = [3, 2, 2];
+  const expected = [3, 1, 1];
   const arrived = waitUntil(async () => {
     const sent = delta(await stats());
     return sent.every((count, i) => count === expected[i]);
@@ -240,15 +214,14 @@ export async function accepted(a: Headers, token: string, revoke: () => Promise<
   await revoke();
   const values = await results;
   assert.match(values[1].toString(), /"done"/);
-  assert(values[2].length && values[3].length);
-  assert.equal(values[4].objects.length, 1);
-  assert(values[5].text);
+  assert(values[2].length);
+  assert.equal(values[3].objects.length, 1);
+  assert(values[4].text);
   assert.deepEqual(delta(await stats()), expected);
   await waitUntil(
     async () =>
       sql("select count(*) from calls where owner like 'project:%' and status='active'") === '0',
   );
-  return key;
 }
 
 async function photoForm() {
