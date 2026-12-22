@@ -199,7 +199,10 @@ async function handshake() {
   const desk = await send(studioTicket, 201, page, { model: 'shared-live' });
   const before = await snapshot();
   // 将票据误贴到其他入口不能触发请求、留下任务或消费票据。普通摘要仍可使用。
-  for (const pasted of [api.ticket, desk.ticket, 'ticket.' + api.ticket, 'ticket.' + 'e'.repeat(64)]) {
+  for (const pasted of [
+    api.ticket, desk.ticket, 'ticket.' + api.ticket, 'ticket.' + 'e'.repeat(64),
+    'image' + api.ticket + '0', 'a'.repeat(120) + desk.ticket,
+  ]) {
     const form = new FormData();
     form.append('note', pasted);
     form.append('file', new Blob(['test']), 'sample.png');
@@ -212,6 +215,8 @@ async function handshake() {
     ]) assert(!JSON.stringify(response).includes(pasted));
   }
   await send('/v1/models?note=' + 'a'.repeat(64), 200);
+  const last = api.ticket.endsWith('0') ? '1' : '0';
+  await send('/v1/models?note=' + api.ticket.slice(0, -1) + last, 200);
   await live.refuse(desk);
   for (const ticket of [api, desk]) {
     assert.equal(ticket.path, '/v1/realtime');

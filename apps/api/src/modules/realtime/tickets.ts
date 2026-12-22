@@ -21,14 +21,18 @@ export type Ticket = {
   expires: number;
   version: string;
 };
-const tickets = new Map<string, Ticket>();
+const tickets = new Map<string, { prefix: string; ticket: Ticket }>();
 export const ttl = 30000;
 
 export function reserve(ticket: Omit<Ticket, 'expires'>) {
   requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
-  const value = randomBytes(32).toString('hex');
+  const bytes = randomBytes(32);
+  const value = bytes.toString('hex');
   const digest = hash(value);
-  tickets.set(digest, { ...ticket, expires: Date.now() + ttl });
+  tickets.set(digest, {
+    prefix: bytes.toString('hex', 0, 8),
+    ticket: { ...ticket, expires: Date.now() + ttl },
+  });
   const clear = () => {
     tickets.delete(digest);
     ticket.test?.attempt.signal.removeEventListener('abort', clear);
@@ -40,16 +44,21 @@ export function reserve(ticket: Omit<Ticket, 'expires'>) {
 
 // 只拦下本进程的有效票据，普通的 64 位十六进制摘要仍可用于业务输入。
 export function containsTicket(text: string) {
-  if (!tickets.size) return false;
-  for (const [value] of text.matchAll(/(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])/g)) {
-    if (tickets.has(hash(value))) return true;
+  if (!tickets.size || !/[a-f0-9]{64}/.test(text)) return false;
+  // 误贴时左右可能紧挨其他十六进制字符。先找短前缀，避免对长正文逐字符计算摘要。
+  for (const [digest, { prefix }] of tickets) {
+    let start = text.indexOf(prefix);
+    while (start >= 0 && start + 64 <= text.length) {
+      if (hash(text.slice(start, start + 64)) === digest) return true;
+      start = text.indexOf(prefix, start + 1);
+    }
   }
   return false;
 }
 
 export function takeTicket(value: string, h: IncomingHttpHeaders) {
   const digest = hash(value),
-    ticket = tickets.get(digest);
+    ticket = tickets.get(digest)?.ticket;
   if (
     !ticket ||
     ticket.expires <= Date.now() ||

@@ -58,7 +58,9 @@ export function useImageEditor(
   }
   useEffect(() => {
     const saved = JSON.stringify(draft);
-    if (!hasLocalCredential(saved)) localStorage.setItem('draft', saved);
+    // 浏览器无法核对裸票据，遇到相同格式只暂停自动保存，保留上一次安全草稿。
+    if (!hasLocalCredential(saved) && !/[a-f0-9]{64}/.test(saved))
+      localStorage.setItem('draft', saved);
   }, [draft]);
   const values = {
     aspectRatio: draft.aspectRatio || model?.defaults.aspectRatio,

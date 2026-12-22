@@ -49,7 +49,19 @@ try {
   }
   await navigate(page, '图像', '工作台');
   await field('生图模型').selectOption(alias);
-  await field('提示词').fill('山雾 ' + suffix);
+  const prompt = field('提示词');
+  const savedPrompt = (expected: string) =>
+    JSON.parse(localStorage.getItem('draft') ?? '{}').prompt === expected;
+  await prompt.fill('保留安全草稿');
+  await page.waitForFunction(savedPrompt, '保留安全草稿');
+  for (const value of ['image' + 'c'.repeat(64) + '1', 'ticket.' + 'a'.repeat(64), 'aigp_' + 'h'.repeat(43)]) {
+    await prompt.fill(value);
+    await page.evaluate(() => new Promise<void>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    assert(await page.evaluate(savedPrompt, '保留安全草稿'));
+  }
+  await prompt.fill('山雾 ' + suffix);
+  await page.waitForFunction(savedPrompt, '山雾 ' + suffix);
   await click('优化提示词');
   await page.getByTitle('撤销').waitFor();
   assert((await field('提示词').inputValue()).includes('清晨'));
