@@ -28,15 +28,29 @@ GRANT USAGE, CREATE ON SCHEMA public TO gateway_app;
 3. 首次使用时，将 [模板](.env.example) 复制为同目录下唯一的 `.env`，不要覆盖已有配置。本机只需填写 `PGUSER` 和 `PGPASSWORD`。若执行了上面的示例，用户名填 `gateway_app`。密码含 `$`、空格或 `#` 时可用单引号包裹。不要把实际配置放进版本库、镜像或聊天记录。厂商 API Key 和模型在工作台配置。升级前请检查[旧项目预算停用后的影响](../docs/howto/usage.md#升级说明)。
 4. 同名进程环境变量会优先于 Compose 文件插值。若连接与填写不符，请先检查当前终端的 PG 变量。检查配置使用 `config --quiet`，避免在终端打印密码。首次启动在专用库的 public 模式创建表并写入密钥指纹。系统库、已有其他业务表的 public 模式和密钥不匹配的库会被拒绝。启动前确认连接目标，禁止将共享实例中其他项目的数据库作为本项目数据库。
 
+### 本机数据库直连
+
+本机现有网关从 2026-12-22 起使用第三份[直连覆盖](docker-compose.pg-direct.yml)。在原本机网络之外，网关和 `local-pg18` 通过独立内部网络直连容器端口 5432，绕开 Windows 宿主转发。保留网关原网络用于外呼，保留数据库原网络和宿主端口。覆盖文件只替换网关运行时的 PGHOST、PGPORT，不改库、卷和凭据。
+
+网络由本机维护，Compose 不负责创建或移除。先检查，缺少网络时才创建，数据库容器重建后若缺少该连接才接入。新连接的网关优先级低于原连接，保留原默认路由。已有同名网络须确认它是内部桥接网络，成员只应有本项目网关和指定数据库。不要重启共享库。
+
+```powershell
+docker network inspect codexu-ai-gateway-db --format '{{.Driver}} {{.Internal}} {{range .Containers}}{{.Name}} {{end}}'
+docker network create --driver bridge --internal codexu-ai-gateway-db
+docker network connect --gw-priority -1 codexu-ai-gateway-db local-pg18
+```
+
+下文的本机命令采用直连。其他机器沿用宿主转发或需要回退时，先确认原连接可用，省略最后的 `-f docker-compose.pg-direct.yml`，队列空闲后只重建 gateway。切回后如要撤销专网，核实无其他使用者，再断开数据库的这条附加连接并移除空网络。不要断开数据库的原网络。
+
 ### 启动和检查
 
 ```powershell
 Set-Location F:\project\codexu-ai-gateway\deploy
 # 本机没有镜像但已有 tar 包时，先加载。已打包的机器可跳过这一行。
 docker load -i .\codexu-ai-gateway.tar
-docker compose -f docker-compose.yml -f docker-compose.local.yml config --quiet
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait
-docker compose -f docker-compose.yml -f docker-compose.local.yml ps
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml up -d --wait
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml ps
 curl.exe --noproxy "*" http://127.0.0.1:8787/health
 ```
 
@@ -44,12 +58,12 @@ curl.exe --noproxy "*" http://127.0.0.1:8787/health
 
 ```powershell
 # 排查启动、数据库连接、主密钥等错误
-docker compose -f docker-compose.yml -f docker-compose.local.yml logs --tail 100 -f gateway
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml logs --tail 100 -f gateway
 # 日常停止与启动
-docker compose -f docker-compose.yml -f docker-compose.local.yml stop
-docker compose -f docker-compose.yml -f docker-compose.local.yml start
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml stop
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml start
 # 修改 .env 或载入新镜像后，在队列空闲时重建应用容器
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait --force-recreate gateway
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml up -d --wait --force-recreate gateway
 ```
 
 请勿在正式环境运行 `down -v`。主密钥、图片和数据库是一套数据。删除主密钥后，即使仍有数据库也无法读回原模型凭据。
@@ -76,7 +90,7 @@ docker exec codexu-ai-gateway node dist/studio-access.mjs disable
 需要重部署时，按 [AGENTS.md 第 14 节](../AGENTS.md#14-项目专属) 的常设授权，Agent 在验证通过后、交付前主动完成以下步骤，无需询问。仅操作本机现有的 `codexu-ai-gateway` 项目，保留原配置、数据库、图片卷和主密钥卷。
 
 1. 在 `deploy` 目录按上文运行 `config --quiet` 和 `ps -a`，核对本机实例和端口。用 `docker inspect --format '{{.Image}}' codexu-ai-gateway` 记录容器原镜像 ID，用 `docker image ls --no-trunc codexu-ai-gateway` 记录构建前的标签和 ID。
-2. 执行 `.\package.ps1 gateway` 重新构建并替换本机镜像包。成功后等队列空闲，执行 `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait --no-deps --force-recreate gateway`。即使构建复用同一镜像 ID，也要重建容器。
+2. 执行 `.\package.ps1 gateway` 重新构建并替换本机镜像包。成功后等队列空闲，执行 `docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml up -d --wait --no-deps --force-recreate gateway`。即使构建复用同一镜像 ID，也要重建容器。
 3. 确认新容器使用 `codexu-ai-gateway:latest` 对应的镜像 ID、状态为 `healthy`，且本机映射端口的 `/health` 返回 `{"ok":true}`。失败时先排障，恢复健康前不清理旧镜像。
 4. 本机只留 `latest`。用 `docker image rm` 逐个删除本项目的旧标签和已确认归属、无容器引用的旧镜像 ID，跳过当前 ID。复查镜像列表和旧 ID，不保留 `previous` 等回退标签。禁止强删或全局清理。交付时报告部署、健康检查和清理结果，说明任何未清理项。
 
@@ -105,7 +119,7 @@ Set-Location F:\project\codexu-ai-gateway\deploy
 | 原图、结果、缩略图 | codexu-ai-gateway_images，挂载 /images | images.tar |
 | 主密钥 | codexu-ai-gateway_keys，挂载 /keys | keys.tar |
 
-[backup.ps1](backup.ps1) 面向本机覆盖部署。它从本机网关容器提取运行时数据库连接参数，临时使用 `postgres:18-alpine` 中的 pg_dump / pg_restore，数据库服务一直在线。归档只涵盖指定专用库和本项目两卷。运行备份时先停止新提交，等当前任务完成。脚本会短暂停止网关并在结束后按原状态启动。数据库密码不会打入归档。归档本身未加密，使用不同受保护的空目录，将主密钥单独保存。
+[backup.ps1](backup.ps1) 面向本机覆盖部署。它从本机网关容器提取运行时数据库连接参数，按容器网络选择原本机网络或数据库专网，在所选网络上临时使用 `postgres:18-alpine` 中的 pg_dump / pg_restore，数据库服务一直在线。归档只涵盖指定专用库和本项目两卷。运行备份时先停止新提交，等当前任务完成。脚本会短暂停止网关并在结束后按原状态启动。数据库密码不会打入归档。归档本身未加密，使用不同受保护的空目录，将主密钥单独保存。
 
 ```powershell
 Set-Location F:\project\codexu-ai-gateway\deploy
@@ -115,9 +129,9 @@ Set-Location F:\project\codexu-ai-gateway\deploy
 恢复仅适用于可信的同一批归档、全新本机部署、专用空库和空卷。先填好新的 `.env` 并准备镜像，只创建容器。恢复后核对旧实例已停止、未完成任务可安全继续，再启动。不要把其他项目或其他数据库版本的物理数据目录当成逻辑备份。
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.local.yml create --no-build
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml create --no-build
 .\backup.ps1 Restore 'D:\Backups\gateway-01' 'E:\Keys\gateway-01'
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml up -d --wait
 curl.exe --noproxy "*" http://127.0.0.1:8787/health
 ```
 

@@ -26,6 +26,11 @@
 
 ## 陷阱清单
 
+### 北京 Plus 创建音色不一定单独回显型号
+
+- 百炼北京 `qwen-audio-3.1-tts-plus` 的 `create_voice` 实测可返回标准完整的音色 ID 及预览，省略[接口示例](https://help.aliyun.com/zh/model-studio/voice-design-api-references)中的 `output.target_model`。直接要求独立字段会丢失核对与清理依据。回执未核实时不要重建、遍历账号或推断已删除。
+- [创建校验](../packages/ai-core/src/speech/design.ts)仅对缺字段的创建回执核对完整型号、此次服务端随机前缀及 32 位十六进制后缀。显式空值或冲突均拒绝。刷新仍要求型号、ID 双重回显。用 `python scripts/gate.py unit qa` 复核两种回执及跨空间冲突。厂商更改 ID 格式时重新取证。首次记录于 AIG-029。
+
 ### 健康检查通过仍可能遗留任务执行锁
 
 - Docker Desktop 经宿主转发连接 PostgreSQL 18 时，网关健康探测使用池中其他连接。持锁会话长期空闲时，已观察到网关约 150 秒后退出，而数据库旧会话空闲 290 秒仍持锁，后续实例不断抢锁失败。仅凭重启计数不能判断数据库、卷或具体网络组件有故障。

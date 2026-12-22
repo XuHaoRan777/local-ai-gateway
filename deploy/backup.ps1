@@ -25,14 +25,20 @@ foreach($file in $files) {
 $info=Invoke-CheckedDocker container inspect --format '{{json .}}' $gateway | ConvertFrom-Json
 if ($info.Config.Labels.'com.docker.compose.project' -ne $gateway) { throw 'Unexpected Compose project.' }
 $network=@($info.NetworkSettings.Networks.PSObject.Properties.Name)
-if ($network.Count -ne 1 -or $network[0] -ne 'codexu-ai-gateway-local') { throw 'This script only manages the local deployment.' }
+$localNetwork='codexu-ai-gateway-local'
+$directNetwork='codexu-ai-gateway-db'
+$direct=$network.Count -eq 2 -and $network -ccontains $directNetwork
+if ($network -cnotcontains $localNetwork -or ($network.Count -ne 1 -and !$direct)) {
+  throw 'This script only manages the local deployment.'
+}
+$pgNetwork=if ($direct) { $directNetwork } else { $localNetwork }
 foreach ($v in @('images','keys')) {
   if (!($info.Mounts | Where-Object { $_.Name -eq "${gateway}_$v" -and $_.Destination -eq "/$v" })) { throw "Unexpected $v volume." }
 }
 $start=$info.State.Running
 if (!$backup -and $start) { throw 'Restore requires a newly created, never started gateway.' }
 $previous=@{}
-$pgArgs=@('run','--rm','--network',$network[0])
+$pgArgs=@('run','--rm','--network',$pgNetwork)
 try {
   foreach($k in @('PGHOST','PGPORT','PGUSER','PGDATABASE','PGPASSWORD')) {
     $entry=@($info.Config.Env | Where-Object { $_.StartsWith("$k=") })
@@ -42,6 +48,9 @@ try {
     $pgArgs+=@('-e',$k)
   }
   if ($env:PGDATABASE -in @('postgres','template0','template1')) { throw 'Use a dedicated gateway database.' }
+  if ($direct -and ($env:PGHOST -cne 'local-pg18' -or $env:PGPORT -ne '5432')) {
+    throw 'Unexpected direct database endpoint.'
+  }
   if ($backup) {
     if ($start) { Invoke-CheckedDocker stop $gateway | Out-Null }
     $marker=Invoke-CheckedDocker @pgArgs $client psql -XAtw -c 'select fingerprint from public.vault'

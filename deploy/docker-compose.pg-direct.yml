@@ -1,0 +1,13 @@
+# 仅供本机现有 local-pg18 使用，叠加在 docker-compose.local.yml 之后。
+services:
+  gateway:
+    environment:
+      PGHOST: local-pg18
+      PGPORT: "5432"
+    networks:
+      - database
+
+networks:
+  database:
+    external: true
+    name: codexu-ai-gateway-db

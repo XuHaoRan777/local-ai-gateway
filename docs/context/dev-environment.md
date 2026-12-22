@@ -27,10 +27,10 @@ git status --short
 
 ## 起停与归属
 
-个人实例使用项目自带的两个 [Compose 文件](../../deploy/deploy.md#本机运行) 管理。默认仅监听 `127.0.0.1:8787`，映射到服务的 8080 端口。先查 `ps` 与实例归属。按 [AGENTS.md 第 14 节](../../AGENTS.md#14-项目专属) 的常设授权，仅在改动影响实际运行时执行[本机重部署](../../deploy/deploy.md#本机重部署)并清理旧镜像，无需再次询问。纯文档改动跳过此流程。PID 与服务日志由 Docker 管理。日常停止保留数据卷，不停止共享 PostgreSQL。
+个人实例使用[本机 Compose 配置和数据库直连覆盖](../../deploy/deploy.md#本机数据库直连)管理。默认仅监听 `127.0.0.1:8787`，映射到服务的 8080 端口。先查 `ps` 与实例归属。按 [AGENTS.md 第 14 节](../../AGENTS.md#14-项目专属) 的常设授权，仅在改动影响实际运行时执行[本机重部署](../../deploy/deploy.md#本机重部署)并清理旧镜像，无需再次询问。纯文档改动跳过此流程。PID 与服务日志由 Docker 管理。日常停止保留数据卷，不停止共享 PostgreSQL。
 
 ```powershell
-docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml ps
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml -f deploy/docker-compose.pg-direct.yml ps
 ```
 
 QA 由 `python scripts/gate.py qa` 在前台管理整个生命周期。脚本从当前源码构建独立标签，使用 `codexu-ai-gateway-qa-<随机后缀>` 启动测试项目。只重启本轮的测试应用，退出时清理该项目的容器、网络、卷和镜像标签。一个测试槽位，API 占用 18787，模拟厂商占用 19090。多工作树应串行跑 QA，端口已占用时先确认归属。异常断电后通过门日志核对项目名，不批量清理 Docker 资源。
