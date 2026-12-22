@@ -30,25 +30,27 @@ function lostExecutorLock(): never {
   process.exit(1);
 }
 
-async function acquireExecutorLock() {
-  const lock = await db.connect();
+export async function acquireExecutorLock(lock: pg.ClientBase) {
   lock.on('error', lostExecutorLock);
-  if (!(await lock.query('select pg_try_advisory_lock(8787001) ok')).rows[0].ok)
-    throw new Fault('任务执行锁仍被占用，请检查已有进程或等待旧连接释放');
-  // 专用会话不归还连接池。转发链路半断时由数据库回收孤立锁，网关失联先退出。
-  await lock.query("set idle_session_timeout = '90s'");
-  async function heartbeat() {
+  async function probe(sql: string) {
     const deadline = setTimeout(lostExecutorLock, 10_000);
     try {
-      await lock.query('select 1');
+      return await lock.query(sql);
     } catch {
       lostExecutorLock();
     } finally {
       clearTimeout(deadline);
     }
+  }
+  // 专用会话不归还连接池。先限制孤立会话存活时间，再抢锁，连启动回包丢失也能恢复。
+  await probe("set idle_session_timeout = '90s'");
+  if (!(await probe('select pg_try_advisory_lock(8787001) ok')).rows[0].ok)
+    throw new Fault('任务执行锁仍被占用，请检查已有进程或等待旧连接释放');
+  async function heartbeat() {
+    await probe('select 1');
     setTimeout(heartbeat, 20_000).unref();
   }
-  await heartbeat();
+  setTimeout(heartbeat, 20_000).unref();
 }
 
 export async function init() {
@@ -71,7 +73,7 @@ export async function init() {
     options: '-c search_path=public',
   });
   db.on('error', () => console.error('数据库连接异常'));
-  await acquireExecutorLock();
+  await acquireExecutorLock(await db.connect());
   // Never initialize a different database against a previous deployment's image/key volumes.
   const file = '/keys/master';
   await chmod('/keys', 0o700);
