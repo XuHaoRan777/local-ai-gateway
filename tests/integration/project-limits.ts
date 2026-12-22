@@ -144,6 +144,11 @@ async function cutoff(user: Headers, a: Headers, id: string) {
     await waitUntil(async () => !(await read()).active);
     await send(chat, 200, a, body());
     assert.equal((await read()).used, 2);
+    const month = (await send('/v1/usage?view=metrics', 200, a));
+    assert.deepEqual([month.month, month.calls, month.blocked, month.active], ['2031-02', 2, 1, 0]);
+    const previous = await send('/studio/billing?view=metrics&month=2031-01&projectId=' + id, 200, user);
+    assert.deepEqual([previous.totals.calls, previous.totals.blocked, previous.totals.metrics.totalMs.samples],
+      [1, 1, 1]);
     assert.equal(
       sql(`select count(*) from calls where owner='project:${id}' and
       month<>to_char(started at time zone 'Asia/Shanghai','YYYY-MM')`),
@@ -177,6 +182,11 @@ async function receipts(user: Headers, id: string, a: Headers) {
     await send(chat, 200, a, body());
     assert.equal(admissionFixture('reset'), 'reset', '未触发文本结算回执丢失');
     assert.equal((await read()).used, 2);
+    const month = (await send('/v1/usage?view=metrics', 200, a));
+    assert.deepEqual([month.month, month.calls, month.blocked, month.active], ['2031-02', 2, 1, 0]);
+    const previous = await send('/studio/billing?view=metrics&month=2031-01&projectId=' + id, 200, user);
+    assert.deepEqual([previous.totals.calls, previous.totals.blocked, previous.totals.metrics.totalMs.samples],
+      [1, 1, 1]);
     assert.equal((await read()).active, 0);
     assert.equal((await stats())[chat], before[chat] + 2);
     await saveLimits(user, id, 0, 0);
@@ -253,6 +263,14 @@ async function sharedRecording(user: Headers, id: string, a: Headers) {
       and status='blocked' and code='${monthly}' and request in ('${requests.join("','")}')`),
     '4|1',
   );
+  for (const request of requests) {
+    const item = await send('/studio/billing?view=metrics&id=' + request, 200, user);
+    assert.equal(item.logs[0].purpose, 'transcription_job');
+    assert.deepEqual(item.totals.blocks, { PROJECT_MONTHLY_LIMIT: 1 });
+    assert.deepEqual(item.totals.metrics.upstreamCalls, { value: 0, samples: 1 });
+    assert.deepEqual(item.totals.metrics.totalMs, { value: null, samples: 0 });
+    assert.equal(item.totals.successRate, null);
+  }
   await send(long, 404, same);
   assert.deepEqual(await stats(), quiet);
   const { used } = await saveLimits(user, id, null, 1);

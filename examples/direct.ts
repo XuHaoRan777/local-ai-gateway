@@ -181,7 +181,9 @@ async function live(captions = false) {
 
 try {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base)) throw new Error();
-  if (action === 'usage') {
+  if (action === 'metrics') {
+    console.log(await json('/v1/usage?view=metrics'));
+  } else if (action === 'usage') {
     const { month, calls, active, blocked } = await json('/v1/usage');
     console.log({ month, calls, active, blocked });
   } else if (action === 'purposes') {

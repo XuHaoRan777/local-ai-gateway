@@ -1,3 +1,4 @@
+import { billing, denyMetrics, enhanced, metrics, parallelUsage } from './usage-metrics.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { preset } from '../../packages/contracts/index.ts';
@@ -144,6 +145,7 @@ await waitUntil(
 const localId = (await local.upload(await image())).data.assetId;
 const localHistory = await localSample();
 const localStats = (await local.usage()).data;
+const localEnhanced = (await local.usageMetrics()).data;
 const checkLegacy = legacy();
 const unavailable = await ticket({});
 sql('delete from project_access');
@@ -273,6 +275,7 @@ console.log(
   'PASS project revisions, concurrent issue, forged credentials, all HTTP routes and pause/restore',
 );
 await catalogs(a, b);
+await parallelUsage(user);
 const persistedLimits = await projectLimits(user);
 async function primary(alias: string) {
   const { models } = await send('/studio/settings', 200, user);
@@ -338,6 +341,7 @@ assert.equal(
   (await send('/studio/billing?source=chat&id=' + scoped.request, 200, user)).logs.length,
   0,
 );
+await denyMetrics(user, second, a, b, p.id, scoped.request);
 const other = await send(usage, 200, b);
 assert.deepEqual(await send(usage + '?owner=' + p.id + '&id=' + scoped.request, 200, b), other);
 const revokedTicket = await ticket(a);
@@ -358,6 +362,11 @@ assert.equal((await next.getTranscription(scoped.key2)).data.status, 'succeeded'
 assert.equal((await next.edit(scoped.input, { idempotencyKey: scoped.key })).data.jobId, scoped.id);
 assert((await next.content(scoped.own)).data.byteLength);
 const after = await snapshot();
+await send(enhanced, 403, a);
+await waitUntil(async () => !(await next.usageMetrics()).data.active);
+const original = await metrics(user, '&projectId=' + p.id);
+assert.deepEqual((await next.usageMetrics()).data, { ...original.totals, month: original.month });
+assert.equal((await metrics(user, '&id=' + scoped.request)).logs[0].projectId, p.id);
 await forbiddenPublic(a);
 await refuse(revokedTicket, renewed);
 assert.deepEqual(await snapshot(), after);
@@ -390,6 +399,7 @@ const interrupted = await unsettled(user);
 const expired = code('unlock');
 const expires = await ticket(renewed);
 expire();
+await send(billing + '&group=project&id=' + scoped.request, 403, user);
 await send(path, 403, user);
 await deniedSettings(p.id, user);
 await pair('unlock', expired, page, 403);
@@ -426,8 +436,12 @@ await restart();
 await send(path, 403, user);
 await pair('unlock', preRestart, page, 403);
 await send(usage, 403, renewed);
+await send(enhanced, 403, renewed);
 user = admin((await pair('unlock')).session);
+assert.equal((await metrics(user, '&id=' + scoped.request)).logs[0].projectId, p.id);
 await restore();
+await send(enhanced, 403, a);
+await send(enhanced, 200, renewed);
 await send(usage, 403, a);
 const retained = await limits(user, persistedLimits.id);
 assert.deepEqual([retained.monthlyCalls, retained.used, retained.active], [0, persistedLimits.used, 0]);
@@ -477,6 +491,22 @@ assert.equal(hidden.totals.calls, 0);
 // 工作台也用过 project-image，而 project-poll 只产生过隔离项目的调用。
 assert(hidden.aliases.includes('project-image'));
 assert(!hidden.aliases.includes('project-poll'));
+assert.deepEqual((await local.usageMetrics()).data, localEnhanced);
+await send(enhanced, 403, renewed);
+for (const group of ['project', 'purpose', 'vendor', 'model']) {
+  for (const filter of ['', '&page=2', '&projectId=' + p.id, '&id=' + scoped.request]) {
+    const hidden = await metrics(page, '&group=' + group + filter);
+    assert(!hidden.aliases.includes('project-poll'));
+    assert(hidden.projects.every((x) => ['studio','local','legacy'].includes(x.key)));
+    assert(hidden.logs.every((l) => l.projectId === null && l.projectName === null && l.space !== 'project'));
+    assert(!JSON.stringify(hidden).includes(p.id));
+    if (filter && !filter.includes('page')) {
+      assert.deepEqual(hidden.groups, []);
+      assert.deepEqual(hidden.logs, []);
+      assert.equal(hidden.totals.calls + hidden.totals.blocked, 0);
+    }
+  }
+}
 assert.equal(hidden.groups.length, 0);
 assert.deepEqual((await local.usage()).data, localStats);
 // 重启会清除样本，之前在 local 启用的默认模型也可能因 QA 新建模型改变。

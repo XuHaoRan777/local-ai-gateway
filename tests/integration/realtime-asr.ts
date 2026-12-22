@@ -1,4 +1,4 @@
-import { expected, logFor } from './diagnostics.ts';
+import { expected, logFor, metricFor } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { request as http } from 'node:http';
 import { once } from 'node:events';
@@ -235,6 +235,13 @@ async function rounds(mode: 'manual' | 'auto', deferredId = false) {
   for (const k of Object.keys(after).filter((k) => !k.startsWith('asr') && k !== route))
     assert.deepEqual(after[k], before[k], k);
   await quiet();
+  const { metrics, purpose } = await metricFor(ticket.xRequestId!);
+  assert.equal(purpose, 'realtime_asr');
+  assert.equal(metrics.upstreamCalls, 1);
+  assert.equal(metrics.inputAudioMs, 400);
+  assert.notEqual(metrics.firstTextMs, null);
+  assert.equal(metrics.outputAudioMs, null);
+  assert.equal(metrics.firstAudioMs, null);
   assert.equal(
     sql(
       `select source,owner,units->>'total',status,vendor,connection from calls where request='${ticket.xRequestId}'`,

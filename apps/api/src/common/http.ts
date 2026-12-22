@@ -302,6 +302,7 @@ export async function streamChat(
   report: (body: unknown) => void,
   stream: (response: IncomingMessage) => Promise<void>,
 ) {
+  progress.meter.enterQueue();
   let stop!: () => void;
   const aborted = new Promise<never>((_, reject) => {
     stop = () => reject(signal.reason);
@@ -311,16 +312,18 @@ export async function streamChat(
     signal.throwIfAborted();
     await Promise.race([
       aborted,
-      submitLimit(() =>
-        transfer(req.url, seconds * 1000, req, false, undefined, {
+      submitLimit(() => {
+        progress.meter.leaveQueue();
+        return transfer(req.url, seconds * 1000, req, false, undefined, {
           structured: false,
           signal,
           report,
           stream,
-        }, progress),
-      ),
+        }, progress);
+      }),
     ]);
   } finally {
+    progress.meter.leaveQueue();
     signal.removeEventListener('abort', stop);
   }
 }
@@ -330,8 +333,14 @@ async function queued<T>(
   queue: typeof submitLimit,
   signal: AbortSignal | undefined,
   work: () => Promise<T>,
+  progress?: CallProgress,
 ) {
-  if (!signal) return queue(work);
+  progress?.meter.enterQueue();
+  const start = () => {
+    progress?.meter.leaveQueue();
+    return work();
+  };
+  if (!signal) return queue(start);
   signal.throwIfAborted();
   let cancel!: () => void;
   const aborted = new Promise<never>((_, reject) => {
@@ -348,10 +357,11 @@ async function queued<T>(
       queue(() => {
         signal.removeEventListener('abort', cancel);
         signal.throwIfAborted();
-        return work();
+        return start();
       }),
     ]);
   } finally {
+    progress?.meter.leaveQueue();
     signal.removeEventListener('abort', cancel);
   }
 }
@@ -412,6 +422,7 @@ export function send(
       }
       return body;
     },
+    poll ? undefined : progress,
   );
 }
 export function download(raw: string, count?: TransferCounter) {
@@ -428,7 +439,7 @@ export function download(raw: string, count?: TransferCounter) {
 }
 
 export const synthesizeBinary = (req: RequestPlan, seconds: number, progress: CallProgress, audio: AudioTransfer) =>
-  queued(submitLimit, audio.signal, () => transfer(req.url, seconds * 1000, req, false, audio, undefined, progress));
+  queued(submitLimit, audio.signal, () => transfer(req.url, seconds * 1000, req, false, audio, undefined, progress), progress);
 export function downloadAudio(raw: string, signal?: AbortSignal, count?: TransferCounter) {
   // Some DashScope examples use HTTP for OSS. Only attempt a TLS connection with the same host and path.
   const url = testOnly ? raw : raw.replace(/^http:\/\//i, 'https://');

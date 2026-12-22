@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { expected, logFor } from './diagnostics.ts';
+import { expected, logFor, metricFor } from './diagnostics.ts';
 import { randomUUID } from 'node:crypto';
 import { request as http } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -166,6 +166,9 @@ export async function checkImageOutput(
   const mixed = await finish(jobId);
   assert.equal(mixed.status, 'succeeded');
   assert(mixed.error);
+  const sampleMetrics = (await metricFor(jobId)).metrics;
+  assert.deepEqual([sampleMetrics.upstreamCalls, sampleMetrics.downloads, sampleMetrics.outputImages], [1,0,1]);
+  assert.notEqual(sampleMetrics.imageGenerationMs, null);
   assert.deepEqual(
     mixed.reports.map((r: any) => r.violations),
     [['missing'], [], ['missing'], ['invalid']],
@@ -265,6 +268,8 @@ export async function checkImageOutput(
   const interrupted = recheck.data.jobId;
   for (let i = 0; i < 60 && !(await stats()).recheckBlocked; i++) await wait(100);
   assert((await stats()).recheckBlocked);
+  const generation = (await metricFor(recovered.jobId)).metrics.imageGenerationMs;
+  assert.notEqual(generation, null);
   const partial = await request(output(interrupted));
   assert.equal(partial.results.length, 1);
   const restore = await saved(original);
@@ -279,9 +284,14 @@ export async function checkImageOutput(
     );
     assert.equal(after.results.length, 2);
     assert.equal(after.usage.input, 9);
+    const resumed = (await metricFor(recovered.jobId)).metrics;
+    assert.equal(resumed.imageGenerationMs, generation);
+    assert.deepEqual([resumed.upstreamCalls, resumed.polls, resumed.downloads, resumed.outputImages], [1,2,3,2]);
     const retried = await finish(interrupted);
     assert.equal(retried.status, 'needs_review');
     assert.deepEqual(retried.results, partial.results);
+    const failed = (await metricFor(interrupted)).metrics;
+    assert.deepEqual([failed.upstreamCalls, failed.polls, failed.downloads, failed.outputImages], [1,3,2,1]);
     const diagnostic = expected('polling', 'received');
     assert.deepEqual((await sdk.output(interrupted)).diagnostic, diagnostic);
     assert.deepEqual((await sdk.job(interrupted)).diagnostic, diagnostic);

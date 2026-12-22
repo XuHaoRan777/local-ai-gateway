@@ -28,6 +28,7 @@ QA 运行前先核对[端口与测试栈归属](../context/dev-environment.md#�
 5. [SDK 回归](../../tests/integration/sdk.ts)在同一隔离栈运行。复制公开包和两份示例到仓库外，在 Node.js 24 对照直连与 SDK 的上游次数、用量和响应。另测图像幂等与空间隔离、音频中断、实时握手和关闭。[SDK 单测](../../tests/unit/sdk.test.ts)独立检查类型、取消和重定向拒绝。改动示例或消费目录准备逻辑后应主动重跑 unit 与 qa。
 6. [项目隔离](../../tests/integration/projects.ts)只在当次 QA 栈取码和签发，复核两项目、共享空间和工作台的认证失败、任务恢复、撤销竞态与计量。使用容器内测试预载推进时钟验证过期，重启后恢复。查看 [Chrome 项目管理](../../tests/e2e/projects.ts)的 `.local/reports/projects-*.png`，不截取填写的码或签发窗口。仅使用模拟厂商。
 7. [项目调用限额](../../tests/integration/project-limits.ts)在上述隔离栈核对月限、跨月在途、任务恢复、并发、撤权、拒绝留痕与同键重放。仅[测试预载](../../tests/fixtures/upgrade.mjs)可切换两个月界时刻、模拟数据库提交回执丢失或写入失败。对照管理员快照、公共汇总、厂商计数和实际记录。桌面截图为 `.local/reports/projects-limits*.png` 和 `.local/reports/projects-limit-log.png`。
+8. [多维用量](../../tests/integration/usage-metrics.ts)在同一栈以直连和 SDK 并发提交，核对四个分组、拦截、恢复和越权拒绝。对照[计量时钟](../../tests/unit/usage-metrics.test.ts)、[旧记录与分页](../../tests/integration/billing.ts)和各协议回归中的原请求 ID。Chrome 核对 `.local/reports/billing-*.png` 和 `.local/reports/projects-usage-summary.png`。
 
 [合成时间轴回归](../../tests/integration/speech-alignment.ts)在直连回归中同时跑 HTTP 与 SDK。对照同次成品内的实际样本位置、厂商事件和两种返回格式，逐项核对外呼、用量、验证分组、断开与失败。真实音频的发音同步仍需独立听标。
 

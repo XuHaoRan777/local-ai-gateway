@@ -1,3 +1,4 @@
+import { MeasurementsRecorder } from './measurements.ts';
 import type { FastifyRequest } from 'fastify';
 import { Fault, requireThat } from '@gateway/ai-core';
 import type { CallDiagnostic } from '@gateway/contracts/diagnostic.ts';
@@ -14,7 +15,11 @@ export function diagnostic(
 // 每次受理独享。排队、组装请求、读素材不表示已发出，后续下载不能改写推理进度。
 export type TransferCounter = (kind: 'calls' | 'polls' | 'downloads') => void;
 export class CallProgress {
-  constructor(readonly count?: TransferCounter) {}
+  constructor(private readonly observe?: TransferCounter, readonly meter = new MeasurementsRecorder()) {}
+  readonly count: TransferCounter = (kind) => {
+    this.observe?.(kind);
+    this.meter.transfer(kind);
+  };
   stage: CallDiagnostic['stage'] = 'gateway';
   state: CallDiagnostic['upstreamState'] = 'not_sent';
 

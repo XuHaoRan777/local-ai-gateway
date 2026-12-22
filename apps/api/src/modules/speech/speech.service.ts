@@ -84,12 +84,13 @@ export async function speech(
   { signal, write, verify, targetRef, test }: Synthesis = {},
 ) {
   const v = parseSpeech(test ? 'local' : owner, raw, !!write);
+  const special = write ? 'speech_stream' : 'alignment' in v ? 'speech_alignment' : undefined;
   const { c, m, key, credentialVersion, accept, route } = test?.selection ?? await resolveModel(
     v.model,
     'speech',
     verify,
     targetRef,
-    write ? 'speech_stream' : 'alignment' in v ? 'speech_alignment' : undefined,
+    special,
   );
   requireThat(targetRef === undefined || v.voice, '试听请指定音色');
   v.voice = permittedVoice(m, c.base, v.voice);
@@ -105,6 +106,7 @@ export async function speech(
         credentialVersion,
         route,
         source: 'speech',
+        purpose: special ?? 'speech',
         test: test?.attempt,
         beforeAccept: async () => requireThat(!signal?.aborted, '合成已取消', 499, 'CANCELLED'),
       },
@@ -123,6 +125,8 @@ export async function speech(
               },
             });
             requireThat(result, '缺少完整合成结果', 502, 'INCOMPLETE');
+            progress.meter.audio();
+            progress.meter.values.outputAudioMs = result.durationMs;
             return result;
           }
           const pcm = v.format === 'pcm';
@@ -174,6 +178,8 @@ export async function speech(
             502,
             'FORMAT',
           );
+          progress.meter.audio();
+          progress.meter.values.outputAudioMs = product.metadata.durationMs;
           await test?.validate(product);
           return product;
         } catch (e) {
@@ -230,7 +236,7 @@ export async function speech(
 
 export function prepareRecording(bytes: Buffer, options?: TranscriptionOptions) {
   const recording = { ...recordingMime(bytes), bytes };
-  const info = options ? recordingInfo(bytes, recording.ext) : { silent: false };
+  const info = recordingInfo(bytes, recording.ext);
   if ((options?.timestamps || options?.diarization || options?.subtitle) && !info.durationMs)
     attachFailure(new Fault('该录音布局无法可靠计时', 422, 'UNAVAILABLE'), diagnostic('validation', 'not_sent'));
   return { recording, options, info };
@@ -245,7 +251,7 @@ export function planRecording(
   const qwen = qwenFileMode(m, c, testOnly) === 'native';
   if (qwen) {
     requireThat(!options && !job, '百炼文件识别仅支持基础同步转写', 422, 'UNAVAILABLE');
-    const { durationMs } = recordingInfo(recording.bytes, recording.ext);
+    const { durationMs } = info;
     requireThat(durationMs && durationMs <= 300_000,
       '百炼文件识别需要可确定时长且不超过 5 分钟的 MP3 或 WAV', 422, 'UNAVAILABLE');
   }
@@ -261,6 +267,7 @@ export function planRecording(
     if (limits.diarization === 'required') req.body.chunking_strategy = 'auto';
   }
   const run = async (units: Units, signal: AbortSignal | undefined, progress: CallProgress) => {
+    progress.meter.recordingMs = info.durationMs;
     const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
     try {
       const response = await send(req, c.timeout, progress, {
@@ -269,9 +276,11 @@ export function planRecording(
       });
       report(response);
       signal?.throwIfAborted();
-      return progress.parse(() => applied
+      const result = progress.parse(() => applied
         ? detailedTranscript(response, applied, info, key)
         : { text: qwen ? qwenFileText(response, key) : transcriptionText(response, key, job || sample) });
+      if (!job) progress.meter.text(result.text);
+      return result;
     } catch (error) {
       if (signal?.aborted) throw new Fault('转写已取消', 499, 'CANCELLED');
       throw error;
@@ -299,6 +308,7 @@ export async function transcribe(
     return await metered(
       {
         owner, request, m, c, credentialVersion, route: selection.route, source: 'transcription',
+        purpose: input.options ? 'transcription_detailed' : 'transcription',
         beforeAccept: async () => check(),
       },
       (units, progress) => run(units, signal, progress),

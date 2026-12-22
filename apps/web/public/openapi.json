@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.17.0",
+    "version": "4.18.0",
     "description": "仅供本机后端和脚本调用。默认共享直连，禁止 Authorization。启用隔离后所有 /v1 HTTP 请求和两条 WebSocket 握手均须唯一 Authorization: Bearer 项目令牌，资源和用量按项目隔离。实时握手同时要求同一项目的有效领票。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅同空间的凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
@@ -10,7 +10,12 @@
       "url": "/"
     }
   ],
-  "security": [{}, { "projectToken": [] }],
+  "security": [
+    {},
+    {
+      "projectToken": []
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
@@ -1131,7 +1136,7 @@
     "/v1/realtime/sessions": {
       "post": {
         "summary": "领取一次性实时语音票据。就绪后发送 start、PCM、commit，支持 interrupt 打断、自动断句和本次会话指令。",
-        "description": "领票不占项目额度。升级后按会话检查，已满时用领票请求 ID 返回 PROJECT_MONTHLY_LIMIT 或 PROJECT_CONCURRENCY_LIMIT 错误帧并关闭，恢复后须重新领票。",
+        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。 省略 transcription 沿用回复追加。显式选择 input、output 或 both 时按轮收取 caption 事件。本人和双向转录启用同一百炼连接内的识别，可能额外收费，录音留存由厂商决定。",
         "requestBody": {
           "required": true,
           "content": {
@@ -1190,7 +1195,6 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "仅领取票据不建立厂商连接，建立 WebSocket 后等待 ready 事件再发送音频。 省略 transcription 沿用回复追加。显式选择 input、output 或 both 时按轮收取 caption 事件。本人和双向转录启用同一百炼连接内的识别，可能额外收费，录音留存由厂商决定。",
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
@@ -1203,83 +1207,12 @@
     },
     "/v1/usage": {
       "get": {
-        "summary": "当前调用空间按北京时间汇总的当月 Token 用量和调用状态",
+        "summary": "当前调用空间的北京时间当月用量",
         "responses": {
           "200": {
             "description": "本月用量",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "month": {
-                      "type": "string",
-                      "example": "2026-12",
-                      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
-                    },
-                    "calls": {
-                      "type": "integer",
-                      "description": "已受理次数"
-                    },
-                    "active": {
-                      "type": "integer",
-                      "description": "本月受理且仍在途。项目并发还包括上月未结束的调用"
-                    },
-                    "success": {
-                      "type": "integer",
-                      "description": "成功"
-                    },
-                    "failed": {
-                      "type": "integer",
-                      "description": "失败与中断"
-                    },
-                    "blocked": {
-                      "type": "integer",
-                      "description": "本月项目限额及历史拦截记录数，不计入 calls 或 Token"
-                    },
-                    "reported": {
-                      "type": "integer",
-                      "description": "有总 Token 或完整输入输出 Token 的调用数"
-                    },
-                    "inputTokens": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "pattern": "^[0-9]+$",
-                      "description": "输入 Token。已知值合计为十进制整数字符串，无可用数据时为 null"
-                    },
-                    "outputTokens": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "pattern": "^[0-9]+$",
-                      "description": "输出 Token。已知值合计为十进制整数字符串，无可用数据时为 null"
-                    },
-                    "tokens": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "pattern": "^[0-9]+$",
-                      "description": "总 Token。逐次优先取厂商总数，缺失时仅在输入与输出齐全时相加。已知值合计为十进制整数字符串，无可用数据时为 null"
-                    }
-                  },
-                  "required": [
-                    "month",
-                    "calls",
-                    "active",
-                    "success",
-                    "failed",
-                    "blocked",
-                    "reported",
-                    "inputTokens",
-                    "outputTokens",
-                    "tokens"
-                  ],
-                  "additionalProperties": false
-                },
                 "example": {
                   "month": "2026-12",
                   "calls": 2,
@@ -1291,6 +1224,17 @@
                   "inputTokens": "100",
                   "outputTokens": "20",
                   "tokens": "120"
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UsageFields",
+                      "unevaluatedProperties": false
+                    },
+                    {
+                      "$ref": "#/components/schemas/UsageMetrics"
+                    }
+                  ]
                 }
               }
             },
@@ -1308,8 +1252,25 @@
           },
           "default": {
             "$ref": "#/components/responses/Other"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           }
-        }
+        },
+        "description": "省略 view 沿用原汇总。增强视图仅接受一次 view=metrics，不提供筛选、分组或明细。实际费用不可核实。",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "metrics"
+              ]
+            }
+          }
+        ]
       }
     },
     "/v1/assets/{assetId}/thumb": {
@@ -2008,7 +1969,7 @@
     "/v1/realtime/transcription-sessions": {
       "post": {
         "summary": "领取独立实时识别一次性票据",
-        "description": "领票不占项目额度。升级后按会话检查，已满时用领票请求 ID 返回 PROJECT_MONTHLY_LIMIT 或 PROJECT_CONCURRENCY_LIMIT 错误帧并关闭，恢复后须重新领票。",
+        "description": "本机使用实时识别默认项。提交后仅返回本人字幕，可能按音频时长收费。请发送 close 等待正常结束。",
         "requestBody": {
           "required": true,
           "content": {
@@ -2066,7 +2027,6 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "本机使用实时识别默认项。提交后仅返回本人字幕，可能按音频时长收费。请发送 close 等待正常结束。",
         "parameters": [
           {
             "$ref": "#/components/parameters/VerifyCapability"
@@ -10143,7 +10103,11 @@
             "properties": {
               "projectMode": {
                 "description": "仅项目隔离时返回。继承时 source 表示全局同用途的实际来源。",
-                "enum": ["inherit", "assign", "off"]
+                "enum": [
+                  "inherit",
+                  "assign",
+                  "off"
+                ]
               },
               "purpose": {
                 "enum": [
@@ -10217,7 +10181,11 @@
             "properties": {
               "projectMode": {
                 "description": "仅项目隔离时返回。继承时 source 表示全局同用途的实际来源。",
-                "enum": ["inherit", "assign", "off"]
+                "enum": [
+                  "inherit",
+                  "assign",
+                  "off"
+                ]
               },
               "purpose": {
                 "enum": [
@@ -10546,6 +10514,211 @@
           "purposes"
         ],
         "additionalProperties": false
+      },
+      "UsageFields": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "calls": {
+            "type": "integer",
+            "description": "已受理次数"
+          },
+          "active": {
+            "type": "integer",
+            "description": "本月受理且仍在途。项目并发还包括上月未结束的调用"
+          },
+          "success": {
+            "type": "integer",
+            "description": "成功"
+          },
+          "failed": {
+            "type": "integer",
+            "description": "失败与中断"
+          },
+          "blocked": {
+            "type": "integer",
+            "description": "本月项目限额及历史拦截记录数，不计入 calls 或 Token"
+          },
+          "reported": {
+            "type": "integer",
+            "description": "有总 Token 或完整输入输出 Token 的调用数"
+          },
+          "inputTokens": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+$",
+            "description": "输入 Token。已知值合计为十进制整数字符串，无可用数据时为 null"
+          },
+          "outputTokens": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+$",
+            "description": "输出 Token。已知值合计为十进制整数字符串，无可用数据时为 null"
+          },
+          "tokens": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+$",
+            "description": "总 Token。逐次优先取厂商总数，缺失时仅在输入与输出齐全时相加。已知值合计为十进制整数字符串，无可用数据时为 null"
+          }
+        },
+        "required": [
+          "month",
+          "calls",
+          "active",
+          "success",
+          "failed",
+          "blocked",
+          "reported",
+          "inputTokens",
+          "outputTokens",
+          "tokens"
+        ]
+      },
+      "UsageSample": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "samples": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value",
+          "samples"
+        ],
+        "additionalProperties": false
+      },
+      "UsageMetrics": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/UsageFields"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "inputReported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "outputReported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "successRate": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "failures": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^([A-Z_]+|unknown)$"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "blocks": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^([A-Z_]+|unknown)$"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "metrics": {
+                "type": "object",
+                "properties": {
+                  "upstreamCalls": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "polls": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "downloads": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "inputImages": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "outputImages": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "inputAudioMs": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "outputAudioMs": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "totalMs": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "queueMs": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "firstTextMs": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "firstAudioMs": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  },
+                  "imageGenerationMs": {
+                    "$ref": "#/components/schemas/UsageSample"
+                  }
+                },
+                "required": [
+                  "upstreamCalls",
+                  "polls",
+                  "downloads",
+                  "inputImages",
+                  "outputImages",
+                  "inputAudioMs",
+                  "outputAudioMs",
+                  "totalMs",
+                  "queueMs",
+                  "firstTextMs",
+                  "firstAudioMs",
+                  "imageGenerationMs"
+                ],
+                "additionalProperties": false,
+                "description": "各指标独立统计已知样本，零样本时值为 null。推理、轮询、下载、输入输出图片张数和实际音频毫秒求和。其余为逐调用平均毫秒，生图为网关观测。"
+              }
+            },
+            "required": [
+              "inputReported",
+              "outputReported",
+              "successRate",
+              "failures",
+              "blocks",
+              "metrics"
+            ]
+          }
+        ],
+        "unevaluatedProperties": false
       }
     },
     "responses": {

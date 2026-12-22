@@ -237,7 +237,7 @@ export function examples(token: string, wav: Uint8Array) {
     const file = join(cwd, 'sample.pcm');
     writeFileSync(file, wav);
     for (const kind of ['direct', 'sdk'])
-      for (const action of ['purposes', 'usage', 'live', 'asr']) {
+      for (const action of ['purposes', 'usage', 'metrics', 'live', 'asr']) {
         const args = [
           'examples/' + kind + '.ts',
           baseURL,

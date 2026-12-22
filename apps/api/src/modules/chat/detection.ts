@@ -105,12 +105,14 @@ export async function detect(
         credentialVersion,
         route,
         source: 'chat',
+        purpose: 'image_detect',
         async beforeAccept(db) {
           await images?.recheck(db);
           requireThat(!cancelled(), '请求已取消', 499, 'CANCELLED');
         },
       },
       async (units, progress) => {
+        progress.meter.images = 1;
         const report = (body: unknown) =>
           Object.assign(units, reportedTokens(readTokenUsage(body)));
         const body = await send(plan, c.timeout, progress, undefined, {

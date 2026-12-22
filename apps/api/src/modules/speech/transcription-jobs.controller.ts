@@ -40,9 +40,9 @@ function credential(req: GatewayRequest, upload = false) {
 type Input = Awaited<ReturnType<typeof readRecording>>['input'];
 
 // 结算只绑定调用 ID，不持有用于受理前断线检查的原始 HTTP 请求。
-function settlement(id: string, owner: string) {
+function settlement({ id, progress }: Awaited<ReturnType<typeof beginCall>>, owner: string) {
   return (units: Units, code?: string, diagnostic?: CallDiagnostic) =>
-    endCall(owner, id, { units, code, diagnostic });
+    endCall(owner, id, { units, code, diagnostic, metrics: progress.meter.finish() });
 }
 
 async function prepare(
@@ -58,7 +58,7 @@ async function prepare(
   const release = acquire(c);
   try {
     const owner = access().owner;
-    const id = await beginCall({
+    const call = await beginCall({
       owner,
       request,
       m,
@@ -66,6 +66,7 @@ async function prepare(
       credentialVersion,
       route: selection.route,
       source: 'transcription',
+      purpose: 'transcription_job',
       beforeAccept: async () => requireThat(!disconnected(), '提交已断开', 499, 'CANCELLED'),
     });
     const complete = accept?.({
@@ -76,7 +77,8 @@ async function prepare(
       run,
       release,
       complete,
-      settle: settlement(id, owner),
+      progress: call.progress,
+      settle: settlement(call, owner),
     };
   } catch (error) {
     release();

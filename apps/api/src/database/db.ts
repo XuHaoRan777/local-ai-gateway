@@ -86,6 +86,8 @@ export async function init() {
       await client.query(await readFile('apps/api/migrations/008.sql', 'utf8'));
     if (!(await client.query('select 1 from migrations where version=9')).rowCount)
       await client.query(await readFile('apps/api/migrations/009.sql', 'utf8'));
+    if (!(await client.query('select 1 from migrations where version=10')).rowCount)
+      await client.query(await readFile('apps/api/migrations/010.sql', 'utf8'));
     key = existing ?? randomBytes(32);
     if (!existing) {
       await client.query('insert into vault values($1)', [hash(key)]);
@@ -95,10 +97,13 @@ export async function init() {
   await q(
     "update jobs set status='needs_review',error='执行时服务重启，请核实上游账单和结果',ended=now() where status in ('submitting','running') and upstream is null",
   );
-  await q(`update calls c set status='interrupted',ended=now(),code='RESTART',diagnostic=$1
+  await q(`update calls c set status='interrupted',ended=now(),code='RESTART',diagnostic=$1,
+ metrics=case when job is not null and purpose in ('image_generate','image_edit') then
+   coalesce(metrics,'{}') || jsonb_build_object('outputImages',
+     (select cardinality(results) from jobs where id=c.job)) else metrics end
  where status='active' and (job is null or exists(select 1 from jobs j where j.id=c.job and j.ended is not null))`,
     [diagnostic('gateway', 'possible')]);
-  console.log('PostgreSQL migration 009 ready');
+  console.log('PostgreSQL migration 010 ready');
 }
 export function encrypt(s: string, id: string) {
   const iv = randomBytes(12),

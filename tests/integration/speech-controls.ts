@@ -1,4 +1,4 @@
-import { expected, logFor } from './diagnostics.ts';
+import { expected, logFor, metricFor } from './diagnostics.ts';
 import { execFileSync } from 'node:child_process';
 import { consumer } from '../sdk-consumer.ts';
 import assert from 'node:assert/strict';
@@ -162,6 +162,10 @@ async function failures() {
           const err = await marked(path, { ...pcm, input }, 502);
           assert.equal(err.code, code, input);
           const d = (await logFor(err.requestId)).diagnostic;
+          const { metrics } = await metricFor(err.requestId);
+          assert.equal(metrics.upstreamCalls, 1);
+          assert.equal(metrics.downloads, downloads);
+          assert.equal(metrics.firstAudioMs, null, input);
           if (downloads) assert.deepEqual(d, expected('result','received'));
           if (input === 'pcm-auth') assert.deepEqual(d, expected('upstream','rejected'));
           if (input === 'pcm-timeout') assert.deepEqual(d, expected('upstream','possible'));
@@ -199,6 +203,9 @@ async function failures() {
         });
         assert.equal(result.diagnostic, undefined);
         const row = await logFor(result.xRequestId!);
+        const { metrics } = await metricFor(result.xRequestId!);
+        assert.equal(metrics.outputAudioMs, 0.25);
+        assert.notEqual(metrics.firstAudioMs, null);
         assert.equal(row.code, code);
         assert.equal(row.diagnostic.duplicateChargeRisk, true);
       },
@@ -305,6 +312,10 @@ export async function checkSpeechControls(expected: Buffer) {
     async () => {
       const result = await sdk.speech(pcm, verify);
       assert.equal(result.contentType, 'application/octet-stream');
+      const { metrics } = await metricFor(result.xRequestId!);
+      assert.equal(metrics.outputAudioMs, 1000);
+      assert.equal(metrics.downloads, 1);
+      assert.notEqual(metrics.firstAudioMs, null);
       assert.deepEqual(result.audio, {
         format: 'pcm',
         channels: 1,

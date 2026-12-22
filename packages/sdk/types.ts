@@ -2,7 +2,7 @@ import type { CaptionControl, Transcription } from '../contracts/realtime.ts';
 import type { z } from 'zod';
 import type { apiInputs, Job } from '../contracts/index.ts';
 import type { ToolCall } from '../contracts/tools.ts';
-import type { Totals } from '../contracts/billing.ts';
+import type { Totals, MetricTotals } from '../contracts/billing.ts';
 import type { CallDiagnostic } from '../contracts/diagnostic.ts';
 import type { CapabilityCatalog } from '../contracts/operations.ts';
 import type { VoiceEntry } from '../contracts/voices.ts';
@@ -37,6 +37,7 @@ export type {
 } from '../contracts/detection.ts';
 export type { ResponseFormat, ObjectSchema, OutputSchema } from '../contracts/structured.ts';
 export type DefaultCatalog = Omit<CapabilityCatalog, 'operations'>;
+export type UsageMetrics = MetricTotals & { month: string };
 export type Usage = Totals & { month: string };
 export type Options = { signal?: AbortSignal };
 export type CallOptions = Options & { verify?: boolean };

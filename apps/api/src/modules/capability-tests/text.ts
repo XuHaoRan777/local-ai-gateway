@@ -27,6 +27,7 @@ async function stream(test: Attempt, { m, c, key, credentialVersion, route }: Se
         m,
         c,
         source: 'chat',
+        purpose: 'chat_stream',
         test,
         credentialVersion,
         route,

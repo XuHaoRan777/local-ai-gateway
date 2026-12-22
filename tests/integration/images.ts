@@ -1,4 +1,4 @@
-import { details, expected, logFor, noDetails } from './diagnostics.ts';
+import { details, expected, logFor, metricFor, noDetails } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -283,6 +283,11 @@ try {
   sql(`update assets set path='original/qa-missing' where id='${assetId}'`);
   const missing = await create(request, 'v1');
   await poll(missing.jobId, 'v1', 'failed');
+  const unsent = await metricFor(missing.jobId);
+  assert.equal(unsent.purpose, 'image_edit');
+  assert.equal(unsent.metrics.upstreamCalls, 0);
+  assert.equal(unsent.metrics.inputImages, 0);
+  assert.equal(unsent.metrics.imageGenerationMs, null);
   assert.deepEqual((await logFor(missing.jobId)).diagnostic, expected('gateway', 'not_sent'));
   assert.equal((await stats())['/v1/images/edits'], before + 1);
 } finally {
@@ -295,6 +300,11 @@ for (const [prompt, stage] of [['submit-408','upstream'], ['submit-503','upstrea
   const job = await poll(jobId, 'studio', prompt === 'poll-403' ? 'failed' : 'needs_review');
   const log = await logFor(jobId);
   assert.deepEqual(log.diagnostic, expected(stage, 'possible'));
+  const { metrics, purpose } = await metricFor(jobId);
+  assert.equal(purpose, 'image_generate');
+  assert.equal(metrics.upstreamCalls, 1);
+  assert.equal(metrics.polls, stage === 'polling' ? prompt === 'poll-503' ? 2 : 1 : 0);
+  assert.equal(metrics.imageGenerationMs, null);
   assert.deepEqual(await logFor(log.id), log);
   assert.equal(log.request, original.get(jobId));
   assert(!/private-upstream|signature=hidden/.test(JSON.stringify([job,log])));

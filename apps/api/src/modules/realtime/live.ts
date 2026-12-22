@@ -298,7 +298,7 @@ async function bridge(client: WebSocket, t: Ticket) {
   const send = (msg: unknown) => {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(msg));
   };
-  let callId: string | undefined;
+  let call: Awaited<ReturnType<typeof beginCall>> | undefined;
   let rejected = false;
   let explicit = false;
   // 授权被撤回时仍可能未收到终稿，不能让客户端把强制断连当成正常完成。
@@ -320,14 +320,15 @@ async function bridge(client: WebSocket, t: Ticket) {
         ? 'upstream' : 'gateway';
     // 会话片段或某一轮完成均不足以证明整个会话正常结束。
     const detail = diagnostic(stage, rejected ? 'rejected' : remote ? 'possible' : 'not_sent');
-    if (callId) {
+    if (call) {
       if (
         code &&
         (['UPSTREAM', 'UPSTREAM_CLOSED', 'UPSTREAM_RESPONSE', 'HANDSHAKE_TIMEOUT'].includes(code) ||
           (code === 'TIMEOUT' && (turns?.waitingForReply || asr?.waitingForReply)))
       )
         finish?.(code);
-      void endCall(t.owner, callId, {
+      void endCall(t.owner, call.id, {
+        metrics: call.progress.meter.finish(),
         units: asr?.units ?? turns?.units,
         code: failure,
         diagnostic: failure ? detail : undefined,
@@ -421,6 +422,7 @@ async function bridge(client: WebSocket, t: Ticket) {
         credentialVersion,
         route: t.route,
         source: t.asr ? 'transcription' : 'realtime',
+        purpose: t.asr ? 'realtime_asr' : t.transcription ? 'realtime_transcript' : 'realtime',
         test: t.test?.attempt,
         beforeAccept: async () => {
           requireThat(
@@ -437,10 +439,13 @@ async function bridge(client: WebSocket, t: Ticket) {
           );
         },
       });
-    callId = await (t.binding ? withConfiguration(accept) : accept());
+    call = await (t.binding ? withConfiguration(accept) : accept());
+    const { meter } = call.progress;
+    meter.values.inputAudioMs = 0;
+    if (!t.asr) meter.values.outputAudioMs = 0;
     t.test?.attempt.commit();
     if (closed) {
-      await endCall(t.owner, callId, { code: 'CANCELLED', diagnostic: diagnostic('gateway', 'not_sent') });
+      await endCall(t.owner, call.id, { metrics: meter.finish(), code: 'CANCELLED', diagnostic: diagnostic('gateway', 'not_sent') });
       return;
     }
     if (t.asr)
@@ -463,7 +468,7 @@ async function bridge(client: WebSocket, t: Ticket) {
       );
     }
     t.test?.attempt.check();
-    t.test?.attempt.count('calls');
+    call.progress.count('calls');
     const upstream = (remote = new WebSocket(url, {
       headers: plan.headers,
       agent: false,
@@ -510,6 +515,7 @@ async function bridge(client: WebSocket, t: Ticket) {
           }
           const notify = (event: any) => {
             requireThat(!event.text || !key || !event.text.includes(key), '识别响应异常');
+            if (event.type === 'caption') meter.text(event.text);
             t.test?.observe(event);
             sendLiveFrame(client, 'client', JSON.stringify(event));
           };
@@ -542,6 +548,7 @@ async function bridge(client: WebSocket, t: Ticket) {
                     }),
                     next,
                   );
+                  meter.pcm('input', chunk.length, plan.inputRate);
                 } catch {
                   stop('识别音频发送拥塞', 'CONGESTION');
                 }
@@ -576,6 +583,7 @@ async function bridge(client: WebSocket, t: Ticket) {
               c.timeout * 1000,
               {
                 upstream: push,
+                inputBytes: (bytes) => meter.pcm('input', bytes, plan.inputRate),
                 beforeTurn: t.test?.start,
                 automaticEnd: t.test?.automaticEnd,
                 reset,
@@ -585,6 +593,10 @@ async function bridge(client: WebSocket, t: Ticket) {
                       typeof msg.text === 'string' && (!key || !msg.text.includes(key)),
                       '转录异常',
                     );
+                  if (msg && typeof msg === 'object' && 'type' in msg) {
+                    if (msg.type === 'caption' && 'text' in msg) meter.text(msg.text);
+                    if (msg.type === 'transcript' && 'data' in msg) meter.text(msg.data);
+                  }
                   t.test?.observe(msg);
                   sendLiveFrame(client, 'client', JSON.stringify(msg));
                 },
@@ -593,8 +605,10 @@ async function bridge(client: WebSocket, t: Ticket) {
                   const pcm = Buffer.from(data, 'base64');
                   requireThat((!t.transcription && !t.test) || pcm.toString('base64') === data, '无效音频');
                   requireThat(pcm.length > 0 && pcm.length % 2 === 0, '无效音频');
+                  meter.audio();
                   t.test?.play(pcm.length);
                   sendLiveFrame(client, 'client', pcm);
+                  meter.pcm('output', pcm.length, plan.outputRate);
                 },
               },
               t.transcription,

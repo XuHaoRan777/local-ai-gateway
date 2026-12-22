@@ -1,4 +1,4 @@
-import { details, expected, logFor, noDetails } from './diagnostics.ts';
+import { details, expected, logFor, metricFor, noDetails } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { request as http } from 'node:http';
@@ -345,6 +345,10 @@ async function longRecording(wav: Buffer) {
   const done = await terminal(key);
   assert(done.status === 'succeeded' && done.result.text === '长录音完整');
   assert.equal(done.requestId, running.requestId);
+  const recording = await metricFor(done.requestId);
+  assert.equal(recording.purpose, 'transcription_job');
+  assert.equal(recording.metrics.upstreamCalls, 1);
+  assert.notEqual(recording.metrics.firstTextMs, null);
   assert.equal((await sample()).status, 'verified');
   assert.equal((await usage()).calls, before.calls + 1);
   assert.equal(await calls(), count + 1);
@@ -580,12 +584,20 @@ async function cancellation(wav: Buffer) {
     r.originalRequestId === receipt.xRequestId && r.xRequestId !== receipt.xRequestId));
   assert.deepEqual((await sdk.getTranscription(queued)).diagnostic, expected('gateway', 'not_sent'));
   assert.deepEqual((await logFor(receipt.xRequestId!)).diagnostic, expected('gateway', 'not_sent'));
+  const { metrics } = await metricFor(receipt.xRequestId!);
+  assert.equal(metrics.upstreamCalls, 0);
+  assert.equal(metrics.firstTextMs, null);
+  assert(metrics.queueMs! > 0 && metrics.totalMs! >= metrics.queueMs!);
   assert.equal((await usage()).active, 5);
   await Promise.all(keys.map((key) => sdk.cancelTranscription(key)));
   for (const key of keys) {
     const result = await sdk.getTranscription(key);
     assert.deepEqual(result.diagnostic, expected('upstream', 'possible'));
     assert.deepEqual((await logFor(result.data.requestId)).diagnostic, result.diagnostic);
+    const { metrics } = await metricFor(result.data.requestId);
+    assert.equal(metrics.upstreamCalls, 1);
+    assert(metrics.inputAudioMs! > 0);
+    assert.equal(metrics.firstTextMs, null);
   }
   await waitUntil(async () => (await stats()).asrClosed >= closed + 5);
   const unknown = await usage();
@@ -734,6 +746,9 @@ export async function jobsBeforeRestart(wav: Buffer) {
   return async () => {
     await missing(success);
     await missing(active);
+    const stopped = (await metricFor(pending.requestId)).metrics;
+    assert.equal(stopped.upstreamCalls, 1);
+    assert.equal(stopped.firstTextMs, null);
     assert.deepEqual((await logFor(pending.requestId)).diagnostic, expected('gateway', 'possible'));
     assert.equal((await sample()).status, 'unverified');
     assert.equal(await calls(), count + 2);

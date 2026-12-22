@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { sessionTokens } from '../../apps/api/src/modules/realtime/live.ts';
 import { tokenUnits } from '../../apps/api/src/modules/billing/billing.ts';
 import { tokens } from '../../apps/web/src/features/billing/format.tsx';
-import { api, matches } from './public-contract.ts';
+import { api, guideExample, matches } from './public-contract.ts';
 
 test('token metering keeps zero, skips missing or invalid counts and drops unrelated units', () => {
   const raw = { input: 0, output: 1, total: 6, images: 5, characters: 10, ms: 900 };
@@ -31,6 +31,16 @@ test('project usage contract separates unreported counts from zero and omits mon
     'uncovered',
   ])
     assert(!matches(schema, { ...example, [key]: 0 }));
+});
+
+test('enhanced usage is a closed, explicitly selected monthly summary', () => {
+  const { schema } = api.paths['/v1/usage'].get.responses[200].content['application/json'];
+  const { response } = guideExample('get', '/v1/usage?view=metrics');
+  assert(matches(schema, response));
+  for (const field of ['owner', 'projectId', 'vendor', 'alias', 'logs', 'amount', 'groups', 'projects'])
+    assert(!matches(schema, { ...response, [field]: 'hidden' }));
+  assert(!matches(schema, { ...response, metrics: {} }));
+  assert(!matches(schema, { ...response, successRate: 1.1 }));
 });
 
 test('a voice session adds turn totals without pairing unrelated fragments', () => {

@@ -109,6 +109,7 @@ export async function routedCalls(
   const edit = await client.edit(pair);
   assert.equal((await job(a, edit.data.jobId)).status, 'succeeded');
   check(id, edit.originalRequestId, 'project-image');
+  assert.equal(sql(`select metrics->>'inputImages' from calls where request='${edit.originalRequestId}'`), '2');
   await set('image_generate', null);
   const quiet = await snapshot();
   assert.equal(

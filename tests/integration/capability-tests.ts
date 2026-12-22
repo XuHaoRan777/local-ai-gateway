@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { Check } from '../../packages/contracts/capability-tests.ts';
+import { checks, type Check } from '../../packages/contracts/capability-tests.ts';
 import { preset } from '../../packages/contracts/index.ts';
 import { asrModel, asrProtocol, type Protocol } from '../../packages/contracts/catalog.ts';
 import { omni38 } from '../../packages/contracts/qwen-omni.ts';
@@ -10,7 +10,7 @@ import { baseURL, key, mock, standard, stats, studio, verifiedView } from './pub
 import { edit } from './verification.ts';
 import { bind } from './purposes.ts';
 import { holdCalls, sql } from './legacy-fixture.ts';
-import { logFor } from './diagnostics.ts';
+import { logFor, metricFor } from './diagnostics.ts';
 import { liveFixture } from './live-fixture.ts';
 import { access, make, manifest, path, pick, preview, quiet, send } from './test-batches.ts';
 
@@ -51,6 +51,13 @@ async function runGroup(alias: string, ...ids: Check[]) {
   for (const [i, id] of ids.entries()) {
     await b.start(i);
     const item = await b.end(i);
+    const call = await metricFor(item.requestId!);
+    assert.equal(call.space, 'studio');
+    assert.equal(call.purpose, checks[id][0]);
+    assert.equal(call.metrics.upstreamCalls, 1);
+    if (id === 'vision_schema') assert.equal(call.metrics.inputImages, 2);
+    if (id === 'image_detect') assert.equal(call.metrics.inputImages, 1);
+    if (id === 'speech_stream') assert(call.metrics.outputAudioMs! > 0);
     if (id.endsWith('_stream')) assert(typeof item.firstOutputMs === 'number');
     assert.equal((await b.read()).reservedCalls, i + 1);
   }

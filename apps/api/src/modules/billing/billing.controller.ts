@@ -5,12 +5,12 @@ import { report, ownUsage } from './reports.ts';
 @Controller()
 export class BillingController {
   @Get('v1/usage')
-  usage(@Req() req: GatewayRequest) {
-    return ownUsage(req.owner);
+  usage(@Req() req: GatewayRequest, @Query() query: Record<string, unknown>) {
+    return ownUsage(req.owner, query);
   }
 
   @Get('studio/billing')
-  report(@Query() query: unknown) {
+  report(@Query() query: Record<string, unknown>) {
     return report(query);
   }
 }

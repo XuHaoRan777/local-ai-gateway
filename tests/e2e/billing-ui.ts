@@ -61,8 +61,20 @@ try {
   await page.locator('.metrics').waitFor();
   await checkView(page, '全局用量', '.billing', '.feeFilters button');
   await shot('overview');
-  assert.equal(await page.getByRole('button', { name: '按项目' }).count(), 0);
-  assert.equal(await label('筛选项目').count(), 0);
+  await click('按项目');
+  await page.getByRole('columnheader', { name: '项目' }).waitFor();
+  await label('筛选项目').selectOption('local');
+  await page.locator('.feeTable').getByText('共享', { exact: true }).waitFor();
+  await click('统计');
+  await page.getByRole('dialog').getByText('平均耗时').waitFor();
+  await shot('group');
+  await page.keyboard.press('Escape');
+  await click('按用途');
+  await page.getByRole('columnheader', { name: '用途' }).waitFor();
+  await label('筛选用途').selectOption('chat');
+  await page.locator('.feeTable').getByText('普通文本', { exact: true }).waitFor();
+  await click('重置');
+  await page.getByRole('columnheader', { name: '厂商' }).waitFor();
   await click('按模型');
   await page.getByRole('columnheader', { name: '模型' }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -81,8 +93,26 @@ try {
     );
   }
   const month = await label('用量月份').inputValue();
+  let arrived!: () => void, release!: () => void;
+  const ready = new Promise<void>((resolve) => { arrived = resolve; });
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/studio/billing?**', async (route) => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), 'sec-fetch-site': 'same-origin' } });
+    assert.equal(response.status(), 200);
+    arrived();
+    await wait;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await label('用量月份').fill('2002-03');
+  await ready;
+  assert.equal(await page.locator('.metrics,.feeTable').count(), 0);
   await label('用量月份').fill('2000-01');
   await page.getByText('没有匹配的调用记录').waitFor();
+  const arrivedLate = page.waitForResponse((r) => r.url().includes('month=2002-03'));
+  release();
+  await (await arrivedLate).finished();
+  await page.getByText('没有匹配的调用记录').waitFor();
+  assert.equal(await page.locator('.feeTable').count(), 0);
   await label('用量月份').fill(month);
   await page.locator('.feeTable').waitFor();
   await label('筛选厂商').selectOption('阿里百炼');
@@ -93,7 +123,8 @@ try {
   const row = page.locator('.feeTable tbody tr').filter({ hasText: alias });
   await row.waitFor();
   assert.equal(await row.locator('.barCell b').textContent(), '120');
-  assert(!/价格|费用|预算|核账|人民币|¥/.test(await page.locator('main.billing').innerText()));
+  assert(!/价格|预算|核账|人民币|¥/.test(await page.locator('main.billing').innerText()));
+  await page.getByText(/实际费用不可核实/).waitFor();
   await row.getByRole('button', { name: '明细' }).click();
   const logs = page.locator('.feeTable tbody tr').filter({ hasText: alias });
   await page.getByText('输入 100 · 输出 20').waitFor();
@@ -103,12 +134,14 @@ try {
   const modal = page.locator('dialog');
   await modal.getByText('总 Token').waitFor();
   assert.equal(await modal.locator('input').count(), 0);
-  assert(!/价格|费用|预算|核账|人民币|¥/.test(await modal.innerText()));
+  assert(!/价格|预算|核账|人民币|¥/.test(await modal.innerText()));
   const id = await modal
     .locator('dt')
     .filter({ hasText: '调用 ID' })
     .locator('xpath=following-sibling::dd[1]')
     .innerText();
+  for (const label of ['首个文本','排队','推理与建连','实际费用','普通文本','共享'])
+    assert((await modal.innerText()).includes(label), label);
   await shot('detail');
   await page.getByTitle('关闭', { exact: true }).click();
   await label('日志 ID').fill(id);

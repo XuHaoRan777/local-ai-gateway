@@ -261,7 +261,14 @@ export async function projectDesktop() {
     await p.keyboard.press('Escape');
     await p.keyboard.press('Escape');
     await navigate(p, '用量');
-    await button(p, '调用日志').click();
+    await button(p, '按项目').click();
+    const snapshot = p.locator('.feeTable tr').filter({ hasText: '甲 · 图像制作' });
+    await snapshot.getByText('统计').click();
+    const stats = p.getByRole('dialog', { name: '分组统计' });
+    await stats.getByText(/PROJECT_MONTHLY_LIMIT/).waitFor();
+    await screenshot(p, 'usage-summary');
+    await p.keyboard.press('Escape');
+    await snapshot.getByText('明细').click();
     await p.getByLabel('日志 ID').fill(denied);
     await p.getByLabel('日志 ID').press('Enter');
     await p.getByRole('button', { name: /ID.*×/ }).waitFor();
@@ -269,6 +276,10 @@ export async function projectDesktop() {
     await p.getByText('项目月次数已满', { exact: false }).first().waitFor();
     await p.locator('.feeTable').getByText('详情').first().click();
     await p.getByText(denied, { exact: true }).waitFor();
+    const detail = p.getByRole('dialog', { name: '调用详情' });
+    assert((await detail.innerText()).includes('甲 · 图像制作'));
+    assert.equal(await detail.locator('dt').filter({ hasText: '总耗时' })
+      .locator('xpath=following-sibling::dd[1]').innerText(), '—');
     await screenshot(p, 'limit-log');
     await p.reload();
     await p.getByRole('heading', { name: '解锁工作台' }).waitFor();

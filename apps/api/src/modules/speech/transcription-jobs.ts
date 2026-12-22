@@ -18,6 +18,7 @@ const maxResultBytes = 1024 * 1024;
 const lifetime = transcriptionJobLimits.retentionSeconds * 1000;
 type Success = Extract<TranscriptionJob, { status: 'succeeded' }>;
 type Accepted = {
+  progress?: CallProgress;
   run: (units: Units, signal: AbortSignal, progress: CallProgress) => Promise<Success['result']>;
   release: () => void;
   settle: (units: Units, code?: string, detail?: CallDiagnostic) => Promise<void>;
@@ -159,12 +160,13 @@ export class TranscriptionJobs {
     work: Accepted,
   ): Promise<TranscriptionJobSummary> {
     const units: Units = {};
-    const progress = new CallProgress();
+    const progress = work.progress ?? new CallProgress();
     let outcome: Finished['outcome'];
     try {
       const value = await work.run(units, aborter.signal, progress);
       const json = JSON.stringify(value);
       requireThat(Buffer.byteLength(json) <= maxResultBytes, '转写结果超过保留上限', 502, 'LIMIT');
+      progress.meter.text(value.text);
       outcome = { status: 'succeeded', result: Buffer.from(json) };
     } catch (e) {
       outcome = { status: 'failed', error: failure(e) };

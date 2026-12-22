@@ -37,6 +37,7 @@ export async function runFile(test: Attempt, selection: Selection, req: GatewayR
       {
         owner: 'studio',
         source: 'transcription',
+        purpose: test.choice.purpose,
         request: test.request,
         m,
         c,
@@ -52,6 +53,7 @@ export async function runFile(test: Attempt, selection: Selection, req: GatewayR
           502,
           'LIMIT',
         );
+        if (job) progress.meter.text(result.text);
         return result;
       },
     );

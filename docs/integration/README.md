@@ -792,6 +792,51 @@ Invoke-RestMethod "$base/chat/completions" -Method Post -Headers @{'X-Verify-Cap
 }
 ```
 
+### 增强用量
+
+`GET http://127.0.0.1:8787/v1/usage?view=metrics`
+
+返回同一空间的当月汇总。只接受一次 `view=metrics`，重复或附加参数返回 400，缺少有效身份时仍返回 403。没有项目选择、厂商、配置、请求 ID 或明细。实际费用不可核实，请查厂商账单。
+
+- `calls` 等于成功、失败与活动之和。失败含取消、中断。成功率为成功数除以已结束的受理数，尚未结束过返回 null。`failures` 和 `blocks` 分列失败与拦截的原因码和次数，不能确认的归 `unknown`。
+- `reported`、`inputReported`、`outputReported` 分别表示总、输入、输出 Token 的有效样本数。其他指标的 `samples` 是本项有效样本数，缺失或不适用不计，已知零计入。无样本的 `value` 为 null。
+- `upstreamCalls` 统计实际发起的推理或实时建连，`polls` 与 `downloads` 统计对厂商的轮询和下载，含重读。均按尝试求和，含失败。未发出的限额拦截为零。输入、输出图片按实际送入和交付张数求和，音频按实际输入和输出毫秒求和，流式中断保留可确认的已传部分。
+- 五项耗时均为逐调用的平均毫秒，拦截不参与。总耗时从受理到本机终态，排队只计首次外发前的网关队列等待，首文与首音从受理到首次可交付。生图从提交到网关首次观测结果可取，含轮询等待，排除结果下载与保存。
+
+```json
+{
+  "month": "2026-12",
+  "calls": 2,
+  "active": 0,
+  "success": 2,
+  "failed": 0,
+  "blocked": 0,
+  "reported": 1,
+  "inputTokens": "100",
+  "outputTokens": "20",
+  "tokens": "120",
+  "inputReported": 1,
+  "outputReported": 1,
+  "successRate": 1,
+  "failures": {},
+  "blocks": {},
+  "metrics": {
+    "upstreamCalls": {"value": 2, "samples": 2},
+    "polls": {"value": 0, "samples": 2},
+    "downloads": {"value": 0, "samples": 2},
+    "inputImages": {"value": null, "samples": 0},
+    "outputImages": {"value": null, "samples": 0},
+    "inputAudioMs": {"value": null, "samples": 0},
+    "outputAudioMs": {"value": null, "samples": 0},
+    "totalMs": {"value": 1200, "samples": 2},
+    "queueMs": {"value": 0, "samples": 2},
+    "firstTextMs": {"value": 860, "samples": 2},
+    "firstAudioMs": {"value": null, "samples": 0},
+    "imageGenerationMs": {"value": null, "samples": 0}
+  }
+}
+```
+
 ### 项目限额
 
 隔离项目的所有用途共用[每月受理次数与并发上限](../howto/usage.md#管理项目限额)。两项默认不限。受理一次就计一次，失败、取消或结果未知也保留次数。排队和跨月未结束的任务占并发。只读、领票、上传、轮询、下载、恢复已受理任务和会话内多轮不另计。用量中的 `active` 只包括本月受理的在途调用。查项目当前并发时还要看更早受理的调用。

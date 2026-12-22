@@ -427,6 +427,10 @@ export async function checkVision(generated: string) {
       ],
     };
     const result = await marked(chat, input);
+    const [measured] = (await studio('billing?view=metrics&projectId=local', undefined, 'GET')).logs;
+    assert.equal(measured.purpose, 'vision');
+    assert.equal(measured.metrics.inputImages, 4);
+    assert.notEqual(measured.metrics.firstTextMs, null);
     assert.equal(result.choices[0].message.content, 'image reply');
     assert.equal((await stats())[route], count + 1);
     assert.equal((await usage()).calls, start.calls + 1);

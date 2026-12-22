@@ -13,6 +13,8 @@
 
 两份示例的 `usage --project` 动作与 SDK 的 `usage()` 都可只读核对本项目当月的 `calls`、`active` 和 `blocked`。跨月的在途仍占并发，管理员可在[项目管理](../howto/usage.md#管理项目限额)查看。切换令牌不重置限额。
 
+用 `(await gateway.usageMetrics()).data` 读取[增强用量](README.md#增强用量)，类型为 `UsageMetrics`。两份示例均支持 `metrics` 动作，例如 `node examples/sdk.ts http://127.0.0.1:8787 metrics`。隔离时追加 `--project` 并按下文从标准输入提供项目令牌。
+
 从 `GatewayError.details.code` 判断[限额类型](README.md#项目限额)。`PROJECT_MONTHLY_LIMIT` 等北京时间下月或调整月限，`PROJECT_CONCURRENCY_LIMIT` 等在途结束或调整并发。上限为 0 时须请管理员调高或解除。两项都有余量后再申请，不直接重试。HTTP 为 429，实时为升级后的 `realtime` 错误，恢复后须重新领票。按 `requestId` 核对拦截，在实时连接上它对应领票的 `xRequestId`。可从 SDK 导入类型 `ProjectLimitCode`。
 
 ## 合成控制示例
@@ -97,7 +99,7 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 
 | SDK 方法 | 行为与判断 |
 | --- | --- |
-| `health()`、`models()`、`capabilities()`、`verification()`、`multimodal()`、`conversation()`、`voices()`、`usage()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
+| `health()`、`models()`、`capabilities()`、`verification()`、`multimodal()`、`conversation()`、`voices()`、`usage()`、`usageMetrics()` | 只读。按[操作](README.md#能力查询)看适配及默认状态。按操作和格式读验证条件、时间和来源。合成与实时分别选音，保留原始 ID 的大小写和空格。 |
 | `detection()`、`detect(body)` | 查询可选来源，显式提交一张公共素材 ID [定位目标和命名关键点](README.md#目标定位与坐标)。只有 POST 支持验证。 |
 | `chatTools(body)` | [声明函数和回填结果](#工具调用)，只用整段纯文字。调用与正文可能同时出现。 |
 | `chat(body)`、`transcribe(file)` | 用户自带文字与图片上下文。识别传 Node 的 `File`，字段名为 `file`。空转写仍可成功。 |

@@ -5,9 +5,10 @@ import { checkRoute, type RouteSnapshot } from '../models/purpose-routing.ts';
 import type { PoolClient } from 'pg';
 import { asrProtocol, kindOf } from '@gateway/contracts/catalog.ts';
 import type { Connection, Model } from '@gateway/contracts';
-import type { Units } from '@gateway/contracts/billing.ts';
+import type { Units, UsagePurpose, Measurements } from '@gateway/contracts/billing.ts';
 import { Fault, requireThat } from '@gateway/ai-core';
-import { transaction, hash } from '@api/database/db.ts';
+import { MeasurementsRecorder, measurements, noTransfers } from '@api/common/measurements.ts';
+import { transaction, hash, q } from '@api/database/db.ts';
 import type { CallDiagnostic } from '@gateway/contracts/diagnostic.ts';
 import { attachFailure, CallProgress, diagnostic } from '@api/common/diagnostic.ts';
 
@@ -17,6 +18,7 @@ type Intent = {
   m: Model;
   c: Connection;
   source: 'image' | 'assistant' | 'chat' | 'speech' | 'realtime' | 'transcription';
+  purpose: UsagePurpose;
   job?: string;
   credentialVersion?: string;
   route?: RouteSnapshot;
@@ -73,9 +75,9 @@ export async function recordSharedBlock(error: ProjectLimit, request: string) {
     await lockProject(db, owner.slice(8));
     const result = await db.query(
       `insert into calls(request,owner,project,vendor,connection,alias,upstream,kind,source,
-                         started,month,ended,status,code,units,diagnostic)
+                         started,month,ended,status,code,units,purpose,metrics,diagnostic)
        select $1,owner,project,vendor,connection,alias,upstream,kind,source,
-              started,month,ended,status,code,'{}',diagnostic from calls
+              started,month,ended,status,code,'{}',purpose,metrics,diagnostic from calls
        where id=$2 and owner=$3 and status='blocked' returning id`,
       [request, error.id, owner],
     );
@@ -89,8 +91,8 @@ type Decision = { id: string; blocked?: ProjectLimit };
 // 图像任务和模型快照在同一事务中写入。拒绝也是待提交的结果，不能在事务内抛出。
 export async function recordCall(
   db: PoolClient,
-  { owner, request, m, c, source, job, credentialVersion, route, beforeAccept }: Intent,
-): Promise<Decision> {
+  { owner, request, m, c, source, purpose, job, credentialVersion, route, beforeAccept }: Intent,
+): Promise<Decision & { started: Date }> {
   // 项目按用途单独复核角色。另一个默认标记的变化不改变此模型的调用配置。
   const modelMatch = !route?.owner
     ? 'm.cfg=$2'
@@ -134,10 +136,10 @@ export async function recordCall(
   const vendor = asr ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(
     `insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
-                       started,month,status,units,ended,code,diagnostic)
+                       started,month,status,units,ended,code,diagnostic,purpose,metrics)
      select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,t,to_char(t at time zone 'Asia/Shanghai','YYYY-MM'),
-            $12,'{}',case when $12='blocked' then t end,$13,$14
-     from (select coalesce($11::timestamptz, clock_timestamp()) as t) s returning id`,
+            $12,'{}',case when $12='blocked' then t end,$13,$14,$15,$16
+     from (select coalesce($11::timestamptz, clock_timestamp()) as t) s returning id,started`,
     [
       request,
       code ? null : job,
@@ -153,6 +155,8 @@ export async function recordCall(
       code ? 'blocked' : 'active',
       code,
       code ? diagnostic('selection', 'not_sent') : null,
+      purpose,
+      code ? noTransfers : null,
     ],
   );
   if (!project) {
@@ -160,7 +164,7 @@ export async function recordCall(
     await beforeAccept?.(db);
   }
   const id: string = rows[0].id;
-  return { id, blocked: code && new ProjectLimit(code, request, id) };
+  return { id, started: rows[0].started as Date, blocked: code && new ProjectLimit(code, request, id) };
 }
 
 // 仅在 COMMIT 回执不明时核对本次原 ID。等待原事务释放项目锁，不重跑准入或推理。
@@ -199,18 +203,33 @@ export const beginCall = async (intent: Intent) => {
   });
   if (decision.blocked) throw decision.blocked;
   admitted();
-  return decision.id;
+  return {
+    id: decision.id,
+    progress: new CallProgress(intent.test?.count, recorder(decision.id, decision.started)),
+  };
 };
 
-type Outcome = { units?: Units; code?: string; diagnostic?: CallDiagnostic };
+// 仅提交数值快照。外发、首段和图像就绪时才写，不按分片写；迟到写不能覆盖终态。
+export function recorder(id: string, started: Date, previous?: Measurements) {
+  let pending = Promise.resolve();
+  return new MeasurementsRecorder(+started, (values) => {
+    pending = pending.then(async () => {
+      await q("update calls set metrics=$2 where id=$1 and status='active'", [id, values]);
+    }).catch(() => {
+      console.error('调用计量快照未保存');
+    });
+  }, previous);
+}
+
+type Outcome = { metrics: Measurements; units?: Units; code?: string; diagnostic?: CallDiagnostic };
 export async function finishCall(
   db: PoolClient,
   owner: string,
   key: { job: string } | { id: string },
-  { units, code, diagnostic }: Outcome,
+  { units, code, diagnostic, metrics }: Outcome,
 ) {
   await db.query(
-    `update calls set ended=clock_timestamp(),status=$3,code=$4,units=units || $5::jsonb,diagnostic=$6
+    `update calls set ended=clock_timestamp(),status=$3,code=$4,units=units || $5::jsonb,diagnostic=$6,metrics=$7
      where ${'job' in key ? 'job' : 'id'}=$1 and owner=$2 and status='active'`,
     [
       'job' in key ? key.job : key.id,
@@ -219,6 +238,7 @@ export async function finishCall(
       code,
       tokenUnits(units ?? {}),
       diagnostic,
+      measurements(metrics),
     ],
   );
 }
@@ -240,9 +260,8 @@ export async function metered<T>(
   fn: (units: Units, progress: CallProgress) => Promise<T>,
   accepted?: () => ((code?: string) => void) | undefined,
 ) {
-  const id = await beginCall(intent);
+  const { id, progress } = await beginCall(intent);
   intent.test?.commit();
-  const progress = new CallProgress(intent.test?.count);
   const units: Units = {};
   let complete: ReturnType<NonNullable<typeof accepted>>;
   let result: T;
@@ -256,7 +275,7 @@ export async function metered<T>(
     const code = e instanceof Fault ? e.code : 'INTERNAL';
     const detail = progress.failure(e instanceof Fault && e.retryable);
     try {
-      await endCall(intent.owner, id, { code, units, diagnostic: detail });
+      await endCall(intent.owner, id, { code, units, diagnostic: detail, metrics: progress.meter.finish() });
       if (code !== 'CANCELLED') complete?.(code);
     } catch (error) {
       attachFailure(error, diagnostic('gateway', progress.state));
@@ -264,7 +283,7 @@ export async function metered<T>(
     attachFailure(e, detail);
   }
   try {
-    await endCall(intent.owner, id, { units });
+    await endCall(intent.owner, id, { units, metrics: progress.meter.finish() });
     complete?.();
   } catch (error) {
     attachFailure(error, diagnostic('gateway', progress.state));

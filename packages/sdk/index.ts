@@ -45,6 +45,7 @@ import type {
   TranscriptionJob,
   TranscriptionOptions,
   Usage,
+  UsageMetrics,
   VerificationCatalog,
   VoiceEntry,
 } from './types.ts';
@@ -156,6 +157,7 @@ export function createGateway(baseUrl: string, options?: { projectToken: string 
     voices: (options?: Options) =>
       json<{ voices: VoiceEntry[] }>(origin, '/v1/voices', read(options)),
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
+    usageMetrics: (options?: Options) => json<UsageMetrics>(origin, '/v1/usage?view=metrics', read(options)),
     chat: async (body: ChatInput, options?: CallOptions) =>
       json<ChatResult>(origin, '/v1/chat/completions', call(options), chatBody(body, 'chat')),
     chatTools: async (body: ChatToolsInput, options?: CallOptions) =>

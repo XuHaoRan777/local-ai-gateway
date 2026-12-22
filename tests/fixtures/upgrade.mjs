@@ -124,6 +124,10 @@ try {
     assert.deepEqual(await history(), saved);
     assert.deepEqual((await db.query('select * from projects')).rows,
       [{ ...project[0], monthly_call_limit: null, concurrent_call_limit: null }]);
+    await migrate('010');
+    assert.deepEqual((await db.query('select * from calls')).rows,
+      [{ ...call, diagnostic: null, purpose: null, metrics: null }]);
+    console.log('QA migration 009 to 010 preserved the original call without inferred measurements');
     console.log('QA migration 008 to 009 preserved history and left both project limits unset');
   }
 } finally {

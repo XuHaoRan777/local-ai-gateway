@@ -106,14 +106,23 @@ export async function pipeAudio(
   progress?: CallProgress,
 ) {
   const frames = pcm ? new PcmStream(sampleRate!) : new Mp3Frames(sampleRate);
+  const emit = async (audio: Buffer) => {
+    if (!audio.length) return;
+    progress?.meter.audio();
+    await write(audio, frames.metadata());
+    if (!progress) return;
+    if (frames instanceof Mp3Frames)
+      progress.meter.values.outputAudioMs = frames.metadata(true).durationMs;
+    else progress.meter.pcm('output', audio.length, sampleRate!);
+  };
   try {
     for await (const chunk of sse ? dashScope(response, units) : response) {
       const audio = frames.feed(chunk);
-      if (audio.length) await write(audio, frames.metadata());
+      if (audio.length) await emit(audio);
     }
     if (response.complete) progress?.received();
     const last = frames.feed(Buffer.alloc(0), true);
-    if (last.length) await write(last, frames.metadata());
+    await emit(last);
   } catch (e) {
     if (e instanceof Fault) throw e;
     throw new Fault('音频传输中断', 502, 'TRANSPORT');

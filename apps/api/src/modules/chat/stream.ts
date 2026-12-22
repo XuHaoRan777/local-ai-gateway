@@ -38,7 +38,10 @@ export async function consumeTextStream(
       responses,
       key,
       maxBytes: maxJsonBytes,
-      write,
+      write: (text) => {
+        progress.meter.text(text);
+        return write(text);
+      },
       report,
     });
     requireThat(res.complete, '上游响应中断', 502, 'INCOMPLETE');
@@ -72,6 +75,7 @@ export async function streamReply(req: GatewayRequest, reply: FastifyReply, veri
         m,
         c,
         source: 'chat',
+        purpose: 'chat_stream',
         credentialVersion,
         route,
         async beforeAccept() {

@@ -1,4 +1,4 @@
-import { expected, logFor } from './diagnostics.ts';
+import { expected, logFor, metricFor } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { liveFixture } from './live-fixture.ts';
 import { randomUUID } from 'node:crypto';
@@ -211,6 +211,13 @@ async function rounds(transcription: Transcription, auto: boolean) {
   assert.equal((await sample(transcription)).status, 'verified');
   await waitUntil(async () => !(await usage()).active);
   assert.match(ticket.xRequestId!, /^[a-f0-9-]{36}$/);
+  const { metrics, purpose } = await metricFor(ticket.xRequestId!);
+  assert.equal(purpose, 'realtime_transcript');
+  assert.equal(metrics.upstreamCalls, 1);
+  assert.equal(metrics.inputAudioMs, auto ? 1000 : 400);
+  assert.equal(metrics.outputAudioMs, audio / 48);
+  assert.notEqual(metrics.firstAudioMs, null);
+  assert.notEqual(metrics.firstTextMs, null);
   assert.equal(
     sql(`select source,units->>'total',status from calls where request='${ticket.xRequestId}'`),
     'realtime|22|succeeded',

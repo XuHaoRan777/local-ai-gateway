@@ -42,3 +42,16 @@ export async function logFor(id: string) {
   if (row.diagnostic !== null) assert(matches(api.components.schemas.CallDiagnostic, row.diagnostic));
   return row;
 }
+
+export async function metricFor(id: string) {
+  const res = await fetch('http://127.0.0.1:18787/studio/billing?view=metrics&id=' + id, {
+    headers: { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1', Connection: 'close' },
+  });
+  assert.equal(res.status, 200);
+  const report: import('../../packages/contracts/billing.ts').MetricReport = await res.json();
+  assert.equal(report.logs.length, 1, id);
+  const [row] = report.logs;
+  assert([row.id, row.request, row.job].includes(id));
+  assert(!('owner' in row || 'project' in row));
+  return row;
+}

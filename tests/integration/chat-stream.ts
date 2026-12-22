@@ -1,4 +1,4 @@
-import { expected, logFor } from './diagnostics.ts';
+import { expected, logFor, metricFor } from './diagnostics.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
@@ -263,6 +263,10 @@ async function protocol(responses: boolean) {
       },
     );
     assert(joined.startsWith(' \n你好') && !joined.includes(key));
+    const { metrics, purpose } = await metricFor(result.xRequestId!);
+    assert.equal(purpose, 'chat_stream');
+    assert.equal(metrics.upstreamCalls, 1);
+    assert.notEqual(metrics.firstTextMs, null);
     assert.deepEqual((await logFor(result.xRequestId!)).diagnostic,
       expected(code === 'FORMAT' ? 'result' : 'upstream', 'possible'));
     const s = await sample();

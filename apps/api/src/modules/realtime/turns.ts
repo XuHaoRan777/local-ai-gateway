@@ -19,6 +19,7 @@ export function sessionTokens(previous: Units | undefined, turn: Units): Units {
 
 type Transport = {
   upstream: (msg: unknown) => void;
+  inputBytes?: (bytes: number) => void;
   beforeTurn?: () => void;
   automaticEnd?: () => void;
   notify: (msg: unknown) => void;
@@ -84,6 +85,7 @@ export class LiveTurns {
   private forward(type: Parameters<typeof events>[1], data?: Buffer) {
     if (this.captions && type === 'commit') return this.captions.commit(this.turnId);
     for (const event of events(this.plan, type, data?.toString('base64'))) this.io.upstream(event);
+    if (type === 'audio' && data) this.io.inputBytes?.(data.length);
   }
 
   private interrupt() {

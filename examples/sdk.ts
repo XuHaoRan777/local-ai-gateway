@@ -17,7 +17,9 @@ const gateway = createGateway(baseUrl, projectToken === undefined ? undefined : 
 const signal = AbortSignal.timeout(30000);
 
 async function run() {
-  if (action === 'usage') {
+  if (action === 'metrics') {
+    console.log((await gateway.usageMetrics()).data);
+  } else if (action === 'usage') {
     const { month, calls, active, blocked } = (await gateway.usage()).data;
     console.log({ month, calls, active, blocked });
   } else if (action === 'purposes') {

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { labels } from '@gateway/contracts/catalog';
-import type { Call, Report } from '@gateway/contracts/billing';
+import { callMetrics, names } from './Metrics';
+import type { Call, MetricReport, MetricCall } from '@gateway/contracts/billing';
 import { Modal } from '../../components/Modal';
 import { timestamp, tokens, statusNames } from './format';
 
@@ -32,14 +33,14 @@ export function diagnostics({ status, diagnostic: d }: Call) {
 }
 
 type Props = {
-  data: Report;
+  data: MetricReport;
   page: number;
   patch: (v: { id?: string; page?: string }) => void;
   empty: React.ReactNode;
 };
 export function CallLog({ data, page, patch, empty }: Props) {
   const [search, find] = useState('');
-  const [detail, open] = useState<Call>();
+  const [detail, open] = useState<MetricCall>();
   const t = data.totals;
   const max = Math.max(1, Math.ceil(((t?.calls || 0) + (t?.blocked || 0)) / 25));
   return (
@@ -72,7 +73,8 @@ export function CallLog({ data, page, patch, empty }: Props) {
           <table>
             <thead>
               <tr>
-                <th>开始时间</th>
+                <th>受理 / 判定</th>
+                <th>项目 / 用途</th>
                 <th>厂商 / 模型</th>
                 <th>状态</th>
                 <th>总 Token</th>
@@ -88,6 +90,10 @@ export function CallLog({ data, page, patch, empty }: Props) {
                       {labels[l.kind]}
                       {l.source === 'assistant' ? '助手' : ''}
                     </small>
+                  </td>
+                  <td data-label="项目 / 用途">
+                    {l.projectName ?? (l.space === 'studio' ? '工作台' : l.space === 'local' ? '共享' : '旧记录')}
+                    <small>{names[l.purpose]}</small>
                   </td>
                   <td data-label="厂商 / 模型">
                     {l.vendor}
@@ -126,24 +132,14 @@ export function CallLog({ data, page, patch, empty }: Props) {
         </button>
       </div>
       {detail && (
-        <Modal close={() => open(undefined)} title="调用详情">
+        <Modal close={() => open(undefined)} wide title="调用详情">
           <dl className="callDetail">
             {[
               ['厂商 / 模型', detail.vendor + ' · ' + detail.alias],
               ['上游模型', detail.upstream],
               ['状态', statusLabel(detail) + (detail.code ? ' · ' + detail.code : '')],
               ...diagnostics(detail),
-              [
-                '开始时间',
-                new Date(detail.started).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) +
-                  ' 北京时间',
-              ],
-              [
-                '耗时',
-                detail.status === 'blocked' ? '—' : detail.ended
-                  ? ((Date.parse(detail.ended) - Date.parse(detail.started)) / 1000).toFixed(2) + ' 秒'
-                  : '进行中',
-              ],
+              ...callMetrics(detail),
               ['总 Token', tokens(detail.units.total)],
               ['输入 Token', tokens(detail.units.input)],
               ['输出 Token', tokens(detail.units.output)],

@@ -6,7 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { preset } from '../../packages/contracts/index.ts';
 import type { Protocol } from '../../packages/contracts/catalog.ts';
-import type { Report } from '../../packages/contracts/billing.ts';
+import type { Report, MetricReport } from '../../packages/contracts/billing.ts';
 
 const base = 'http://127.0.0.1:18787/',
   suffix = randomUUID().slice(0, 8),
@@ -57,6 +57,7 @@ const retained = () => Number(sql(`select count(*) from calls where owner='${leg
 const previousCount = retained();
 assert(previousCount > 0);
 const report = (query = ''): Promise<Report> => ok('billing?' + query.replace(/^&/, ''));
+const enhanced = (query = ''): Promise<MetricReport> => ok('billing?view=metrics' + query);
 const usage = () => ok('usage', undefined, 'v1');
 const conn = {
   name: '模拟厂商 ' + suffix,
@@ -168,6 +169,7 @@ await ok('audio/speech', { input: '春🌱' }, 'v1');
 await ok('assist', { alias: chat, text: privateText, mode: '优化提示词' });
 const helper = (await report('&alias=' + chat)).logs[0];
 assert.equal(helper.source, 'assistant');
+assert.equal((await enhanced('&id=' + helper.id)).logs[0].purpose, 'assistant');
 assert.equal(helper.units.total, 120);
 const beforeTicket = await usage();
 const { ticket } = await ok('realtime/sessions', {}, 'v1');
@@ -184,6 +186,13 @@ assert.equal(after.success, 9);
 assert.equal(after.blocked, 0);
 console.log('PASS all four modalities, helper isolation, zero, missing and per-call fallback');
 
+const measured = await enhanced('&projectId=local');
+assert.equal(measured.totals.inputReported, 4);
+assert.equal(measured.totals.outputReported, 3);
+assert.equal(measured.totals.reported, 4);
+assert.equal(measured.totals.successRate, 1);
+assert.equal(measured.totals.metrics.upstreamCalls.value, 9);
+assert.deepEqual((await ok('usage?view=metrics', undefined, 'v1')), { ...measured.totals, month: measured.month });
 const vendor = '&vendor=' + encodeURIComponent(conn.name);
 const group = await report('&group=model' + vendor);
 assert.equal(group.groups.length, 4);
@@ -269,6 +278,13 @@ sql(`insert into calls (id,request,owner,project,vendor,connection,alias,upstrea
        '{"total":31,"images":1,"requested":1}','{"unit":"image","price":"0.30"}',0.3,0.3,0.2,now());
      insert into adjustments(call_id,previous,amount) values('${legacyId}',0.3,0.2);`);
 const past = await report('&month=2001-01');
+const pastUsage = await enhanced('&month=2001-01&purpose=unknown&group=purpose');
+assert.equal(pastUsage.logs[0].purpose, 'unknown');
+assert.equal(pastUsage.groups[0].key, 'unknown');
+assert.equal(pastUsage.logs[0].metrics.totalMs, 0);
+assert.equal(pastUsage.logs[0].metrics.upstreamCalls, null);
+assert.deepEqual(pastUsage.totals.metrics.totalMs, { value: 0, samples: 1 });
+assert.deepEqual(pastUsage.totals.metrics.outputImages, { value: null, samples: 0 });
 assert.equal(past.totals.tokens, '31');
 assert.deepEqual(past.logs[0].units, { total: 31 });
 assert.equal(past.logs[0].diagnostic, null);
@@ -289,3 +305,37 @@ assert.equal(retained(), previousCount);
 console.log(
   'PASS usage filters and groups, metadata privacy, disabled price APIs and retained history',
 );
+
+// QA 专有历史样本。错误码、用途和坏列均应独立降为未知，不能破坏原计数或泄露原值。
+sql(`insert into calls(request,owner,project,vendor,connection,alias,upstream,kind,source,
+       started,month,ended,status,code,units,purpose,metrics)
+    select gen_random_uuid(),'studio','old','test','test','test','fixture','text','chat',
+      t,'2003-05',case when n<>4 then t+n*interval '1 millisecond' end,
+      case n when 1 then 'failed' when 2 then 'interrupted' when 3 then 'blocked'
+        when 4 then 'active' else 'succeeded' end,
+      case n when 2 then 'RESTART' else 'unsafe-private' end,
+      case when n=3 then '{}'::jsonb else '{"input":0,"output":1}'::jsonb end, 'unsafe-purpose',
+      case n when 1 then '{"queueMs":0,"polls":"3","firstAudioMs":-5,"downloads":1.5,"private":"bad"}'::jsonb
+      when 2 then '{"queueMs":10}'::jsonb when 3 then '{"queueMs":999}'::jsonb else '[]'::jsonb end
+    from generate_series(1,27) n, lateral (select timestamptz '2003-05-31 23:59:59.999+08' t) a`);
+const query = '&month=2003-05&group=purpose&purpose=unknown&source=chat';
+const { totals, logs, groups } = await enhanced(query);
+const rest = await enhanced(query + '&page=2');
+assert.deepEqual(rest.totals, totals);
+assert.deepEqual(rest.groups, groups);
+assert.equal(groups.length, 1);
+assert.equal(logs.length, 25);
+assert.equal(rest.logs.length, 2);
+assert.equal(totals.successRate, 23 / 25);
+assert.equal(totals.calls, totals.success + totals.failed + totals.active);
+assert.equal(totals.blocked, 1);
+assert.deepEqual(totals.failures, { unknown: 1, RESTART: 1 });
+assert.deepEqual(totals.blocks, { unknown: 1 });
+assert.deepEqual(totals.metrics.totalMs, { value: (378 - 3 - 4) / 25, samples: 25 });
+assert.deepEqual(totals.metrics.queueMs, { value: 5, samples: 2 });
+for (const key of ['polls','downloads','firstAudioMs'] as const)
+  assert.deepEqual(totals.metrics[key], { value: null, samples: 0 });
+assert.equal(totals.tokens, '26');
+assert(!JSON.stringify([logs,rest]).includes('unsafe-'));
+assert.equal((await report('&month=2003-05')).totals.tokens, totals.tokens);
+console.log('PASS partial samples, bad numeric data, unknown reasons, legacy snapshots and cross-month pagination');

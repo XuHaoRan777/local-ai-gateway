@@ -157,6 +157,7 @@ async function discovery() {
     ['/v1/models?view=verification', await sdk.verification()],
     ['/v1/voices', await sdk.voices()],
     ['/v1/usage', await sdk.usage()],
+    ['/v1/usage?view=metrics', await sdk.usageMetrics()],
   ] as const)
     assert.deepEqual(check<unknown>(path.split('?')[0], result), await request(path));
   const { operations } = (await sdk.capabilities()).data;

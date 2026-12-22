@@ -1,7 +1,8 @@
 import { baseline, deliver, type OutputState } from './output.ts';
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { z } from 'zod';
-import { admission, admitted, recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
+import { measurements } from '@api/common/measurements.ts';
+import { admission, admitted, recorder, recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reserve, release } from '@api/common/concurrency.ts';
 import { attachFailure, CallProgress, diagnostic } from '@api/common/diagnostic.ts';
@@ -131,7 +132,10 @@ export async function create(
         )
       ).rows[0]?.id;
       const decision = job
-        ? await recordCall(db, { owner, request, job, c, m, route, source: 'image' })
+        ? await recordCall(db, {
+            owner, request, job, c, m, route, source: 'image',
+            purpose: params.operation === 'edit' ? 'image_edit' : 'image_generate',
+          })
         : undefined;
       if (decision?.blocked) {
         // 仅撤掉本事务为幂等竞争创建的占位，保留独立的拒绝证据。
@@ -187,7 +191,14 @@ async function execute(j: any) {
     t = m.template,
     p = t.poll;
   const test = testing.get(j.id);
-  const progress = new CallProgress(test?.count);
+  const call = j.call;
+  const meter = call && recorder(call.id, new Date(call.started),
+    j.upstream ? measurements(call.metrics) : undefined);
+  const progress = new CallProgress(test?.count, meter ?? undefined);
+  if (meter && !j.upstream) {
+    meter.values.queueMs = Math.max(0, +new Date(j.started) - +new Date(call.started));
+    if (j.refs.length) meter.images = j.refs.length;
+  }
   if (j.upstream) {
     // 结果与逐张报告只能在上次轮询完成后写入。重启后的查询不能抹掉该证据。
     progress.state = j.results.length || j.output?.reports?.length ? 'received' : 'possible';
@@ -215,7 +226,7 @@ async function execute(j: any) {
   const diagnostics = j.output ? { structured: false, report: observe } : undefined;
   const done = async (status: string, msg: string | null, code?: string) => {
     await transaction(async (db) => {
-      const changed = await db.query('update jobs set ended=now(),status=$2,error=$3,usage=$4 where id=$1 and ended is null', [
+      const changed = await db.query('update jobs set ended=now(),status=$2,error=$3,usage=$4 where id=$1 and ended is null returning cardinality(results) as delivered', [
         j.id,
         status,
         msg,
@@ -228,6 +239,7 @@ async function execute(j: any) {
         { job: j.id },
         {
           units,
+          metrics: { ...progress.meter.finish(), outputImages: changed.rows[0].delivered },
           code: code ?? (status === 'succeeded' ? undefined : 'RESULT'),
           diagnostic: msg || status !== 'succeeded' ? progress.failure() : undefined,
         },
@@ -281,7 +293,10 @@ async function execute(j: any) {
       if (!p) {
         // 部分交付可同时带有错误列表。模板实际提取到的成品优先于通用响应标记。
         direct = results(t, response);
-        if (direct.images.length) progress.received();
+        if (direct.images.length) {
+          progress.received();
+          meter?.imageReady();
+        }
       }
       if (j.output) observe(response);
       if (p) {
@@ -315,7 +330,10 @@ async function execute(j: any) {
           'poll',
         );
         const status = String(get(response, p.status)[0]);
-        if (status === p.done) progress.received();
+        if (status === p.done) {
+          progress.received();
+          if (results(t, response).images.length) meter?.imageReady();
+        }
         if (j.output && Object.keys(imageUsage(t, response)).length) {
           observe(response);
           await checkpoint();
@@ -349,7 +367,7 @@ async function execute(j: any) {
     requireThat(images.length, '未提取到图片，请核实上游结果和图片路径');
     for (const raw of images.slice(saved)) {
       try {
-        await save(await download(raw), j.owner, j.id);
+        await save(await download(raw, progress.count), j.owner, j.id);
         saved++;
       } catch (e: any) {
         issue = e.code === 'ENOSPC' ? '磁盘空间不足' : '下载或解码失败，链接可能过期';
@@ -387,7 +405,11 @@ export function worker() {
         busy.add(id);
         try {
           const job = await one(
-            "update jobs set status=case when upstream is null then 'submitting' else 'running' end,started=coalesce(started,now()) where id=$1 and (status='queued' or (status='running' and upstream is not null)) returning *",
+            `update jobs set status=case when upstream is null then 'submitting' else 'running' end,
+             started=coalesce(started,clock_timestamp()) where id=$1 and
+             (status='queued' or (status='running' and upstream is not null))
+             returning *, (select jsonb_build_object('id',id,'started',started,'metrics',metrics)
+               from calls where job=jobs.id and owner=jobs.owner and status='active') as call`,
             [id],
           );
           if (!job) {

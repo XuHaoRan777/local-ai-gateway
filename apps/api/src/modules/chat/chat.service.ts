@@ -88,6 +88,7 @@ export async function chat(
         m,
         c,
         source: 'chat',
+        purpose: special ?? 'chat',
         test: test?.attempt,
         credentialVersion,
         route,
@@ -101,6 +102,7 @@ export async function chat(
           : {}),
       },
       async (units, progress) => {
+        if (refs.length) progress.meter.images = refs.length;
         const report = (raw: unknown) => Object.assign(units, reportedTokens(readTokenUsage(raw)));
         const raw = await send(plan, c.timeout, progress, undefined, {
           report,
@@ -116,6 +118,7 @@ export async function chat(
         };
         if (tools) {
           const choice = progress.parse(() => tools.read(raw, key));
+          progress.meter.text(choice.message.content);
           hasCalls = choice.finish_reason === 'tool_calls';
           const usage = {
             prompt_tokens: units.input,
@@ -126,6 +129,7 @@ export async function chat(
         }
         const { text, usage, reason } = progress.parse(() => readText(m, raw, input.response_format));
         requireThat(!key || !text.includes(key), '返回内容包含连接凭据', 502, 'FORMAT');
+        progress.meter.text(text);
         return {
           ...reply,
           choices: [
@@ -263,14 +267,16 @@ export async function assist(request: string, raw: unknown) {
       photos,
       system,
     );
-    return await metered({ owner: 'studio', request, m, c, source: 'assistant' }, async (units, progress) => {
+    return await metered({ owner: 'studio', request, m, c, source: 'assistant', purpose: 'assistant' }, async (units, progress) => {
+      if (photos.length) progress.meter.images = photos.length;
       const report = (body: unknown) => Object.assign(units, reportedTokens(readTokenUsage(body)));
       const body = await send(plan, c.timeout, progress, undefined, { report, structured: false });
       report(body);
       const { text } = readText(m, body);
       await safe(text);
-      if (!draft) return { text };
-      return parseDraft(text, v.text);
+      const result = draft ? await parseDraft(text, v.text) : { text };
+      progress.meter.text(text);
+      return result;
     });
   } finally {
     stop();
