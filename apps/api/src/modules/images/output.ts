@@ -160,7 +160,7 @@ export async function deliver(
   },
   template: Template,
   response: unknown,
-  progress: import('@api/common/diagnostic.ts').CallProgress,
+  countTransfer: import('@api/common/diagnostic.ts').TransferCounter,
   confirmed: () => void,
 ) {
   const { request, reports } = job.output;
@@ -177,7 +177,7 @@ export async function deliver(
     if (raw != null && raw !== '') {
       report.violations = ['invalid'];
       if (typeof raw === 'string') {
-        const bytes = await download(raw, progress).catch((e: Fault) => {
+        const bytes = await download(raw, countTransfer).catch((e: Fault) => {
           if (/^https?:/i.test(raw) && e.code !== 'LIMIT') report.violations = ['download'];
         });
         if (bytes) {

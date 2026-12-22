@@ -326,6 +326,10 @@ export async function projectDesktop() {
     await finished;
     await locked();
     await unlock();
+    // 服务端会话仍有效，主动刷新也必须丢弃页内身份。
+    await p.reload();
+    await locked();
+    await unlock();
     await navigate(p, '图像', '历史');
     await p.getByPlaceholder('搜索提示词').fill('隔离图库验证');
     const loaded = (selector: string) =>

@@ -274,7 +274,9 @@ export async function checkImageOutput(
   const interrupted = recheck.data.jobId;
   for (let i = 0; i < 60 && !(await stats()).recheckBlocked; i++) await wait(100);
   assert((await stats()).recheckBlocked);
-  const generation = (await metricFor(recovered.jobId)).metrics.imageGenerationMs;
+  const active = (await metricFor(recovered.jobId)).metrics;
+  const generation = active.imageGenerationMs;
+  assert.deepEqual([active.upstreamCalls, active.polls, active.downloads], [1, 1, null]);
   assert.notEqual(generation, null);
   const partial = await request(output(interrupted));
   assert.equal(partial.results.length, 1);
@@ -292,12 +294,16 @@ export async function checkImageOutput(
     assert.equal(after.usage.input, 9);
     const resumed = (await metricFor(recovered.jobId)).metrics;
     assert.equal(resumed.imageGenerationMs, generation);
-    assert.deepEqual([resumed.upstreamCalls, resumed.polls, resumed.downloads, resumed.outputImages], [1,2,3,2]);
+    assert.deepEqual([resumed.upstreamCalls, resumed.polls, resumed.downloads, resumed.outputImages], [1,2,null,2]);
     const retried = await finish(interrupted);
     assert.equal(retried.status, 'needs_review');
     assert.deepEqual(retried.results, partial.results);
     const failed = (await metricFor(interrupted)).metrics;
-    assert.deepEqual([failed.upstreamCalls, failed.polls, failed.downloads, failed.outputImages], [1,3,2,1]);
+    assert.deepEqual([failed.upstreamCalls, failed.polls, failed.downloads, failed.outputImages], [1,3,null,1]);
+    // 挂起时未结束的下载阶段没有完整证据，不能用恢复后的次数代替。独立核对模拟厂商。
+    const observed = await stats();
+    assert.deepEqual([observed['/recovery-image'], observed.blocked], [1, 2]);
+    assert.deepEqual([observed['/recheck-image'], observed.recheckBlocked], [1, 1]);
     const diagnostic = expected('polling', 'received');
     assert.deepEqual((await sdk.output(interrupted)).diagnostic, diagnostic);
     assert.deepEqual((await sdk.job(interrupted)).diagnostic, diagnostic);

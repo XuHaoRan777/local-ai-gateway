@@ -146,6 +146,7 @@ export async function speech(
           if (m.protocol === 'OpenAI Speech')
             bytes = await synthesizeBinary(req, c.timeout, progress, { signal, report });
           else {
+            if (m.protocol === 'Qwen TTS') progress.meter.expectResults(false);
             const response = await send(req, c.timeout, progress, {
               signal,
               report,
@@ -154,7 +155,8 @@ export async function speech(
             requireThat(!response?.code && !response?.error, '合成请求被拒绝', 502, 'REJECTED');
             const source = progress.parse(() => audioSource(m, response));
             if (source.kind === 'url') {
-              const file = await downloadAudio(source.data, signal, progress);
+              const file = await downloadAudio(source.data, signal, progress.count);
+              progress.meter.downloadsComplete();
               bytes = qwenDownload(m.upstream, file.bytes, file.framed);
             } else if (source.kind === 'hex') bytes = Buffer.from(source.data, 'hex');
             else {

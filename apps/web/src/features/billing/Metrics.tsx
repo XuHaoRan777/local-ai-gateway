@@ -36,7 +36,9 @@ export function callMetrics(call: MetricCall) {
 }
 
 function reasons(counts: Record<string, number>) {
-  return Object.entries(counts).map(([code, n]) => (code === 'unknown' ? '未知' : code) + ' × ' + n).join('　');
+  return Object.entries(counts).map(([code, n]) => (
+    <span key={code}>{code === 'unknown' ? '未知' : code} × {n}</span>
+  ));
 }
 
 export function Summary({ totals: t }: { totals: MetricTotals }) {

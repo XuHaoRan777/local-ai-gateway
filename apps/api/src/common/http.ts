@@ -5,7 +5,7 @@ import { access } from '../modules/projects/grants.ts';
 import { request as https } from 'node:https';
 import { request as http, type IncomingMessage } from 'node:http';
 import { maxJsonBytes, providerFailure } from './provider-failure.ts';
-import type { CallProgress } from './diagnostic.ts';
+import type { CallProgress, TransferCounter } from './diagnostic.ts';
 import ipaddr from 'ipaddr.js';
 import limit from 'p-limit';
 import { Fault, parseUniqueObject, requireThat, type RequestPlan } from '@gateway/ai-core';
@@ -150,13 +150,11 @@ async function transfer(
   chat?: ChatTransfer,
   progress?: CallProgress,
   submittingJob = false,
-  tracker: CallProgress | undefined = progress,
+  count: TransferCounter | undefined = progress?.count,
 ) {
   const u = target(raw),
     method = head ? 'HEAD' : (req?.method ?? 'GET'),
     headers = { ...req?.headers };
-  const kind = !req ? 'downloads' : progress ? 'calls' : 'polls';
-  if (tracker && kind !== 'calls') await tracker.meter.beforeRead(kind);
   const deadline = AbortSignal.timeout(timeout);
   const caller = audio?.signal ?? chat?.signal;
   const signal = caller ? AbortSignal.any([deadline, caller]) : deadline;
@@ -290,7 +288,7 @@ async function transfer(
       }
     });
     client.on('error', fail);
-    tracker?.count(kind);
+    count?.(!req ? 'downloads' : progress ? 'calls' : 'polls');
     progress?.sent();
     client.end(payload);
   });
@@ -391,7 +389,7 @@ export function send(
     audio?.signal,
     async () => {
       const read = () => transfer(req.url, seconds * 1000, req, false, audio, chat,
-        poll ? undefined : progress, mode === 'submit', progress);
+        poll ? undefined : progress, mode === 'submit', progress.count);
       const b = await (poll ? retryRead(read) : read());
       let body;
       try {
@@ -427,10 +425,10 @@ export function send(
     poll ? undefined : progress,
   );
 }
-export function download(raw: string, tracker?: CallProgress) {
+export function download(raw: string, count?: TransferCounter) {
   return downloadLimit(async () => {
     if (/^https?:\/\//i.test(raw)) return retryRead(() =>
-      transfer(raw, 30000, undefined, false, undefined, undefined, undefined, false, tracker));
+      transfer(raw, 30000, undefined, false, undefined, undefined, undefined, false, count));
     const data = raw.replace(/^data:image\/(?:png|webp|jpeg);base64,/i, '');
     requireThat(
       data.length <= (maxBytes * 4) / 3 && /^[a-zA-Z0-9+/]+=*$/.test(data),
@@ -442,13 +440,13 @@ export function download(raw: string, tracker?: CallProgress) {
 
 export const synthesizeBinary = (req: RequestPlan, seconds: number, progress: CallProgress, audio: AudioTransfer) =>
   queued(submitLimit, audio.signal, () => transfer(req.url, seconds * 1000, req, false, audio, undefined, progress), progress);
-export function downloadAudio(raw: string, signal?: AbortSignal, tracker?: CallProgress) {
+export function downloadAudio(raw: string, signal?: AbortSignal, count?: TransferCounter) {
   // Some DashScope examples use HTTP for OSS. Only attempt a TLS connection with the same host and path.
   const url = testOnly ? raw : raw.replace(/^http:\/\//i, 'https://');
   return queued(downloadLimit, signal, () =>
     retryRead(async () => {
       const audio: AudioTransfer = { signal };
-      const bytes = await transfer(url, 30000, undefined, false, audio, undefined, undefined, false, tracker);
+      const bytes = await transfer(url, 30000, undefined, false, audio, undefined, undefined, false, count);
       return { bytes, framed: audio.framed === true };
     }, signal),
   );

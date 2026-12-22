@@ -182,11 +182,10 @@ async function receipts(user: Headers, id: string, a: Headers) {
     await send(chat, 200, a, body());
     assert.equal(admissionFixture('reset'), 'reset', '未触发文本结算回执丢失');
     assert.equal((await read()).used, 2);
-    const month = (await send('/v1/usage?view=metrics', 200, a));
-    assert.deepEqual([month.month, month.calls, month.blocked, month.active], ['2031-02', 2, 1, 0]);
-    const previous = await send('/studio/billing?view=metrics&month=2031-01&projectId=' + id, 200, user);
-    assert.deepEqual([previous.totals.calls, previous.totals.blocked, previous.totals.metrics.totalMs.samples],
-      [1, 1, 1]);
+    const settled = await send('/v1/usage?view=metrics', 200, a);
+    assert.equal(settled.month, (await read()).month);
+    assert.deepEqual([settled.calls, settled.success, settled.blocked, settled.active], [2, 2, 0, 0]);
+    assert.deepEqual(settled.metrics.upstreamCalls, { value: 2, samples: 2 });
     assert.equal((await read()).active, 0);
     assert.equal((await stats())[chat], before[chat] + 2);
     await saveLimits(user, id, 0, 0);
@@ -340,6 +339,16 @@ export async function projectLimits(user: Headers) {
   await waitUntil(async () => !(await read()).active);
   assert.equal((await read()).used, full.used);
   assert.equal((await stats())[chat], sent + 5);
+  const cancelled = await send('/studio/billing?view=metrics&purpose=chat_stream&projectId=' + id, 200, user);
+  assert.deepEqual(cancelled.totals.metrics.upstreamCalls, { value: 5, samples: 6 });
+  assert.equal(cancelled.totals.metrics.firstTextMs.samples, 5);
+  assert.equal(cancelled.totals.metrics.queueMs.samples, 6);
+  assert.equal(cancelled.totals.failed, 6);
+  const waiting = cancelled.logs.find((row: import('../../packages/contracts/billing.ts').MetricCall) =>
+    row.metrics.upstreamCalls === 0);
+  assert.equal(waiting.code, 'CANCELLED');
+  assert.equal(waiting.metrics.firstTextMs, null);
+  assert(waiting.metrics.queueMs > 0 && waiting.metrics.queueMs <= waiting.metrics.totalMs);
   console.log('PASS six occupied, five sent, BUSY before limit, queued and active cancellation');
   await set(null, null);
   await send(chat, 200, { ...a, 'X-Verify-Capability': '1' }, body());

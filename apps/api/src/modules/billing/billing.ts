@@ -209,7 +209,7 @@ export const beginCall = async (intent: Intent) => {
   };
 };
 
-// 仅提交数值快照。外发、首段和图像就绪时才写，不按分片写；迟到写不能覆盖终态。
+// 仅提交数值快照。推理外发、首段、图像就绪和读取阶段结束时才写，不按分片写；迟到写不能覆盖终态。
 export function recorder(id: string, started: Date, previous?: Measurements) {
   let pending = Promise.resolve();
   return new MeasurementsRecorder(+started, (values) => {
@@ -218,7 +218,6 @@ export function recorder(id: string, started: Date, previous?: Measurements) {
     }).catch(() => {
       console.error('调用计量快照未保存');
     });
-    return pending;
   }, previous);
 }
 

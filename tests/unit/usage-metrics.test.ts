@@ -83,26 +83,35 @@ test('image observation starts on dispatch, survives recovery, unknown previous 
   assert.deepEqual(legacy.finish(), { outputAudioMs: 0 });
 });
 
-test('recovery during an unflushed read never treats a stale counter as complete', async () => {
-  for (const kind of ['polls', 'downloads'] as const) {
-    let durable: Measurements = {};
-    let blocked = false;
-    const meter = new MeasurementsRecorder(0, async (snapshot) => {
-      await Promise.resolve();
-      if (!blocked) durable = snapshot;
-    });
-    meter.transfer('calls');
-    meter.transfer('polls');
-    await meter.beforeRead(kind);
-    blocked = true;
-    meter.transfer(kind);
-    await Promise.resolve();
-    const resumed = new MeasurementsRecorder(0, undefined, measurements(durable));
-    resumed.transfer(kind);
-    const other = kind === 'polls' ? 'downloads' : 'polls';
-    assert.equal(resumed.finish()[kind], undefined);
-    assert.equal(resumed.finish()[other], meter.finish()[other]);
-    assert.equal(resumed.finish().upstreamCalls, 1);
-    assert.equal(meter.finish()[kind], kind === 'polls' ? 2 : 1);
-  }
+test('only closed read phases survive an interrupted or lost checkpoint', () => {
+  let durable: Measurements = {};
+  let dropped = false;
+  const save = (snapshot: Measurements) => { if (!dropped) durable = snapshot; };
+  const meter = new MeasurementsRecorder(0, save);
+  meter.expectResults(true);
+  meter.transfer('calls');
+  meter.transfer('polls');
+  assert.equal(durable.upstreamCalls, 1);
+  assert.equal(durable.polls, undefined);
+  const polling = new MeasurementsRecorder(0, undefined, measurements(durable));
+  polling.transfer('polls');
+  assert.equal(polling.finish().polls, undefined);
+  meter.transfer('polls');
+  meter.pollingComplete();
+  meter.transfer('downloads');
+  meter.imageReady();
+  assert.equal(durable.polls, 2);
+  assert.equal(durable.downloads, undefined);
+  dropped = true;
+  meter.transfer('downloads');
+  meter.downloadsComplete();
+  assert.equal(meter.finish().downloads, 2);
+  const resumed = new MeasurementsRecorder(0, save, measurements(durable));
+  resumed.expectResults(true);
+  resumed.transfer('polls');
+  resumed.pollingComplete();
+  resumed.transfer('downloads');
+  assert.equal(resumed.finish().polls, 3);
+  assert.equal(resumed.finish().downloads, undefined);
+  assert.equal(resumed.finish().imageGenerationMs, durable.imageGenerationMs);
 });

@@ -737,6 +737,8 @@ await poll(queued.jobId,'v1');
 assert.equal((await marked('after')).jobId, queued.jobId);
 assert.deepEqual(await generation(),{operation:'image_generate',status:'unverified',conditions:{}});
 await poll(asyncJob.jobId);
+const polling = (await metricFor(asyncJob.jobId)).metrics;
+assert.deepEqual([polling.upstreamCalls, polling.polls, polling.imageGenerationMs, polling.outputImages], [1, null, null, 1]);
 assert.equal((await stats())['/async'], num + 1);
 for (const [job, status] of [
   [slow, 'interrupted'],

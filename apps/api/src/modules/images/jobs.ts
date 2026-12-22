@@ -195,6 +195,7 @@ async function execute(j: any) {
   const meter = call && recorder(call.id, new Date(call.started),
     j.upstream ? measurements(call.metrics) : undefined);
   const progress = new CallProgress(test?.count, meter ?? undefined);
+  meter?.expectResults(!!p);
   if (meter && !j.upstream) {
     meter.values.queueMs = Math.max(0, +new Date(j.started) - +new Date(call.started));
     if (j.refs.length) meter.images = j.refs.length;
@@ -334,6 +335,7 @@ async function execute(j: any) {
         if (status === p.done) {
           progress.received();
           observed = Date.now();
+          meter?.pollingComplete();
         }
         if (j.output && Object.keys(imageUsage(t, response)).length) {
           observe(response);
@@ -350,7 +352,7 @@ async function execute(j: any) {
       }
     }
     if (j.output) {
-      const result = await deliver(j, t, response, progress, confirmed);
+      const result = await deliver(j, t, response, progress.count, confirmed);
       return await done(
         result.status,
         result.message,
@@ -368,7 +370,7 @@ async function execute(j: any) {
     requireThat(images.length, '未提取到图片，请核实上游结果和图片路径');
     for (const raw of images.slice(saved)) {
       try {
-        await save(await download(raw, progress), j.owner, j.id, undefined, confirmed);
+        await save(await download(raw, progress.count), j.owner, j.id, undefined, confirmed);
         saved++;
       } catch (e: any) {
         issue = e.code === 'ENOSPC' ? '磁盘空间不足' : '下载或解码失败，链接可能过期';
@@ -405,12 +407,20 @@ export function worker() {
         if (busy.size >= 8 || !reserve(id, conn.id, conn.parallel)) continue;
         busy.add(id);
         try {
+          // 续查时带回上一阶段已确认的读数，原子撤下可能继续增长的两项。
+          // 同一条语句的 SELECT 看到修改前的快照。若再次重启，不能重复采用旧总数。
           const job = await one(
-            `update jobs set status=case when upstream is null then 'submitting' else 'running' end,
-             started=coalesce(started,clock_timestamp()) where id=$1 and
-             (status='queued' or (status='running' and upstream is not null))
-             returning *, (select jsonb_build_object('id',id,'started',started,'metrics',metrics)
-               from calls where job=jobs.id and owner=jobs.owner and status='active') as call`,
+            `with claimed as (
+               update jobs set status=case when upstream is null then 'submitting' else 'running' end,
+                started=coalesce(started,clock_timestamp()) where id=$1 and
+                (status='queued' or (status='running' and upstream is not null)) returning *
+             ), reopened as (
+               update calls c set metrics=c.metrics-'polls'-'downloads' from claimed j
+               where j.upstream is not null and c.job=j.id and c.owner=j.owner and c.status='active'
+                 and jsonb_typeof(c.metrics)='object'
+             )
+             select j.*, (select jsonb_build_object('id',id,'started',started,'metrics',metrics)
+               from calls where job=j.id and owner=j.owner and status='active') as call from claimed j`,
             [id],
           );
           if (!job) {

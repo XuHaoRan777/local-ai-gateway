@@ -306,7 +306,7 @@ const server = http
       return res.end(pic);
     }
     if (url === '/recheck-block') {
-      counts.recheckBlocked = true;
+      counts.recheckBlocked = (counts.recheckBlocked ?? 0) + 1;
       return;
     }
     if (url === '/check-download') {
@@ -314,7 +314,8 @@ const server = http
       if (req.headers.authorization || counts.checkDownloads === 1) return res.destroy();
       return res.end(pic);
     }
-    if (url === '/image') {
+    if (['/image', '/recovery-image', '/recheck-image'].includes(url)) {
+      if (url !== '/image') counts[url] = (counts[url] ?? 0) + 1;
       if (req.headers.authorization) {
         res.writeHead(403);
         return res.end();
@@ -1133,11 +1134,11 @@ const server = http
         res.statusCode = 503;
         return json({ error: 'private' });
       }
-      return json({ status: 'done', data: [{url: 'http://mock:9090/image'}, {url: 'http://mock:9090/recheck-block'}] });
+      return json({ status: 'done', data: [{url: 'http://mock:9090/recheck-image'}, {url: 'http://mock:9090/recheck-block'}] });
     }
     if (url === '/output-submit') return json({ id: 'recovery', usage: { input_tokens: 9 } });
     if (url === '/poll/recovery' && !raw)
-      return json({ status: 'done', data: [{}, {url: 'http://mock:9090/image'}, {url: 'http://mock:9090/output-block'}] });
+      return json({ status: 'done', data: [{}, {url: 'http://mock:9090/recovery-image'}, {url: 'http://mock:9090/output-block'}] });
     if (url === '/async' && ['poll-503','poll-403'].includes(b.prompt)) return json({ id: b.prompt });
     if (url === '/poll/poll-503' || url === '/poll/poll-403' ||
         (url === '/async' && ['submit-503', 'submit-408'].includes(b.prompt))) {

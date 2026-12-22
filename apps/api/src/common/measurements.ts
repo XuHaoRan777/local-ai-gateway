@@ -22,6 +22,8 @@ export class MeasurementsRecorder {
   readonly values: Measurements;
   private queuedAt?: number;
   private sentAt?: number;
+  private polling = false;
+  private downloading = false;
   private inputBytes = 0;
   private outputBytes = 0;
   images?: number;
@@ -29,7 +31,7 @@ export class MeasurementsRecorder {
 
   constructor(
     private readonly started = Date.now(),
-    private readonly checkpoint?: (values: Measurements) => void | Promise<void>,
+    private readonly checkpoint?: (values: Measurements) => void,
     previous?: Measurements,
   ) {
     this.values = previous ?? { ...noTransfers, queueMs: 0 };
@@ -49,26 +51,36 @@ export class MeasurementsRecorder {
     const key = kind === 'calls' ? 'upstreamCalls' : kind;
     if (this.values[key] === undefined) return;
     this.values[key]++;
-    if (kind === 'calls') {
-      this.sentAt = Date.now();
-      this.values.inputImages = this.images;
-      if (this.recordingMs !== undefined) this.values.inputAudioMs = this.recordingMs;
-    }
+    if (kind !== 'calls') return;
+    this.sentAt = Date.now();
+    this.values.inputImages = this.images;
+    if (this.recordingMs !== undefined) this.values.inputAudioMs = this.recordingMs;
     this.save();
   };
 
-  // 先持久化单项未知，避免重启时用上次读数覆盖刚发出但尚未落盘的请求。
-  beforeRead(kind: 'polls' | 'downloads') {
-    if (this.values[kind] !== undefined) return this.save(kind);
+  // 正在增长的读数不能当作可恢复的完整样本。无需让外发等待计量写入。
+  expectResults(polling: boolean) {
+    this.polling = polling;
+    this.downloading = true;
   }
 
-  private save(pending?: 'polls' | 'downloads') {
-    // 正在增长的音频不构成完整样本，只有正常结算时才保存。
+  pollingComplete() {
+    this.polling = false;
+    this.save();
+  }
+
+  downloadsComplete() {
+    this.downloading = false;
+    this.save();
+  }
+
+  private save() {
     const snapshot = { ...this.values };
     delete snapshot.outputAudioMs;
     if (this.inputBytes || this.values.inputAudioMs === 0) delete snapshot.inputAudioMs;
-    if (pending) delete snapshot[pending];
-    return this.checkpoint?.(measurements(snapshot));
+    if (this.polling) delete snapshot.polls;
+    if (this.downloading) delete snapshot.downloads;
+    this.checkpoint?.(measurements(snapshot));
   }
 
   imageReady(observed = Date.now()) {

@@ -384,6 +384,11 @@
 .usageNotes p {
   margin: 0;
 }
+.usageNotes span {
+  display: inline-block;
+  max-width: 100%;
+  margin-right: 1em;
+}
 .splitHead {
   flex-wrap: wrap;
   margin-top: 20px;
