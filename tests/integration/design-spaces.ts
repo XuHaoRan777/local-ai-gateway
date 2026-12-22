@@ -9,7 +9,7 @@ import {
 import { limits, saveLimits } from './project-limits.ts';
 import { setProject } from './project-defaults.ts';
 import { beforeAcceptance, waitUntil } from './vision.ts';
-import { baseURL, standard, stats } from './public-helpers.ts';
+import { baseURL, mock, standard, stats } from './public-helpers.ts';
 import { sql } from './legacy-fixture.ts';
 
 const root = '/v1/voice-designs';
@@ -53,6 +53,10 @@ async function edit(user: Headers, model: object, connection: object) {
 async function denied(h: Headers, id: string, status = 404) {
   const before = [await stats(), total()];
   if (status === 404) assert(!(await collection(h)).designs.some((row: any) => row.id === id));
+  if (status === 403) {
+    await send(route(h), 403, h);
+    await create(h, id, undefined, 403);
+  }
   for (const result of [await read(h, id, status), await refresh(h, id, status),
     await speak(h, id, status), await remove(h, id, status)]) {
     assert(!result.originalRequestId && !result.diagnostic && !result.alias && !result.preview);
@@ -114,6 +118,16 @@ async function checkTargets(id: string, ref: string) {
 export async function designSpaces() {
   await send('/studio/models', 200, page, config);
   const id = randomUUID();
+  // 只比对本轮隔离栈的合成标识，不把模拟厂商 ID 输出到验证记录。
+  async function hit(owner: string, action: 'query_voice' | 'speech' | 'delete_voice') {
+    assert.match(owner, /^(local|studio|project:[a-f0-9-]{36})$/);
+    const voice = sql("select provider_voice_id from voice_designs where owner='" + owner + "' and id='" + id + "'");
+    assert(voice.startsWith('qwen-audio-3.1-tts-plus-vd-'));
+    const res = await fetch(mock + '/check-voice-action', {
+      method: 'POST', headers: { Connection: 'close' }, body: JSON.stringify({ action, voice }),
+    });
+    assert.equal((await res.json()).match, true, action + ' must use the current owner’s voice');
+  }
   const local = (await create({}, id)).design;
   assert.equal(local.status, 'pending');
   const localRequest = (await read({}, id)).originalRequestId;
@@ -125,10 +139,14 @@ export async function designSpaces() {
   const studioRequest = (await read(page, id)).originalRequestId;
   assert.notEqual(localRequest, studioRequest);
   assert((await refresh(ui, id)).available);
+  await hit('studio', 'query_voice');
   assert.equal((await read({}, id)).status, 'pending');
   assert((await refresh({}, id)).available);
+  await hit('local', 'query_voice');
   assert(Buffer.isBuffer(await speak({}, id)));
+  await hit('local', 'speech');
   await checkTargets(id, ref);
+  await hit('studio', 'speech');
 
   let user = admin((await pair('enable')).session);
   const project = async () => issue(user, await send(path, 201, user, { name: '音色空间' }));
@@ -139,6 +157,7 @@ export async function designSpaces() {
   await denied(a, id);
   await denied(b, id);
   await denied(page, id, 403);
+  await denied(admin('invalid'), id, 403);
   await denied({}, id, 403);
   await denied(bearer('invalid'), id, 403);
   await denied({ ...page, ...a }, id, 403);
@@ -177,6 +196,7 @@ export async function designSpaces() {
   await create(b, id);
   assert.equal((await read(b, id)).status, 'pending');
   assert((await refresh(a, id)).available);
+  await hit('project:' + p.id, 'query_voice');
   assert.equal((await read(b, id)).status, 'pending');
   const limited = randomUUID();
   const frozen = await stats();
@@ -196,8 +216,11 @@ export async function designSpaces() {
   assert.equal((await remove(a, limited)).remoteDeletion, 'deleted');
   assert.equal(sql("select count(distinct provider_voice_id) from voice_designs where id='" + id + "'"), '4');
   assert((await refresh(b, id)).available);
+  await hit('project:' + other.id, 'query_voice');
   assert(Buffer.isBuffer(await speak(b, id)));
+  await hit('project:' + other.id, 'speech');
   assert(Buffer.isBuffer(await speak(a, id)));
+  await hit('project:' + p.id, 'speech');
   await change(user, await current(), true, '甲改名');
   for (const action of [refresh, speak, remove]) {
     const prev = [await stats(), total()];
@@ -228,6 +251,7 @@ export async function designSpaces() {
   assert.deepEqual(await stats(), locked);
   await setProject(user, other.id, 'speech', alias);
   assert.equal((await remove(b, id)).remoteDeletion, 'deleted');
+  await hit('project:' + other.id, 'delete_voice');
   assert.equal((await remove(b, slow)).remoteDeletion, 'deleted');
   assert((await read(a, id)).available);
   console.log('PASS same voice ID in four spaces, revocation, route changes, monthly and concurrent admission');
@@ -256,6 +280,7 @@ export async function designSpaces() {
   assert.equal((await limits(user, p.id)).used, cancelled.calls);
   await saveLimits(user, p.id, 0, 0);
   assert.equal((await remove(a, id)).remoteDeletion, 'deleted');
+  await hit('project:' + p.id, 'delete_voice');
   assert.equal((await read(user, id)).originalRequestId, studioRequest);
   await saveLimits(user, p.id, null, null);
   await edit(user, {}, { parallel: 4 });
@@ -286,13 +311,19 @@ export async function designSpaces() {
   await edit(page, { primary: true }, { key });
   assert((await read({}, id)).available);
   assert.equal((await remove({}, id)).remoteDeletion, 'deleted');
+  await hit('local', 'delete_voice');
   const oldRef = await target(page);
+  const selected = headers(page, oldRef);
+  assert.equal((await remove(selected, id)).remoteDeletion, 'deleted');
+  await hit('studio', 'delete_voice');
+  const staleId = randomUUID();
+  await create(selected, staleId);
   await send('/studio/models/' + alias, 200, page, undefined, 'DELETE');
   await send('/studio/models', 200, page, config);
   await staleCreation(oldRef);
   const stale = await stats();
-  await remove(headers(page, await target(page)), id, 409);
-  assert.equal((await remove(page, id)).remoteDeletion, 'not_sent');
+  await remove(headers(page, await target(page)), staleId, 409);
+  assert.equal((await remove(page, staleId)).remoteDeletion, 'not_sent');
   assert.deepEqual(await stats(), stale);
   assert.equal(sql("select count(*) from voice_designs where row_to_json(voice_designs)::text ~ 'qa-private|A quiet'"), '0');
   assert.equal(sql("select count(*) from calls where row_to_json(calls)::text ~ 'qa-private|A quiet'"), '0');

@@ -2,7 +2,7 @@ import { checkedVoice, confirmDeletion, designPlan, Fault, requireThat } from '@
 import { CallProgress } from '@api/common/diagnostic.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { send } from '@api/common/http.ts';
-import { q } from '@api/database/db.ts';
+import { q, transaction } from '@api/database/db.ts';
 import { admitted, lockCallConfig } from '../billing/billing.ts';
 import { checkRoute } from '../models/purpose-routing.ts';
 import { authorizedTransaction } from '../projects/grants.ts';
@@ -99,9 +99,15 @@ export async function refreshDesign(owner: string, id: string, ref?: string) {
 // 占用从本地写入前持续到终态核实。避免丢失提交回执时把另一笔删除标成未发。
 const deleting = new Set<string>();
 async function recordDeletion(owner: string, id: string, state: DesignRow['remote_deletion']) {
-  const save = () => q(`update voice_designs set remote_deletion=$3,
-    checked_at=case when $3='deleted' then clock_timestamp() else checked_at end
-    where owner=$1 and id=$2 and remote_deletion='pending' returning id`, [owner, id, state]);
+  const save = () => transaction(async db => {
+    // COMMIT 在途断连时旧快照尚无 pending。先按主键等原事务释放行锁，再判断结果。
+    const row = await findDesign(owner, id, db);
+    if (row.remote_deletion !== 'pending') return false;
+    await db.query(`update voice_designs set remote_deletion=$3,
+      checked_at=case when $3='deleted' then clock_timestamp() else checked_at end
+      where owner=$1 and id=$2`, [owner, id, state]);
+    return true;
+  });
   return save().catch(save);
 }
 
@@ -128,7 +134,7 @@ export async function deleteDesign(owner: string, id: string, ref?: string) {
       return release ? voice : undefined;
     }).catch(async error => {
       // 只核对本次已写入的 pending，原事务回滚或授权拒绝时绝不改变资源状态。
-      if (!release || error instanceof Fault || !(await recordDeletion(owner, id, 'not_sent')).length)
+      if (!release || error instanceof Fault || !await recordDeletion(owner, id, 'not_sent'))
         throw error;
       return undefined;
     });

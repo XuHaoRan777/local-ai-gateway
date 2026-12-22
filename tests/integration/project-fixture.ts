@@ -14,7 +14,7 @@ export const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
 assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
 const compose = ['compose', '-p', qa, '-f', 'tests/compose.yaml'];
 export function admissionFixture(
-  mode: 'design-read' | 'before' | 'after' | 'commit' | 'rollback' | 'settle' | 'unsettled' | 'delete-commit' | 'delete-rollback' | 'delete-settle' | 'follower' | 'failed' | 'reset',
+  mode: 'design-read' | 'before' | 'after' | 'commit' | 'rollback' | 'settle' | 'unsettled' | 'delete-commit' | 'delete-inflight' | 'delete-rollback' | 'delete-settle' | 'follower' | 'failed' | 'reset',
 ) {
   return execFileSync('docker', [...compose, 'exec', '-T', 'app', 'node', '-e',
     "const fs=require('fs'),p='/tmp/qa-admission';process.stdout.write(fs.readFileSync(p));fs.writeFileSync(p,process.argv[1])",

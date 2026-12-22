@@ -203,6 +203,7 @@ async function textStream(req, res, b, raw) {
 // 仅保存固定故障场景。所有上游计数和标识仅在隔离栈内。
 const designed = new Map();
 let heldDesign;
+let lastVoiceAction;
 function customization(req, res, body, json) {
   const { action, prefix, voice_id: id, voice_prompt: scenario } = body.input;
   const model = 'qwen-audio-3.1-tts-plus';
@@ -241,6 +242,7 @@ function customization(req, res, body, json) {
   }
   if (Object.keys(body.input).sort().join() !== 'action,voice_id' ||
       Object.keys(body).sort().join() !== 'input,model') return denied('BadParameters');
+  lastVoiceAction = { action, voice: id };
   const row = designed.get(id);
   if (!row) return denied('VoiceNotFound', 404);
   if (action === 'query_voice') {
@@ -289,6 +291,12 @@ const server = http
     if (url === '/tool-sentinel') {
       counts.sentinel = (counts.sentinel || 0) + 1;
       return json({});
+    }
+    if (url === '/check-voice-action') {
+      const { action, voice } = JSON.parse(raw);
+      const match = action === lastVoiceAction?.action && voice === lastVoiceAction?.voice;
+      lastVoiceAction = undefined;
+      return json({ match });
     }
     if (url === '/held-design') return json({ voice: heldDesign?.voice });
     if (url === '/release-design') {
@@ -764,6 +772,7 @@ const server = http
       });
     if (url === '/api/v1/services/audio/tts/customization') return customization(req, res, b, json);
     if (url === '/api/v1/services/audio/tts/SpeechSynthesizer') {
+      lastVoiceAction = { action: 'speech', voice: b.input?.voice };
       const test = b.input.text;
       if (test === 'pcm-json') return json({ code: 'reject', message: raw, usage: { total_tokens: 7 } });
       if (test === 'pcm-auth' || test === 'pcm-reject') {

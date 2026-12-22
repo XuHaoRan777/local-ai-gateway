@@ -344,8 +344,12 @@ export async function projectDesktop() {
     await p.locator('.imageDetails').getByText('下载原图').click();
     assert(!(await (await downloading).failure()));
     await p.keyboard.press('Escape');
+    await p.locator('.imageDetails').waitFor({ state: 'detached' });
+    const logout = p.waitForResponse(r =>
+      r.url() === baseURL + '/studio/access' && r.request().method() === 'DELETE');
     await button(p, '退出工作台').click();
-    await p.getByRole('heading', { name: '解锁工作台' }).waitFor();
+    assert.equal((await logout).status(), 200);
+    await locked();
     assert.equal(await p.locator('.app, audio, video').count(), 0);
     assert.equal(modelPosts, 0);
     assert(

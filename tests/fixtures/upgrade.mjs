@@ -35,10 +35,23 @@ const query = pg.Client.prototype.query;
 const pending = new WeakMap();
 pg.Client.prototype.query = function (text, ...args) {
   if (typeof text === 'string') {
+    if (text === 'ROLLBACK' && pending.get(this) === 'committing') {
+      // 断开的客户端无法撤回正在提交的事务。
+      pending.delete(this);
+      return Promise.resolve();
+    }
     if (text === 'ROLLBACK' || text === 'BEGIN') pending.delete(this);
     if (text === 'COMMIT' && pending.has(this)) {
       const mode = pending.get(this);
       pending.delete(this);
+      if (mode === 'delete-inflight') {
+        // 先通知网关连接中断，保留原行锁和独占连接，稍后真实提交并归还连接。
+        const release = this.release;
+        const committed = query.call(this, 'select pg_sleep(0.5)').then(() => query.call(this, 'COMMIT'));
+        this.release = () => committed.then(() => release(), release);
+        pending.set(this, 'committing');
+        return Promise.reject(new Error('QA connection lost during commit'));
+      }
       const rollback = mode === 'rollback' || mode === 'delete-rollback' || mode === 'unsettled';
       return query.call(this, rollback ? 'ROLLBACK' : text).then(() => {
         throw new Error('QA missing acknowledgement');
@@ -48,16 +61,16 @@ pg.Client.prototype.query = function (text, ...args) {
         readFileSync(marker, 'utf8') === 'design-read') {
       writeFileSync(marker, 'reset');
       // Pool.query 通过回调接收错误，保留真实驱动的返回方式。
-      return query.call(this, 'select 1/0', [], args.at(-1));
+      return query.call(this, 'select 1/0', [], ...args.slice(1));
     }
     if (text.startsWith('update voice_designs set')) {
       const mode = readFileSync(marker, 'utf8');
-      if (text.includes("status='deleted',remote_deletion=") && ['delete-commit','delete-rollback'].includes(mode)) {
+      if (text.includes("status='deleted',remote_deletion=") && ['delete-commit','delete-inflight','delete-rollback'].includes(mode)) {
         writeFileSync(marker, 'reset');
         pending.set(this, mode);
       } else if (text.startsWith('update voice_designs set remote_deletion=$3') && mode === 'delete-settle') {
         writeFileSync(marker, 'reset');
-        return query.call(this, 'select 1/0', [], args.at(-1));
+        return query.call(this, 'select 1/0', [], ...args.slice(1));
       }
     }
     if (text.includes('clock_timestamp()') || text.startsWith('insert into calls')) {

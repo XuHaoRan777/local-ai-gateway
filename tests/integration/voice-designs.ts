@@ -248,7 +248,7 @@ async function races() {
     assert.equal((await detail(input.id)).status, 'pending');
     assert.equal(await remove(input.id), 'deleted');
   }
-  for (const mode of ['delete-commit', 'delete-rollback', 'delete-settle'] as const) {
+  for (const mode of ['delete-commit', 'delete-inflight', 'delete-rollback', 'delete-settle'] as const) {
     const input = body('receipt');
     await sdk.createVoiceDesign(input);
     const before = await count('delete_voice');
@@ -257,7 +257,7 @@ async function races() {
       await send(root + '/' + input.id, 500, {}, undefined, 'DELETE');
       assert.equal((await detail(input.id)).status, 'pending');
     } else {
-      assert.equal(await remove(input.id), mode === 'delete-commit' ? 'not_sent' : 'deleted');
+      assert.equal(await remove(input.id), mode === 'delete-settle' ? 'deleted' : 'not_sent');
     }
     assert.equal(await count('delete_voice'), before + Number(mode === 'delete-settle'));
     assert.equal(await remove(input.id), 'deleted');
