@@ -696,13 +696,22 @@ export async function checkTranscriptionJobs(
   imageId: string,
   ticket: string,
 ) {
-  const key = await preflight(wav);
-  await stalledUploads(wav);
-  await permissions(wav, key, [imageId, ticket]);
-  await longRecording(wav);
-  await compare(wav, mp3);
-  await failures(wav);
-  await cancellation(wav);
+  // SDK 的套接字错误没有异步调用栈。仅记录固定阶段与用时，不重发请求。
+  async function stage<T>(name: string, run: () => Promise<T>) {
+    const started = Date.now();
+    try {
+      return await run();
+    } catch (cause) {
+      throw new Error(`ASR jobs ${name} failed after ${Date.now() - started} ms`, { cause });
+    }
+  }
+  const key = await stage('preflight', () => preflight(wav));
+  await stage('stalled uploads', () => stalledUploads(wav));
+  await stage('access', () => permissions(wav, key, [imageId, ticket]));
+  await stage('long recording', () => longRecording(wav));
+  await stage('concurrent replay and formats', () => compare(wav, mp3));
+  await stage('provider failures', () => failures(wav));
+  await stage('cancellation', () => cancellation(wav));
   const before = await usage();
   examples(wav);
   assert.equal((await usage()).calls, before.calls + 4);
