@@ -8,7 +8,7 @@
 - 归档状态：`active`
 - 当前任务：无
 - 阻塞：无
-- 下一步：待 AIG-025 交接后核对未归档差异和消费路径，从 T01 开始。统一交接两单并分别验收。
+- 下一步：AIG-025 已交接，复核实际提交后从 T01 开始。接管两单，统一交接并分别验收。
 
 ## 任务表
 
@@ -38,6 +38,8 @@
 
 ## 决策与偏差
 
+- 已按 `--impact AIG-025`、`--downstream AIG-025` 复核。上游 `eaa00e9`、`ef3cef7`、`5780754`、`8143b3b` 暂未 Promote，未改本单批准范围。[迁移 007](../../../apps/api/migrations/007.sql) 的 `projects.id` 是 UUID。资源、计量和样本用 `project:<uuid>`，同名、改名和换令牌不换归属。`projects.revision` 保护项目编辑，[Grant](../../../apps/api/src/modules/projects/grants.ts) 保护在途授权，二者都不能替代用途版本。管理端按经校验的路由项目读写，公共请求从服务端授权取项目。提交时仍由 `authorizedTransaction` 复核授权。图像先核对身份和原幂等键，再决定是否选取新目标。
+- [目录](../../../apps/api/src/modules/models/purpose-settings.ts)依靠 `projectOwner()` 过滤公共音色。工作台编辑项目时身份仍是 `studio`，候选要按目标项目用 `systemVoices` 判定。保留[验证样本](../../../apps/api/src/modules/models/verification.ts)的归属与工作台目标绑定，改用途只影响相关样本和票据。[SDK](../../../packages/sdk/index.ts) 的可选 `projectToken` 已覆盖 HTTP 与两类握手。[隔离测试](../../../tests/integration/projects.ts)在同一 QA 栈末尾恢复共享，保留已停用的测试项目至栈清理。后续样本勿假设空库。上游人工对照已放在 `docs/work/AIG-025-project-isolation/evidence/验收对照.md`，请随本单一起交接。
 - 接手 AIG-025 时先看提交、消费路径、未 Promote 的权限和回修、[全局用途选择](../../specs/gateway.md#外部项目接入)及工作树。由本会话接管两个 plan。上游实际差异在此记录，改变批准范围按项目协议处理。
 - 独立预审指出现有[用途版本](../../../apps/api/src/modules/models/purpose-routing.ts)只覆盖全局十个专用项。[模型目录](../../../apps/api/src/modules/models/models.service.ts)还有基础默认、独立识别、双图像和音色分支。全部对照[现有回归](../../../tests/integration/purposes.ts)和实际受理，不能只核对某个视图。
 - 继承按同一用途解析。全局「停用该用途默认」只影响继承者，项目独立指定不绕过模型、连接或项目停用。用途路由变更不影响工作台手选和全局测试。核对两项目同别名、同键、首次覆盖和切回时选模、编辑快照、票据与样本的有效范围。
