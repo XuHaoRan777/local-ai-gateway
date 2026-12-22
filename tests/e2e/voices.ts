@@ -119,7 +119,14 @@ export async function checkVoicePicker(browser: Browser) {
   await current.getByRole('alert').filter({ hasText: '已取消' }).waitFor();
   await input.fill('仅向原模型发送');
   await editor.goto(baseURL);
-  await navigate(editor, '语音合成', '设置');
+  // 从合成工作台进入对应设置，避免先加载图像设置又立即卸载。
+  await navigate(editor, '语音合成', '工作台');
+  const [settings] = await Promise.all([
+    editor.waitForResponse('**/studio/settings'),
+    navigate(editor, '设置'),
+  ]);
+  assert.equal(settings.status(), 200);
+  assert((await settings.json()).models.some((m: { alias: string }) => m.alias === 'voice-preview'));
   const row = editor.getByRole('row').filter({ hasText: 'voice-preview' });
   await row.getByLabel('编辑', { exact: true }).click();
   const modal = editor.getByRole('dialog');

@@ -28,7 +28,6 @@
 | 编排 | `passed` | 两个独立只读上下文复核草案，对照现行规格、代码与厂商协议 | `spec.md`、`python scripts/validate_docs.py --impact AIG-029` | 已澄清跨空间同 ID、受理判重顺序、目标身份、错配回执、原请求追踪和未决删除复核。无其他活动消费者。此为开单复核，最终代码另审 |
 | T01 至 T03 | `passed` | `python scripts/validate_docs.py`、`python scripts/gate.py types lint unit build` | 开发中间核对 | 入口文档通过，开工前工作树干净。补齐测试入口和修正指南响应头示例后四门通过，最终版本以末轮机器门为准 |
 | T03 | `failed` | `python scripts/gate.py qa` | 隔离栈 9ad2f25fc463 | 原路由遍历假定所有模型 POST 除取消外均有推理诊断，刷新为管理操作。修正断言并覆盖带 ID 的合成路径，已在新一轮通过路由段。隔离栈由脚本清理 |
-
 | T03 | `failed` | `python scripts/gate.py qa` | Chrome 双参考图等待超时 | `tests/e2e/browser.ts` 原有等待在新隔离栈 ae1ad9b8aaaf 已通过，未改变该项断言。隔离数据随栈删除 |
 | T01 至 T03 | `passed` | `python scripts/gate.py workflow types lint unit build` | `01c50e0d97640371` | 中间核对含协议与原生地址边界。追加故障覆盖时 lint 报测试未使用变量，改用既有独立连接测试配置 |
 | T01 至 T03 | `failed` | `python scripts/gate.py types lint qa`、`python scripts/gate.py qa` | ae1ad9b8aaaf、fa1770b9bb84、ece09f7dc33c | 修正测试 UUID 和请求头类型。注入池化读写错误时未走 pg 回调，改为使用实际 SQL 异常。提前排查时覆盖两套示例、事务故障、四空间、重启和桌面截图，诊断轮主动中止，不作为门通过证据。隔离栈、卷和临时镜像均已清理，已恢复原顺序 |
@@ -36,6 +35,7 @@
 | T04 | `failed` | 补审 `0f4bfee..9712ee9` | 独立 Subagent | 复核初审修正。提交请求已发出但数据库尚未决定时，直接按 pending 更新仍会漏行。已改为按主键持锁确认，再处理本地状态。另补对模拟厂商最后一次使用的音色核对，覆盖四空间同 ID 的刷新、合成和删除 |
 | T03 | `failed` | `python scripts/gate.py qa` | 71d956c4a808，`dcc039821243517c` | 文字设计、故障恢复、两套示例、浏览器丢失删除响应及原合成回归通过。项目隔离原有图库下载后退出等待超时，补对话框关闭、退出响应与页面清空的分别检查。隔离数据随栈清理 |
 | T01 至 T03 | `failed` | `python scripts/gate.py qa` | 5f7c9eb34479，修复后诊断轮 | 提前验证的故障注入、Chrome、四空间逐条核对真实发送到模拟厂商的音色及重启恢复均通过。诊断轮按计划提前终止，不能代替完整 QA。原测试顺序已恢复，临时容器、卷、镜像已删除 |
+| T03 | `failed` | `python scripts/gate.py qa` | 2b0cd918292d、d51f5aa895bc、9e2bf870b154 | Windows 本机 18787 独立连接先后在图像、用量检查时建连超时，两段在下一栈通过。另一次在原音色测试第二页等编辑按钮超时，改为从合成页直达设置，分别断言设置响应和模型。未重放业务请求、延长超时或取消断言。各隔离栈均已清理 |
 
 ## 交接
 
