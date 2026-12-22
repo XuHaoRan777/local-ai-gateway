@@ -1,11 +1,23 @@
 // 仅在空 QA 库中演练真实迁移并回滚，随后网关照常从空库启动。重启不触碰已有数据。
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import { readFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import pg from 'pg';
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.PGHOST, 'db');
 assert.equal(process.env.PGDATABASE, 'studio_qa');
+// 只观察 QA 请求在网关一侧的断开。用随机标识区分相邻用例，不保存请求内容。
+const closed = '/tmp/qa-disconnected';
+writeFileSync(closed, '');
+channel('http.server.request.start').subscribe(({ request, response }) => {
+  const id = request.headers['x-qa-disconnect'];
+  if (typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)) {
+    response.once('close', () => {
+      if (!response.writableEnded) writeFileSync(closed, id);
+    });
+  }
+});
 // 只在本轮测试网关中替换两个月界时刻，或模拟指定事务的一次回执丢失。
 // 保留 PostgreSQL 的真实行锁、快照、提交和回滚，不改变数据库或宿主时钟。
 const marker = '/tmp/qa-admission';

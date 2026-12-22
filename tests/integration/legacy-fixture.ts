@@ -28,6 +28,14 @@ export const sql = (input: string) =>
     { input, encoding: 'utf8' },
   ).trim();
 
+export function disconnectedRequest() {
+  return execFileSync(
+    'docker',
+    ['compose', '-p', qa, '-f', 'tests/compose.yaml', 'exec', '-T', 'app', 'cat', '/tmp/qa-disconnected'],
+    { encoding: 'utf8' },
+  );
+}
+
 export function shareEndpoint(source: string, target: string) {
   for (const name of [source, target]) assert.match(name, /^[a-z0-9-]+$/);
   const result = sql(`with old as (select cid from models where alias='${target}'),

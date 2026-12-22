@@ -12,7 +12,7 @@ import { preset } from '../../packages/contracts/index.ts';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { api, matches } from '../unit/public-contract.ts';
 import { consumer } from '../sdk-consumer.ts';
-import { holdCalls, replaceQaOriginal, sql } from './legacy-fixture.ts';
+import { disconnectedRequest, holdCalls, replaceQaOriginal, sql } from './legacy-fixture.ts';
 import {
   baseURL,
   chat,
@@ -211,34 +211,42 @@ export async function waitUntil(check: () => Promise<boolean>) {
 }
 
 export async function beforeAcceptance(input: object, path = chat, headers = {}) {
+  const id = randomUUID();
+  const encoded = input instanceof FormData ? new Response(input) : undefined;
+  const payload = encoded ? Buffer.from(await encoded.arrayBuffer()) : JSON.stringify(input);
   const lock = holdCalls();
-  const control = new AbortController();
+  const closed = once(lock, 'close');
   try {
     await once(lock.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-    const response = fetch(baseURL + path, {
+    const req = http(baseURL + path, {
       method: 'POST',
-      body: input instanceof FormData ? input : JSON.stringify(input),
-      signal: control.signal,
-      // 等锁期间会同步查询隔离库，与其余公共请求一样，用独立连接验证取消。
+      agent: false,
       headers: {
         ...headers,
-        Connection: 'close',
-        ...(!(input instanceof FormData) && { 'Content-Type': 'application/json' }),
+        'Content-Type': encoded?.headers.get('content-type') ?? 'application/json',
         'X-Verify-Capability': '1',
+        'X-QA-Disconnect': id,
       },
     });
-    await waitUntil(
-      async () =>
-        sql(
-          "select count(*) from pg_stat_activity where (query like 'insert into calls%' or query like 'lock table calls%') and wait_event_type='Lock'",
-        ) === '1',
-    );
-    control.abort();
-    await assert.rejects(response, { name: 'AbortError' });
-    await wait(100);
+    const response = once(req, 'response');
+    response.catch(() => {});
+    req.end(payload);
+    try {
+      await waitUntil(
+        async () =>
+          sql(
+            "select count(*) from pg_stat_activity where (query like 'insert into calls%' or query like 'lock table calls%') and wait_event_type='Lock'",
+          ) === '1',
+      );
+    } finally {
+      req.destroy(new Error('qa disconnect'));
+    }
+    await assert.rejects(response, /qa disconnect/);
+    // 客户端取消不代表网关已收到断连。确认网关侧的 close 之后才放行受理事务。
+    await waitUntil(async () => disconnectedRequest() === id);
   } finally {
     lock.stdin.end('rollback;\n');
-    await once(lock, 'close');
+    await closed;
   }
   await waitUntil(
     async () =>
