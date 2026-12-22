@@ -78,6 +78,10 @@
 dialog.wide:has(> section > .projectDefaults) {
   width: min(980px, 94vw);
 }
+/* 嵌套弹窗不沿用 .pageHead 对筛选框的宽度限制。 */
+.projectSettings .projectDefaults select {
+  max-width: 100%;
+}
 .projectDefaults > .row select {
   min-width: 0;
   flex: 1;
