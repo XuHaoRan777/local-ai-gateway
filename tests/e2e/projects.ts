@@ -15,7 +15,8 @@ async function projectPurposes(p: Page, clients: Headers[]) {
   const current = dialog.getByLabel('当前项目');
   const chat = dialog.getByLabel('普通文本项目选择');
   const save = dialog.getByLabel('保存项目普通文本');
-  const read = async (i: number) => (await send('/v1/models?view=purposes', 200, clients[i])).purposes[0];
+  const read = async (i: number) =>
+    (await send('/v1/models?view=purposes', 200, clients[i])).purposes[0];
   await chat.waitFor();
   assert.equal(await dialog.locator('.purposeLine').count(), 17);
   await chat.selectOption('off');
@@ -24,19 +25,32 @@ async function projectPurposes(p: Page, clients: Headers[]) {
   const url = '**/projects/' + a + '/purpose-defaults';
   async function delay(action: () => Promise<unknown>) {
     let received!: () => void, finish!: () => void;
-    const ready = new Promise<void>(resolve => { received = resolve; });
-    const release = new Promise<void>(resolve => { finish = resolve; });
-    await p.route(url, async route => {
-      const result = await route.fetch();
-      received();
-      await release;
-      await route.fulfill({ response: result });
-    }, { times: 1 });
+    const ready = new Promise<void>((resolve) => {
+      received = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    await p.route(
+      url,
+      async (route) => {
+        const result = await route.fetch({
+          headers: { ...route.request().headers(), 'sec-fetch-site': 'same-origin' },
+          maxRedirects: 0,
+        });
+        received();
+        await release;
+        await route.fulfill({ response: result });
+      },
+      { times: 1 },
+    );
+    const started = p.waitForRequest((r) => r.url().endsWith('/' + a + '/purpose-defaults'));
     await action();
+    await started;
     await ready;
     await current.selectOption(b);
     await chat.selectOption('off');
-    const response = p.waitForResponse(r => r.url().endsWith('/' + a + '/purpose-defaults'));
+    const response = p.waitForResponse((r) => r.url().endsWith('/' + a + '/purpose-defaults'));
     finish();
     await response;
     assert.equal(await chat.inputValue(), 'off');
@@ -64,7 +78,11 @@ async function projectPurposes(p: Page, clients: Headers[]) {
   await chat.selectOption('inherit');
   await save.click();
   await dialog.getByText('全局基础默认').first().waitFor();
-  await dialog.locator('.purposeLine').first().getByText(/可调用.*project-chat/).waitFor();
+  await dialog
+    .locator('.purposeLine')
+    .first()
+    .getByText(/可调用.*project-chat/)
+    .waitFor();
   assert.equal((await read(0)).alias, 'project-chat');
   await screenshot(p, 'restored');
   await p.keyboard.press('Escape');

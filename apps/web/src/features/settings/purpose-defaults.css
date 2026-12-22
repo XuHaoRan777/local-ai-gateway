@@ -75,6 +75,9 @@
 .purposeLine button:disabled {
   color: var(--muted);
 }
+dialog.wide:has(> section > .projectDefaults) {
+  width: min(980px, 94vw);
+}
 .projectDefaults > .row select {
   min-width: 0;
   flex: 1;

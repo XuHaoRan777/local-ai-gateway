@@ -64,7 +64,7 @@ import {
   sdk,
 } from './project-resources.ts';
 import { waitUntil } from './vision.ts';
-import { defaultsPath, setProject, projectRoutes, deniedSettings } from './project-defaults.ts';
+import { defaultsPath, setProject, projectRoutes, deniedSettings, globalRoles } from './project-defaults.ts';
 
 function config(
   alias: string,
@@ -109,6 +109,11 @@ try {
 } finally {
   sql('insert into project_access default values');
 }
+const routeImage = config('route-image', 'OpenAI', 'route-image', undefined, false);
+routeImage.model.template.refs.max = 1;
+routeImage.model.template.output = {
+  generate: { outputFormat: 'output_format', combinations: [{ outputFormat: 'png' }] },
+};
 for (const cfg of [
   config('project-chat', 'Chat Completions', 'gpt-6.3-astra'),
   config('project-image', 'OpenAI'),
@@ -119,7 +124,7 @@ for (const cfg of [
   config('project-file', 'OpenAI Transcription', 'gpt-transcribe'),
   config('route-chat', 'Chat Completions', 'gpt-6.3-astra', undefined, false),
   config('route-json', 'Responses', 'gpt-6.3-astra', undefined, false),
-  config('route-image', 'OpenAI', 'route-image', undefined, false),
+  routeImage,
   config('route-stream', 'OpenAI Speech', 'speech', ['nova'], false),
   config('route-align', 'Qwen TTS', 'qwen-audio-3.1-tts-plus', ['xunanchuan_v3.1'], false),
   config('route-basic', 'OpenAI Transcription', 'basic', undefined, false),
@@ -292,13 +297,17 @@ await send(speech + '/stream', 422, a, { input: 'no-voice' });
 assert.deepEqual(await snapshot(), noVoice);
 assert(JSON.stringify(await send('/studio/voices', 200, user)).includes('private-only'));
 await primary('project-speech');
-await projectRoutes(user, p.id, q.id, a, b, primary, cycle);
+await projectRoutes(user, p.id, q.id, a, b, primary, pause, restore);
 await setProject(user, p.id, 'image_edit', 'route-image');
 await setProject(user, p.id, 'chat', 'project-chat');
 await setProject(user, p.id, 'vision', 'route-chat');
 await setProject(user, p.id, 'image_detect', 'route-chat');
 await setProject(user, p.id, 'transcription_job', 'project-file');
-const scoped = await resources(a, b, user, token, localId);
+const scoped = await resources(a, b, user, token, localId, async (same) => {
+  await setProject(user, p.id, 'image_edit', same ? 'project-image' : 'route-image');
+  await setProject(user, p.id, 'vision', same ? 'project-chat' : 'route-chat');
+  await setProject(user, p.id, 'image_detect', same ? 'project-chat' : 'route-chat');
+});
 await setProject(user, p.id, 'image_edit', null);
 await setProject(user, p.id, 'vision');
 await setProject(user, p.id, 'image_detect');
@@ -357,6 +366,7 @@ console.log(
 user = await lateSample(user, renewed, b, localHistory);
 p = (await list(user)).find((row) => row.id === p.id)!;
 await restore();
+await globalRoles(user, p.id, renewed, primary);
 console.log(
   'PASS same-name legacy owner, concurrent revoke, rotation and mode switch during admission, late verification and SDK forced close',
 );

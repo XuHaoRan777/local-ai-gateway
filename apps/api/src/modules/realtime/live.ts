@@ -12,7 +12,7 @@ import { beginCall, endCall } from '../billing/billing.ts';
 import type { Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
-import { apiInputs, sessionInput } from '@gateway/contracts';
+import { apiInputs, sessionInput, type Model, type Connection } from '@gateway/contracts';
 import {
   Fault,
   incoming,
@@ -59,8 +59,7 @@ type Ticket = {
 };
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
-function versionOf(route: RouteSnapshot | undefined, m: import('@gateway/contracts').Model,
-  c: import('@gateway/contracts').Connection, credential: string) {
+function versionOf(route: RouteSnapshot | undefined, m: Model, c: Connection, credential: string) {
   const config = route?.owner ? { ...m, primary: undefined, editPrimary: undefined } : m;
   return hash(JSON.stringify([config, c, credential]));
 }

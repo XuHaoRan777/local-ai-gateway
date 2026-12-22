@@ -46,6 +46,7 @@ export async function resources(
   user: Headers,
   token: string,
   local: string,
+  select: (same: boolean) => Promise<void>,
 ) {
   const client = sdk(token);
   const photo = await image();
@@ -84,13 +85,17 @@ export async function resources(
     source: 'vision_estimate',
   });
   const before = await snapshot();
-  for (const id of [other, studio, local]) {
+  const rejectForeign = async (id: string) => {
     await send(edits, 404, a, edit(id));
     await send(chat, 404, a, vision(id));
     await send('/v1/images/detections', 404, a, detect(id));
     for (const suffix of ['/content', '/thumb', '/content?download=1'])
       await send('/v1/assets/' + id + suffix, 404, a);
-  }
+  };
+  for (const id of [other, studio, local]) await rejectForeign(id);
+  await select(true);
+  await rejectForeign(other);
+  await select(false);
   await send('/studio/assets/' + own + '/content', 404, user);
   await send('/studio/assets/' + own, 404, user, undefined, 'DELETE');
   await send(chat, 400, a, { ...body(), model: 'project-chat' });

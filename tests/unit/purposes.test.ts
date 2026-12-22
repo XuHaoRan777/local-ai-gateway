@@ -105,3 +105,29 @@ test('a dedicated JSON target and inherited images have separate verification ge
   forget('multi');
   assert.equal(sample('structured'), 'unverified');
 });
+
+test('project overlays keep unadapted views closed and resolve each inherited purpose globally', () => {
+  const a = textRow('global', true), b = textRow('mine', false);
+  const views = new PurposeViews([a, b], new Map([['structured', null]]),
+    new Map([['chat', null], ['vision', 'mine'], ['structured', 'mine']]));
+  const old = () => views.operations().find(op => op.operation === 'vision');
+  assert.equal(views.entry('chat').reason, 'off');
+  assert.equal(views.entry('structured').reason, 'selected');
+  assert.equal(views.entry('chat_stream').source, 'inherited');
+  assert.equal(views.operations('conversation').find(op => op.operation === 'chat_stream')?.alias, 'global');
+  a.connected = false;
+  assert.equal(views.entry('chat_stream').reason, 'connection_disabled');
+  assert.deepEqual(old(), { operation: 'vision', status: 'unsupported', adapted: false, providerSupport: null });
+  assert.equal(views.entry('vision').reason, 'selected');
+  a.cfg.primary = false;
+  assert.equal(views.entry('chat_stream').reason, 'missing');
+  assert.equal(views.entry('vision').reason, 'selected');
+  b.connected = false;
+  assert.equal(views.entry('vision').reason, 'connection_disabled');
+  assert.equal(old()?.status, 'disabled');
+  b.connected = true;
+  b.cfg.primary = a.cfg.primary = true;
+  assert.equal(views.entry('chat_stream').reason, 'conflict');
+  assert.deepEqual(views.defaults(), []);
+  assert.equal(views.entry('vision').reason, 'selected');
+});

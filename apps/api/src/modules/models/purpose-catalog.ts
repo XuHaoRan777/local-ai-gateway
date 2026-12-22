@@ -26,7 +26,12 @@ import { asrCatalog, transcriptCatalog } from './realtime-catalog.ts';
 import { verification } from './verification.ts';
 
 export type CatalogRow = ModelRow & { auth: Connection['auth']; timeout: number; shared: boolean };
-export function selectedRows(rows: CatalogRow[], bindings: Bindings, p: Purpose, overrides?: Overrides) {
+export function selectedRows(
+  rows: CatalogRow[],
+  bindings: Bindings,
+  p: Purpose,
+  overrides?: Overrides,
+) {
   const base = baseOf(p);
   const assigned = assignment(p, bindings, overrides);
   if (assigned !== undefined) return rows.filter((row) => row.cfg.alias === assigned);
@@ -96,13 +101,15 @@ export class PurposeViews {
     return original.map((originalEntry) => {
       const p = originalEntry.operation;
       const assigned = this.assigned(p);
-      if (this.overrides && !originalEntry.adapted)
-        return project(originalEntry, assigned, true);
       let entry = originalEntry;
-      if (assigned !== undefined && entry.adapted) {
+      if (assigned !== undefined && (entry.adapted || this.overrides)) {
         const rows = this.selected(p);
-        const ops = mode === 'conversation' ? operations(rows, mode)
-          : mode ? operations(rows, true) : operations(rows);
+        const ops =
+          mode === 'conversation'
+            ? operations(rows, mode)
+            : mode
+              ? operations(rows, true)
+              : operations(rows);
         entry = ops.find((op) => op.operation === p)!;
       }
       if (
@@ -114,7 +121,7 @@ export class PurposeViews {
           this.selected('structured')[0].cfg.alias !== entry.alias)
       )
         return { ...entry, limits: { ...entry.limits, responseFormats: ['text'] as ['text'] } };
-      if (!entry.adapted) return entry;
+      if (!entry.adapted && !this.overrides) return entry;
       return project(entry, assigned, !!this.overrides);
     });
   }
@@ -165,12 +172,17 @@ export class PurposeViews {
   entry(purpose: Purpose): PurposeEntry {
     const base = baseOf(purpose);
     const assigned = this.assigned(purpose);
-    const source: PurposeEntry['source'] = assigned === undefined
-      ? (isSpecial(purpose) ? 'inherited' : 'default')
-      : assigned === null ? 'off' : 'assigned';
+    const source: PurposeEntry['source'] =
+      assigned === undefined
+        ? isSpecial(purpose)
+          ? 'inherited'
+          : 'default'
+        : assigned === null
+          ? 'off'
+          : 'assigned';
     const local = this.overrides?.get(purpose);
     const projectMode = local === undefined ? 'inherit' : local === null ? 'off' : 'assign';
-    const common = { purpose, base, source, ...(this.overrides ? { projectMode } as const : {}) };
+    const common = { purpose, base, source, ...(this.overrides ? ({ projectMode } as const) : {}) };
     const unsupported = { ...common, status: 'unsupported', reason: 'unsupported' } as const;
     if (source === 'off') return { ...common, status: 'disabled', reason: 'off' };
     const rows = this.selected(purpose);
