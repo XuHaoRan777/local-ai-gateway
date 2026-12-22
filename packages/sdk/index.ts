@@ -91,9 +91,9 @@ function synthesisBody(input: object, aligned = false) {
 const jobs = '/v1/audio/transcription-jobs';
 
 export function createGateway(baseUrl: string, options?: { projectToken: string }) {
-  if (options !== undefined && (!options || typeof options.projectToken !== 'string'))
-    throw new GatewayError('invalid');
-  const origin = localOrigin(baseUrl, options?.projectToken);
+  const projectToken = options?.projectToken;
+  if (options !== undefined && typeof projectToken !== 'string') throw new GatewayError('invalid');
+  const origin = localOrigin(baseUrl, projectToken);
   const requests = new WeakMap<LiveSession | AsrSession, string | undefined>();
   const asrTickets = new WeakSet<AsrSession>();
   const issued = new WeakSet<LiveSession>();

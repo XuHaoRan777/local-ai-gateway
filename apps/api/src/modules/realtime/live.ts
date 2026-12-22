@@ -291,7 +291,8 @@ async function bridge(client: WebSocket, t: Ticket) {
   let callId: string | undefined;
   let rejected = false;
   let explicit = false;
-  const cancel = () => stop(undefined, 'CANCELLED');
+  // 授权被撤回时仍可能未收到终稿，不能让客户端把强制断连当成正常完成。
+  const cancel = () => stop(t.grant.valid ? undefined : '授权已失效，实时会话已停止', 'CANCELLED');
   function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;

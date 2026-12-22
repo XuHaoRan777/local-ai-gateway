@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { chromium, type Page } from 'playwright-core';
 import { code, bearer, send, path } from '../integration/project-fixture.ts';
 import { baseURL } from '../integration/public-helpers.ts';
@@ -40,6 +41,22 @@ export async function projectDesktop() {
       if (r.method() === 'POST' && /\/(chat|images|audio|realtime)\//.test(r.url())) modelPosts++;
     });
     await p.goto(baseURL);
+    await navigate(p, '图像', '工作台');
+    const prompt = p.getByLabel('提示词', { exact: true }).first();
+    await prompt.fill('保留普通草稿');
+    await p.waitForFunction(() => localStorage.getItem('draft')?.includes('保留普通草稿'));
+    const fake = 'aigc_' + randomBytes(32).toString('base64url');
+    await prompt.fill(fake);
+    await prompt.blur();
+    assert(!(await p.evaluate(() => /aig[pcs]_/.test(localStorage.getItem('draft') ?? ''))));
+    await p.reload();
+    await prompt.waitFor();
+    assert((await prompt.inputValue()) === '保留普通草稿');
+    await p.evaluate((v) => localStorage.setItem('draft', JSON.stringify({ prompt: v })), fake);
+    await p.reload();
+    await prompt.waitFor();
+    assert(!(await prompt.inputValue()));
+    assert(!(await p.evaluate(() => /aig[pcs]_/.test(localStorage.getItem('draft') ?? ''))));
     await navigate(p, '设置');
     await button(p, '项目隔离').click();
     await screenshot(p, 'enable');

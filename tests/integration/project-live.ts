@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import WebSocket from 'ws';
+import { sql } from './legacy-fixture.ts';
+import { waitUntil } from './vision.ts';
 import { consumer } from '../sdk-consumer.ts';
 import { baseURL, stats } from './public-helpers.ts';
 import { admin, pair, send, type Headers, accessPath, snapshot } from './project-fixture.ts';
@@ -86,9 +88,20 @@ export async function projectLive(
     await refuse(t, origin, t.path.replace('/v1/', '/studio/'));
   }
   assert.deepEqual(await snapshot(), before);
+  const requests: string[] = [];
   const live = await Promise.all(
     [0, 1, 2].map(async (k) => {
-      const value = await ticket(a, k);
+      const r = await fetch(baseURL + (k === 2 ? asrTicket : chatTicket), {
+        method: 'POST',
+        headers: { ...a, 'Content-Type': 'application/json', Connection: 'close' },
+        body: JSON.stringify(k === 1 ? { transcription: 'both' } : {}),
+        redirect: 'error',
+      });
+      assert.equal(r.status, 201);
+      const requestId = r.headers.get('x-request-id')!;
+      assert.match(requestId, /^[a-f0-9-]{36}$/);
+      requests[k] = requestId;
+      const value = await r.json();
       const s = open(value, a);
       assert.equal(await s.next(), 'ready');
       await refuse(value, a);
@@ -105,8 +118,18 @@ export async function projectLive(
     }
   }
   await pause();
-  for (const s of live) assert.equal((await s.closed)[0], 1000);
+  for (const s of live) {
+    assert.equal(await s.next(), 'error');
+    assert.equal((await s.closed)[0], 1011);
+  }
   await restore();
+  await waitUntil(async () => !(await send('/v1/usage', 200, a)).active);
+  for (const [i, id] of requests.entries()) {
+    assert.equal(
+      sql(`select status,code,units->>'total' from calls where request='${id}'`),
+      'failed|CANCELLED|' + (i === 2 ? 6 : 11),
+    );
+  }
   const after = await stats();
   for (const t of unused) await refuse(t, a);
   assert.deepEqual(await stats(), after);

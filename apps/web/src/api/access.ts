@@ -26,7 +26,14 @@ export async function studioFetch(path: string, init: RequestInit = {}) {
     mode: 'same-origin',
   });
   if (leaving || current !== session) throw new Error('工作台已切换');
-  if (response.status === 403 && path !== '/studio/access') resetStudio();
+  if (response.status === 403 && path !== '/studio/access') {
+    // 误贴凭据也会被拒绝。核实会话后再决定是否需要清空页面。
+    try {
+      if ((await state()).isolated !== isolated()) resetStudio();
+    } catch {
+      resetStudio();
+    }
+  }
   return response;
 }
 

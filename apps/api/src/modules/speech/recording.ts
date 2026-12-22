@@ -6,7 +6,7 @@ import {
   type TranscriptionOptions,
 } from '@gateway/contracts/transcription.ts';
 import { Fault, parseUniqueObject, requireThat } from '@gateway/ai-core';
-import { rejectCredential, type GatewayRequest } from '@api/common/access.guard.ts';
+import { checkFormIdentity, rejectCredential, type GatewayRequest } from '@api/common/access.guard.ts';
 import { prepareRecording } from './speech.service.ts';
 
 function parseOptions(value: string) {
@@ -43,6 +43,7 @@ export async function readRecording(req: GatewayRequest, maxBytes = uploadBytes,
       throwFileSizeLimit: false,
     };
     for await (const part of req.parts(multipart)) {
+      checkFormIdentity(part.fieldname, part.type === 'file' ? part.filename : part.value);
       if (part.type === 'file') {
         requireThat(part.fieldname === 'file' && !bytes, '只允许上传一份录音');
         bytes = await part.toBuffer();

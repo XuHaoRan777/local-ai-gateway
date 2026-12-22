@@ -16,7 +16,7 @@ import type { FastifyReply } from 'fastify';
 import { isDiagnostic } from '@gateway/contracts/diagnostic.ts';
 import { describeFailure } from '@api/common/diagnostic.ts';
 import { requireThat } from '@gateway/ai-core';
-import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
+import { checkFormIdentity, wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { create, getJob, studioJobs } from './jobs.ts';
 import { findFile, removeResult, save } from './storage.ts';
 
@@ -33,10 +33,15 @@ export class ImagesController {
   @Post(['studio/assets', 'v1/assets'])
   async upload(@Req() req: GatewayRequest) {
     requireThat(req.isMultipart(), '请使用 multipart 上传');
-    const f = await req.file();
-    requireThat(f, '请选择图片');
-    const data = await f.toBuffer();
-    requireThat(!f.file.truncated, '图片超过 12 MB', 413);
+    let data: Buffer | undefined;
+    // 必须读完表单才可落库，文件后面的字段同样不能传递身份。
+    for await (const part of req.parts()) {
+      checkFormIdentity(part.fieldname, part.type === 'file' ? part.filename : part.value);
+      if (part.type !== 'file') continue;
+      data = await part.toBuffer();
+      requireThat(!part.file.truncated, '图片超过 12 MB', 413);
+    }
+    requireThat(data, '请选择图片');
     return save(data, req.owner);
   }
 

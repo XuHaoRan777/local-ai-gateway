@@ -10,6 +10,14 @@ import {
   type SavedModel,
 } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { bind } from './purposes.ts';
+import {
+  competingWrites,
+  formIdentity,
+  interruptedAsr,
+  lateSample,
+  legacy,
+  localSample,
+} from './project-boundaries.ts';
 import { projectDesktop } from '../e2e/projects.ts';
 import { sql } from './legacy-fixture.ts';
 import {
@@ -106,7 +114,7 @@ for (const cfg of [
   config('project-image', 'OpenAI'),
   config('project-speech', 'OpenAI Speech', 'speech', ['custom-secret', 'nova', 'alloy']),
   config('project-none', 'OpenAI Speech', 'none', ['private-only'], false),
-  config('project-live', 'Qwen Omni Realtime', omni38, ['Theo Calm']),
+  config('project-live', 'Qwen Omni Realtime', omni38, ['custom-secret', 'Theo Calm']),
   config('project-asr', asrProtocol, asrModel),
   config('project-file', 'OpenAI Transcription', 'gpt-transcribe'),
 ])
@@ -119,8 +127,9 @@ await waitUntil(
   async () => (await send('/studio/jobs/' + gallery.jobId, 200, page)).status === 'succeeded',
 );
 const localId = (await local.upload(await image())).data.assetId;
+const localHistory = await localSample();
 const localStats = (await local.usage()).data;
-const localView = (await local.verification()).data;
+const checkLegacy = legacy();
 const unavailable = await ticket({});
 sql('delete from project_access');
 try {
@@ -208,6 +217,10 @@ const cycle = async () => {
   await pause();
   await restore();
 };
+await checkLegacy(user, p, a);
+assert.equal((await send(usage, 200, a)).calls, 0);
+await competingWrites(user);
+await formIdentity(a, token);
 const quiet = await snapshot();
 await forbiddenPublic({});
 await forbiddenPublic(user);
@@ -295,14 +308,13 @@ assert.equal(
 const other = await send(usage, 200, b);
 assert.deepEqual(await send(usage + '?owner=' + p.id + '&id=' + scoped.request, 200, b), other);
 const revokedTicket = await ticket(a);
-const revokedLive = open(await ticket(a, 2), a);
-assert.equal(await revokedLive.next(), 'ready');
+const checkClosed = await interruptedAsr(token);
 const key3 = local.createTranscriptionKey();
 await sdk(token).submitTranscription(await file('HOLD'), key3);
 await accepted(a, async () => {
   p = await revoke(user, p);
 });
-await revokedLive.closed;
+await checkClosed();
 await refuse(revokedTicket, a);
 const newToken = (await issue(user, p)).token;
 await revoke(user, p, 409);
@@ -320,6 +332,12 @@ assert.deepEqual(await snapshot(), after);
 assert.deepEqual(await send(usage, 200, b), other);
 console.log(
   'PASS accepted streams, synthesis, transcription, detection, project accounting, live disconnect and token replacement',
+);
+user = await lateSample(user, renewed, b, localHistory);
+p = (await list(user)).find((row) => row.id === p.id)!;
+await restore();
+console.log(
+  'PASS same-name legacy owner, concurrent revoke, rotation and mode switch during admission, late verification and SDK forced close',
 );
 const polling = config('project-poll', 'OpenAI');
 polling.model.template.route = '/async';
@@ -380,6 +398,7 @@ assert.equal(done[images], (prior[images] ?? 0) + 2);
 const replay = await next.edit(scoped.input, { idempotencyKey: scoped.key });
 assert.equal(replay.originalRequestId, scoped.request);
 assert.equal(replay.data.jobId, scoped.id);
+await checkLegacy(user, p, renewed);
 const measured = (await next.usage()).data;
 assert.equal(measured.active, 0);
 assert.equal(
@@ -399,11 +418,13 @@ await pair('disable', code('disable'), user);
 const hidden = await send('/studio/billing?id=' + scoped.request, 200, page);
 assert.equal(hidden.logs.length, 0);
 assert.equal(hidden.totals.calls, 0);
-assert(!hidden.aliases.includes('project-image'));
+// 工作台也用过 project-image，而 project-poll 只产生过隔离项目的调用。
+assert(hidden.aliases.includes('project-image'));
+assert(!hidden.aliases.includes('project-poll'));
 assert.equal(hidden.groups.length, 0);
 assert.deepEqual((await local.usage()).data, localStats);
 // 重启会清除样本，之前在 local 启用的默认模型也可能因 QA 新建模型改变。
-assert.equal(localView.verification.find((v) => v.operation === 'chat')?.status, 'unverified');
+assert.equal(localHistory.status, 'verified');
 assert.equal(
   (await local.verification()).data.verification.find((v) => v.operation === 'chat')?.status,
   'unverified',

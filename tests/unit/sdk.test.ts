@@ -62,7 +62,14 @@ test('project auth is canonical and limited to this gateway business API', async
   for (const projectToken of ['', 'old', token + ' ', token.slice(0,-1) + 'B', 'aigs_' + token.slice(5)]) {
     assert.throws(() => createGateway(host, {projectToken}), {kind:'invalid'});
   }
-  const client = createGateway(host, {projectToken:token});
+  let reads = 0;
+  const client = createGateway(host, {
+    get projectToken() {
+      reads++;
+      return reads === 1 ? token : '';
+    },
+  });
+  assert.equal(reads, 1);
   await client.health();
   await assert.rejects(client.usage(), (e) => e instanceof GatewayError && e.details.status === 307 &&
     !inspect(e).includes(token));

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { hasLocalCredential } from '@gateway/contracts/projects';
 import { isolated } from '../../api/access';
 import { api } from '../../api/studio';
 import type { Cap, Job } from '@gateway/contracts';
@@ -16,7 +17,12 @@ const blank = {
 const read = () => {
   if (isolated()) return blank;
   try {
-    return { ...blank, ...JSON.parse(localStorage.getItem('draft') || '{}') };
+    const saved = JSON.parse(localStorage.getItem('draft') || '{}');
+    if (hasLocalCredential(JSON.stringify(saved))) {
+      localStorage.removeItem('draft');
+      return blank;
+    }
+    return { ...blank, ...saved };
   } catch {
     return blank;
   }
@@ -53,7 +59,9 @@ export function useImageEditor(
     setDraft((d) => ({ ...d, ...v }));
   }
   useEffect(() => {
-    if (!isolated()) localStorage.setItem('draft', JSON.stringify(draft));
+    if (isolated()) return;
+    const saved = JSON.stringify(draft);
+    if (!hasLocalCredential(saved)) localStorage.setItem('draft', saved);
   }, [draft]);
   const values = {
     aspectRatio: draft.aspectRatio || model?.defaults.aspectRatio,

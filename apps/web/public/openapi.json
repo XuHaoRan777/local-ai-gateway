@@ -576,7 +576,7 @@
             "$ref": "#/components/responses/Other"
           }
         },
-        "description": "使用 primary 图像配置，不可携带参考图，operation 可省略或为 generate。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。 可带 output，空对象只生成报告，原生组合须匹配 images 目录。"
+        "description": "使用 primary 图像配置，不可携带参考图，operation 可省略或为 generate。同一调用空间内两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。 可带 output，空对象只生成报告，原生组合须匹配 images 目录。"
       }
     },
     "/v1/images/edits": {
@@ -674,7 +674,7 @@
             "$ref": "#/components/responses/Error410"
           }
         },
-        "description": "使用 editPrimary 图像配置，operation 可省略或为 edit。按顺序传入 1 至 8 张参考图，重复引用合计不超过 24 MiB，不能超过模型的 maxReferences。两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。 可带 output，空对象只生成报告，原生组合须匹配 images 目录。"
+        "description": "使用 editPrimary 图像配置，operation 可省略或为 edit。按顺序传入 1 至 8 张参考图，重复引用合计不超过 24 MiB，不能超过模型的 maxReferences。同一调用空间内两路共用幂等键范围。相同键和原请求体恢复已受理任务，切换默认模型不会重复生成。 可带 output，空对象只生成报告，原生组合须匹配 images 目录。"
       }
     },
     "/v1/jobs/{jobId}": {
@@ -1196,7 +1196,7 @@
     },
     "/v1/usage": {
       "get": {
-        "summary": "本机 API 北京时间当月的 Token 用量和调用状态",
+        "summary": "当前调用空间按北京时间汇总的当月 Token 用量和调用状态",
         "responses": {
           "200": {
             "description": "本月用量",
@@ -10600,7 +10600,7 @@
         }
       },
       "Error404": {
-        "description": "资源不存在或不属于本机 API 空间。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
+        "description": "资源不存在或不属于当前调用空间。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {
@@ -10608,7 +10608,7 @@
             },
             "example": {
               "code": "NOT_FOUND",
-              "message": "资源不存在或不属于本机 API 空间",
+              "message": "资源不存在或不属于当前调用空间",
               "requestId": "22222222-2222-4222-8222-222222222222",
               "retryable": false
             }

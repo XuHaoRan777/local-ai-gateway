@@ -1,5 +1,6 @@
 import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
+import { hasLocalCredential } from '@gateway/contracts/projects.ts';
 import { requireThat } from '@gateway/ai-core';
 import { allowed, checkMode, identify, type Access } from '../modules/projects/grants.ts';
 
@@ -14,6 +15,14 @@ export function wantsVerification(req: GatewayRequest) {
   if (req.admin || value === undefined) return false;
   requireThat(value === '1', 'X-Verify-Capability 只能提供一次，值为 1');
   return true;
+}
+
+const credentialField = /^(?:authorization|(?:project[_-]?)?token|(?:x[_-]?)?(?:studio[_-]?)?session|code)$/i;
+
+export function checkFormIdentity(name: string, value: unknown) {
+  allowed(!credentialField.test(name));
+  rejectCredential(name);
+  rejectCredential(JSON.stringify(value ?? ''));
 }
 
 // Fastify 读正文之前固定入口和授权版本。损坏的 JSON、慢上传也不能绕过身份校验。
@@ -39,11 +48,8 @@ export async function authorize(req: GatewayRequest) {
       ),
     );
   }
-  allowed(
-    !Object.keys(req.query ?? {}).some((k) =>
-      /^(?:authorization|(?:project[_-]?)?token|session|code)$/i.test(k),
-    ),
-  );
+  allowed(!Object.keys(req.query ?? {}).some((k) => credentialField.test(k)));
+  rejectCredential(JSON.stringify(req.query ?? {}));
   if (path === '/studio/access') allowed(!req.url.includes('?'));
   await checkMode(grant);
   req.access = { grant };
@@ -53,7 +59,7 @@ export async function authorize(req: GatewayRequest) {
 
 // 避免把本机身份误贴到业务参数、上游配置或提示词。
 export function rejectCredential(value: string) {
-  allowed(!/aig[pcs]_[\w-]{43}/.test(value));
+  allowed(!hasLocalCredential(value));
 }
 
 @Injectable()
@@ -65,7 +71,10 @@ export class AccessGuard implements CanActivate {
     if (req.routeOptions.url !== '/studio/access') {
       rejectCredential(req.url);
       rejectCredential(String(req.headers['idempotency-key'] ?? ''));
-      if (req.body && !req.isMultipart()) rejectCredential(JSON.stringify(req.body));
+      if (req.body && !req.isMultipart()) {
+        allowed(!Object.keys(req.body).some((key) => credentialField.test(key)));
+        rejectCredential(JSON.stringify(req.body));
+      }
     }
     return true;
   }
