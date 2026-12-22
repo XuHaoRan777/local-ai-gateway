@@ -50,7 +50,12 @@ const shot = async (name: string) => {
 };
 const uid = randomUUID().slice(0, 7);
 try {
-  await page.goto('http://127.0.0.1:18787/');
+  const [access] = await Promise.all([
+    page.waitForResponse('**/studio/access'),
+    page.goto('http://127.0.0.1:18787/'),
+  ]);
+  assert.equal(access.status(), 200);
+  assert.equal((await access.json()).isolated, false);
   await navigate(page, '图像', '设置');
   await click('新增图像模型');
   const imageName = '旧配置 ' + uid;
