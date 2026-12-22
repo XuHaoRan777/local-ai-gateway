@@ -1,6 +1,5 @@
-import { authorizedTransaction, projectOwner } from '../projects/grants.ts';
 import type { SpecialPurpose } from '@gateway/contracts/purposes.ts';
-import { basePurpose, changeRoles, modelVersion, readBindings, readOverrides, routeSnapshot } from './purpose-routing.ts';
+import { basePurpose, changeRoles, modelVersion, readBindings, routeSnapshot } from './purpose-routing.ts';
 import { catalogRows, settingsRows } from './purpose-settings.ts';
 import { PurposeViews } from './purpose-catalog.ts';
 import { checkSavedVoices, voiceEntries } from './voices.ts';
@@ -18,7 +17,7 @@ import {
 } from '@gateway/ai-core';
 import { model, isImage, capabilities, type Connection, type Model } from '@gateway/contracts';
 import { kindOf, protocols, describe, type Capability } from '@gateway/contracts/catalog.ts';
-import { q, decrypt, hash } from '@api/database/db.ts';
+import { q, decrypt, hash, transaction } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target, testOnly } from '@api/common/http.ts';
 import {
@@ -50,7 +49,7 @@ export function listModels(admin: boolean, view?: CatalogView) {
 export function listVoices(admin: boolean) {
   return withConfiguration(async () => {
     const rows = catalogRows(await settingsRows());
-    const views = new PurposeViews(rows, await readBindings(), await readOverrides(projectOwner()));
+    const views = new PurposeViews(rows, await readBindings());
     const ops = views.operations();
     const voices = rows.flatMap(({ cfg, base, connected }) => {
       if (!enabled(cfg, connected) || (!admin && !ops.some(op =>
@@ -67,13 +66,12 @@ export function listVoices(admin: boolean) {
 
 async function catalogView(admin: boolean, view?: CatalogView) {
   const all = catalogRows(await settingsRows());
-  const overrides = await readOverrides(projectOwner());
-  const views = new PurposeViews(all, !admin && view ? await readBindings() : new Map(), overrides);
+  const views = new PurposeViews(all, !admin && view ? await readBindings() : new Map());
   if (!admin && view === 'purposes') return views.catalog();
   if (!admin && view === 'speech') return views.speech();
-  const rows = overrides ? views.defaults() : all.filter(({ cfg }) => admin || cfg.primary || cfg.editPrimary);
-  const visible = rows.filter(({ cfg, connected, base, auth, keyed, voiceBlocked }) =>
-    !voiceBlocked && enabled(cfg, connected) &&
+  const rows = all.filter(({ cfg }) => admin || cfg.primary || cfg.editPrimary);
+  const visible = rows.filter(({ cfg, connected, base, auth, keyed }) =>
+    enabled(cfg, connected) &&
     (kindOf(cfg) !== 'transcription' || fileAvailable(cfg, { base, auth }, !!keyed)));
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
@@ -115,11 +113,10 @@ export async function readModel(
   operation: 'generate' | 'edit' = 'generate',
   special?: SpecialPurpose,
 ) {
-  const owner = projectOwner();
   const purpose = special ?? basePurpose(kind, operation === 'edit');
   // 一次性公共票据还要识别默认模型切走再切回，不能只比较最终的配置值。
-  const choice = alias === undefined && (owner || special || kind === 'realtime')
-    ? routeSnapshot(purpose, special ? await readBindings(db) : new Map(), owner, await readOverrides(owner, db))
+  const choice = alias === undefined && (special || kind === 'realtime')
+    ? routeSnapshot(purpose, special ? await readBindings(db) : new Map())
     : undefined;
   requireThat(choice?.assigned !== null, '该用途已停用', 422, 'UNAVAILABLE');
   const selected = choice?.assigned ?? alias;
@@ -163,7 +160,7 @@ export async function resolveModel(
     const row = await readModel(alias, kind, undefined, 'generate', special);
     const accept = verify
       ? targetRef === undefined
-        ? capture(row.m.alias, false, special, row.route)
+        ? capture(row.m.alias, false, special)
         : captureStudio(row.m.alias)
       : undefined;
     return { ...row, accept };
@@ -285,7 +282,7 @@ export function deleteModel(id: string) {
 }
 
 async function removeModel(id: string) {
-  return authorizedTransaction(async (db) => {
+  return transaction(async (db) => {
     await db.query('lock table connections, models in share row exclusive mode');
     const row = (await db.query(
       "select cid,cfg from models where alias=$1 and cfg->>'protocol'=any($2::text[]) for update",

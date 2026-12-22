@@ -2,7 +2,6 @@ export const statusNames = {
   active: '进行中',
   succeeded: '成功',
   failed: '失败',
-  blocked: '历史拦截',
   interrupted: '已中断',
 };
 export const timestamp = (s: string) =>

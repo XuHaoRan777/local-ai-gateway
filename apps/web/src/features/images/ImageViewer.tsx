@@ -1,4 +1,3 @@
-import { StudioAsset } from './StudioAsset';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Minus, Plus, Scan } from 'lucide-react';
 import { Modal } from '../../components/Modal';
@@ -132,7 +131,7 @@ function ZoomCanvas({ id, navigation }: Omit<Props, 'close'>) {
         {failed ? (
           <p>图片加载失败</p>
         ) : (
-          <StudioAsset
+          <img
             alt="原图"
             draggable={false}
             ref={image}

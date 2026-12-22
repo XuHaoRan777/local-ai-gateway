@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import { getEventListeners, once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
@@ -43,8 +42,7 @@ async function listen(t: TestContext, handle: RequestListener) {
   assert(addr && typeof addr !== 'string');
   return 'http://127.0.0.1:' + addr.port;
 }
-test('project auth is canonical and limited to this gateway business API', async (t) => {
-  const token = 'aigp_' + randomBytes(32).toString('base64url');
+test('SDK sends no credentials and refuses redirects from the local gateway', async (t) => {
   let hits = 0, leaked = 0;
   const other = await listen(t, (_req, res) => { leaked++; res.end(); });
   const host = await listen(t, (req,res) => {
@@ -55,30 +53,20 @@ test('project auth is canonical and limited to this gateway business API', async
       res.end('{"ok":true}');
       return;
     }
-    assert(req.url === '/v1/usage' && req.headers.authorization === 'Bearer ' + token);
+    assert.equal(req.url, '/v1/usage');
+    assert.equal(req.headers.authorization, undefined);
+    assert.equal(req.headers['x-studio-session'], undefined);
     res.writeHead(307, { Location: other });
     res.end();
   });
-  for (const projectToken of ['', 'old', token + ' ', token.slice(0,-1) + 'B', 'aigs_' + token.slice(5)]) {
-    assert.throws(() => createGateway(host, {projectToken}), {kind:'invalid'});
-  }
-  let reads = 0;
-  const client = createGateway(host, {
-    get projectToken() {
-      reads++;
-      return reads === 1 ? token : '';
-    },
-  });
-  assert.equal(reads, 1);
+  const client = createGateway(host);
   await client.health();
-  await assert.rejects(client.usage(), (e) => e instanceof GatewayError && e.details.status === 307 &&
-    !inspect(e).includes(token));
+  await assert.rejects(client.usage(), (e) => e instanceof GatewayError && e.details.status === 307);
   assert.equal(hits,2);
   assert.equal(leaked,0);
 });
 
-test('voice design methods bind each request to the project and keep refresh and delete bodyless', async (t) => {
-  const token = 'aigp_' + randomBytes(32).toString('base64url');
+test('voice design methods use shared access and keep refresh and delete bodyless', async (t) => {
   const id = crypto.randomUUID();
   const root = '/v1/voice-designs';
   const item = root + '/' + id;
@@ -88,7 +76,7 @@ test('voice design methods bind each request to the project and keep refresh and
   const calls: string[] = [];
   const client = createGateway(await listen(t, async (req, res) => {
     calls.push(req.method + ' ' + req.url);
-    assert.equal(req.headers.authorization, 'Bearer ' + token);
+    assert.equal(req.headers.authorization, undefined);
     const bytes = [];
     for await (const chunk of req) bytes.push(chunk);
     const body = Buffer.concat(bytes).toString();
@@ -105,7 +93,7 @@ test('voice design methods bind each request to the project and keep refresh and
     }
     res.writeHead(200, { 'Content-Type': 'application/json', 'X-Request-Id': 'current' });
     res.end(JSON.stringify(req.method === 'GET' && req.url === item ? detail : {}));
-  }), { projectToken: token });
+  }));
   await assert.rejects(client.voiceDesign('../usage'), { kind: 'invalid' });
   await assert.rejects(client.deleteVoiceDesign(id + '/refresh'), { kind: 'invalid' });
   // @ts-expect-error only local IDs, description and preview text are accepted

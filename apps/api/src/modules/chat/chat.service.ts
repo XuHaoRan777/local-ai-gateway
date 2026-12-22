@@ -74,7 +74,7 @@ export async function chat(
     'UNAVAILABLE',
   );
   requireThat(!refs.length || capabilities.vision, '默认模型未开放图片输入', 422, 'UNAVAILABLE');
-  const images = !test && refs.length ? await chatImages(refs) : undefined;
+  const images = !test && refs.length ? await chatImages(owner, refs) : undefined;
   const plan = tools
     ? { ...requestBase(c, m, key), body: { model: m.upstream, ...tools.body } }
     : textPlan(c, m, key, input, test?.photos ?? images?.photos);

@@ -50,13 +50,14 @@ const shot = async (name: string) => {
 };
 const uid = randomUUID().slice(0, 7);
 try {
-  const [access] = await Promise.all([
-    page.waitForResponse('**/studio/access'),
-    page.goto('http://127.0.0.1:18787/'),
-  ]);
-  assert.equal(access.status(), 200);
-  assert.equal((await access.json()).isolated, false);
+  page.on('request', req => {
+    if (/^\/studio\/(access|projects)(?:[/?]|$)/.test(new URL(req.url()).pathname))
+      errors.push('工作台不应探测或访问已删除的管理入口');
+    if ('x-studio-session' in req.headers()) errors.push('工作台不应发送管理会话');
+  });
+  await page.goto('http://127.0.0.1:18787/');
   await navigate(page, '图像', '设置');
+  assert.equal(await page.getByText(/项目管理|项目隔离|退出工作台|解锁工作台/).count(), 0);
   await click('新增图像模型');
   const imageName = '旧配置 ' + uid;
   await click('粘贴配置');

@@ -7,16 +7,12 @@ export const hash = (s: string | Buffer) => createHash('sha256').update(s).diges
 let db: pg.Pool, key: Buffer;
 export const q = async (sql: string, args: any[] = []) => (await db.query(sql, args)).rows;
 export const one = async (sql: string, args: any[] = []) => (await q(sql, args))[0];
-export async function transaction<T>(
-  fn: (client: pg.PoolClient) => Promise<T>,
-  commit?: (client: pg.PoolClient, result: T) => Promise<void>,
-) {
+export async function transaction<T>(fn: (client: pg.PoolClient) => Promise<T>) {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
     const result = await fn(client);
-    if (commit) await commit(client, result);
-    else await client.query('COMMIT');
+    await client.query('COMMIT');
     return result;
   } catch (e) {
     await client.query('ROLLBACK');

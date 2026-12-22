@@ -3,23 +3,16 @@
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
     "version": "5.0.0",
-    "description": "仅供本机后端和脚本调用。默认共享直连，禁止 Authorization。启用隔离后所有 /v1 HTTP 请求和实时 WebSocket 握手均须唯一 Authorization: Bearer 项目令牌，资源和用量按项目隔离。实时握手同时要求同一项目的有效领票。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询错误没有原任务诊断。无证据时勿自动重试。"
+    "description": "仅供本机后端和脚本调用。使用回环地址直连，不接受 Authorization 或工作台会话。共享本机 API 资源与用量，实时握手须先领取一次性票据。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
     {
       "url": "/"
     }
   ],
-  "security": [
-    {},
-    {
-      "projectToken": []
-    }
-  ],
   "paths": {
     "/health": {
       "get": {
-        "security": [],
         "summary": "服务和数据库健康检查",
         "responses": {
           "200": {
@@ -1146,7 +1139,7 @@
     },
     "/v1/usage": {
       "get": {
-        "summary": "当前调用空间的北京时间当月用量",
+        "summary": "共享本机 API 的北京时间当月用量",
         "responses": {
           "200": {
             "description": "本月用量",
@@ -1158,7 +1151,6 @@
                   "active": 0,
                   "success": 2,
                   "failed": 0,
-                  "blocked": 0,
                   "reported": 1,
                   "inputTokens": "100",
                   "outputTokens": "20",
@@ -1576,7 +1568,7 @@
     "/v1/voice-designs": {
       "get": {
         "summary": "查询本空间可用目标和设计音色",
-        "description": "只读本地记录。公共端按当前空间 speech 取唯一可用的百炼北京 Qwen TTS qwen-audio-3.1-tts-plus 连接。目标不可用时 targets 为空，仍能核对已有记录。",
+        "description": "只读本地记录。公共端按全局 speech 取唯一可用的百炼北京 Qwen TTS qwen-audio-3.1-tts-plus 连接。目标不可用时 targets 为空，仍能核对已有记录。",
         "responses": {
           "200": {
             "description": "成功",
@@ -1984,13 +1976,6 @@
     }
   },
   "components": {
-    "securitySchemes": {
-      "projectToken": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "仅在启用项目隔离时必填。不要在查询串或请求体中传递凭据。"
-      }
-    },
     "schemas": {
       "Input": {
         "$ref": "#/components/schemas/ImageFields",
@@ -7544,14 +7529,6 @@
           {
             "type": "object",
             "properties": {
-              "projectMode": {
-                "description": "仅项目隔离时返回。继承时 source 表示全局同用途的实际来源。",
-                "enum": [
-                  "inherit",
-                  "assign",
-                  "off"
-                ]
-              },
               "purpose": {
                 "enum": [
                   "chat",
@@ -7615,14 +7592,6 @@
           {
             "type": "object",
             "properties": {
-              "projectMode": {
-                "description": "仅项目隔离时返回。继承时 source 表示全局同用途的实际来源。",
-                "enum": [
-                  "inherit",
-                  "assign",
-                  "off"
-                ]
-              },
               "purpose": {
                 "enum": [
                   "chat",
@@ -7874,7 +7843,7 @@
           },
           "active": {
             "type": "integer",
-            "description": "本月受理且仍在途。项目并发还包括上月未结束的调用"
+            "description": "本月受理且仍在途的调用"
           },
           "success": {
             "type": "integer",
@@ -7883,10 +7852,6 @@
           "failed": {
             "type": "integer",
             "description": "失败与中断"
-          },
-          "blocked": {
-            "type": "integer",
-            "description": "本月项目限额及历史拦截记录数，不计入 calls 或 Token"
           },
           "reported": {
             "type": "integer",
@@ -7923,7 +7888,6 @@
           "active",
           "success",
           "failed",
-          "blocked",
           "reported",
           "inputTokens",
           "outputTokens",
@@ -7976,16 +7940,6 @@
                 "maximum": 1
               },
               "failures": {
-                "type": "object",
-                "propertyNames": {
-                  "pattern": "^([A-Z_]+|unknown)$"
-                },
-                "additionalProperties": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              },
-              "blocks": {
                 "type": "object",
                 "propertyNames": {
                   "pattern": "^([A-Z_]+|unknown)$"
@@ -8058,7 +8012,6 @@
               "outputReported",
               "successRate",
               "failures",
-              "blocks",
               "metrics"
             ]
           }
@@ -8570,7 +8523,7 @@
         }
       },
       "Error429": {
-        "description": "BUSY 为连接或任务容量不足。项目每月受理次数按北京时间重置，并发含跨月及排队任务。两项均满先报月限。上限为 0 时须请管理员调高或解除，两项都有余量后才能重新申请。项目限额拒绝时未外发，诊断为 selection、not_sent，两项布尔值均为 false。不自动重试。",
+        "description": "BUSY 表示连接、任务或待连接票据容量不足。请稍后再试。",
         "content": {
           "application/json": {
             "schema": {
@@ -8583,22 +8536,6 @@
                   "message": "连接繁忙，请稍后再试",
                   "requestId": "22222222-2222-4222-8222-222222222222",
                   "retryable": true
-                }
-              },
-              "monthly": {
-                "value": {
-                  "code": "PROJECT_MONTHLY_LIMIT",
-                  "message": "项目本月受理次数已用尽，可等到下月。月限为 0 时须请管理员调高或解除",
-                  "requestId": "22222222-2222-4222-8222-222222222222",
-                  "retryable": false
-                }
-              },
-              "concurrent": {
-                "value": {
-                  "code": "PROJECT_CONCURRENCY_LIMIT",
-                  "message": "项目并发已满，可等在途调用结束。并发上限为 0 时须请管理员调高或解除",
-                  "requestId": "22222222-2222-4222-8222-222222222222",
-                  "retryable": false
                 }
               }
             }

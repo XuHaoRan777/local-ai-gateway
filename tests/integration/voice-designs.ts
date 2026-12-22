@@ -7,7 +7,7 @@ import { checkDesignDesktop } from '../e2e/voice-designs.ts';
 import { consumer } from '../sdk-consumer.ts';
 import { api, checkResponse, guideExample } from '../unit/public-contract.ts';
 import { baseURL, example, mock, request, seen, speech, standard, stats, studio, usage, verifiedView } from './public-helpers.ts';
-import { page, send, admissionFixture } from './project-fixture.ts';
+import { page, send, admissionFixture } from './local-fixture.ts';
 import { beforeAcceptance, waitUntil } from './vision.ts';
 import { metricFor } from './diagnostics.ts';
 import { sql } from './legacy-fixture.ts';

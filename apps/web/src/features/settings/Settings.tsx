@@ -21,7 +21,6 @@ import { ModelDialog } from './SettingsDialog';
 import { ImageSetupDialog } from './ImageSetupDialog';
 import { enabled, modelUrl, protocolLabel, shownProtocol, snapshot, type SavedModel } from './modelConfig';
 import './settings.css';
-import { ProjectSettings } from './Access';
 import { CapabilityTests } from './capability-tests/CapabilityTests';
 
 export function Settings({
@@ -172,7 +171,6 @@ export function Settings({
       <div className="pageHead">
         <h1>{labels[kind]}模型</h1>
         <i />
-        <ProjectSettings />
         <button onClick={() => showTests(true)}><FlaskConical />能力测试</button>
         {kind === 'image' && (
           <button onClick={() => show({ startAI: true })}>

@@ -84,7 +84,6 @@
 }
 .billing [role='alert'],
 .feeTable .failed,
-.feeTable .blocked,
 .feeTable .interrupted {
   color: var(--danger);
 }

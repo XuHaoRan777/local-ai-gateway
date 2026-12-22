@@ -114,7 +114,7 @@ export function CallHistory({ mode, openStudio }: Props) {
     };
   }, [mode, query]);
 
-  const count = data ? data.totals.calls + data.totals.blocked : 0;
+  const count = data?.totals.calls ?? 0;
   const pages = Math.max(1, Math.ceil(count / 25));
   const label = labels[mode];
   return (

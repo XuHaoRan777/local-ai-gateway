@@ -23,7 +23,7 @@ import {
 } from '@gateway/contracts/operations.ts';
 
 export type ModelRow = {
-  voiceBlocked?: boolean; cfg: Model; base: string; connected: boolean; auth?: Connection['auth']; keyed?: boolean;
+  cfg: Model; base: string; connected: boolean; auth?: Connection['auth']; keyed?: boolean;
 };
 
 // 目录与实际选模共用当前配置契约，数据库中的 JSON 不一定来自本版写入。
@@ -82,8 +82,6 @@ function describeOperation(
   if (defaults.length !== 1) return { ...hidden, status: 'unsupported' };
   const { cfg, connected } = defaults[0];
   if (!enabled(cfg, connected)) return { ...hidden, status: 'disabled' };
-
-  if (defaults[0].voiceBlocked) return { ...hidden, status: 'unsupported' };
 
   // 只使用精确型号表。兼容协议、模板、助手开关均不能证明厂商支持。
   const known = qwenAudio(cfg.protocol)?.ids.includes(cfg.upstream);

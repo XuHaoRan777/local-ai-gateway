@@ -14,14 +14,6 @@ const progress = {
   not_sent: '确定未发出', possible: '可能已受理', rejected: '明确拒绝', received: '已收到结果',
 };
 
-function statusLabel(call: Call) {
-  if (call.status === 'blocked') {
-    if (call.code === 'PROJECT_MONTHLY_LIMIT') return '项目月次数已满';
-    if (call.code === 'PROJECT_CONCURRENCY_LIMIT') return '项目并发已满';
-  }
-  return statusNames[call.status];
-}
-
 export function diagnostics({ status, diagnostic: d }: Call) {
   if (!d) return status === 'failed' || status === 'interrupted' ? [['失败诊断', '无记录，重试风险未知']] : [];
   return [
@@ -42,12 +34,12 @@ export function CallLog({ data, page, patch, empty }: Props) {
   const [search, find] = useState('');
   const [detail, open] = useState<MetricCall>();
   const t = data.totals;
-  const max = Math.max(1, Math.ceil(((t?.calls || 0) + (t?.blocked || 0)) / 25));
+  const max = Math.max(1, Math.ceil(t.calls / 25));
   return (
     <>
       <div className="logHead">
         <p>
-          {t.calls} 次调用 · {tokens(t.tokens)} Token{t.blocked ? ' · 拦截 ' + t.blocked + ' 次' : ''}
+          {t.calls} 次调用 · {tokens(t.tokens)} Token
         </p>
         <i />
         <form
@@ -73,8 +65,8 @@ export function CallLog({ data, page, patch, empty }: Props) {
           <table>
             <thead>
               <tr>
-                <th>受理 / 判定</th>
-                <th>项目 / 用途</th>
+                <th>受理时间</th>
+                <th>用途</th>
                 <th>厂商 / 模型</th>
                 <th>状态</th>
                 <th>总 Token</th>
@@ -91,16 +83,13 @@ export function CallLog({ data, page, patch, empty }: Props) {
                       {l.source === 'assistant' ? '助手' : ''}
                     </small>
                   </td>
-                  <td data-label="项目 / 用途">
-                    {l.projectName ?? (l.space === 'studio' ? '工作台' : l.space === 'local' ? '共享' : '旧记录')}
-                    <small>{names[l.purpose]}</small>
-                  </td>
+                  <td data-label="用途">{names[l.purpose]}</td>
                   <td data-label="厂商 / 模型">
                     {l.vendor}
                     <small>{l.alias}</small>
                   </td>
                   <td data-label="状态" className={'st ' + l.status}>
-                    {statusLabel(l)}
+                    {statusNames[l.status]}
                     <small>{l.code}</small>
                   </td>
                   <td data-label="总 Token">
@@ -137,7 +126,7 @@ export function CallLog({ data, page, patch, empty }: Props) {
             {[
               ['厂商 / 模型', detail.vendor + ' · ' + detail.alias],
               ['上游模型', detail.upstream],
-              ['状态', statusLabel(detail) + (detail.code ? ' · ' + detail.code : '')],
+              ['状态', statusNames[detail.status] + (detail.code ? ' · ' + detail.code : '')],
               ...diagnostics(detail),
               ...callMetrics(detail),
               ['总 Token', tokens(detail.units.total)],

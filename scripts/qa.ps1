@@ -30,7 +30,7 @@ try {
     Invoke-GatewayQaCommand pnpm.cmd @('integration')
     Invoke-GatewayQaCommand pnpm.cmd @('browser')
     Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/integration/public-api.ts')
-    Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/integration/projects.ts')
+    Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/integration/shared-access.ts')
 } finally {
     # Scope cleanup to the generated project and image, even after a failed test.
     Invoke-GatewayQaCommand docker ($compose + @('down', '--volumes'))

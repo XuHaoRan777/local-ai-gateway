@@ -1,4 +1,3 @@
-import { StudioAsset } from './StudioAsset';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   Box,
@@ -104,7 +103,7 @@ function References({ editor }: Pick<Props, 'editor'>) {
         {refs.map((x, i) => (
           <div key={i}>
             <button title={'参考图 ' + (i + 1)} onClick={() => setPreview(i)}>
-              <StudioAsset src={src(x, true)} alt={'参考图 ' + (i + 1)} />
+              <img src={src(x, true)} alt={'参考图 ' + (i + 1)} />
             </button>
             <button
               className="removeRef"

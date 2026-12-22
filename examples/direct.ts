@@ -1,28 +1,8 @@
 // Standalone Node.js 24. Only built-in Node.js APIs are used.
 import { setTimeout as wait } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-// 隔离模式由调用方从凭据存储经标准输入传入，避免进入命令参数或示例文件。
-const useProject = process.argv.at(-1) === '--project';
-if (useProject) process.argv.pop();
-const projectToken = useProject ? readFileSync(0, 'utf8').trim() : undefined;
 const [, , base, action = 'discover'] = process.argv;
 const signal = AbortSignal.timeout(30000);
-const auth: Record<string, string> = {};
-if (projectToken !== undefined) {
-  if (!/^aigp_[\w-]{43}$/.test(projectToken) ||
-      Buffer.from(projectToken.slice(5), 'base64url').toString('base64url') !== projectToken.slice(5))
-    throw new Error('项目令牌格式无效');
-  auth.Authorization = 'Bearer ' + projectToken;
-}
-
-function limit(code: unknown) {
-  if (code === 'PROJECT_MONTHLY_LIMIT')
-    console.error(code, '等到北京时间下月或调高月限，月限为 0 时须请管理员调高或解除');
-  if (code === 'PROJECT_CONCURRENCY_LIMIT')
-    console.error(code, '等在途调用结束或调高并发，并发上限为 0 时须请管理员调高或解除');
-}
-
 // 排障只输出固定分类与请求 ID，忽略正文、厂商原文和未知扩展。
 function trace(response: Response) {
   const h = response.headers;
@@ -76,7 +56,6 @@ async function json(path: string, body?: object, idempotencyKey?: string, method
     signal,
     method: method ?? (body ? 'POST' : 'GET'),
     headers: {
-      ...(path.startsWith('/v1/') ? auth : {}),
       ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
       ...(path.startsWith('/v1/realtime/') ? { 'X-Error-Details': '1' } : {}),
       ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey, 'X-Verify-Capability': '1' } : {}),
@@ -89,7 +68,6 @@ async function json(path: string, body?: object, idempotencyKey?: string, method
     trace(response);
   const data = path.startsWith('/v1/voice-designs/') ? readEvent(await response.text()) : await response.json();
   if (!response.ok) {
-    limit(data.code);
     console.error(
       'http',
       response.status,
@@ -128,13 +106,11 @@ async function design(id: string) {
     console.log(data.id, data.status, data.available, data.remoteDeletion);
   } else if (action === 'design-speech') {
     const response = await fetch(base + path + '/speech', {
-      method: 'POST', redirect: 'error', signal, headers: { ...auth, 'Content-Type': 'application/json' },
+      method: 'POST', redirect: 'error', signal, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ input: '欢迎来到今天的自然课堂。' }),
     });
     trace(response);
     if (!response.ok) {
-      const { code } = await response.json();
-      limit(code);
       console.error('http', response.status);
       throw new Error();
     }
@@ -149,10 +125,7 @@ async function live() {
   if (session.path !== '/v1/realtime' || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
   await new Promise<void>((resolve, reject) => {
     const protocols = ['gateway.v1', 'ticket.' + session.ticket];
-    // Node.js 24 的 WebSocketInit 支持同时指定子协议和 HTTP 头。
-    const init = { protocols, headers: auth };
-    const socket = new WebSocket(base.replace('http:', 'ws:') + session.path,
-      useProject ? init as unknown as string[] : protocols);
+    const socket = new WebSocket(base.replace('http:', 'ws:') + session.path, protocols);
     socket.binaryType = 'arraybuffer';
     let bytes = 0;
     function say(rate: number) {
@@ -178,7 +151,6 @@ async function live() {
           finished = true;
           socket.send('{"type":"close"}');
         } else if (event.type === 'error') {
-          limit(event.code);
           if (!event.diagnostic?.retryable) show(event.diagnostic, ready);
           reject();
         }
@@ -204,12 +176,11 @@ try {
   } else if (action === 'metrics') {
     console.log(await json('/v1/usage?view=metrics'));
   } else if (action === 'usage') {
-    const { month, calls, active, blocked } = await json('/v1/usage');
-    console.log({ month, calls, active, blocked });
+    const { month, calls, active } = await json('/v1/usage');
+    console.log({ month, calls, active });
   } else if (action === 'purposes') {
     for (const p of (await json('/v1/models?view=purposes')).purposes)
-      console.log(p.purpose, p.base, p.source, p.status, p.reason, p.alias ?? '—',
-        ...(p.projectMode ? [p.projectMode] : []));
+      console.log(p.purpose, p.base, p.source, p.status, p.reason, p.alias ?? '—');
   } else if (action === 'discover') {
     for (const op of (await json('/v1/models?view=verification')).operations)
       console.log(op.operation, op.adapted, op.status);
@@ -234,13 +205,12 @@ try {
       method: 'POST',
       redirect: 'error',
       signal,
-      headers: { ...auth, 'Content-Type': 'application/json', 'X-Error-Details': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-Error-Details': '1' },
       body: JSON.stringify({ messages, max_tokens, stream: true }),
     });
     console.log('X-Request-Id', res.headers.get('x-request-id'));
     if (!res.ok) {
       trace(res);
-      if (res.status === 429) limit((await res.json()).code);
       throw new Error();
     }
     if (res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/event-stream'))
@@ -450,7 +420,7 @@ try {
       if (['succeeded', 'failed', 'needs_review'].includes(job.status)) {
         console.log(job.status, job.error, JSON.stringify(job.reports));
         for (const id of job.results) {
-          const file = await fetch(base + '/v1/assets/' + id + '/content', { signal, headers: auth, redirect: 'error' });
+          const file = await fetch(base + '/v1/assets/' + id + '/content', { signal, redirect: 'error' });
           if (!file.ok) throw new Error();
           console.log(file.headers.get('content-type'), (await file.arrayBuffer()).byteLength);
         }
@@ -474,14 +444,13 @@ try {
     if (!choice?.formats.some((f: {format:string|null;sampleRates:number[]}) =>
       f.format === 'pcm' && f.sampleRates.includes(24000))) throw new Error();
     const res = await fetch(base + '/v1/audio/speech', {
-      method:'POST', headers:{...auth,'Content-Type':'application/json'}, redirect:'error', signal,
+      method:'POST', headers:{'Content-Type':'application/json'}, redirect:'error', signal,
       body:JSON.stringify({input:'早上好，今天阳光很好。', voice, language:'zh',
         emotion:'happy', format:'pcm', sampleRate:24000}),
     });
     const id = res.headers.get('x-request-id');
     if (!res.ok) {
       trace(res);
-      if (res.status === 429) limit((await res.json()).code);
       throw new Error();
     }
     if (res.headers.get('x-audio-codec') !== 'pcm_s16le' ||

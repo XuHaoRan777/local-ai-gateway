@@ -72,10 +72,8 @@ function voiceBody(input: object, keys?: string[]) {
   }
 }
 
-export function createGateway(baseUrl: string, options?: { projectToken: string }) {
-  const projectToken = options?.projectToken;
-  if (options !== undefined && typeof projectToken !== 'string') throw new GatewayError('invalid');
-  const origin = localOrigin(baseUrl, projectToken);
+export function createGateway(baseUrl: string) {
+  const origin = localOrigin(baseUrl);
   const requests = new WeakMap<LiveSession, string | undefined>();
   const issued = new WeakSet<LiveSession>();
   async function ticket(body: LiveInput, options?: EventOptions) {

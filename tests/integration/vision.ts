@@ -236,7 +236,7 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
       await waitUntil(async () => {
         admission = sql(
           "select concat(pid,':',extract(epoch from xact_start)) from pg_stat_activity " +
-          "where (query like 'insert into calls%' or query like 'lock table calls%') and wait_event_type='Lock'",
+          "where (query like 'insert into calls%') and wait_event_type='Lock'",
         );
         return !!admission;
       });
@@ -251,7 +251,7 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
     lock.stdin.end('rollback;\n');
     await closed;
   }
-  // 放锁后等原事务结束，不能把尚未执行 INSERT 的项目事务当成已经回滚。
+  // 放锁后等原事务结束，核实等待中的受理事务已退出。
   await waitUntil(async () =>
     sql("select count(*) from pg_stat_activity where concat(pid,':',extract(epoch from xact_start))='" +
       admission + "'") === '0',
@@ -427,7 +427,7 @@ export async function checkVision(generated: string) {
       ],
     };
     const result = await marked(chat, input);
-    const [measured] = (await studio('billing?view=metrics&projectId=local', undefined, 'GET')).logs;
+    const [measured] = (await studio('billing?view=metrics&purpose=vision', undefined, 'GET')).logs;
     assert.equal(measured.purpose, 'vision');
     assert.equal(measured.metrics.inputImages, 4);
     assert.notEqual(measured.metrics.firstTextMs, null);

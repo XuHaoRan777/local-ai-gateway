@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  latencyKeys, resourceKeys, type GroupChoice, type Metric, type MetricTotals, type MetricCall,
+  latencyKeys, resourceKeys, type Metric, type MetricTotals, type MetricCall,
 } from '@gateway/contracts/billing';
 import { Modal } from '../../components/Modal';
 import { purposeNames } from '../settings/PurposeDefaults';
@@ -13,21 +13,18 @@ const labels: Record<Metric, string> = {
   totalMs: '总耗时', queueMs: '排队', firstTextMs: '首个文本', firstAudioMs: '首个音频',
   imageGenerationMs: '生图观测',
 };
-export const projectName = ({ key, label }: GroupChoice) => key.includes('-') ? label + ' · ' + key : label;
 const value = (key: Metric, n: number | null) => {
   const unit = key.endsWith('Ms') ? ' ms' : key.endsWith('Images') ? ' 张' : ' 次';
   if (n === null) return '—';
   return (n > 0 && n < 0.001 ? '<0.001' : n.toLocaleString('zh-CN', { maximumFractionDigits: 3 })) + unit;
 };
 export function callMetrics(call: MetricCall) {
-  const project = call.projectId ? call.projectName + ' · ' + call.projectId
-    : call.space === 'studio' ? '工作台' : call.space === 'local' ? '共享' : '旧记录';
   const streamed = call.purpose === 'realtime';
   const time = (date: string) => new Date(date).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
   return [
-    ['项目与空间', project], ['主用途', names[call.purpose]],
-    [call.status === 'blocked' ? '判定时间' : '受理时间', time(call.started) + ' 北京时间'],
-    ['完成时间', call.ended && call.status !== 'blocked' ? time(call.ended) : '—'],
+    ['主用途', names[call.purpose]],
+    ['受理时间', time(call.started) + ' 北京时间'],
+    ['完成时间', call.ended ? time(call.ended) : '—'],
     ...[...latencyKeys, ...resourceKeys].map((k) => [
       k === 'outputAudioMs' && streamed ? '已传输出音频' : labels[k], value(k, call.metrics[k]),
     ]),
@@ -62,7 +59,7 @@ export function Summary({ totals: t }: { totals: MetricTotals }) {
       </div>
       <div className="usageCounts">
         {Object.entries({
-          受理: t.calls, 成功: t.success, 失败: t.failed, 进行中: t.active, 拦截: t.blocked,
+          受理: t.calls, 成功: t.success, 失败: t.failed, 进行中: t.active,
           成功率: t.successRate === null ? '—' : t.successRate.toLocaleString('zh-CN', {
             style: 'percent', maximumFractionDigits: 2,
           }),
@@ -74,7 +71,6 @@ export function Summary({ totals: t }: { totals: MetricTotals }) {
       </div>
       <div className="usageNotes">
         {t.failed > 0 && <p>失败原因　{reasons(t.failures)}</p>}
-        {t.blocked > 0 && <p>拦截原因　{reasons(t.blocks)}</p>}
         <p>{t.calls} 次调用，{t.reported} 次有总量。成功率只计已结束的调用。— 表示未知或不适用。</p>
         <p>音频按实际输入或已传输出统计。生图为网关观测，含轮询等待，不含下载和保存。实际费用不可核实。</p>
       </div>

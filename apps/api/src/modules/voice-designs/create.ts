@@ -6,13 +6,13 @@ import { CallProgress, attachFailure, diagnostic } from '@api/common/diagnostic.
 import { send } from '@api/common/http.ts';
 import { one, transaction } from '@api/database/db.ts';
 import {
-  admission, admitted, finishCall, lockDesignId, recordCall, recorder, reportedTokens,
+  finishCall, recordCall, recorder, reportedTokens,
 } from '../billing/billing.ts';
 import { audioProduct, decodeAudio } from '../speech/audio.ts';
 import { confirmTarget, currentEntry, requireTarget, selectedTarget, type Target } from './targets.ts';
 
 export async function createDesign(
-  owner: string, request: string, input: VoiceDesignInput, alias: string, ref?: string,
+  owner: string, request: string, connected: () => void, input: VoiceDesignInput, alias: string, ref?: string,
 ) {
   const { id } = input;
   const check = 'select 1 from voice_designs where owner=$1 and id=$2';
@@ -23,22 +23,34 @@ export async function createDesign(
   const { m, c, credentialVersion, route, binding } = target;
   let release: (() => void) | undefined;
   try {
-    const { decision } = await admission(async db => {
-      await lockDesignId(db, owner, id);
+    const lock = (db: import('pg').PoolClient) =>
+      db.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [owner + ':' + id]);
+    let pending: Awaited<ReturnType<typeof recordCall>> | undefined;
+    const decision = await transaction(async db => {
+      await lock(db);
       const previous = await db.query(check, [owner, id]);
       requireThat(!previous.rowCount, conflict, 409, 'CONFLICT');
       release = acquire(c);
-      const decision = await recordCall(db, {
+      const call = await recordCall(db, {
         owner, request, m, c, credentialVersion, route, source: 'voice_design', purpose: 'voice_design',
         beforeAccept: client => confirmTarget(client, target),
       });
-      if (!decision.blocked)
-        await db.query(`insert into voice_designs(owner,id,call_id,alias,connection_id,upstream,target_version,status)
-          values($1,$2,$3,$4,$5,$6,$7,'creating')`, [owner, id, decision.id, m.alias, c.id, m.upstream, binding]);
-      return { decision };
-    }, { owner, id });
-    if (decision.blocked) throw decision.blocked;
-    admitted();
+      await db.query(`insert into voice_designs(owner,id,call_id,alias,connection_id,upstream,target_version,status)
+        values($1,$2,$3,$4,$5,$6,$7,'creating')`, [owner, id, call.id, m.alias, c.id, m.upstream, binding]);
+      connected();
+      pending = call;
+      return call;
+    }).catch(async error => {
+      // 提交回执不明时，只认本次已落库的创建和调用，不重试受理。
+      const call = pending;
+      if (!call) throw error;
+      return transaction(async db => {
+        await lock(db);
+        const result = await db.query(check + ' and call_id=$3', [owner, id, call.id]);
+        if (!result.rowCount) throw error;
+        return call;
+      });
+    });
     return await submit(owner, input, target, decision);
   } finally {
     release?.();

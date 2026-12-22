@@ -7,13 +7,8 @@ import {
   type ChatToolsInput,
 } from '../packages/sdk/index.ts';
 
-import { readFileSync } from 'node:fs';
-// 隔离模式由调用方从凭据存储经标准输入传入，避免进入命令参数或示例文件。
-const useProject = process.argv.at(-1) === '--project';
-if (useProject) process.argv.pop();
-const projectToken = useProject ? readFileSync(0, 'utf8').trim() : undefined;
 const [, , baseUrl, action = 'discover', key] = process.argv;
-const gateway = createGateway(baseUrl, projectToken === undefined ? undefined : { projectToken });
+const gateway = createGateway(baseUrl);
 const signal = AbortSignal.timeout(30000);
 
 async function run() {
@@ -45,12 +40,12 @@ async function run() {
   } else if (action === 'metrics') {
     console.log((await gateway.usageMetrics()).data);
   } else if (action === 'usage') {
-    const { month, calls, active, blocked } = (await gateway.usage()).data;
-    console.log({ month, calls, active, blocked });
+    const { month, calls, active } = (await gateway.usage()).data;
+    console.log({ month, calls, active });
   } else if (action === 'purposes') {
     const { data } = await gateway.purposes({ signal });
     for (const p of data.purposes) console.log(p.purpose, p.base, p.source, p.status, p.reason,
-      p.status === 'callable' ? p.alias : '—', ...(p.projectMode ? [p.projectMode] : []));
+      p.status === 'callable' ? p.alias : '—');
   } else if (action === 'discover') {
     const { data } = await gateway.verification({ signal });
     for (const op of data.operations) {
@@ -334,10 +329,6 @@ try {
   if (action === 'design-create') console.error('请用原 ID 执行 design-get 核对，勿自动重建。');
   if (error instanceof GatewayError) {
     const { status, code, requestId, xRequestId, originalRequestId, diagnostic } = error.details;
-    if (code === 'PROJECT_MONTHLY_LIMIT')
-      console.error('等到北京时间下月或调高月限，月限为 0 时须请管理员调高或解除');
-    if (code === 'PROJECT_CONCURRENCY_LIMIT')
-      console.error('等在途调用结束或调高并发，并发上限为 0 时须请管理员调高或解除');
     console.error(error.kind, status, code && /^[A-Z_]{1,40}$/.test(code) ? code : 'UNKNOWN');
     for (const id of new Set([xRequestId, requestId, originalRequestId]))
       if (id && /^[a-f\d-]{36}$/i.test(id)) console.error('request', id);

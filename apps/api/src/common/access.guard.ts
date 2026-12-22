@@ -1,14 +1,28 @@
 import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
-import { hasLocalCredential } from '@gateway/contracts/projects.ts';
+import { hasLocalCredential } from '@gateway/contracts/credentials.ts';
 import { requireThat } from '@gateway/ai-core';
-import { allowed, checkMode, identify, type Access } from '../modules/projects/grants.ts';
-import { isCall } from './diagnostic.ts';
+import type { IncomingHttpHeaders } from 'node:http';
+
+export function sameSite(h: IncomingHttpHeaders) {
+  return /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h.host ?? '') &&
+    (h.origin === undefined || h.origin === 'http://' + h.host) &&
+    (h['sec-fetch-site'] === undefined ||
+      ['same-origin', 'none'].includes(String(h['sec-fetch-site'])));
+}
+
+export function localAccess(h: IncomingHttpHeaders) {
+  return process.env.LOCAL_STUDIO === '1' &&
+    h.authorization === undefined && h['x-studio-session'] === undefined;
+}
+
+function allowed(value: unknown): asserts value {
+  requireThat(value, '本机访问受限', 403, 'FORBIDDEN');
+}
 
 export type GatewayRequest = FastifyRequest & {
-  owner: string;
+  owner: 'studio' | 'local';
   admin: boolean;
-  access: Access;
 };
 
 export function wantsVerification(req: GatewayRequest) {
@@ -26,13 +40,12 @@ export function checkFormIdentity(name: string, value: unknown) {
   rejectCredential(JSON.stringify(value ?? ''));
 }
 
-// Fastify 读正文之前固定入口和授权版本。损坏的 JSON、慢上传也不能绕过身份校验。
-export async function authorize(req: GatewayRequest) {
+// 读正文前校验本机部署和入口，归属只取自匹配到的路由。
+export function authorize(req: GatewayRequest) {
   const path = req.routeOptions.url ?? '';
-  if (!path.startsWith('/studio/') && !path.startsWith('/v1/')) return;
   const admin = path.startsWith('/studio/');
-  const pairing = path === '/studio/access' && (req.method === 'GET' || req.method === 'POST');
-  const grant = identify(req.raw, admin, pairing);
+  if (!admin && !path.startsWith('/v1/')) return;
+  allowed(localAccess(req.headers));
   if (admin) {
     const binary =
       req.method === 'GET' &&
@@ -42,23 +55,11 @@ export async function authorize(req: GatewayRequest) {
         req.headers['sec-fetch-site'] === 'same-origin',
     );
   }
-  if (grant.isolated && !admin) {
-    allowed(
-      !['x-studio', 'x-studio-target', 'x-owner', 'x-project', 'x-project-id', 'x-source'].some(
-        (name) => name in req.headers,
-      ),
-    );
-  }
   allowed(!Object.keys(req.query ?? {}).some((k) => credentialField.test(k)));
   rejectCredential(JSON.stringify(req.query ?? {}));
-  if (path === '/studio/access') allowed(!req.url.includes('?'));
-  await checkMode(grant);
-  req.access = { grant };
-  if (grant.isolated && !admin && isCall(req)) {
-    const socket = req.raw.socket;
-    req.access.disconnected = () => socket.destroyed;
-  }
-  req.owner = grant.owner;
+  rejectCredential(req.url);
+  rejectCredential(String(req.headers['idempotency-key'] ?? ''));
+  req.owner = admin ? 'studio' : 'local';
   req.admin = admin;
 }
 
@@ -72,16 +73,12 @@ export class AccessGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<GatewayRequest>();
     if (req.routeOptions.url === '/health' && req.method === 'GET') return true;
-    allowed(req.access?.grant.valid);
-    if (req.routeOptions.url !== '/studio/access') {
-      rejectCredential(req.url);
-      rejectCredential(String(req.headers['idempotency-key'] ?? ''));
-      if (req.body && !req.isMultipart()) {
-        if (typeof req.body === 'object' && !Array.isArray(req.body)) {
-          allowed(!Object.keys(req.body).some((key) => credentialField.test(key)));
-        }
-        rejectCredential(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+    allowed(localAccess(req.headers) && (req.owner === 'studio' || req.owner === 'local'));
+    if (req.body && !req.isMultipart()) {
+      if (typeof req.body === 'object' && !Array.isArray(req.body)) {
+        allowed(!Object.keys(req.body).some((key) => credentialField.test(key)));
       }
+      rejectCredential(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
     }
     return true;
   }

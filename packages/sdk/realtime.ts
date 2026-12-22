@@ -14,11 +14,10 @@ export function connect(
   if (signal?.aborted) throw new GatewayError('cancelled', known);
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(
-      origin.url.replace('http:', 'ws:') + session.path,
+      origin.replace('http:', 'ws:') + session.path,
       ['gateway.v1', 'ticket.' + session.ticket],
       {
         agent: false, followRedirects: false, perMessageDeflate: false,
-        headers: origin.authorization ? { Authorization: origin.authorization } : {},
       },
     );
     let ready = false;

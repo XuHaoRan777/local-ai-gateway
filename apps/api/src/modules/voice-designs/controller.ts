@@ -18,9 +18,12 @@ function validate(req: GatewayRequest, body = false) {
     requireThat(typeof ref === 'string' && ref && !ref.includes(',') &&
       req.raw.headersDistinct['x-studio-target']?.length === 1, '请重新确认目标', 409, 'UNAVAILABLE');
   }
-  const socket = req.raw.socket;
-  req.access.disconnected = () => socket.destroyed;
   return ref;
+}
+
+function connected(req: GatewayRequest) {
+  const socket = req.raw.socket;
+  return () => requireThat(!socket.destroyed, '请求已断开', 499, 'CANCELLED');
 }
 
 @Controller(['v1/voice-designs', 'studio/voice-designs'])
@@ -43,20 +46,20 @@ export class VoiceDesignController {
     const ref = validate(req, true);
     if (req.admin) {
       const { model, ...input } = studioDesignInput.parse(req.body);
-      return createDesign(req.owner, req.id, input, model, ref);
+      return createDesign(req.owner, req.id, connected(req), input, model, ref);
     }
-    return createDesign(req.owner, req.id, designInput.parse(req.body), '');
+    return createDesign(req.owner, req.id, connected(req), designInput.parse(req.body), '');
   }
 
   @Post(':id/refresh')
   @HttpCode(200)
   refresh(@Req() req: GatewayRequest, @Param('id') id: string) {
-    return refreshDesign(req.owner, designId.parse(id), validate(req));
+    return refreshDesign(req.owner, designId.parse(id), connected(req), validate(req));
   }
 
   @Delete(':id')
   remove(@Req() req: GatewayRequest, @Param('id') id: string) {
-    return deleteDesign(req.owner, designId.parse(id), validate(req));
+    return deleteDesign(req.owner, designId.parse(id), connected(req), validate(req));
   }
 
   @Post(':id/speech')

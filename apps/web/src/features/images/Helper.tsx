@@ -1,4 +1,4 @@
-import { StudioAsset, assetBlob } from './StudioAsset';
+import { studioFetch } from '../../api/access';
 import React, { useState } from 'react';
 import { Modal } from '../../components/Modal';
 import { api, src, asData } from '../../api/studio';
@@ -36,7 +36,11 @@ export function Helper({
     try {
       const images = vision
         ? await Promise.all([
-            ...ids.map(async (x) => asData(await assetBlob(src(x)))),
+            ...ids.map(async (x) => {
+              const response = await studioFetch(src(x));
+              if (!response.ok) throw new Error('图片加载失败');
+              return asData(await response.blob());
+            }),
             ...files.map(asData),
           ])
         : [];
@@ -102,7 +106,7 @@ export function Helper({
                 key={i}
                 onClick={() => setIds(ids.includes(x) ? ids.filter((y) => y !== x) : [...ids, x])}
               >
-                <StudioAsset src={src(x, true)} />
+                <img src={src(x, true)} />
               </button>
             ))}
           </div>

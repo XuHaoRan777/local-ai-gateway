@@ -1,6 +1,5 @@
-import { context, projectOwner, type Grant } from '../projects/grants.ts';
-import { isSpecial, specials, type Purpose, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
-import { changeModel, type Bindings, type RouteSnapshot } from './purpose-routing.ts';
+import { isSpecial, specials, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
+import { changeModel, type Bindings } from './purpose-routing.ts';
 import { expireTests } from './test-history.ts';
 import type { AudioFormat, SpeechCatalog, SpeechSample } from '@gateway/contracts/speech.ts';
 import type { DetectionCatalog, DetectionSample, DetectionOperation } from '@gateway/contracts/detection.ts';
@@ -33,33 +32,22 @@ type CatalogEntry =
   | ImagesCatalog['verification'][number];
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
-const spaces = new Map<string, Map<string, Groups>>();
-const independent = new WeakSet<Groups>();
-function scopes() {
-  // 工作台试转写已有独立的 studio 组。公开样本另按稳定项目归属分区。
-  const owner = projectOwner() ?? 'local';
-  const groups = spaces.get(owner) ?? new Map<string, Groups>();
-  spaces.set(owner, groups);
-  return groups;
-}
+// 本机 API 样本按用途保存，工作台试转写单独使用 studio 组。
+const samples = new Map<string, Groups>();
 type Scope = 'primary' | 'editPrimary' | 'studio' | SpecialPurpose;
 const allScopes: Scope[] = ['primary', 'editPrimary', 'studio', ...specials];
 const scopeKey = (alias: string, scope: Scope) => scope + ':' + alias;
 
 // 只在配置锁内签发和核对。每个已展示的目标持有一个随机值，配置提交后废弃。
-const targets = new Map<string, { id: string; sessions: WeakMap<Grant, string> }>();
+const targets = new Map<string, string>();
 export function studioTarget(alias: string) {
-  const target = targets.get(alias) ?? { id: randomUUID(), sessions: new WeakMap<Grant, string>() };
-  targets.set(alias, target);
-  const grant = context.getStore()?.grant;
-  if (grant?.owner !== 'studio') return target.id;
-  const ref = target.sessions.get(grant) ?? randomUUID();
-  target.sessions.set(grant, ref);
+  const ref = targets.get(alias) ?? randomUUID();
+  targets.set(alias, ref);
   return ref;
 }
 
 export function currentTarget(alias: string, ref: string) {
-  return targets.has(alias) && studioTarget(alias) === ref;
+  return targets.get(alias) === ref;
 }
 
 export function checkStudioTarget(alias: string | undefined, ref: unknown) {
@@ -83,10 +71,10 @@ export function forget(alias: string) {
   changeModel(alias);
   expireTests(alias, undefined, undefined, true);
   targets.delete(alias);
-  for (const space of spaces.values()) for (const scope of allScopes) {
+  for (const scope of allScopes) {
     const key = scopeKey(alias, scope);
-    space.get(key)?.clear();
-    space.delete(key);
+    samples.get(key)?.clear();
+    samples.delete(key);
   }
 }
 
@@ -94,43 +82,32 @@ export function invalidate(alias: string, role?: 'primary' | 'editPrimary' | Spe
   if (!role) changeModel(alias);
   expireTests(alias, role, bindings);
   if (!role || role === 'primary') targets.delete(alias);
-  for (const space of spaces.values()) for (const scope of allScopes) {
+  for (const scope of allScopes) {
     // 仅切换基础默认时，显式绑定在相同模型上的专项保持原有结论。
     const inherited = isSpecial(scope) && !bindings?.has(scope);
     if (role && role !== scope && !(role === 'primary' && (scope === 'studio' || inherited))) continue;
     const key = scopeKey(alias, scope);
-    const previous = space.get(key);
-    if (previous && !(role && independent.has(previous))) expire(space, key, previous);
+    const previous = samples.get(key);
+    if (!previous) continue;
+    // 旧请求只持有旧 Map，切回原目标也不能回填。
+    samples.set(key, new Map(Array.from(previous.keys(), (id) => [id, undefined])));
+    previous.clear();
   }
 }
 
-// 旧请求只持有旧 Map，切回原目标也不能回填。项目改绑不触碰工作台和其他用途。
-function expire(space: Map<string, Groups>, key: string, previous: Groups) {
-  space.set(key, new Map(Array.from(previous.keys(), (id) => [id, undefined])));
-  previous.clear();
-}
-export function invalidateProject(owner: string, purpose: Purpose, alias: string) {
-  const space = spaces.get(owner);
-  const key = scopeKey(alias, isSpecial(purpose) ? purpose : purpose === 'image_edit' ? 'editPrimary' : 'primary');
-  const previous = space?.get(key);
-  if (space && previous) expire(space, key, previous);
-}
-
 // 选模时绑定配置，受理后分配顺序，确定终态才覆盖结果。无结论无需占位。
-export function capture(alias: string, edit = false, purpose?: SpecialPurpose, route?: RouteSnapshot) {
-  return captureScope(alias, purpose ?? (edit ? 'editPrimary' : 'primary'), route);
+export function capture(alias: string, edit = false, purpose?: SpecialPurpose) {
+  return captureScope(alias, purpose ?? (edit ? 'editPrimary' : 'primary'));
 }
 
 export function captureStudio(alias: string) {
   return captureScope(alias, 'studio');
 }
 
-function captureScope(alias: string, scope: Scope, route?: RouteSnapshot) {
+function captureScope(alias: string, scope: Scope) {
   const key = scopeKey(alias, scope);
-  const space = scopes();
-  const groups = space.get(key) ?? new Map<string, Result | undefined>();
-  if (route?.projectMode === 'assign') independent.add(groups);
-  space.set(key, groups);
+  const groups = samples.get(key) ?? new Map<string, Result | undefined>();
+  samples.set(key, groups);
   return (
     sample:
       | Exclude<VerificationSample, { operation: 'chat' }>
@@ -144,7 +121,7 @@ function captureScope(alias: string, scope: Scope, route?: RouteSnapshot) {
     const order = ++sequence;
     const id = sampleGroup(sample.operation, sample.conditions);
     return (code?: string) => {
-      if (cancelled?.() || space.get(key) !== groups || (groups.get(id)?.order ?? 0) >= order)
+      if (cancelled?.() || samples.get(key) !== groups || (groups.get(id)?.order ?? 0) >= order)
         return;
       const entry: CatalogEntry = {
         ...sample,
@@ -162,7 +139,7 @@ export function speechVerification(
   format: AudioFormat | null,
 ): SpeechCatalog['verification'][number] {
   const operation = 'speech';
-  const groups = scopes().get(scopeKey(alias, 'primary'));
+  const groups = samples.get(scopeKey(alias, 'primary'));
   const id = group(operation + ':extended', format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation && 'language' in sample.conditions)
@@ -186,7 +163,7 @@ function transcriptionEntries(groups?: Groups) {
 
 export function transcriptionChecks(alias: string): TranscriptionCheck[] {
   const targetRef = studioTarget(alias);
-  return transcriptionEntries(scopes().get(scopeKey(alias, 'studio'))).map((sample) => ({
+  return transcriptionEntries(samples.get(scopeKey(alias, 'studio'))).map((sample) => ({
     alias,
     targetRef,
     ...sample,
@@ -217,13 +194,13 @@ export function verification(
   for (const op of operations) {
     if (op.status !== 'callable') continue;
     const { operation, alias } = op;
-    const groups = scopes().get(
+    const groups = samples.get(
       scopeKey(alias, isSpecial(operation) ? operation : operation === 'image_edit' ? 'editPrimary' : 'primary'),
     );
     const add = (empty: Extract<CatalogEntry, { status: 'unverified' | 'stale' }>) => {
       const id = sampleGroup(operation, empty.conditions);
       const selected = operation === 'chat' && 'format' in empty.conditions && empty.conditions.format !== 'text'
-        ? scopes().get(scopeKey(alias, 'structured')) : groups;
+        ? samples.get(scopeKey(alias, 'structured')) : groups;
       entries.push(
         selected?.get(id)?.entry ?? {
           ...empty,

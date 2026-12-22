@@ -27,7 +27,7 @@ channel('http.server.request.start').subscribe(({ request, response, server = re
     observed.add(server);
   }
 });
-// 只在本轮测试网关中替换两个月界时刻，或模拟指定事务的一次回执丢失。
+// 只在本轮测试网关中模拟指定事务的一次回执丢失。
 // 保留 PostgreSQL 的真实行锁、快照、提交和回滚，不改变数据库或宿主时钟。
 const marker = '/tmp/qa-admission';
 writeFileSync(marker, 'reset');
@@ -73,27 +73,19 @@ pg.Client.prototype.query = function (text, ...args) {
         return query.call(this, 'select 1/0', [], ...args.slice(1));
       }
     }
-    if (text.includes('clock_timestamp()') || text.startsWith('insert into calls')) {
+    if (text.startsWith('insert into calls') || text.startsWith('update calls set ended')) {
       const mode = readFileSync(marker, 'utf8');
-      if (mode === 'before' || mode === 'after') {
-        const at = mode === 'before' ? '2031-01-31 15:59:59.999999+00' : '2031-01-31 16:00:00+00';
-        text = text.replaceAll('clock_timestamp()', "timestamptz '" + at + "'");
-      }
-      if ((text.startsWith('insert into calls') && ['commit','rollback','failed'].includes(mode)) ||
+      if ((text.startsWith('insert into calls') && ['commit','rollback'].includes(mode)) ||
           (text.startsWith('update calls set ended') && ['settle', 'unsettled'].includes(mode))) {
         writeFileSync(marker, 'reset');
-        if (mode === 'failed') return Promise.reject(new Error('QA write rejected'));
         pending.set(this, mode);
       }
     }
   }
   return query.call(this, text, ...args);
 };
-// 只改变本轮 QA 容器进程的时间读数，重启复原。覆盖配对、会话和实时票据同时过期。
-process.once('SIGUSR2', () => {
-  const now = Date.now;
-  Date.now = () => now() + 8 * 3600_000 + 1;
-});
+// 仅测试网关使用，重启后恢复 Compose 的本机部署设置。
+process.once('SIGUSR2', () => { delete process.env.LOCAL_STUDIO; });
 const db = new pg.Client();
 await db.connect();
 try {

@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { api } from '../../api/studio';
-import { Summary, GroupStats, names, projectName } from './Metrics';
+import { Summary, GroupStats, names } from './Metrics';
 import type { MetricReport } from '@gateway/contracts/billing';
 import { tokens } from './format';
 import { CallLog } from './CallLog';
 
 const tabs = ['用量概览', '调用日志'];
-const groupNames = { project: '项目', purpose: '用途', vendor: '厂商', model: '模型' };
-const dimensions = { project: 'projectId', purpose: 'purpose', vendor: 'vendor', model: 'alias' } as const;
+const groupNames = { purpose: '用途', vendor: '厂商', model: '模型' };
+const dimensions = { purpose: 'purpose', vendor: 'vendor', model: 'alias' } as const;
 const defaults = {
-  projectId: '',
   purpose: '',
   vendor: '',
   alias: '',
@@ -94,13 +93,6 @@ export function Billing() {
           value={q.month || data?.current || result?.report.current || ''}
           onChange={(e) => patch({ month: e.target.value })}
         />
-        <select aria-label="筛选项目" value={q.projectId}
-          onChange={(e) => patch({ projectId: e.target.value })}>
-          <option value="">全部项目与空间</option>
-          {data?.projects.map((p) => <option key={p.key} value={p.key}>{projectName(p)}</option>)}
-          {q.projectId && !data?.projects.some((p) => p.key === q.projectId) &&
-            <option value={q.projectId}>{q.projectId}</option>}
-        </select>
         <select aria-label="筛选用途" value={q.purpose} onChange={(e) => patch({ purpose: e.target.value })}>
           <option value="">全部用途</option>
           {[...new Set([...(data?.purposes ?? []), q.purpose])].filter(Boolean).map((p) =>
@@ -130,7 +122,6 @@ export function Billing() {
           <option value="succeeded">成功</option>
           <option value="failed">失败与中断</option>
           <option value="active">进行中</option>
-          <option value="blocked">拦截</option>
         </select>
         <button onClick={() => patch(defaults)}>重置</button>
         {q.id && (
@@ -179,9 +170,8 @@ export function Billing() {
                         <tr key={g.key}>
                           <td>
                             <b>{q.group === 'purpose' ? names[g.key] : g.label}</b>
-                            {q.group === 'project' && g.key.includes('-') && <small>{g.key}</small>}
                           </td>
-                          <td data-label="调用次数">{g.calls}<small>拦截 {g.blocked}</small></td>
+                          <td data-label="调用次数">{g.calls}</td>
                           <td data-label="输入 Token">{tokens(g.inputTokens)}</td>
                           <td data-label="输出 Token">{tokens(g.outputTokens)}</td>
                           <td data-label="总 Token" className="barCell">
@@ -197,8 +187,7 @@ export function Billing() {
                             )}
                           </td>
                           <td>
-                            <GroupStats group={g} label={q.group === 'purpose' ? names[g.key] :
-                              q.group === 'project' ? projectName(g) : g.label} />
+                            <GroupStats group={g} label={q.group === 'purpose' ? names[g.key] : g.label} />
                             <button onClick={() => drill({ [dimensions[q.group]]: g.key })}>
                               明细 <ArrowUpRight />
                             </button>

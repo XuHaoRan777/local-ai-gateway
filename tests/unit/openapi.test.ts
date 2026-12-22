@@ -69,7 +69,7 @@ test('without local deployment both the API and workspace fail closed', () => {
       '/v1/voices',
       '/studio/voices',
       '/studio/audio/speech',
-      '/studio/audio/speech',
+      '/v1/realtime/sessions',
       '/studio/realtime/sessions',
       '/studio/settings',
       '/studio/audio/transcriptions/test',
@@ -93,9 +93,8 @@ test('without local deployment both the API and workspace fail closed', () => {
 const json = 'application/json';
 test('OpenAPI matches every public Nest route, local access and success status', () => {
   assert.equal(api.openapi, '3.1.0');
-  assert.deepEqual(api.security, [{}, { projectToken: [] }]);
-  assert.equal(api.components.securitySchemes.projectToken.type, 'http');
-  assert.equal(api.components.securitySchemes.projectToken.scheme, 'bearer');
+  assert(!('security' in api || 'securitySchemes' in api.components));
+  assert(!/projectMode|projectToken|PROJECT_(MONTHLY|CONCURRENCY)_LIMIT/.test(JSON.stringify(api)));
   const documented = Object.keys(api.paths).flatMap((path) =>
     Object.keys(api.paths[path]).map((method) => method + ' ' + path.replace(/\{[^}]+\}/g, ':id')),
   );
@@ -117,7 +116,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
           const success =
             Reflect.getMetadata(HTTP_CODE_METADATA, handler) ?? (method === 'post' ? 201 : 200);
           assert(responseFor(op, success));
-          assert.deepEqual(op.security, key === '/health' ? [] : undefined);
+          assert.equal(op.security, undefined);
           assert(!op.responses[401]);
           assert(responseFor(op, 403));
           for (const status of Object.keys(op.responses)) {

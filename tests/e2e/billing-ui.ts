@@ -61,18 +61,17 @@ try {
   await page.locator('.metrics').waitFor();
   await checkView(page, '全局用量', '.billing', '.feeFilters button');
   await shot('overview');
-  await click('按项目');
-  await page.getByRole('columnheader', { name: '项目' }).waitFor();
-  await label('筛选项目').selectOption('local');
-  await page.locator('.feeTable').getByText('共享', { exact: true }).waitFor();
-  await click('统计');
-  await page.getByRole('dialog').getByText('平均耗时').waitFor();
-  await shot('group');
-  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('button', { name: '按项目' }).count(), 0);
+  assert.equal(await page.getByLabel('筛选项目').count(), 0);
+  assert.equal(await page.locator('option[value="project"], option[value="blocked"]').count(), 0);
   await click('按用途');
   await page.getByRole('columnheader', { name: '用途' }).waitFor();
   await label('筛选用途').selectOption('chat');
   await page.locator('.feeTable').getByText('普通文本', { exact: true }).waitFor();
+  await click('统计');
+  await page.getByRole('dialog').getByText('平均耗时').waitFor();
+  await shot('group');
+  await page.keyboard.press('Escape');
   await click('重置');
   await page.getByRole('columnheader', { name: '厂商' }).waitFor();
   await click('按模型');
@@ -140,8 +139,9 @@ try {
     .filter({ hasText: '调用 ID' })
     .locator('xpath=following-sibling::dd[1]')
     .innerText();
-  for (const label of ['首个文本','排队','推理与建连','实际费用','普通文本','共享'])
+  for (const label of ['首个文本','排队','推理与建连','实际费用','普通文本'])
     assert((await modal.innerText()).includes(label), label);
+  assert(!/项目|共享|空间/.test(await modal.innerText()));
   await shot('detail');
   await page.getByTitle('关闭', { exact: true }).click();
   await label('日志 ID').fill(id);

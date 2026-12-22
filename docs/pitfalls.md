@@ -30,7 +30,7 @@
 
 - AIG-030 删去协议时，数据库仍可存有当前协议表之外的模型。若把存储的 JSON 直接当作当前模型，分类时查不到协议，模型、用途、合成与音色目录会一起失败。`/health` 不经过这条查询。
 - [目录读取](../apps/api/src/modules/models/purpose-settings.ts)和[实际选模](../apps/api/src/modules/models/models.service.ts)按当前协议和配置契约校验，[用途读取](../apps/api/src/modules/models/purpose-routing.ts)限定现行用途。不清库，不自动改写数据，不把不可用的显式绑定转交给其他模型。
-- 用 `python scripts/gate.py qa` 复核[异常配置与正常模型共存](../tests/integration/purposes.ts)及[项目覆盖](../tests/integration/project-defaults.ts)。部署后在授权范围内复核只读目录，不能只看健康状态。模型配置不再以 JSON 保存或目录读取方式变化时复核。首次记录于 AIG-030。
+- 用 `python scripts/gate.py qa` 复核[异常配置与正常模型共存](../tests/integration/purposes.ts)。部署后在授权范围内复核只读目录，不能只看健康状态。模型配置不再以 JSON 保存或目录读取方式变化时复核。首次记录于 AIG-030。
 
 ### 北京 Plus 创建音色不一定单独回显型号
 
@@ -52,13 +52,13 @@
 - pg 8.23.1 的 Pool.query 内部通过回调调用 Client.query。在[隔离注入](../tests/fixtures/upgrade.mjs)直接返回被拒绝的 Promise 会使 Node.js 24 因未处理拒绝退出，SDK 只看到连接中断。
 - 向原查询传入触发数据库错误的语句，保留回调或 Promise 调用方式。用 `python scripts/gate.py qa` 核对创建后回读出错仍有已收到结果的诊断，删除终态写入失败只补写本地。升级驱动时复核。首次记录于 AIG-029。
 
-### 项目用例先建模型会使后续空库断言失败
+### 共享访问用例先建模型会使后续空库断言失败
 
 - 触发条件：在[同一轮 QA](../scripts/qa.ps1) 的空库浏览器用例之后、[路由用例](../tests/integration/routes.ts)之前运行会写入模型的测试。
-- 现象：项目用例通过，路由用例读取初始目录时却含有项目测试模型。
-- 根因：各脚本共用本轮数据库，重启网关或切回共享不会移除模型与历史。
-- 规避方式：保留空库断言，将[项目用例](../tests/integration/projects.ts)放在原有回归之后，使用各自的模型名，结束后由 QA 统一清理。
-- 验证方式：`python scripts/gate.py qa` 同轮核对首次安装、初始目录、旧客户端与两项目隔离。
+- 现象：共享访问用例通过，路由用例读取初始目录时却含有测试模型。
+- 根因：各脚本共用本轮数据库，重启网关不会移除模型与历史。
+- 规避方式：保留空库断言，将[共享访问用例](../tests/integration/shared-access.ts)放在原有回归之后，使用各自的模型名，结束后由 QA 统一清理。
+- 验证方式：`python scripts/gate.py qa` 同轮核对首次安装、初始目录、工作台和本机 API 的资源归属。
 - 失效条件：路由用例不再依赖初始目录，或两套数据不再共享生命周期。
 - 首次记录：`AIG-025`
 
@@ -268,7 +268,7 @@
 ### 取消排队的上传还可能占用内存
 
 - 等待方先收到取消后，`p-limit` 队列仍保留回调。若回调一直引用发送函数，反复取消可在慢连接后积压录音和凭据。
-- [传输队列](../apps/api/src/common/http.ts)取消时释放原工作闭包，轮到时复查信号，不清空其他调用。改用可单独出队的调度器时复核。用 `python scripts/gate.py qa` 对照[五个传输和一个排队取消](../tests/integration/project-limits.ts)的外呼与结算次数，内存引用还须审查代码。首次记录于 AIG-018。
+- [传输队列](../apps/api/src/common/http.ts)取消时释放原工作闭包，轮到时复查信号，不清空其他调用。改用可单独出队的调度器时复核。用 `python scripts/gate.py qa` 对照[五个传输和一个排队取消](../tests/integration/shared-access.ts)的外呼与结算次数，内存引用还须审查代码。首次记录于 AIG-018。
 
 ### 客户端关闭和网关观察到断开有时间差
 
@@ -278,7 +278,7 @@
 ### 等齐响应首段会错过排队占用
 
 - 模型连接可同时受理六路时，[传输队列](../apps/api/src/common/http.ts)仍只同时提交五路。若前五条流一直不结束，等待第六条也收到首段会把观测推迟到其他流释放之后。
-- 用 `python scripts/gate.py qa` 对照[项目并发用例](../tests/integration/project-limits.ts)，在第六条等待时分别核对项目在途数和模拟厂商请求数，再分开取消排队和已发送的流。修改传输并发时同步复核。首次记录于 AIG-027。
+- 用 `python scripts/gate.py qa` 对照[共享调用并发用例](../tests/integration/shared-access.ts)，在第六条等待时分别核对共享 API 的在途数和模拟厂商请求数，再分开取消排队和已发送的流。修改传输并发时同步复核。首次记录于 AIG-027。
 
 ### 百炼文件识别不能照搬兼容转写表单
 

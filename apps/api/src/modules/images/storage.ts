@@ -1,4 +1,3 @@
-import { access, authorizedTransaction } from '../projects/grants.ts';
 import type { ImageReport } from '@gateway/contracts/image-output.ts';
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { mkdir, readFile, rename, rm, writeFile, readdir, stat } from 'node:fs/promises';
@@ -85,43 +84,34 @@ export async function save(
     { mime, thumb } = await inspect(data),
     path = (job ? 'result/' : 'original/') + id;
   confirmed?.();
-  if (!job) access();
-  try {
-    for (const [file, bytes] of [
-      [path, data],
-      ['thumb/' + id + '.webp', thumb],
-    ] as const) {
-      const tmp = root + 'tmp/' + file.split('/')[1];
-      await writeFile(tmp, bytes, { flag: 'wx' });
-      await rename(tmp, root + file);
-    }
-    await (job ? transaction : authorizedTransaction)(async (db) => {
-      await db.query('insert into assets(id,owner,path,mime,bytes) values($1,$2,$3,$4,$5)', [
-        id,
-        owner,
-        path,
-        mime,
-        data.length,
-      ]);
-      if (job && report)
-        await db.query(
-          `update jobs set results=array_append(results,$1::uuid),
-          output=jsonb_insert(output,'{reports,-1}',$3::jsonb,true) where id=$2`,
-          [id, job, { ...report, assetId: id }],
-        );
-      else if (job)
-        await db.query('update jobs set results=array_append(results,$1::uuid) where id=$2', [
-          id,
-          job,
-        ]);
-    });
-  } catch (error) {
-    if (error instanceof Fault && error.status === 403)
-      await Promise.all(
-        [path, 'thumb/' + id + '.webp'].map((file) => rm(root + file, { force: true })),
-      );
-    throw error;
+  for (const [file, bytes] of [
+    [path, data],
+    ['thumb/' + id + '.webp', thumb],
+  ] as const) {
+    const tmp = root + 'tmp/' + file.split('/')[1];
+    await writeFile(tmp, bytes, { flag: 'wx' });
+    await rename(tmp, root + file);
   }
+  await transaction(async (db) => {
+    await db.query('insert into assets(id,owner,path,mime,bytes) values($1,$2,$3,$4,$5)', [
+      id,
+      owner,
+      path,
+      mime,
+      data.length,
+    ]);
+    if (job && report)
+      await db.query(
+        `update jobs set results=array_append(results,$1::uuid),
+        output=jsonb_insert(output,'{reports,-1}',$3::jsonb,true) where id=$2`,
+        [id, job, { ...report, assetId: id }],
+      );
+    else if (job)
+      await db.query('update jobs set results=array_append(results,$1::uuid) where id=$2', [
+        id,
+        job,
+      ]);
+  });
   return { assetId: id, mime };
 }
 export async function findFile(id: string, owner: string, thumb = false) {
@@ -139,7 +129,7 @@ export async function photo(id: string, owner: string) {
   return { mime, data: (await readFile(path)).toString('base64') };
 }
 export async function removeResult(id: string) {
-  const files = await authorizedTransaction(async (db) => {
+  const files = await transaction(async (db) => {
     const job = (
       await db.query(
         "select * from jobs where owner='studio' and $1=any(results) and ended is not null for update",

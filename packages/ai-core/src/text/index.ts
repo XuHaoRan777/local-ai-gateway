@@ -118,7 +118,7 @@ function buildText(
   return req;
 }
 
-// Only the image assistant inherits its configured writing prompt. Project requests use their own instructions.
+// Only the image assistant inherits its configured writing prompt. API requests use their own instructions.
 export function assistant(
   c: Connection,
   m: Model,

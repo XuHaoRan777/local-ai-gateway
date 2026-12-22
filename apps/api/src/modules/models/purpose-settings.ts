@@ -1,5 +1,3 @@
-import { systemVoices } from './voices.ts';
-import { projectOwner, authorizedTransaction } from '../projects/grants.ts';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireThat } from '@gateway/ai-core';
@@ -13,20 +11,16 @@ import {
   purposes,
   specials,
   type PurposeDefault,
-  type ProjectPurpose,
-  type ProjectPurposeEdit,
   type Purpose,
 } from '@gateway/contracts/purposes.ts';
-import { hash, q } from '@api/database/db.ts';
+import { hash, q, transaction } from '@api/database/db.ts';
 import { PurposeViews, selectedRows, type CatalogRow } from './purpose-catalog.ts';
 import {
   changeBinding,
-  modelVersion,
   readBindings,
-  readOverrides,
   routeSnapshot,
 } from './purpose-routing.ts';
-import { invalidate, invalidateProject, studioTarget, withConfiguration } from './verification.ts';
+import { invalidate, studioTarget, withConfiguration } from './verification.ts';
 
 export async function settingsRows(db?: PoolClient) {
   const sql = `select case when exists (
@@ -44,18 +38,9 @@ export async function settingsRows(db?: PoolClient) {
   return rows.filter(({ model, endpoint }) => currentConfig(model, endpoint));
 }
 
-export function catalogRows(
-  rows: Awaited<ReturnType<typeof settingsRows>>,
-  owner = projectOwner(),
-): CatalogRow[] {
-  return rows.map(({ model: cfg, endpoint: { base, auth, enabled }, keyed }) => {
-    const row = { cfg, base, auth, connected: enabled, keyed };
-    if (!owner) return row;
-    if (!['speech', 'realtime'].includes(kindOf(cfg)))
-      return { ...row, cfg: { ...cfg, voices: [] } };
-    const voices = systemVoices(cfg, base);
-    return { ...row, cfg: { ...cfg, voices }, voiceBlocked: !voices.length };
-  });
+export function catalogRows(rows: Awaited<ReturnType<typeof settingsRows>>): CatalogRow[] {
+  return rows.map(({ model: cfg, endpoint: { base, auth, enabled }, keyed }) =>
+    ({ cfg, base, auth, connected: enabled, keyed }));
 }
 
 function choices(rows: CatalogRow[], purpose: Purpose) {
@@ -93,23 +78,19 @@ export async function purposeDefaults(rows: Awaited<ReturnType<typeof settingsRo
   return purposes.map((purpose) => describeSetting(views, purpose));
 }
 
-function editSchema<P extends Purpose>(allowed: P[]) {
-  const edit = z.strictObject({ purpose: z.enum(allowed), revision: z.string().min(1) });
-  return z.discriminatedUnion('mode', [
-    edit.extend({ mode: z.literal('assign'), alias }),
-    edit.extend({ mode: z.literal('off') }),
-    edit.extend({ mode: z.literal('inherit') }),
-  ]);
-}
-const write = editSchema(specials);
-const projectWrite = editSchema(purposes);
+const edit = z.strictObject({ purpose: z.enum(specials), revision: z.string().min(1) });
+const write = z.discriminatedUnion('mode', [
+  edit.extend({ mode: z.literal('assign'), alias }),
+  edit.extend({ mode: z.literal('off') }),
+  edit.extend({ mode: z.literal('inherit') }),
+]);
 
 export function savePurpose(raw: unknown) {
   const input = write.parse(raw);
   const { purpose, mode } = input;
   const next = mode === 'assign' ? input.alias : mode === 'off' ? null : undefined;
   return withConfiguration(async () => {
-    const { views, before, changed } = await authorizedTransaction(async (db) => {
+    const { views, before, changed } = await transaction(async (db) => {
       await db.query(
         'lock table connections, models, purpose_defaults in share row exclusive mode',
       );
@@ -148,102 +129,5 @@ export function savePurpose(raw: unknown) {
       if (before.configuredAlias) invalidate(before.configuredAlias, purpose);
     }
     return describeSetting(views, purpose);
-  });
-}
-
-// 管理员只看目标项目可选的别名，不返回工作台或公共调用的验证样本。
-function projectEntry(
-  views: PurposeViews,
-  owner: string,
-  version: string,
-  purpose: Purpose,
-): ProjectPurpose {
-  const entry = views.entry(purpose);
-  const { base, source, status, reason } = entry;
-  const { candidates, family } = choices(views.rows, purpose);
-  const route = routeSnapshot(purpose, views.bindings, owner, views.overrides);
-  const revision = hash(
-    JSON.stringify([
-      version,
-      route,
-      family.map(({ cfg }) => [cfg.alias, modelVersion(cfg.alias)]),
-      candidates,
-    ]),
-  );
-  return {
-    purpose,
-    base,
-    source,
-    status,
-    reason,
-    projectMode: route.projectMode,
-    configuredAlias: views.overrides?.get(purpose) ?? null,
-    candidates,
-    revision,
-    ...(entry.status === 'callable' ? { alias: entry.alias } : {}),
-  };
-}
-
-export function projectDefaults(id: string, edit?: { body: unknown }) {
-  const projectId = z.uuid().parse(id).toLowerCase();
-  const owner = 'project:' + projectId;
-  const input: ProjectPurposeEdit | undefined = edit && projectWrite.parse(edit.body);
-  return withConfiguration(async () => {
-    const { views, version, changed } = await authorizedTransaction(async (db) => {
-      const project = (
-        await db.query('select enabled,revision from projects where id=$1 for share', [projectId])
-      ).rows[0];
-      requireThat(project, '项目不存在', 404, 'NOT_FOUND');
-      if (input) {
-        requireThat(project.enabled, '项目已停用，用途设置只读', 409, 'CONFLICT');
-        await db.query('lock table project_purpose_defaults in share row exclusive mode');
-      }
-      const version: string = project.revision;
-      const overrides = (await readOverrides(owner, db))!;
-      const views = new PurposeViews(
-        catalogRows(await settingsRows(db), owner),
-        await readBindings(db),
-        overrides,
-      );
-      if (!input) return { views, version };
-      const { purpose, mode } = input;
-      const before = projectEntry(views, owner, version, purpose);
-      requireThat(
-        before.revision === input.revision,
-        '项目或用途已变化，请刷新后重新选择',
-        409,
-        'CONFLICT',
-      );
-      const next = mode === 'assign' ? input.alias : mode === 'off' ? null : undefined;
-      requireThat(
-        !next || before.candidates.includes(next),
-        '不支持该用途或目标不可用',
-        422,
-        'UNAVAILABLE',
-      );
-      if (overrides.get(purpose) === next) return { views, version };
-      const previous = views.selected(purpose)[0]?.cfg.alias;
-      if (next === undefined) {
-        await db.query('delete from project_purpose_defaults where project_id=$1 and purpose=$2', [
-          projectId,
-          purpose,
-        ]);
-        overrides.delete(purpose);
-      } else {
-        await db.query(
-          `insert into project_purpose_defaults(project_id,purpose,alias) values($1,$2,$3)
-           on conflict(project_id,purpose) do update set alias=excluded.alias`,
-          [projectId, purpose, next],
-        );
-        overrides.set(purpose, next);
-      }
-      return { views, version, changed: { purpose, previous } };
-    });
-    if (changed) {
-      changeBinding(changed.purpose, owner);
-      if (changed.previous) invalidateProject(owner, changed.purpose, changed.previous);
-    }
-    const describe = (purpose: Purpose) => projectEntry(views, owner, version, purpose);
-    return input ? describe(input.purpose) : { purposes: purposes.map(describe) };
   });
 }

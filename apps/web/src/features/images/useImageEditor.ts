@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { hasLocalCredential } from '@gateway/contracts/projects';
-import { isolated } from '../../api/access';
+import { hasLocalCredential } from '@gateway/contracts/credentials';
 import { api } from '../../api/studio';
 import type { Cap, Job } from '@gateway/contracts';
 import type { Workspace } from '../../hooks/useWorkspace';
@@ -15,7 +14,6 @@ const blank = {
   count: 0,
 };
 const read = () => {
-  if (isolated()) return blank;
   try {
     const saved = JSON.parse(localStorage.getItem('draft') || '{}');
     if (hasLocalCredential(JSON.stringify(saved))) {
@@ -59,7 +57,6 @@ export function useImageEditor(
     setDraft((d) => ({ ...d, ...v }));
   }
   useEffect(() => {
-    if (isolated()) return;
     const saved = JSON.stringify(draft);
     if (!hasLocalCredential(saved)) localStorage.setItem('draft', saved);
   }, [draft]);

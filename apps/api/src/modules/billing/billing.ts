@@ -1,13 +1,10 @@
-import { access, authorizedTransaction, context, projectOwner } from '../projects/grants.ts';
-import { occupancy } from '../projects/limits.ts';
-import type { ProjectLimitCode } from '@gateway/contracts/projects.ts';
 import { checkRoute, type RouteSnapshot } from '../models/purpose-routing.ts';
 import type { PoolClient } from 'pg';
 import { kindOf } from '@gateway/contracts/catalog.ts';
 import type { Connection, Model } from '@gateway/contracts';
 import type { Units, UsagePurpose, Measurements } from '@gateway/contracts/billing.ts';
 import { Fault, requireThat } from '@gateway/ai-core';
-import { MeasurementsRecorder, measurements, noTransfers } from '@api/common/measurements.ts';
+import { MeasurementsRecorder, measurements } from '@api/common/measurements.ts';
 import { transaction, hash, q } from '@api/database/db.ts';
 import type { CallDiagnostic } from '@gateway/contracts/diagnostic.ts';
 import { attachFailure, CallProgress, diagnostic } from '@api/common/diagnostic.ts';
@@ -44,45 +41,13 @@ export function tokenUnits(raw: Units) {
   return clean;
 }
 
-class ProjectLimit extends Fault {
-  constructor(code: ProjectLimitCode) {
-    super(
-      code === 'PROJECT_MONTHLY_LIMIT'
-        ? '项目本月受理次数已用尽，可等到下月。月限为 0 时须请管理员调高或解除'
-        : '项目并发已满，可等在途调用结束。并发上限为 0 时须请管理员调高或解除',
-      429,
-      code,
-    );
-  }
-}
-
-// 等到 calls 可写后再锁项目，撤权或改绑可以先完成。项目锁先于用途锁。
-async function lockProject(db: PoolClient, project: string) {
-  await db.query('lock table calls in row exclusive mode');
-  const current = await db.query('select id from projects where id=$1 and enabled for update', [
-    project,
-  ]);
-  requireThat(current.rowCount && access().valid, '访问已失效', 403, 'FORBIDDEN');
-}
-
-type Decision = { id: string; blocked?: ProjectLimit };
-
 export async function lockCallConfig(
   db: PoolClient,
-  { m, c, credentialVersion, route }: Pick<Intent, 'm' | 'c' | 'credentialVersion' | 'route'>,
+  { m, c, credentialVersion }: Pick<Intent, 'm' | 'c' | 'credentialVersion'>,
 ) {
-  // 项目按用途单独复核角色。另一个默认标记的变化不改变此模型的调用配置。
-  const modelMatch = !route?.owner
-    ? 'm.cfg=$2'
-    : "m.cfg-'primary'-'editPrimary'=$2::jsonb-'primary'-'editPrimary'" +
-      (route.assigned !== undefined
-        ? ''
-        : route.purpose === 'image_edit'
-          ? " and (m.cfg->>'editPrimary')::boolean"
-          : " and (m.cfg->>'primary')::boolean");
   const config = await db.query(
     `select ${credentialVersion ? 'c.secret' : '1'} from models m join connections c on c.id=m.cid
-     where m.alias=$1 and ${modelMatch} and c.cfg=$3 for share of m,c`,
+     where m.alias=$1 and m.cfg=$2 and c.cfg=$3 for share of m,c`,
     [m.alias, m, c],
   );
   requireThat(
@@ -94,40 +59,24 @@ export async function lockCallConfig(
   );
 }
 
-// 图像任务和模型快照在同一事务中写入。拒绝也是待提交的结果，不能在事务内抛出。
+// 图像任务和模型快照在同一事务中写入。
 export async function recordCall(
   db: PoolClient,
   { owner, request, m, c, source, purpose, job, credentialVersion, route, beforeAccept, designSpeech: intentDesign }: Intent,
-): Promise<Decision & { started: Date }> {
-  await lockCallConfig(db, { m, c, credentialVersion, route });
-  const grant = access();
-  requireThat(grant.owner === owner, '调用归属无效', 403, 'FORBIDDEN');
-  const project = projectOwner()?.slice(8);
-  let limits: Awaited<ReturnType<typeof occupancy>> | undefined;
-  let code: ProjectLimitCode | undefined;
-  if (project) {
-    await lockProject(db, project);
-    if (route) await checkRoute(route, db);
-    await beforeAccept?.(db);
-    // 在取得锁后的新语句中读快照，才能看到等锁期间提交的最后一个名额。
-    limits = await occupancy(db, project);
-    if (limits.monthlyCalls !== null && limits.used >= limits.monthlyCalls)
-      code = 'PROJECT_MONTHLY_LIMIT';
-    else if (limits.concurrentCalls !== null && limits.active >= limits.concurrentCalls)
-      code = 'PROJECT_CONCURRENCY_LIMIT';
-  }
-  const space = limits?.name ?? (owner === 'studio' ? '个人工作台' : '本机 API');
+) {
+  await lockCallConfig(db, { m, c, credentialVersion });
+  const space = owner === 'studio' ? '个人工作台' : '本机 API';
   const design = source === 'voice_design' || (source === 'speech' && intentDesign);
   const vendor = design ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(
     `insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
-                       started,month,status,units,ended,code,diagnostic,purpose,metrics)
+                       started,month,status,units,purpose)
      select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,t,to_char(t at time zone 'Asia/Shanghai','YYYY-MM'),
-            $12,'{}',case when $12='blocked' then t end,$13,$14,$15,$16
-     from (select coalesce($11::timestamptz, clock_timestamp()) as t) s returning id,started`,
+            'active','{}',$11
+     from (select clock_timestamp() as t) s returning id,started`,
     [
       request,
-      code ? null : job,
+      job,
       owner,
       space,
       vendor,
@@ -136,64 +85,20 @@ export async function recordCall(
       m.upstream,
       kindOf(m),
       source,
-      limits?.started,
-      code ? 'blocked' : 'active',
-      code,
-      code ? diagnostic('selection', 'not_sent') : null,
       purpose,
-      code ? noTransfers : null,
     ],
   );
-  if (!project) {
-    if (route) await checkRoute(route, db);
-    await beforeAccept?.(db);
-  }
-  const id: string = rows[0].id;
-  return { id, started: rows[0].started as Date, blocked: code && new ProjectLimit(code) };
-}
-
-export async function lockDesignId(db: PoolClient, owner: string, id: string) {
-  await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [owner + ':' + id]);
-}
-
-// 仅在 COMMIT 回执不明时核对本次原 ID。等待原事务释放项目锁，不重跑准入或推理。
-export async function admission<T extends { decision?: Decision }>(
-  fn: (db: PoolClient) => Promise<T>,
-  design?: { owner: string; id: string },
-) {
-  let pending: T | undefined;
-  const owner = projectOwner() ?? design?.owner;
-  try {
-    return await authorizedTransaction(async (db) => {
-      pending = await fn(db);
-      return pending;
-    });
-  } catch (error) {
-    const decision = pending?.decision;
-    if (!pending || !owner || !decision || error instanceof Fault) throw error;
-    const committed = await transaction(async (db) => {
-      if (design) await lockDesignId(db, design.owner, design.id);
-      else await db.query('select id from projects where id=$1 for share', [owner.slice(8)]);
-      return (
-        await db.query('select status from calls where id=$1 and owner=$2', [decision.id, owner])
-      ).rows[0];
-    });
-    if (!committed || !!decision.blocked !== (committed.status === 'blocked')) throw error;
-    return pending;
-  }
-}
-export function admitted() {
-  context.getStore()!.committed = true;
+  if (route) await checkRoute(route, db);
+  await beforeAccept?.(db);
+  return { id: rows[0].id as string, started: rows[0].started as Date };
 }
 
 export const beginCall = async (intent: Intent) => {
-  const { decision } = await admission(async (db) => {
-    const decision = await recordCall(db, intent);
+  const decision = await transaction(async (db) => {
+    const call = await recordCall(db, intent);
     intent.test?.admitting();
-    return { decision };
+    return call;
   });
-  if (decision.blocked) throw decision.blocked;
-  admitted();
   return {
     id: decision.id,
     progress: new CallProgress(intent.test?.count, recorder(decision.id, decision.started)),

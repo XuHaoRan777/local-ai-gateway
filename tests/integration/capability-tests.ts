@@ -52,7 +52,9 @@ async function runGroup(alias: string, ...ids: Check[]) {
     await b.start(i);
     const item = await b.end(i);
     const call = await metricFor(item.requestId!);
-    assert.equal(call.space, 'studio');
+    assert(!('space' in call));
+    assert.match(call.id, /^[a-f0-9-]{36}$/);
+    assert.equal(sql(`select owner from calls where id='${call.id}'`), 'studio');
     assert.equal(call.purpose, checks[id][0]);
     assert.equal(call.metrics.upstreamCalls, 1);
     if (id === 'vision_schema') assert.equal(call.metrics.inputImages, 2);

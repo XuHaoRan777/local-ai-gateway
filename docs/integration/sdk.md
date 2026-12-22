@@ -2,20 +2,11 @@
 
 网关须已启动，调用程序无需打开工作台或配置厂商密钥。只读检查不要求有默认模型。实际调用前，请先在网关配置对应用途的默认项。默认共享本机空间，调用可能收费。
 
-## 可选项目令牌
+## 本机直连与用量
 
-共享模式用 `createGateway(baseUrl)`。启用[项目隔离](README.md#项目隔离)后改用 `createGateway(baseUrl, { projectToken })`，参数从调用方安全存储读入。SDK 只向指定的回环网关发送该令牌，涵盖 HTTP、下载、实时对话握手。使用领票的同一客户端建连。凭据失效后先核实原因，换令牌时新建同项目客户端。图像恢复仍需原幂等键和输入。
+使用 `createGateway(baseUrl)` 连接同一台机器上的网关。各应用共享 API 资源与用量。先用 `purposes` 只读检查模型，再决定是否做付费调用。两份示例的 `usage` 动作和 SDK 的 `usage()` 都可核对 API 当月已受理和仍在途的调用。
 
-两份示例在动作和所有参数之后加 `--project`，用调用方的凭据管理器将令牌单独送入标准输入，随后关闭输入。先用 `purposes` 只读检查，再决定是否做付费调用。不要把令牌写进命令行、脚本、网关配置、URL 或错误报告。未传该标志时保持共享直连。
-
-
-## 限额与恢复
-
-两份示例的 `usage --project` 动作与 SDK 的 `usage()` 都可只读核对本项目当月的 `calls`、`active` 和 `blocked`。跨月的在途仍占并发，管理员可在[项目管理](../howto/usage.md#管理项目限额)查看。切换令牌不重置限额。
-
-用 `(await gateway.usageMetrics()).data` 读取[增强用量](README.md#增强用量)，类型为 `UsageMetrics`。两份示例均支持 `metrics` 动作，例如 `node examples/sdk.ts http://127.0.0.1:8787 metrics`。隔离时追加 `--project` 并按下文从标准输入提供项目令牌。
-
-从 `GatewayError.details.code` 判断[限额类型](README.md#项目限额)。`PROJECT_MONTHLY_LIMIT` 等北京时间下月或调整月限，`PROJECT_CONCURRENCY_LIMIT` 等在途结束或调整并发。上限为 0 时须请管理员调高或解除。两项都有余量后再申请，不直接重试。HTTP 为 429，实时为升级后的 `realtime` 错误，恢复后须重新领票。按 `requestId` 核对拦截，在实时连接上它对应领票的 `xRequestId`。可从 SDK 导入类型 `ProjectLimitCode`。
+用 `(await gateway.usageMetrics()).data` 读取[增强用量](README.md#增强用量)，类型为 `UsageMetrics`。两份示例均支持 `metrics` 动作，例如 `node examples/sdk.ts http://127.0.0.1:8787 metrics`。
 
 ## 合成控制示例
 
@@ -60,10 +51,8 @@ node examples/sdk.ts $base invalid
 
 用 `(await gateway.purposes()).data.purposes` 查询[实际用途和限制](README.md#按用途查默认模型)。可运行 `node examples/sdk.ts http://127.0.0.1:8787 purposes` 查看全部选择，不向厂商发请求。旧的 `models()` 只列基础目录，不能据此推断专用模型。图文 JSON 查看 `vision`，无图 JSON 查看 `structured`。调用照原方法传入完整请求，网关在受理时复核目标。
 
-隔离时对每个项目分别创建客户端。两个示例的 `purposes --project` 都从标准输入读取令牌，末列为 `projectMode`。例如 `vision chat inherited callable selected camera inherit` 表示该项目继承全局识图，当前跟随全局普通文本的 `camera`。按用途检查后再发请求，无需回传别名。
-
 ```ts
-const client = createGateway(baseUrl, { projectToken });
+const client = createGateway(baseUrl);
 const { purposes } = (await client.purposes()).data;
 const chat = purposes.find(item => item.purpose === 'chat');
 if (chat?.status === 'callable') {
@@ -120,11 +109,11 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 
 ## 尚未开放
 
-图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。语音未开放既有音频独立对齐或录音复刻音色。项目可单独设置用途默认项、月次数和并发，未开放金额预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
+图像定位仅支持视觉估算，未开放专业检测、分割和遮罩编辑。语音未开放既有音频独立对齐或录音复刻音色。未开放金额预算扣减。后续以[现行能力](../specs/gateway.md#外部项目接入)和实际目录为准。
 
 ## 文字设计音色示例
 
-先按[同版本准备步骤](#取得相同版本)复制示例。两份脚本均支持以下全部动作。共享模式示范的每一步只执行一次，按结果决定是否执行下一步。隔离时[传项目令牌](#可选项目令牌)，每一步均使用同一项目。
+先按[同版本准备步骤](#取得相同版本)复制示例。两份脚本均支持以下全部动作。示范的每一步只执行一次，按结果决定是否执行下一步。
 
 1. 运行 `node examples/direct.ts $base designs`。`voiceDesigns()` 返回目标和本地记录，`targets` 为空时先检查本空间的合成用途。确认要把脚本内虚构的成人音色描述和试听短句交给百炼北京保存。创建免费并计一次受理，另行合成按量计费。
 2. 用 PowerShell 执行 `$id = [guid]::NewGuid().ToString()`，保存 `$id`。运行 `node examples/sdk.ts $base design-create $id`。`createVoiceDesign({id,prompt,previewText})` 返回 `data.design` 和仅本次可取的 `data.preview`。使用 `Buffer.from(data.preview.base64, 'base64')` 取得 WAV。示例只显示字节数。

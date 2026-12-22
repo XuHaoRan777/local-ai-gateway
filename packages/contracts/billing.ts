@@ -8,7 +8,6 @@ export type Totals = {
   success: number;
   failed: number;
   active: number;
-  blocked: number;
   reported: number;
   inputTokens: string | null;
   outputTokens: string | null;
@@ -27,7 +26,7 @@ export type Call = {
   source: string;
   started: string;
   ended: string | null;
-  status: 'active' | 'succeeded' | 'failed' | 'blocked' | 'interrupted';
+  status: 'active' | 'succeeded' | 'failed' | 'interrupted';
   code: string | null;
   diagnostic: CallDiagnostic | null;
   units: Units;
@@ -57,13 +56,9 @@ export type MetricTotals = Totals & {
   outputReported: number;
   successRate: number | null;
   failures: Record<string, number>;
-  blocks: Record<string, number>;
   metrics: Record<Metric, { value: number | null; samples: number }>;
 };
 export type MetricCall = Call & {
-  space: 'project' | 'studio' | 'local' | 'legacy';
-  projectId: string | null;
-  projectName: string | null;
   purpose: UsagePurpose | 'unknown';
   metrics: Record<Metric, number | null>;
 };
@@ -72,6 +67,5 @@ export type MetricReport = Omit<Report, 'totals' | 'groups' | 'logs'> & {
   totals: MetricTotals;
   groups: (MetricTotals & GroupChoice)[];
   logs: MetricCall[];
-  projects: GroupChoice[];
   purposes: MetricCall['purpose'][];
 };

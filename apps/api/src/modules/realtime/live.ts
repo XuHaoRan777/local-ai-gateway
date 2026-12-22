@@ -1,5 +1,4 @@
-import { access, checkMode, context, identify, type Grant } from '../projects/grants.ts';
-import { permittedVoice } from '../models/voices.ts';
+import { localAccess, sameSite } from '@api/common/access.guard.ts';
 import { pcm } from '@gateway/contracts/operations.ts';
 import { watchLive } from './watch.ts';
 import { LiveTest } from '../capability-tests/live-test.ts';
@@ -31,10 +30,8 @@ import { resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
 import { target, publicLookup } from '@api/common/http.ts';
 import { diagnostic } from '@api/common/diagnostic.ts';
-import { isProjectLimit } from '@gateway/contracts/projects.ts';
 
 type Ticket = {
-  grant: Grant;
   test?: LiveTest;
   details: boolean;
   accept?: ReturnType<typeof capture>;
@@ -51,27 +48,20 @@ type Ticket = {
 };
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
-function versionOf(route: RouteSnapshot | undefined, m: Model, c: Connection, credential: string) {
-  const config = route?.owner ? { ...m, primary: undefined, editPrimary: undefined } : m;
-  return hash(JSON.stringify([config, c, credential]));
+const ticketPath = '/v1/realtime';
+function versionOf(m: Model, c: Connection, credential: string) {
+  return hash(JSON.stringify([m, c, credential]));
 }
-function ticketPath(grant: Grant) {
-  const prefix = grant.isolated && grant.owner === 'studio' ? '/studio' : '/v1';
-  return prefix + '/realtime';
-}
-function reserve(ticket: Omit<Ticket, 'expires' | 'grant'>) {
-  const grant = access();
+function reserve(ticket: Omit<Ticket, 'expires'>) {
   requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
   const value = randomBytes(32).toString('hex');
   const digest = hash(value);
-  tickets.set(digest, { ...ticket, grant, expires: Date.now() + ttl });
+  tickets.set(digest, { ...ticket, expires: Date.now() + ttl });
   const clear = () => {
     tickets.delete(digest);
-    grant.signal.removeEventListener('abort', clear);
     ticket.test?.attempt.signal.removeEventListener('abort', clear);
   };
   setTimeout(clear, ttl).unref();
-  grant.signal.addEventListener('abort', clear, { once: true });
   ticket.test?.attempt.signal.addEventListener('abort', clear, { once: true });
   return value;
 }
@@ -88,7 +78,7 @@ export async function issueTicket(
       ? sessionInput.parse(raw)
       : { ...apiInputs.realtime.parse(raw), model: undefined };
   const { m, c, credentialVersion, accept, route } = await resolveModel(input.model, 'realtime', verify);
-  const voice = permittedVoice(m, c.base, input.voice);
+  const { voice } = input;
   const { inputRate, outputRate } = livePlan(c, m, '', voice);
   const ticket = reserve({
     details,
@@ -101,11 +91,11 @@ export async function issueTicket(
     voice,
     instructions: input.instructions,
     auto: input.mode === 'auto',
-    version: versionOf(route, m, c, credentialVersion),
+    version: versionOf(m, c, credentialVersion),
   });
   return {
     ticket,
-    path: ticketPath(access()),
+    path: ticketPath,
     expiresIn: ttl / 1000,
     inputRate,
     outputRate,
@@ -123,22 +113,22 @@ export function issueTestTicket(
   const ticket = reserve({
     test: new LiveTest(attempt), owner: 'studio', request: attempt.request, model,
     details: true, auto: mode === 'auto', voice, instructions, route,
-    binding: studioTarget(model), version: hash(JSON.stringify([m, c, credentialVersion])),
+    binding: studioTarget(model), version: versionOf(m, c, credentialVersion),
   });
   attempt.ticket();
-  return { ticket, path: ticketPath(access()), expiresIn: ttl / 1000,
+  return { ticket, path: ticketPath, expiresIn: ttl / 1000,
     inputRate: plan.inputRate, outputRate: plan.outputRate, ...pcm };
 }
 
 async function modelUnchanged(t: Ticket) {
-  if (!t.grant.valid || (t.test && !t.test.valid())) return false;
+  if (t.test && !t.test.valid()) return false;
   if (t.binding && !currentTarget(t.model, t.binding)) return false;
   if (t.route && !(await routeCurrent(t.route))) return false;
   const row = await one(
     `select m.cfg model,c.cfg conn,c.secret from models m join connections c on m.cid=c.id where m.alias=$1`,
     [t.model],
   );
-  return !!row && versionOf(t.route, row.model, row.conn, hash(row.secret ?? '')) === t.version;
+  return !!row && versionOf(row.model, row.conn, hash(row.secret ?? '')) === t.version;
 }
 export function attachLive(server: Server) {
   const ws = new WebSocketServer({
@@ -153,11 +143,7 @@ export function attachLive(server: Server) {
       offered = h['sec-websocket-protocol']?.split(',').map((x) => x.trim()) ?? [];
     const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     if (
-      h['x-studio-session'] !== undefined ||
-      (h['sec-fetch-site'] !== undefined &&
-        !['same-origin', 'none'].includes(String(h['sec-fetch-site']))) ||
-      !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h.host ?? '') ||
-      (h.origin !== undefined && h.origin !== 'http://' + h.host) ||
+      !sameSite(h) || !localAccess(h) || req.url !== ticketPath ||
       offered.length !== 2 ||
       offered[0] !== 'gateway.v1' ||
       !/^ticket\.[a-f0-9]{64}$/.test(offered[1])
@@ -169,10 +155,6 @@ export function attachLive(server: Server) {
       ticket = tickets.get(digest);
     if (
       !ticket ||
-      req.url !== ticketPath(ticket.grant) ||
-      !ticket.grant.valid ||
-      (ticket.grant.isolated && ['x-studio', 'x-studio-target', 'x-project', 'x-project-id', 'x-owner', 'x-source']
-        .some(key => key in h)) ||
       ticket.expires <= Date.now() ||
       (ticket.owner === 'studio' && !h.origin) ||
       (ticket.test && (!ticket.test.valid() || 'x-project' in h ||
@@ -183,26 +165,11 @@ export function attachLive(server: Server) {
       reject();
       return;
     }
-    try {
-      // 浏览器只交一次性票据，服务端复核领票会话。公共客户端另验同一生效版本的令牌。
-      if (ticket.owner === 'studio' ? h.authorization !== undefined : identify(req, false) !== ticket.grant)
-        return reject();
-    } catch {
-      return reject();
-    }
-    // 先独占这张票，等待模式查询期间的停用或退出也必须阻止升级。
+    // 升级前同步消费，握手和后续调用均只使用票据中的归属。
     tickets.delete(digest);
-    void checkMode(ticket.grant).then(async () => {
-      if (ticket.route?.owner && !(await withConfiguration(() => modelUnchanged(ticket)))) return reject();
-      if (!ticket.grant.valid || ticket.expires <= Date.now() ||
-          (ticket.test && !ticket.test.valid()) || socket.destroyed) return reject();
-      ws.handleUpgrade(req, socket, head, (client) => {
-        void context.run({
-          grant: ticket.grant,
-          disconnected: () => client.readyState !== WebSocket.OPEN,
-        }, bridge, client, ticket);
-      });
-    }).catch(reject);
+    ws.handleUpgrade(req, socket, head, (client) => {
+      void bridge(client, ticket);
+    });
   });
 }
 // 单帧就超过本机发送队列上限时也必须在入队前拒绝。
@@ -233,17 +200,16 @@ async function bridge(client: WebSocket, t: Ticket) {
   let call: Awaited<ReturnType<typeof beginCall>> | undefined;
   let rejected = false;
   let explicit = false;
-  const cancel = () => stop(t.grant.valid ? undefined : '授权已失效，实时会话已停止', 'CANCELLED');
+  const cancel = () => stop(undefined, 'CANCELLED');
   function stop(error?: string, code?: string) {
     if (closed) return;
     closed = true;
     timers.dispose();
-    t.grant.signal.removeEventListener('abort', cancel);
     t.test?.attempt.signal.removeEventListener('abort', cancel);
     release?.();
     const failure = code ?? (error || !turns ? 'SESSION' : undefined);
     const stage =
-      code === 'BUSY' || code === 'CONFIG_CHANGED' || isProjectLimit(code) ? 'selection' :
+      code === 'BUSY' || code === 'CONFIG_CHANGED' ? 'selection' :
       code === 'FRAME' ? 'validation' :
       code === 'UPSTREAM_RESPONSE' ? 'result' :
       code?.startsWith('UPSTREAM') || code === 'HANDSHAKE_TIMEOUT' ||
@@ -276,7 +242,6 @@ async function bridge(client: WebSocket, t: Ticket) {
   }
   const timers = watchLive(() => modelUnchanged(t), stop);
   const reset = timers.reset;
-  t.grant.signal.addEventListener('abort', cancel, { once: true });
   t.test?.attempt.signal.addEventListener('abort', cancel, { once: true });
   client.on('close', (code) =>
     stop(undefined, code === 1000 || code === 1005 ? undefined : 'DISCONNECTED'),
@@ -313,12 +278,13 @@ async function bridge(client: WebSocket, t: Ticket) {
     }
   });
   try {
+    requireThat(await modelUnchanged(t), '模型已变更', 409, 'UNAVAILABLE');
     const { c, m, key, credentialVersion } = await resolveModel(
       t.owner === 'studio' ? t.model : undefined,
       'realtime',
     );
     requireThat(
-      versionOf(t.route, m, c, credentialVersion) === t.version,
+      versionOf(m, c, credentialVersion) === t.version,
       '模型已变更',
       409,
       'UNAVAILABLE',
@@ -460,7 +426,6 @@ async function bridge(client: WebSocket, t: Ticket) {
     });
   } catch (e) {
     if (e instanceof Fault && e.code === 'BUSY') stop('连接繁忙，请稍后重新领票', 'BUSY');
-    else if (e instanceof Fault && isProjectLimit(e.code)) stop(e.message + '。请在恢复后重新领票', e.code);
     else if (e instanceof Fault && e.code === 'UNAVAILABLE')
       stop('模型配置已变更，请重新领票', 'CONFIG_CHANGED');
     else stop('无法启动会话，请检查模型配置', 'START_FAILED');

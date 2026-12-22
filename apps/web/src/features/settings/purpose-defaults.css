@@ -75,35 +75,3 @@
 .purposeLine button:disabled {
   color: var(--muted);
 }
-dialog.wide:has(> section > .projectDefaults) {
-  width: min(980px, 94vw);
-}
-/* 嵌套弹窗不沿用 .pageHead 对筛选框的宽度限制。 */
-.projectSettings .projectDefaults select {
-  max-width: 100%;
-}
-.projectDefaults > .row select {
-  min-width: 0;
-  flex: 1;
-  text-overflow: ellipsis;
-}
-.projectDefaults > p {
-  margin-top: 14px;
-  color: var(--sub);
-  font-size: var(--small);
-}
-.purposeSummary {
-  min-height: 42px;
-  color: var(--ink);
-}
-.projectLines {
-  max-height: min(58vh, 650px);
-  overflow-y: auto;
-  margin-bottom: 0;
-}
-.projectLines .purposeLine {
-  grid-template-columns: 1.1fr 1.15fr minmax(155px, 1fr) 76px;
-}
-.projectLines .purposeLine:first-child {
-  border-top: none;
-}

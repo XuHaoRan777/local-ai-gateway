@@ -6,16 +6,13 @@ import { kindOf } from '@gateway/contracts/catalog.ts';
 import {
   baseOf,
   isSpecial,
-  purposes,
   specials,
   type Purpose,
   type SpecialPurpose,
 } from '@gateway/contracts/purposes.ts';
 import { q } from '@api/database/db.ts';
-import { projectOwner } from '../projects/grants.ts';
 
 export type Bindings = Map<SpecialPurpose, string | null>;
-export type Overrides = Map<Purpose, string | null>;
 export async function readBindings(db?: PoolClient): Promise<Bindings> {
   const sql = 'select purpose,alias from purpose_defaults where purpose=any($1::text[])';
   const args = [specials];
@@ -23,28 +20,13 @@ export async function readBindings(db?: PoolClient): Promise<Bindings> {
   return new Map(rows.map(({ purpose, alias }) => [purpose, alias]));
 }
 
-export async function readOverrides(
-  owner: string | undefined,
-  db?: PoolClient,
-): Promise<Overrides | undefined> {
-  if (!owner) return;
-  const sql = `select purpose,alias from project_purpose_defaults
-    where project_id=$1 and purpose=any($2::text[])`;
-  const args = [owner.slice(8), purposes];
-  const rows = db ? (await db.query(sql, args)).rows : await q(sql, args);
-  return new Map(rows.map(({ purpose, alias }) => [purpose, alias]));
+export function assignment(p: Purpose, bindings: Bindings) {
+  return isSpecial(p) ? bindings.get(p) : undefined;
 }
 
-// 只继承全局同一用途。全局专项继续跟随时，不能经过项目的基础项。
-export function assignment(p: Purpose, bindings: Bindings, overrides?: Overrides) {
-  const local = overrides?.get(p);
-  return local !== undefined ? local : isSpecial(p) ? bindings.get(p) : undefined;
-}
-
-const versions = new Map<string, string>();
-const key = (p: Purpose, owner?: string) => (owner ?? 'global') + ':' + p;
-export function changeBinding(purpose: Purpose, owner?: string) {
-  versions.set(key(purpose, owner), randomUUID());
+const versions = new Map<Purpose, string>();
+export function changeBinding(purpose: Purpose) {
+  versions.set(purpose, randomUUID());
 }
 
 export function basePurpose(kind: ReturnType<typeof kindOf>, edit = false) {
@@ -78,23 +60,14 @@ export function changeModel(alias: string) {
   models.delete(alias);
 }
 
-export function routeSnapshot(
-  purpose: Purpose,
-  bindings: Bindings,
-  owner?: string,
-  overrides?: Overrides,
-) {
-  const local = overrides?.get(purpose);
-  const assigned = assignment(purpose, bindings, overrides);
+export function routeSnapshot(purpose: Purpose, bindings: Bindings) {
+  const assigned = assignment(purpose, bindings);
   return {
     purpose,
-    owner,
     assigned,
-    projectMode: local === undefined ? 'inherit' : local === null ? 'off' : 'assign',
-    projectVersion: owner && versions.get(key(purpose, owner)),
-    specialVersion: local === undefined && isSpecial(purpose) && versions.get(key(purpose)),
-    baseVersion: assigned === undefined && versions.get(key(baseOf(purpose))),
-  } as const;
+    specialVersion: isSpecial(purpose) && versions.get(purpose),
+    baseVersion: assigned === undefined && versions.get(baseOf(purpose)),
+  };
 }
 export type RouteSnapshot = ReturnType<typeof routeSnapshot> & {
   alias: string;
@@ -102,19 +75,13 @@ export type RouteSnapshot = ReturnType<typeof routeSnapshot> & {
 };
 
 export async function routeCurrent(route: RouteSnapshot, db?: PoolClient) {
-  const { purpose, owner, alias } = route;
-  // 无行也要互斥，避免在受理检查和 COMMIT 之间首次覆盖。
-  if (db) {
-    if (owner) await db.query('lock table project_purpose_defaults in share mode');
-    if (isSpecial(purpose)) await db.query('lock table purpose_defaults in share mode');
-  }
+  const { purpose, alias } = route;
+  // 首次指定专项时表里还没有对应行，受理期间也须防止插入。
+  if (db && isSpecial(purpose)) await db.query('lock table purpose_defaults in share mode');
   const bindings = isSpecial(purpose) ? await readBindings(db) : new Map();
-  const overrides = await readOverrides(owner, db);
-  const current = routeSnapshot(purpose, bindings, owner, overrides);
+  const current = routeSnapshot(purpose, bindings);
   return (
     current.assigned === route.assigned &&
-    current.projectMode === route.projectMode &&
-    current.projectVersion === route.projectVersion &&
     current.specialVersion === route.specialVersion &&
     current.baseVersion === route.baseVersion &&
     route.modelVersion === models.get(alias)
@@ -123,7 +90,7 @@ export async function routeCurrent(route: RouteSnapshot, db?: PoolClient) {
 
 export async function checkRoute(route: RouteSnapshot, db: PoolClient) {
   requireThat(
-    route.owner === projectOwner() && (await routeCurrent(route, db)),
+    await routeCurrent(route, db),
     '用途默认项已变更，请重新提交',
     409,
     'UNAVAILABLE',

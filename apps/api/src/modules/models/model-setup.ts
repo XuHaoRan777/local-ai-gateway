@@ -1,5 +1,5 @@
 import { checkSavedVoices } from './voices.ts';
-import { authorizedTransaction } from '../projects/grants.ts';
+import { transaction } from '@api/database/db.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -42,7 +42,7 @@ export async function modelSetup(
   const edit = mode === 'edit';
   requireThat(edit === !!c.id && (edit || !input.previous), '模型标识与操作不匹配');
   return withConfiguration(async () => {
-    const { id, credentialChanged, displaced, bindings } = await authorizedTransaction(async (db) => {
+    const { id, credentialChanged, displaced, bindings } = await transaction(async (db) => {
       await db.query('lock table connections, models in share row exclusive mode');
       if (edit) {
         const before = input.previous;

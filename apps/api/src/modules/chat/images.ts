@@ -1,4 +1,3 @@
-import { access } from '../projects/grants.ts';
 import { readFile, stat } from 'node:fs/promises';
 import type { PoolClient } from 'pg';
 import { requireThat, type Photo } from '@gateway/ai-core';
@@ -7,26 +6,27 @@ import { q } from '@api/database/db.ts';
 import { inspect } from '../images/storage.ts';
 
 type Asset = { id: string; path: string; mime: string; bytes: number };
-async function originals(ids: string[], db?: PoolClient): Promise<Asset[]> {
+async function originals(owner: string, ids: string[], db?: PoolClient): Promise<Asset[]> {
   const sql = `select id,path,mime,bytes from assets
     where owner=$2 and hidden=false and id=any($1::uuid[]) order by id`;
-  const args = [ids, access().owner];
+  const args = [ids, owner];
   const rows: Asset[] = db ? (await db.query(sql + ' for share', args)).rows : await q(sql, args);
   requireThat(rows.length === ids.length, '文件不存在', 404, 'NOT_FOUND');
   return rows;
 }
 
-export function chatImages(refs: string[]) {
-  return prepareOriginals<Photo>(refs, async (data, mime) => ({ mime, data: data.toString('base64') }));
+export function chatImages(owner: string, refs: string[]) {
+  return prepareOriginals<Photo>(owner, refs, async (data, mime) => ({ mime, data: data.toString('base64') }));
 }
 
 export async function prepareOriginals<T>(
+  owner: string,
   refs: string[],
   prepare: (data: Buffer, mime: string) => Promise<T>,
 ) {
   requireThat(refs.length <= visionLimits.maxImages, '图片最多 4 张');
   const ids = [...new Set(refs)];
-  const rows = await originals(ids);
+  const rows = await originals(owner, ids);
   const photos = new Map<string, T>();
   let total = 0;
   for (const { id, path, mime, bytes } of rows) {
@@ -58,7 +58,7 @@ export async function prepareOriginals<T>(
   return {
     photos,
     recheck: async (db: PoolClient) => {
-      const current = await originals(ids, db);
+      const current = await originals(owner, ids, db);
       requireThat(
         current.every(
           (row, i) =>

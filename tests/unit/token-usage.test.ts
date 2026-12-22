@@ -16,11 +16,13 @@ test('token metering keeps zero, skips missing or invalid counts and drops unrel
   assert.equal(tokens('9007199254740993'), '9,007,199,254,740,993');
 });
 
-test('project usage contract separates unreported counts from zero and omits money', () => {
+test('local usage contract separates unreported counts from zero and omits money', () => {
   const { schema, example } = api.paths['/v1/usage'].get.responses[200].content['application/json'];
   assert(matches(schema, { ...example, tokens: null, outputTokens: null, inputTokens: '0' }));
   for (const value of [42, '1.5', '-1', '']) assert(!matches(schema, { ...example, tokens: value }));
   for (const key of [
+    'blocked',
+    'blocks',
     'currency',
     'cost',
     'held',
@@ -37,7 +39,7 @@ test('enhanced usage is a closed, explicitly selected monthly summary', () => {
   const { schema } = api.paths['/v1/usage'].get.responses[200].content['application/json'];
   const { response } = guideExample('get', '/v1/usage?view=metrics');
   assert(matches(schema, response));
-  for (const field of ['owner', 'projectId', 'vendor', 'alias', 'logs', 'amount', 'groups', 'projects'])
+  for (const field of ['owner', 'projectId', 'vendor', 'alias', 'logs', 'amount', 'groups', 'projects', 'blocked', 'blocks'])
     assert(!matches(schema, { ...response, [field]: 'hidden' }));
   assert(!matches(schema, { ...response, metrics: {} }));
   assert(!matches(schema, { ...response, successRate: 1.1 }));

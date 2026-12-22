@@ -15,7 +15,7 @@ import type {
   MultimodalOperation,
 } from '@gateway/contracts/operations.ts';
 import { detectionOperations, imageOperations, operations, type ModelRow } from './operations.ts';
-import { assignment, type Bindings, type Overrides } from './purpose-routing.ts';
+import { assignment, type Bindings } from './purpose-routing.ts';
 import { speechCatalog } from './speech-catalog.ts';
 import { verification } from './verification.ts';
 
@@ -24,21 +24,19 @@ export function selectedRows(
   rows: CatalogRow[],
   bindings: Bindings,
   p: Purpose,
-  overrides?: Overrides,
 ) {
   const base = baseOf(p);
-  const assigned = assignment(p, bindings, overrides);
+  const assigned = assignment(p, bindings);
   if (assigned !== undefined) return rows.filter((row) => row.cfg.alias === assigned);
   const field = base === 'image_edit' ? 'editPrimary' : 'primary';
   return rows.filter(({ cfg }) => cfg[field] && kindOf(cfg) === defaultKinds[base]);
 }
 
-function project<T extends { status: string; alias?: string }>(
+function visibleEntry<T extends { status: string; alias?: string }>(
   entry: T,
   assigned: string | null | undefined,
-  isolated = false,
 ): T {
-  if ((!isolated && assigned === undefined) || entry.status === 'callable') return entry;
+  if (assigned === undefined || entry.status === 'callable') return entry;
   const copy = { ...entry };
   delete copy.alias;
   if ('providerSupport' in copy) copy.providerSupport = null;
@@ -51,35 +49,16 @@ export class PurposeViews {
   constructor(
     readonly rows: CatalogRow[],
     readonly bindings: Bindings,
-    readonly overrides?: Overrides,
   ) {}
 
-  private assigned = (p: Purpose) => assignment(p, this.bindings, this.overrides);
+  private assigned = (p: Purpose) => assignment(p, this.bindings);
 
-  // 只在当前用途的视图内改变角色。项目普通文本的选择不会改写全局识图的继承链。
+  // 只在当前用途的视图内改变角色，不改变其他用途的默认项。
   selected(p: Purpose) {
-    const rows = selectedRows(this.rows, this.bindings, p, this.overrides);
+    const rows = selectedRows(this.rows, this.bindings, p);
     if (this.assigned(p) === undefined) return rows;
     const field = p === 'image_edit' ? 'editPrimary' : 'primary';
     return rows.map((row) => ({ ...row, cfg: { ...row.cfg, [field]: true } }));
-  }
-
-  defaults() {
-    const selected = new Set<string>();
-    let edit: string | undefined;
-    for (const p of purposes) {
-      if (isSpecial(p)) continue;
-      const entry = this.entry(p);
-      if (entry.status !== 'callable') continue;
-      if (p === 'image_edit') edit = entry.alias;
-      else selected.add(entry.alias);
-    }
-    return this.rows.flatMap((row) => {
-      const primary = selected.has(row.cfg.alias);
-      const editPrimary = edit === row.cfg.alias;
-      if (!primary && !editPrimary) return [];
-      return [{ ...row, cfg: { ...row.cfg, primary, editPrimary } }];
-    });
   }
 
   operations(mode?: false): OperationEntry[];
@@ -96,7 +75,7 @@ export class PurposeViews {
       const p = originalEntry.operation;
       const assigned = this.assigned(p);
       let entry = originalEntry;
-      if (assigned !== undefined && (entry.adapted || this.overrides)) {
+      if (assigned !== undefined && entry.adapted) {
         const rows = this.selected(p);
         const ops =
           mode === 'conversation'
@@ -110,13 +89,13 @@ export class PurposeViews {
         entry.operation === 'chat' &&
         entry.status === 'callable' &&
         'responseFormats' in entry.limits &&
-        (this.overrides || this.bindings.has('structured')) &&
+        this.bindings.has('structured') &&
         (this.selected('structured').length !== 1 ||
           this.selected('structured')[0].cfg.alias !== entry.alias)
       )
         return { ...entry, limits: { ...entry.limits, responseFormats: ['text'] as ['text'] } };
-      if (!entry.adapted && !this.overrides) return entry;
-      return project(entry, assigned, !!this.overrides);
+      if (!entry.adapted) return entry;
+      return visibleEntry(entry, assigned);
     });
   }
 
@@ -125,7 +104,7 @@ export class PurposeViews {
     const detected = detectionOperations(
       operations(this.selected('image_detect'), 'conversation'),
     ).at(-1)!;
-    return [...ops, project(detected, this.assigned('image_detect'), !!this.overrides)];
+    return [...ops, visibleEntry(detected, this.assigned('image_detect'))];
   }
 
   speech() {
@@ -147,9 +126,7 @@ export class PurposeViews {
         : assigned === null
           ? 'off'
           : 'assigned';
-    const local = this.overrides?.get(purpose);
-    const projectMode = local === undefined ? 'inherit' : local === null ? 'off' : 'assign';
-    const common = { purpose, base, source, ...(this.overrides ? ({ projectMode } as const) : {}) };
+    const common = { purpose, base, source };
     const unsupported = { ...common, status: 'unsupported', reason: 'unsupported' } as const;
     if (source === 'off') return { ...common, status: 'disabled', reason: 'off' };
     const rows = this.selected(purpose);

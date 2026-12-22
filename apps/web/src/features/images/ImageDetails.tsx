@@ -1,4 +1,3 @@
-import { StudioAsset, StudioDownload } from './StudioAsset';
 import React, { useState } from 'react';
 import { Check, Copy, Download, Expand, RotateCcw, Trash2 } from 'lucide-react';
 import type { Job } from '@gateway/contracts';
@@ -67,7 +66,7 @@ function Artwork({ id, label, enlarge }: { id: string; label: string; enlarge: (
         <p>图片加载失败</p>
       ) : (
         <button title={'放大查看' + label} onClick={enlarge} aria-haspopup="dialog">
-          <StudioAsset
+          <img
             key={id}
             alt={label}
             src={src(id)}
@@ -135,10 +134,10 @@ export function ImageDetails({ job, id, navigation, close, actions }: Props) {
                   <span>生成结果</span>
                 )}
                 <i />
-                <StudioDownload download href={src(asset) + '?download=1'}>
+                <a download href={src(asset) + '?download=1'}>
                   <Download />
                   下载原图
-                </StudioDownload>
+                </a>
               </div>
             )}
           </div>
@@ -168,7 +167,7 @@ export function ImageDetails({ job, id, navigation, close, actions }: Props) {
                     aria-pressed={reference === i}
                     onClick={() => preview(reference === i ? -1 : i)}
                   >
-                    <StudioAsset alt={'参考图 ' + (i + 1)} src={src(ref, true)} />
+                    <img alt={'参考图 ' + (i + 1)} src={src(ref, true)} />
                   </button>
                 ))}
               </div>

@@ -560,7 +560,6 @@ const server = http
         if (b.input === 'preview-body-timeout') res.write(frame);
         await new Promise((r) => setTimeout(r, 1500));
       }
-      if (b.input === 'project-default' && b.voice !== 'nova') return json({error:'voice'});
       if (b.input === 'verify-delayed') await new Promise((r) => setTimeout(r, 800));
       if (b.input === 'wrong-default') return res.end(wav);
       if (b.response_format === 'wav' && b.model === 'invalid-float') {

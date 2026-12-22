@@ -1,4 +1,3 @@
-import { StudioAsset } from './StudioAsset';
 import React, { useState } from 'react';
 import { History, CircleAlert, LoaderCircle, ArrowUpRight } from 'lucide-react';
 import { Modal } from '../../components/Modal';
@@ -11,7 +10,7 @@ import { recordTime } from '../../components/RecordDetails';
 
 function JobThumbnail({ job }: { job: Job }) {
   return job.results.length ? (
-    <StudioAsset alt="" src={src(job.results[0], true)} />
+    <img alt="" src={src(job.results[0], true)} />
   ) : pending(job.status) ? (
     <LoaderCircle className="spin" />
   ) : (

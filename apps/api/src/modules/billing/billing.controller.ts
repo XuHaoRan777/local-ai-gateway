@@ -1,12 +1,11 @@
-import { Controller, Get, Query, Req } from '@nestjs/common';
-import type { GatewayRequest } from '@api/common/access.guard.ts';
+import { Controller, Get, Query } from '@nestjs/common';
 import { report, ownUsage } from './reports.ts';
 
 @Controller()
 export class BillingController {
   @Get('v1/usage')
-  usage(@Req() req: GatewayRequest, @Query() query: Record<string, unknown>) {
-    return ownUsage(req.owner, query);
+  usage(@Query() query: Record<string, unknown>) {
+    return ownUsage(query);
   }
 
   @Get('studio/billing')

@@ -1,4 +1,3 @@
-import { access } from '../projects/grants.ts';
 import { z } from 'zod';
 import { Fault, requireThat } from '@gateway/ai-core';
 import { downloadDocument, target } from '@api/common/http.ts';
@@ -160,7 +159,6 @@ export async function readDocument(raw: unknown) {
   );
   await safe(url);
   if (decoded !== url) await safe(decoded);
-  access();
   const text = normalizeDocumentExamples((await documentText(page)).trim());
   requireThat(text && !text.includes('\0'), '未读到正文，请粘贴文档内容');
   await safe(text);

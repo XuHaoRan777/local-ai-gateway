@@ -1,4 +1,3 @@
-import { access } from '../projects/grants.ts';
 import sharp from 'sharp';
 import {
   detectionInput,
@@ -89,7 +88,7 @@ export async function detect(
     'UNAVAILABLE',
   );
   const id = input.assetId.toLowerCase();
-  const images = test ? undefined : await prepareOriginals([id], (data) => prepareFrame(data, input.crop));
+  const images = test ? undefined : await prepareOriginals('local', [id], (data) => prepareFrame(data, input.crop));
   const { frame, photo } = test?.sample ?? images!.photos.get(id)!;
   const prompt = detectionPrompt(input, frame);
   const plan = textPlan(c, m, key, prompt, new Map([[id, photo]]));
@@ -97,7 +96,7 @@ export async function detect(
   try {
     return await metered<DetectionResult>(
       {
-        owner: access().owner,
+        owner: test ? 'studio' : 'local',
         test: test?.attempt,
         request,
         m,

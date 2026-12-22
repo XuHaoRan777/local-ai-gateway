@@ -87,7 +87,7 @@ async function recognize(req: GatewayRequest, reply: FastifyReply, targetRef?: s
     const { model, input } = await readRecording(req);
     return await transcribe(req.owner, req.id, model, input, {
       verify, targetRef,
-      // 隔离项目在提交前统一检查断连。基础转写受理后断连只阻止更新验证样本。
+      // 试转写可取消外发。普通转写受理后断连只阻止更新验证样本。
       signal: targetRef ? aborter.signal : undefined,
       cancelled: () => aborter.signal.aborted,
     });

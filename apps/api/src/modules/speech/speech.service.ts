@@ -26,7 +26,6 @@ import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
 import { send, downloadAudio, synthesizeBinary, testOnly } from '@api/common/http.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { metered, reportedTokens } from '../billing/billing.ts';
-import { permittedVoice } from '../models/voices.ts';
 import { resolveModel } from '../models/models.service.ts';
 
 function wave(pcm: Buffer, rate: number) {
@@ -83,7 +82,7 @@ export async function speech(
     (design ? { ...design.selection, accept: undefined } : test?.selection) ??
     (await resolveModel(v.model, 'speech', verify, targetRef));
   requireThat(targetRef === undefined || v.voice, '试听请指定音色');
-  v.voice = design?.providerId ?? permittedVoice(m, c.base, v.voice);
+  if (design) v.voice = design.providerId;
   const planModel = design ? { ...m, voices: [design.providerId] } : m;
   const req = speechPlan(c, planModel, key, { ...v, model: m.alias });
   const stop = acquire(c);

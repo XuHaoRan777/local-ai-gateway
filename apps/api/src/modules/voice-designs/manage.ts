@@ -3,9 +3,8 @@ import { CallProgress } from '@api/common/diagnostic.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { send } from '@api/common/http.ts';
 import { q, transaction } from '@api/database/db.ts';
-import { admitted, lockCallConfig } from '../billing/billing.ts';
+import { lockCallConfig } from '../billing/billing.ts';
 import { checkRoute } from '../models/purpose-routing.ts';
-import { authorizedTransaction } from '../projects/grants.ts';
 import {
   confirmTarget, currentEntry, findDesign, matches, requireTarget, selectedTarget,
   type Target, type DesignRow,
@@ -47,7 +46,7 @@ async function checkBinding(db: import('pg').PoolClient, target: Target) {
 
 // 单进程执行锁下，同一音色只允许一个在途查询。查询不持有跨网络的数据库锁。
 const refreshing = new Set<string>();
-export async function refreshDesign(owner: string, id: string, ref?: string) {
+export async function refreshDesign(owner: string, id: string, check: () => void, ref?: string) {
   const { target } = await selection(owner, id, ref);
   requireTarget(target, ref);
   const key = owner + ':' + id;
@@ -55,16 +54,16 @@ export async function refreshDesign(owner: string, id: string, ref?: string) {
   refreshing.add(key);
   let release: (() => void) | undefined;
   try {
-    const { voice, deleted } = await authorizedTransaction(async db => {
+    const { voice, deleted } = await transaction(async db => {
       await checkBinding(db, target);
       const row = await findDesign(owner, id, db);
       const deleted = row.status === 'deleted';
       requireThat(matches(row, target) && row.provider_voice_id && (!deleted || row.remote_deletion === 'unknown'),
         '没有可核对的音色，不能自动重建或补删', 409, 'CONFLICT');
+      check();
       release = acquire(target.c);
       return { voice: row.provider_voice_id, deleted };
     });
-    admitted();
     const progress = new CallProgress();
     let status: DesignRow['status'] = 'unknown';
     let missing = false;
@@ -111,12 +110,12 @@ async function recordDeletion(owner: string, id: string, state: DesignRow['remot
   return save().catch(save);
 }
 
-export async function deleteDesign(owner: string, id: string, ref?: string) {
+export async function deleteDesign(owner: string, id: string, check: () => void, ref?: string) {
   const { target } = await selection(owner, id, ref, true);
   const key = owner + ':' + id;
   let release: (() => void) | undefined;
   try {
-    const voice = await authorizedTransaction(async db => {
+    const voice = await transaction(async db => {
       if (target) await checkBinding(db, target);
       const row = await findDesign(owner, id, db);
       if (deleting.has(key) || ['pending', 'deleted', 'unknown'].includes(row.remote_deletion)) return;
@@ -131,14 +130,14 @@ export async function deleteDesign(owner: string, id: string, ref?: string) {
       }
       await db.query(`update voice_designs set status='deleted',remote_deletion=$3
         where owner=$1 and id=$2`, [owner, id, release ? 'pending' : 'not_sent']);
+      check();
       return release ? voice : undefined;
     }).catch(async error => {
-      // 只核对本次已写入的 pending，原事务回滚或授权拒绝时绝不改变资源状态。
+      // 只核对本次已写入的 pending，原事务回滚或请求已断开时绝不改变资源状态。
       if (!release || error instanceof Fault || !await recordDeletion(owner, id, 'not_sent'))
         throw error;
       return undefined;
     });
-    admitted();
     if (target && voice) {
       const progress = new CallProgress();
       let remote: DesignRow['remote_deletion'] = 'unknown';

@@ -2,7 +2,6 @@ import { MeasurementsRecorder } from './measurements.ts';
 import type { FastifyRequest } from 'fastify';
 import { Fault, requireThat } from '@gateway/ai-core';
 import type { CallDiagnostic } from '@gateway/contracts/diagnostic.ts';
-import { isProjectLimit } from '@gateway/contracts/projects.ts';
 
 export function diagnostic(
   stage: CallDiagnostic['stage'],
@@ -62,7 +61,7 @@ export function failureOf(error: unknown, mapped: Fault) {
   const known = error instanceof Error && failures.get(error);
   if (known) return known;
   // 受理后的错误由调用点标记。这里仅处理尚未开始推理的路由/参数和选模检查。
-  const selection = mapped.status === 422 || ['BUSY', 'UNAVAILABLE'].includes(mapped.code) || isProjectLimit(mapped.code);
+  const selection = mapped.status === 422 || ['BUSY', 'UNAVAILABLE'].includes(mapped.code);
   return diagnostic(
     selection ? 'selection' : mapped.status >= 500 ? 'gateway' : 'validation',
     'not_sent',

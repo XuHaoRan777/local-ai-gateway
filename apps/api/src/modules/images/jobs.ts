@@ -2,7 +2,7 @@ import { baseline, deliver, type OutputState } from './output.ts';
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { z } from 'zod';
 import { measurements } from '@api/common/measurements.ts';
-import { admission, admitted, recorder, recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
+import { recorder, recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reserve, release } from '@api/common/concurrency.ts';
 import { attachFailure, CallProgress, diagnostic } from '@api/common/diagnostic.ts';
@@ -93,7 +93,7 @@ export async function create(
   let committing = false;
   let pendingTest: string | undefined;
   const enqueue = () =>
-    admission(async (db) => {
+    transaction(async (db) => {
       const { m, c, route } = await readModel(v.model, 'image', db, operation);
       if (output) nativeOutput(m.template, operation, output);
       let params;
@@ -131,16 +131,11 @@ export async function create(
           [owner, idem, digest, params, m, c, refs, state],
         )
       ).rows[0]?.id;
-      const decision = job
-        ? await recordCall(db, {
-            owner, request, job, c, m, route, source: 'image',
-            purpose: params.operation === 'edit' ? 'image_edit' : 'image_generate',
-          })
-        : undefined;
-      if (decision?.blocked) {
-        // 仅撤掉本事务为幂等竞争创建的占位，保留独立的拒绝证据。
-        await db.query('delete from jobs where id=$1', [job]);
-      } else if (job) {
+      if (job) {
+        await recordCall(db, {
+          owner, request, job, c, m, route, source: 'image',
+          purpose: params.operation === 'edit' ? 'image_edit' : 'image_generate',
+        });
         if (test) {
           test.admitting();
           testing.set(job, test);
@@ -149,17 +144,15 @@ export async function create(
         // COMMIT 的回执丢失时，后台可能已领取任务，不能声称未发送。
         committing = true;
       }
-      return { decision, job, alias: m.alias, route, count: params.count, referenceCount: refs.length };
+      return { job, alias: m.alias, count: params.count, referenceCount: refs.length };
     });
   const acceptJob = async () => {
-    const { decision, job, alias, route, count, referenceCount } = await enqueue();
-    if (decision?.blocked) throw decision.blocked;
+    const { job, alias, count, referenceCount } = await enqueue();
     if (!job) return existing();
-    admitted();
     if (test) test.queued();
     if (!verify) return { jobId: job, request };
     const edit = operation === 'edit';
-    const accept = capture(alias, edit, undefined, route);
+    const accept = capture(alias, edit);
     const conditions = { count, referenceCount };
     const op = edit ? 'image_edit' : 'image_generate';
     pending.set(
@@ -176,7 +169,7 @@ export async function create(
     return await (verify || test ? withConfiguration(acceptJob) : acceptJob());
   } catch (error) {
     if (pendingTest) testing.delete(pendingTest);
-    if (committing && !(error instanceof Fault && [403,499].includes(error.status))) attachFailure(error, diagnostic('gateway', 'possible'));
+    if (committing) attachFailure(error, diagnostic('gateway', 'possible'));
     throw error;
   }
 }

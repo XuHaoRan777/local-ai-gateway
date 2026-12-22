@@ -7,7 +7,7 @@
 - 图像支持 OpenAI、Gemini Nano Banana、千问图像、豆包 Seedream 和通用 HTTP 模板。
 - 文本支持多轮对话，可以复制回复。
 - 语音合成可试听和下载整段音频。实时语音通过 WebSocket 收发 PCM，默认按轮发言，可选自动断句和打断。隐藏页面或离开实时语音工作台会结束会话。语音识别可上传 MP3 或 WAV 转写文字。
-- 本机后端和脚本直接调用 `/v1`，只使用每类已启用的默认配置，工作台可手选同类任一已启用模型。默认共享 API 空间，也可[按项目隔离并单独解锁工作台](deploy/deploy.md#项目隔离与工作台解锁)，工作台作品和历史独立。
+- 本机后端和脚本直接调用 `/v1`，只使用每类已启用的默认配置，工作台可手选同类任一已启用模型。本机应用共享 API 资源，工作台作品和历史独立。仅限可信本机使用。
 
 在 Windows 的 Docker Desktop（Linux 容器）中运行。应用同源提供 React 工作台、NestJS / Fastify 管理接口与本机 API。PostgreSQL 保存配置、任务和资产索引，图片在本机 Docker 命名卷内。模型推理由用户选择的商业服务完成。无需配置 AI 环境变量。
 
@@ -47,7 +47,7 @@ curl.exe --noproxy "*" http://127.0.0.1:8787/health
 curl.exe --noproxy "*" http://127.0.0.1:8787/v1/models
 ```
 
-本机后端或脚本直接请求 `http://127.0.0.1:8787`。请求地址、参数和返回示例见[本机 HTTP 接口](docs/integration/README.md)。共享时省略 `Authorization`，启用[项目隔离](docs/integration/README.md#项目隔离)后所有 `/v1` 业务请求和实时握手均须带项目令牌。请求不指定 `model`，每个用途使用已启用的默认配置。其他端口的网页通过自己的后端调用。真实调用可能计费。
+本机后端或脚本直接请求 `http://127.0.0.1:8787`。请求地址、参数和返回示例见[本机 HTTP 接口](docs/integration/README.md)。无需登录或令牌。请勿附带 `Authorization` 或 `X-Studio-Session`。请求不指定 `model`，每个用途使用已启用的默认配置。其他端口的网页通过自己的后端调用。真实调用可能计费。
 
 **图像接口升级**。`POST /v1/images/generations` 只接受文生图。带参考图的请求请改用 [`POST /v1/images/edits`](docs/integration/README.md#图生图)。原图像默认模型继续用于文生图，首次图生图前请[设置对应默认模型](docs/howto/image-templates.md#设置两种默认模型)。
 

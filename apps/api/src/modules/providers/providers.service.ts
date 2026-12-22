@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { access } from '../projects/grants.ts';
 import { z } from 'zod';
 import { requireThat, plan, normalize } from '@gateway/ai-core';
 import { settingsRows, purposeDefaults } from '../models/purpose-settings.ts';
@@ -117,6 +116,5 @@ export async function testConnection(raw: unknown) {
     '',
     normalize(row.model, { model: input.alias, prompt: 'preview' }),
   );
-  access();
   return checkConnection(url);
 }

@@ -28,12 +28,11 @@ QA 运行前先核对[端口与测试栈归属](../context/dev-environment.md#�
    [文字设计音色](../../tests/integration/voice-designs.ts)核对创建有无独立型号字段、预览、审核、计量、未知结果、迟到响应及清理，运行直连与 SDK 示例。通过[桌面回归](../../tests/e2e/voice-designs.ts)检查取消确认、试听、下载、离页清理与删除回执丢失。持锁会话在票据过期检查期间保持同一连接并持续活动，静默失联由[执行锁单测](../../tests/unit/executor-lock.test.ts)注入。
 
 5. [SDK 回归](../../tests/integration/sdk.ts)在同一隔离栈运行。复制公开包和两份示例到仓库外，在 Node.js 24 对照直连与 SDK 的上游次数、用量和响应。另测图像幂等与空间隔离、完整音频和文件转写、实时握手和关闭。[SDK 单测](../../tests/unit/sdk.test.ts)独立检查类型、取消和重定向拒绝。改动示例或消费目录准备逻辑后应主动重跑 unit 与 qa。
-6. [项目隔离](../../tests/integration/projects.ts)只在当次 QA 栈取码和签发，复核两项目、共享空间和工作台的认证失败、任务恢复、撤销竞态与计量。使用容器内测试预载推进时钟验证过期，重启后恢复。查看 [Chrome 项目管理](../../tests/e2e/projects.ts)的 `.local/reports/projects-*.png`，不截取填写的码或签发窗口。[音色隔离回归](../../tests/integration/design-spaces.ts)检查同一 ID 在四个空间分别命中本方资源，逐段确认取消、断连和限额释放。仅使用模拟厂商。
-7. [项目调用限额](../../tests/integration/project-limits.ts)在上述隔离栈核对月限、跨月在途、任务恢复、并发、撤权、拒绝留痕与同键重放。仅[测试预载](../../tests/fixtures/upgrade.mjs)可切换两个月界时刻、模拟数据库提交回执丢失或写入失败。对照管理员快照、公共汇总、厂商计数和实际记录。桌面截图为 `.local/reports/projects-limits*.png` 和 `.local/reports/projects-limit-log.png`。
-8. [多维用量](../../tests/integration/usage-metrics.ts)在同一栈以直连和 SDK 并发提交，核对四个分组、拦截、恢复和越权拒绝。对照[计量时钟](../../tests/unit/usage-metrics.test.ts)、[旧记录与分页](../../tests/integration/billing.ts)和各协议回归中的原请求 ID。Chrome 核对 `.local/reports/billing-*.png` 和 `.local/reports/projects-usage-summary.png`。
+6. [本机共享访问](../../tests/integration/shared-access.ts)在本轮隔离栈内验证旧管理入口不可用、误带凭据、工作台来源、实时握手和任务归属。用[测试预载](../../tests/fixtures/upgrade.mjs)在已领票后关闭测试进程的本机部署标记，确认健康检查仍可用，业务和握手均受限。重启后核对共享直连。[音色回归](../../tests/integration/design-spaces.ts)用同一 ID 核对两端分别命中自己的音色、断开释放、真实连接容量和重启恢复。
+7. [多维用量](../../tests/integration/usage-metrics.ts)核对三个分组、两个入口与工作台历史。对照[计量时钟](../../tests/unit/usage-metrics.test.ts)、[旧记录与分页](../../tests/integration/billing.ts)和协议回归中的原请求 ID。Chrome 核对 `.local/reports/billing-*.png`。
 
 [文件转写回归](../../tests/integration/transcription-check.ts)检查试转写目标、取消、文件限制与基础全文。直连测试另核对重复字段、不完整表单、超限、无效输入零外发与调用计量。
 
 运行结束后按[开发环境说明](../context/dev-environment.md#验证命令)定位门日志、截图和下载样本。自动化检查的限制见[验证边界](../context/dev-environment.md#验证边界)。旧版模拟数据升级的结果另见[历史兼容性检查](../context/migration.md#结构调整后的兼容性检查)。
 
-[实时对话回归](../../tests/integration/project-live.ts)检查握手身份、跨路径用票、令牌撤销和关闭结算。浏览器用模拟麦克风核对自动断句、打断、隐藏和离页释放。真实厂商的语音效果与物理设备仍需实测。
+[实时对话回归](../../tests/integration/verification.ts)检查默认模型切换、工作台目标失效、旧票与在途会话关闭。浏览器用模拟麦克风核对自动断句、打断、隐藏和离页释放。真实厂商的语音效果与物理设备仍需实测。

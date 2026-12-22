@@ -31,7 +31,7 @@
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
 | AIG-030 | [精简语音合成、实时对话和语音识别](work/AIG-030-voice-simplification/spec.md) | `blocked` | 无 | 用户确认 AIG-030 整体验收后同步正式规格、归档并推送 |
-| AIG-031 | [移除项目隔离，统一为本机共享直连](work/AIG-031-shared-local-access/spec.md) | `approved` | AIG-030 | 新会话从 T01 开始，交接时与已待验收的 AIG-030 同场验收、分别确认 |
+| AIG-031 | [移除项目隔离，统一为本机共享直连](work/AIG-031-shared-local-access/spec.md) | `in_progress` | AIG-030 | 核对隔离 QA、并发取消和工作台渲染，完成硬线独立审查与本机重部署 |
 
 ## 待开单元（未批准，按建议顺序）
 
