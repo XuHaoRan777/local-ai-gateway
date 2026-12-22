@@ -174,7 +174,8 @@ try {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base)) throw new Error();
   if (action === 'purposes') {
     for (const p of (await json('/v1/models?view=purposes')).purposes)
-      console.log(p.purpose, p.base, p.source, p.status, p.reason, p.alias ?? '—');
+      console.log(p.purpose, p.base, p.source, p.status, p.reason, p.alias ?? '—',
+        ...(p.projectMode ? [p.projectMode] : []));
   } else if (action === 'discover') {
     for (const op of (await json('/v1/models?view=verification')).operations)
       console.log(op.operation, op.adapted, op.status);

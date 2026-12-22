@@ -9,7 +9,7 @@ import { asrProtocol } from '@gateway/contracts/catalog.ts';
 import { modelAuth } from '@gateway/contracts/presets.ts';
 import { requireThat } from '@gateway/ai-core';
 import { parseConnection, writeConnection } from '../providers/providers.service.ts';
-import { readBindings } from './purpose-routing.ts';
+import { changeRoles, readBindings } from './purpose-routing.ts';
 import { invalidate, withConfiguration } from './verification.ts';
 import { checkAsrDetach, preview, writeModel } from './models.service.ts';
 
@@ -79,6 +79,7 @@ export async function modelSetup(
     // 锁内已核对 previous 与数据库一致。只在 COMMIT 后淘汰结果，包括被挤掉的默认项。
     for (const item of displaced) invalidate(item.alias, item.role, bindings);
     const before = input.previous;
+    changeRoles(before?.model, m);
     if (before) {
       const withoutRoles = (value: typeof m) => ({ ...value, primary: false, editPrimary: false });
       if (

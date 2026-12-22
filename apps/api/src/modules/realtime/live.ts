@@ -59,6 +59,11 @@ type Ticket = {
 };
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
+function versionOf(route: RouteSnapshot | undefined, m: import('@gateway/contracts').Model,
+  c: import('@gateway/contracts').Connection, credential: string) {
+  const config = route?.owner ? { ...m, primary: undefined, editPrimary: undefined } : m;
+  return hash(JSON.stringify([config, c, credential]));
+}
 function ticketPath(grant: Grant, asr = false) {
   const prefix = grant.isolated && grant.owner === 'studio' ? '/studio' : '/v1';
   return prefix + '/realtime' + (asr ? '/transcription' : '');
@@ -94,17 +99,18 @@ export async function issueAsrTicket(
       : { ...sessionInput.pick({ mode: true }).parse(raw), model: undefined };
   return withConfiguration(async () => {
     if (owner === 'studio') checkStudioTarget(input.model, ref);
-    const { m, c, secret } = await readModel(input.model, 'realtime_asr');
+    const { m, c, secret, route } = await readModel(input.model, 'realtime_asr');
     const ticket = reserve({
       details,
       owner,
       request,
       model: m.alias,
       asr: true,
+      route,
       auto: input.mode === 'auto',
-      version: hash(JSON.stringify([m, c, hash(secret ?? '')])),
-      accept: verify ? capture(m.alias) : undefined,
-      binding: studioTarget(m.alias),
+      version: versionOf(route, m, c, hash(secret ?? '')),
+      accept: verify ? capture(m.alias, false, undefined, route) : undefined,
+      binding: route?.owner ? undefined : studioTarget(m.alias),
     });
     return { ticket, path: ticketPath(access(), true), expiresIn: ttl / 1000, inputRate: asrLimits.inputRate, ...pcm };
   });
@@ -138,9 +144,9 @@ export async function issueTicket(
           m,
           c,
           credentialVersion: hash(secret ?? ''),
-          binding: studioTarget(m.alias),
+          binding: route?.owner ? undefined : studioTarget(m.alias),
           route,
-          accept: verify ? capture(m.alias, false, route?.purpose) : undefined,
+          accept: verify ? capture(m.alias, false, 'realtime_transcript', route) : undefined,
         };
       })
     : { ...(await resolveModel(input.model, 'realtime', verify)), binding: undefined };
@@ -158,7 +164,7 @@ export async function issueTicket(
     voice,
     instructions: input.instructions,
     auto: input.mode === 'auto',
-    version: hash(JSON.stringify([m, c, credentialVersion])),
+    version: versionOf(route, m, c, credentialVersion),
   });
   return {
     ticket,
@@ -198,7 +204,7 @@ async function modelUnchanged(t: Ticket) {
     `select m.cfg model,c.cfg conn,c.secret from models m join connections c on m.cid=c.id where m.alias=$1`,
     [t.model],
   );
-  return !!row && hash(JSON.stringify([row.model, row.conn, hash(row.secret ?? '')])) === t.version;
+  return !!row && versionOf(t.route, row.model, row.conn, hash(row.secret ?? '')) === t.version;
 }
 export function attachLive(server: Server) {
   const ws = new WebSocketServer({
@@ -252,7 +258,8 @@ export function attachLive(server: Server) {
     }
     // 先独占这张票，等待模式查询期间的停用或退出也必须阻止升级。
     tickets.delete(digest);
-    void checkMode(ticket.grant).then(() => {
+    void checkMode(ticket.grant).then(async () => {
+      if (ticket.route?.owner && !(await withConfiguration(() => modelUnchanged(ticket)))) return reject();
       if (!ticket.grant.valid || ticket.expires <= Date.now() ||
           (ticket.test && !ticket.test.valid()) || socket.destroyed) return reject();
       ws.handleUpgrade(req, socket, head, (client) => {
@@ -386,10 +393,10 @@ async function bridge(client: WebSocket, t: Ticket) {
     const { c, m, key, credentialVersion } = await resolveModel(
       t.owner === 'studio' ? t.model : undefined,
       t.asr ? 'realtime_asr' : 'realtime',
-      false, undefined, t.route?.purpose,
+      false, undefined, t.transcription ? 'realtime_transcript' : undefined,
     );
     requireThat(
-      hash(JSON.stringify([m, c, credentialVersion])) === t.version,
+      versionOf(t.route, m, c, credentialVersion) === t.version,
       '模型已变更',
       409,
       'UNAVAILABLE',

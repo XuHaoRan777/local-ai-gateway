@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { Check, Copy, KeyRound, Pencil, Plus, RefreshCw, Route, ShieldCheck, X } from 'lucide-react';
+import { ProjectDefaults } from './ProjectDefaults';
 import type { Project, IssuedProject } from '@gateway/contracts/projects';
 import { api } from '../../api/studio';
 import { Modal } from '../../components/Modal';
@@ -8,6 +9,7 @@ const risk =
   '新请求和未用票据立即失效，实时会话将断开。已受理的任务（含排队任务）仍可能外发并计费。';
 export function Projects({ disable }: { disable: () => void }) {
   const [projects, list] = useState<Project[]>([]);
+  const [selected, select] = useState<string>();
   const [name, input] = useState('');
   const [editing, edit] = useState<Project>();
   const [busy, wait] = useState(false);
@@ -115,6 +117,9 @@ export function Projects({ disable }: { disable: () => void }) {
           </div>
           <span className={p.enabled ? 'ink' : ''}>{p.enabled ? '已启用' : '已停用'}</span>
           <span>{p.hasToken ? (p.enabled ? '令牌有效' : '令牌暂停') : '无令牌'}</span>
+          <button disabled={busy} onClick={() => select(p.id)}>
+            <Route />用途默认项
+          </button>
           <button
             title="改名"
             disabled={busy}
@@ -162,6 +167,11 @@ export function Projects({ disable }: { disable: () => void }) {
           恢复共享直连
         </button>
       </footer>
+      {selected && (
+        <Modal wide title="项目用途默认项" close={() => select(undefined)}>
+          <ProjectDefaults projects={projects} id={selected} select={select} />
+        </Modal>
+      )}
       {issued && (
         <Modal title="保存项目令牌" close={() => show(undefined)}>
           <div className="pairForm">

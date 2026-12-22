@@ -94,7 +94,7 @@ export async function create(
   let pendingTest: string | undefined;
   const enqueue = () =>
     authorizedTransaction(async (db) => {
-      const { m, c } = await readModel(v.model, 'image', db, operation);
+      const { m, c, route } = await readModel(v.model, 'image', db, operation);
       if (output) nativeOutput(m.template, operation, output);
       let params;
       try {
@@ -132,7 +132,7 @@ export async function create(
         )
       ).rows[0]?.id;
       if (job) {
-        await recordCall(db, { owner, request, job, c, m, source: 'image' });
+        await recordCall(db, { owner, request, job, c, m, route, source: 'image' });
         if (test) {
           test.admitting();
           testing.set(job, test);
@@ -141,16 +141,16 @@ export async function create(
         // COMMIT 的回执丢失时，后台可能已领取任务，不能声称未发送。
         committing = true;
       }
-      return { job, alias: m.alias, count: params.count, referenceCount: refs.length };
+      return { job, alias: m.alias, route, count: params.count, referenceCount: refs.length };
     });
   const acceptJob = async () => {
-    const { job, alias, count, referenceCount } = await enqueue();
+    const { job, alias, route, count, referenceCount } = await enqueue();
     if (!job) return existing();
     admitted();
     if (test) test.queued();
     if (!verify) return { jobId: job, request };
     const edit = operation === 'edit';
-    const accept = capture(alias, edit);
+    const accept = capture(alias, edit, undefined, route);
     const conditions = { count, referenceCount };
     const op = edit ? 'image_edit' : 'image_generate';
     pending.set(

@@ -4,6 +4,71 @@ import { chromium, type Page } from 'playwright-core';
 import { code, bearer, send, path } from '../integration/project-fixture.ts';
 import { baseURL } from '../integration/public-helpers.ts';
 import { navigate } from './navigation.ts';
+import type { Headers } from '../integration/project-fixture.ts';
+
+async function projectPurposes(p: Page, clients: Headers[]) {
+  const project = (name: string) => p.locator('.projectRow').filter({ hasText: name });
+  const a = await project('甲 · 图像制作').locator('code').innerText();
+  const b = await project('乙 · 字幕整理').locator('code').innerText();
+  await project('甲 · 图像制作').getByText('用途默认项').click();
+  const dialog = p.getByRole('dialog', { name: '项目用途默认项' });
+  const current = dialog.getByLabel('当前项目');
+  const chat = dialog.getByLabel('普通文本项目选择');
+  const save = dialog.getByLabel('保存项目普通文本');
+  const read = async (i: number) => (await send('/v1/models?view=purposes', 200, clients[i])).purposes[0];
+  await chat.waitFor();
+  assert.equal(await dialog.locator('.purposeLine').count(), 17);
+  await chat.selectOption('off');
+  await current.selectOption(b);
+  assert.equal(await chat.inputValue(), 'inherit');
+  const url = '**/projects/' + a + '/purpose-defaults';
+  async function delay(action: () => Promise<unknown>) {
+    let received!: () => void, finish!: () => void;
+    const ready = new Promise<void>(resolve => { received = resolve; });
+    const release = new Promise<void>(resolve => { finish = resolve; });
+    await p.route(url, async route => {
+      const result = await route.fetch();
+      received();
+      await release;
+      await route.fulfill({ response: result });
+    }, { times: 1 });
+    await action();
+    await ready;
+    await current.selectOption(b);
+    await chat.selectOption('off');
+    const response = p.waitForResponse(r => r.url().endsWith('/' + a + '/purpose-defaults'));
+    finish();
+    await response;
+    assert.equal(await chat.inputValue(), 'off');
+    assert.equal(await dialog.getByText('普通文本已保存').count(), 0);
+    assert.equal((await read(1)).alias, 'project-chat');
+    await current.selectOption(a);
+    await chat.waitFor();
+  }
+  await delay(() => current.selectOption(a));
+  await chat.selectOption('assign:route-chat');
+  await delay(() => save.click());
+  assert.equal((await read(0)).alias, 'route-chat');
+  assert.equal(await chat.inputValue(), 'assign:route-chat');
+  await screenshot(p, 'assigned');
+  await current.selectOption(b);
+  await chat.waitFor();
+  assert.equal(await chat.inputValue(), 'inherit');
+  await screenshot(p, 'inherited');
+  await current.selectOption(a);
+  await chat.selectOption('off');
+  await save.click();
+  await dialog.getByText('项目停用此项').first().waitFor();
+  assert.equal((await read(0)).reason, 'off');
+  await screenshot(p, 'off');
+  await chat.selectOption('inherit');
+  await save.click();
+  await dialog.getByText('全局基础默认').first().waitFor();
+  await dialog.locator('.purposeLine').first().getByText(/可调用.*project-chat/).waitFor();
+  assert.equal((await read(0)).alias, 'project-chat');
+  await screenshot(p, 'restored');
+  await p.keyboard.press('Escape');
+}
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const screenshot = async (p: Page, name: string) => {
@@ -78,6 +143,7 @@ export async function projectDesktop() {
       await send('/v1/usage', 200, bearer(token));
       await send(path, 403, bearer(token));
     }
+    await projectPurposes(p, clients);
     const first = p.locator('.projectRow').filter({ hasText: /甲 · 图像制作|丙 · 编辑/ });
     await first.getByText('改名').click();
     await p.getByLabel('项目名称').fill('丙 · 编辑');
@@ -88,6 +154,10 @@ export async function projectDesktop() {
     await send('/v1/usage', 403, clients[0]);
     await send('/v1/usage', 200, clients[1]);
     await screenshot(p, 'pair');
+    await first.getByText('用途默认项').click();
+    await p.getByText(/设置只读/).waitFor();
+    assert(await p.getByLabel('普通文本项目选择').isDisabled());
+    await p.keyboard.press('Escape');
     p.once('dialog', (d) => d.accept());
     await first.getByText('恢复').click();
     await first.getByText('令牌有效').waitFor();

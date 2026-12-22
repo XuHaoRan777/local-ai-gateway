@@ -1,6 +1,6 @@
 import { context, projectOwner, type Grant } from '../projects/grants.ts';
-import { isSpecial, specials, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
-import type { Bindings } from './purpose-routing.ts';
+import { isSpecial, specials, type Purpose, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
+import { changeModel, type Bindings, type RouteSnapshot } from './purpose-routing.ts';
 import { expireTests } from './test-history.ts';
 import type { AsrCatalog, AsrSample, TranscriptCatalog, TranscriptSample, Transcription } from '@gateway/contracts/realtime.ts';
 import type { AlignmentCatalog, AlignmentSample, AudioFormat, SpeechCatalog, SpeechOperation, SpeechSample } from '@gateway/contracts/speech.ts';
@@ -41,6 +41,7 @@ type CatalogEntry =
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
 const spaces = new Map<string, Map<string, Groups>>();
+const independent = new WeakSet<Groups>();
 function scopes() {
   // 工作台试转写已有独立的 studio 组。公开样本另按稳定项目归属分区。
   const owner = projectOwner() ?? 'local';
@@ -90,6 +91,7 @@ function sampleGroup(op: string, conditions: CatalogEntry['conditions']) {
 let sequence = 0;
 
 export function forget(alias: string) {
+  changeModel(alias);
   expireTests(alias, undefined, undefined, true);
   targets.delete(alias);
   for (const space of spaces.values()) for (const scope of allScopes) {
@@ -100,6 +102,7 @@ export function forget(alias: string) {
 }
 
 export function invalidate(alias: string, role?: 'primary' | 'editPrimary' | SpecialPurpose, bindings?: Bindings) {
+  if (!role) changeModel(alias);
   expireTests(alias, role, bindings);
   if (!role || role === 'primary') targets.delete(alias);
   for (const space of spaces.values()) for (const scope of allScopes) {
@@ -108,26 +111,36 @@ export function invalidate(alias: string, role?: 'primary' | 'editPrimary' | Spe
     if (role && role !== scope && !(role === 'primary' && (scope === 'studio' || inherited))) continue;
     const key = scopeKey(alias, scope);
     const previous = space.get(key);
-    // 只保留有过结论的组名。旧请求即使在配置改回之后才完成，也只持有旧 Map。
-    if (!previous) continue;
-    space.set(key, new Map(Array.from(previous.keys(), (id) => [id, undefined])));
-    previous.clear();
+    if (previous && !(role && independent.has(previous))) expire(space, key, previous);
   }
 }
 
+// 旧请求只持有旧 Map，切回原目标也不能回填。项目改绑不触碰工作台和其他用途。
+function expire(space: Map<string, Groups>, key: string, previous: Groups) {
+  space.set(key, new Map(Array.from(previous.keys(), (id) => [id, undefined])));
+  previous.clear();
+}
+export function invalidateProject(owner: string, purpose: Purpose, alias: string) {
+  const space = spaces.get(owner);
+  const key = scopeKey(alias, isSpecial(purpose) ? purpose : purpose === 'image_edit' ? 'editPrimary' : 'primary');
+  const previous = space?.get(key);
+  if (space && previous) expire(space, key, previous);
+}
+
 // 选模时绑定配置，受理后分配顺序，确定终态才覆盖结果。无结论无需占位。
-export function capture(alias: string, edit = false, purpose?: SpecialPurpose) {
-  return captureScope(alias, purpose ?? (edit ? 'editPrimary' : 'primary'));
+export function capture(alias: string, edit = false, purpose?: SpecialPurpose, route?: RouteSnapshot) {
+  return captureScope(alias, purpose ?? (edit ? 'editPrimary' : 'primary'), route);
 }
 
 export function captureStudio(alias: string) {
   return captureScope(alias, 'studio');
 }
 
-function captureScope(alias: string, scope: Scope) {
+function captureScope(alias: string, scope: Scope, route?: RouteSnapshot) {
   const key = scopeKey(alias, scope);
   const space = scopes();
   const groups = space.get(key) ?? new Map<string, Result | undefined>();
+  if (route?.projectMode === 'assign') independent.add(groups);
   space.set(key, groups);
   return (
     sample:

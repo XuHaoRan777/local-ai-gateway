@@ -10133,6 +10133,10 @@
           {
             "type": "object",
             "properties": {
+              "projectMode": {
+                "description": "仅项目隔离时返回。继承时 source 表示全局同用途的实际来源。",
+                "enum": ["inherit", "assign", "off"]
+              },
               "purpose": {
                 "enum": [
                   "chat",
@@ -10203,6 +10207,10 @@
           {
             "type": "object",
             "properties": {
+              "projectMode": {
+                "description": "仅项目隔离时返回。继承时 source 表示全局同用途的实际来源。",
+                "enum": ["inherit", "assign", "off"]
+              },
               "purpose": {
                 "enum": [
                   "chat",

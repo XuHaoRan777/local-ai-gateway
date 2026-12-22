@@ -15,6 +15,7 @@ import {
   type ProjectRow,
 } from './grants.ts';
 import { redeem } from './pairing.ts';
+import { projectDefaults } from '../models/purpose-settings.ts';
 
 const name = z
   .string()
@@ -132,6 +133,16 @@ export class ProjectsController {
   @Put('projects/:id')
   edit(@Param('id') id: string, @Body() body: unknown) {
     return change(id, body, 'edit');
+  }
+  @Get('projects/:id/purpose-defaults')
+  defaults(@Param('id') id: string) {
+    manage();
+    return projectDefaults(id);
+  }
+  @Put('projects/:id/purpose-defaults')
+  saveDefault(@Param('id') id: string, @Body() body: unknown) {
+    manage();
+    return projectDefaults(id, { body });
   }
   @Post('projects/:id/token')
   issue(@Param('id') id: string, @Body() body: unknown) {

@@ -51,10 +51,12 @@ type Voices =
   | AlignmentCatalog['operations'][number]['voices']
   | readonly string[];
 
+export type ProjectMode = 'inherit' | 'assign' | 'off';
 export type PurposeEntry = {
   purpose: Purpose;
   base: BasePurpose;
   source: 'default' | 'inherited' | 'assigned' | 'off';
+  projectMode?: ProjectMode;
 } & (
   | {
       status: 'callable';
@@ -76,3 +78,10 @@ export type PurposeDefault = PurposeEntry & {
   candidates: string[];
   revision: string;
 };
+export type ProjectPurpose = Pick<PurposeDefault,
+  'purpose' | 'base' | 'source' | 'status' | 'reason' | 'configuredAlias' | 'candidates' | 'revision'
+> & { projectMode: ProjectMode; alias?: string };
+export type ProjectPurposeEdit = Pick<ProjectPurpose, 'purpose' | 'revision'> & (
+  | { mode: 'inherit' | 'off' }
+  | { mode: 'assign'; alias: string }
+);

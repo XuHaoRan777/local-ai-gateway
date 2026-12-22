@@ -54,6 +54,18 @@ node examples/sdk.ts $base invalid
 
 用 `(await gateway.purposes()).data.purposes` 查询[实际用途和限制](README.md#按用途查默认模型)。可运行 `node examples/sdk.ts http://127.0.0.1:8787 purposes` 查看全部选择，不向厂商发请求。旧的 `models()` 只列基础目录，不能据此推断专用模型。图文 JSON 查看 `vision`，无图 JSON 查看 `structured`。调用照原方法传入完整请求，网关在受理时复核目标。
 
+隔离时对每个项目分别创建客户端。两个示例的 `purposes --project` 都从标准输入读取令牌，末列为 `projectMode`。例如 `vision chat inherited callable selected camera inherit` 表示该项目继承全局识图，当前跟随全局普通文本的 `camera`。按用途检查后再发请求，无需回传别名。
+
+```ts
+const client = createGateway(baseUrl, { projectToken });
+const { purposes } = (await client.purposes()).data;
+const chat = purposes.find(item => item.purpose === 'chat');
+if (chat?.status === 'callable') {
+  const reply = await client.chat({ messages: [{ role: 'user', content: '早上好' }] });
+  console.log(reply.data.model);
+}
+```
+
 在项目根目录的 TS 文件按以下方式导入。只传显式的 HTTP 回环地址，可带端口。SDK 将 `localhost` 固定到 IPv4 回环，拒绝账号、路径、查询参数和重定向。请核实端口归属，本机其他程序也能监听端口。
 
 ```ts

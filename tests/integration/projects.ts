@@ -64,6 +64,7 @@ import {
   sdk,
 } from './project-resources.ts';
 import { waitUntil } from './vision.ts';
+import { defaultsPath, setProject, projectRoutes, deniedSettings } from './project-defaults.ts';
 
 function config(
   alias: string,
@@ -116,6 +117,15 @@ for (const cfg of [
   config('project-live', 'Qwen Omni Realtime', omni38, ['custom-secret', 'Theo Calm']),
   config('project-asr', asrProtocol, asrModel),
   config('project-file', 'OpenAI Transcription', 'gpt-transcribe'),
+  config('route-chat', 'Chat Completions', 'gpt-6.3-astra', undefined, false),
+  config('route-json', 'Responses', 'gpt-6.3-astra', undefined, false),
+  config('route-image', 'OpenAI', 'route-image', undefined, false),
+  config('route-stream', 'OpenAI Speech', 'speech', ['nova'], false),
+  config('route-align', 'Qwen TTS', 'qwen-audio-3.1-tts-plus', ['xunanchuan_v3.1'], false),
+  config('route-basic', 'OpenAI Transcription', 'basic', undefined, false),
+  config('route-file', 'OpenAI Transcription', 'whisper-1', undefined, false),
+  config('route-live', 'Qwen Omni Realtime', omni38, ['Theo Calm'], false),
+  config('route-asr', asrProtocol, asrModel, undefined, false),
 ])
   await studio('models', cfg);
 const gallery = await send('/studio/images/generations', 202, page, {
@@ -137,6 +147,7 @@ try {
   sql('insert into project_access default values');
 }
 await send(path, 403, page);
+await deniedSettings(randomUUID(), page);
 await send(usage, 403, admin('invalid'));
 await send(usage, 403, bearer('legacy'));
 const sharedTicket = await ticket({});
@@ -281,7 +292,16 @@ await send(speech + '/stream', 422, a, { input: 'no-voice' });
 assert.deepEqual(await snapshot(), noVoice);
 assert(JSON.stringify(await send('/studio/voices', 200, user)).includes('private-only'));
 await primary('project-speech');
+await projectRoutes(user, p.id, q.id, a, b, primary, cycle);
+await setProject(user, p.id, 'image_edit', 'route-image');
+await setProject(user, p.id, 'chat', 'project-chat');
+await setProject(user, p.id, 'vision', 'route-chat');
+await setProject(user, p.id, 'image_detect', 'route-chat');
+await setProject(user, p.id, 'transcription_job', 'project-file');
 const scoped = await resources(a, b, user, token, localId);
+await setProject(user, p.id, 'image_edit', null);
+await setProject(user, p.id, 'vision');
+await setProject(user, p.id, 'image_detect');
 await studioLive(user, a);
 await projectLive(a, b, user, rename, pause, restore);
 await waitUntil(async () => !(await send(usage, 200, a)).active);
@@ -321,6 +341,7 @@ await revoke(user, p, 409);
 p = (await list(user)).find((row) => row.id === p.id)!;
 const next = sdk(newToken);
 const renewed = bearer(newToken);
+assert.equal((await next.purposes()).data.purposes[0].projectMode, 'assign');
 await waitUntil(async () => (await next.getTranscription(key3)).data.status === 'succeeded');
 assert.equal((await next.getTranscription(scoped.key2)).data.status, 'succeeded');
 assert.equal((await next.edit(scoped.input, { idempotencyKey: scoped.key })).data.jobId, scoped.id);
@@ -357,6 +378,7 @@ const expired = code('unlock');
 const expires = await ticket(renewed);
 expire();
 await send(path, 403, user);
+await deniedSettings(p.id, user);
 await pair('unlock', expired, page, 403);
 await refuse(expires, renewed);
 await restart(); // 恢复真实时钟，图像轮询会使用数据库的受理时间计算截止点。
@@ -375,6 +397,7 @@ await waitUntil(
     (await stats())[images] === (prior[images] ?? 0) + 1,
 );
 const queued = await send(images, 202, renewed, { prompt: 'after-restart' });
+await setProject(user, p.id, 'image_generate', null);
 p = await change(user, p, false);
 await restart();
 await send(path, 403, user);
@@ -383,6 +406,8 @@ await send(usage, 403, renewed);
 user = admin((await pair('unlock')).session);
 await restore();
 await send(usage, 403, a);
+await send(images, 422, renewed, { prompt: 'after-restart' });
+assert.equal((await send(defaultsPath(p.id), 200, user)).purposes[0].projectMode, 'assign');
 await send('/v1/audio/transcription-jobs', 404, {
   ...renewed,
   'X-Transcription-Key': scoped.key2,
@@ -415,6 +440,7 @@ assert.equal(
   '0',
 );
 await pair('disable', code('disable'), user);
+await deniedSettings(p.id, page);
 const hidden = await send('/studio/billing?id=' + scoped.request, 200, page);
 assert.equal(hidden.logs.length, 0);
 assert.equal(hidden.totals.calls, 0);

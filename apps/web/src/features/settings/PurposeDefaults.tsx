@@ -30,7 +30,7 @@ export const purposeNames: Record<Purpose, string> = {
   realtime_transcript: '分轮转录',
   realtime_asr: '独立实时识别',
 };
-const condition: Record<Purpose, string> = {
+export const condition: Record<Purpose, string> = {
   chat: '整段文字回复',
   vision: '任一轮有图片，含图文 JSON',
   structured: '无图的 JSON 对象或严格结构',

@@ -159,6 +159,7 @@ export async function forbiddenStudio(headers: Headers) {
       'capability-tests',
       'capability-tests/' + id,
       'projects',
+      'projects/' + id + '/purpose-defaults',
     ],
     POST: [
       'connect',
@@ -182,7 +183,7 @@ export async function forbiddenStudio(headers: Headers) {
       'projects',
       'projects/' + id + '/token',
     ],
-    PUT: ['models', 'image-models', 'purpose-defaults', 'projects/' + id],
+    PUT: ['models', 'image-models', 'purpose-defaults', 'projects/' + id, 'projects/' + id + '/purpose-defaults'],
     DELETE: ['assets/' + id, 'models/name', 'capability-tests/' + id, 'projects/' + id + '/token'],
   };
   for (const [method, paths] of Object.entries(cases))

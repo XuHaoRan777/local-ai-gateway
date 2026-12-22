@@ -20,7 +20,7 @@ async function run() {
   if (action === 'purposes') {
     const { data } = await gateway.purposes({ signal });
     for (const p of data.purposes) console.log(p.purpose, p.base, p.source, p.status, p.reason,
-      p.status === 'callable' ? p.alias : '—');
+      p.status === 'callable' ? p.alias : '—', ...(p.projectMode ? [p.projectMode] : []));
   } else if (action === 'discover') {
     const { data } = await gateway.verification({ signal });
     for (const op of data.operations) {

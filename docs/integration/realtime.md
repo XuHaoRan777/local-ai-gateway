@@ -10,6 +10,8 @@
 
 隔离下的工作台只走同源 `/studio/realtime` 和 `/studio/realtime/transcription`。服务端检查工作台票据绑定的解锁会话。项目不能借用这些票。浏览器原生 WebSocket 无法设置项目认证头，项目请用 Node.js 客户端。
 
+按[项目用途](README.md#按用途查默认模型)分别检查普通对话 `realtime`、分轮转录 `realtime_transcript` 和独立识别 `realtime_asr`。有效绑定改变时，该项旧票不能升级，已连接会话在下一次复核时关闭，切回旧值也不会恢复。重新查询后按需领新票，网关不会迁移会话。
+
 两种公共领票 POST 都可加单个 `X-Error-Details: 1`，其他值或重复返回 400。选择随票据生效，握手不能覆盖。请在连接前保存领票响应的 `X-Request-Id`。握手被拒时没有会话诊断，不能从响应取得原票的 ID。
 
 沿用领票时的网关主机和端口，使用返回的 `path` 拼接 WebSocket 地址，默认是 `ws://127.0.0.1:8787/v1/realtime`。握手时依次提供 `gateway.v1` 和 `ticket.<实际票据>` 两个子协议。不要把票据或厂商密钥放入 URL，也不要记录票据和握手子协议。

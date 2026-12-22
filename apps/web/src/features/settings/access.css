@@ -2,7 +2,7 @@ dialog:has(> section > .pairForm > .accessCommand) {
   width: min(640px, 94vw);
 }
 dialog.wide:has(> section > .projectSettings) {
-  width: min(800px, 94vw);
+  width: min(940px, 94vw);
 }
 .studioLock {
   min-height: 100dvh;
@@ -72,7 +72,7 @@ dialog.wide:has(> section > .projectSettings) {
 }
 .projectRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 70px 80px auto auto 112px;
+  grid-template-columns: minmax(0, 1fr) 70px 80px auto auto auto 112px;
   align-items: center;
   border-top: 1px solid var(--line);
   padding-top: 12px;

@@ -42,11 +42,16 @@ export function tokenUnits(raw: Units) {
 // 图像任务和模型快照在同一事务中写入。
 export async function recordCall(
   db: PoolClient,
-  { owner, request, m, c, source, job, credentialVersion }: Intent,
+  { owner, request, m, c, source, job, credentialVersion, route }: Intent,
 ) {
+  // 项目按用途单独复核角色。另一个默认标记的变化不改变此模型的调用配置。
+  const modelMatch = !route?.owner ? 'm.cfg=$2' :
+    "m.cfg-'primary'-'editPrimary'=$2::jsonb-'primary'-'editPrimary'" +
+    (route.assigned !== undefined ? '' : route.purpose === 'image_edit'
+      ? " and (m.cfg->>'editPrimary')::boolean" : " and (m.cfg->>'primary')::boolean");
   const config = await db.query(
     `select ${credentialVersion ? 'c.secret' : '1'} from models m join connections c on c.id=m.cid
-     where m.alias=$1 and m.cfg=$2 and c.cfg=$3 for share of m,c`,
+     where m.alias=$1 and ${modelMatch} and c.cfg=$3 for share of m,c`,
     [m.alias, m, c],
   );
   requireThat(
@@ -77,6 +82,7 @@ export async function recordCall(
     if (current.name !== space)
       await db.query('update calls set project=$2 where id=$1', [rows[0].id, current.name]);
   }
+  if (route) await checkRoute(route, db);
   return rows[0].id as string;
 }
 export function admitted() {
@@ -87,7 +93,6 @@ export const beginCall = async (intent: Intent) => {
   const call = await authorizedTransaction(async (db) => {
     const id = await recordCall(db, intent);
     // 提交前已观察到的断连或素材失效连同本次调用记录一起回滚。
-    if (intent.route) await checkRoute(intent.route, db);
     await intent.beforeAccept?.(db);
     intent.test?.admitting();
     return id;

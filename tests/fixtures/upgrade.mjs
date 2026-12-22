@@ -55,6 +55,15 @@ try {
     assert.deepEqual((await db.query('select isolated from project_access')).rows, [{ isolated: false }]);
     assert.equal((await db.query('select * from projects')).rowCount, 0);
     console.log('QA migration 006 to 007 preserved all historical spaces and disabled isolation');
+    const project = (await db.query("insert into projects(name) values('甲') returning *")).rows;
+    await db.query("insert into purpose_defaults values('vision','qa')");
+    await migrate('008');
+    assert.deepEqual(await history(), saved);
+    assert.deepEqual((await db.query('select * from projects')).rows, project);
+    assert.deepEqual((await db.query('select * from purpose_defaults')).rows,
+      [{ purpose: 'vision', alias: 'qa' }]);
+    assert.equal((await db.query('select * from project_purpose_defaults')).rowCount, 0);
+    console.log('QA migration 007 to 008 preserved projects and inherited all global defaults');
   }
 } finally {
   await db.query('rollback');

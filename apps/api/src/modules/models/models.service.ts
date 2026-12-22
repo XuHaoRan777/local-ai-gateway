@@ -1,7 +1,7 @@
-import { authorizedTransaction } from '../projects/grants.ts';
+import { authorizedTransaction, projectOwner } from '../projects/grants.ts';
 import type { SpecialPurpose } from '@gateway/contracts/purposes.ts';
-import { readBindings, routeSnapshot } from './purpose-routing.ts';
-import { asrCatalog, supportsAsr } from './realtime-catalog.ts';
+import { basePurpose, changeRoles, modelVersion, readBindings, readOverrides, routeSnapshot } from './purpose-routing.ts';
+import { supportsAsr } from './realtime-catalog.ts';
 import { catalogRows, settingsRows } from './purpose-settings.ts';
 import { PurposeViews } from './purpose-catalog.ts';
 import { voiceEntries } from './voices.ts';
@@ -50,7 +50,7 @@ export function listModels(admin: boolean, view?: CatalogView) {
 export function listVoices(admin: boolean) {
   return withConfiguration(async () => {
     const rows = catalogRows(await settingsRows());
-    const views = new PurposeViews(rows, await readBindings());
+    const views = new PurposeViews(rows, await readBindings(), await readOverrides(projectOwner()));
     const ops = views.operations();
     const stream = ops.find(op => op.operation === 'speech_stream');
     const voices = rows.flatMap(({ cfg, base, connected }) => {
@@ -73,15 +73,16 @@ export function listVoices(admin: boolean) {
 
 async function catalogView(admin: boolean, view?: CatalogView) {
   const all = catalogRows(await settingsRows());
-  if (!admin && view === 'realtime_asr') return asrCatalog(all);
-  const views = new PurposeViews(all, !admin && view ? await readBindings() : new Map());
+  const overrides = await readOverrides(projectOwner());
+  const views = new PurposeViews(all, !admin && view ? await readBindings() : new Map(), overrides);
+  if (!admin && view === 'realtime_asr') return views.asr();
   if (!admin && view === 'purposes') return views.catalog();
   if (!admin && view === 'realtime_transcripts') return views.transcripts();
   if (!admin && view === 'speech') return views.speech();
   if (!admin && view === 'alignment') return views.alignment();
   if (!admin && view === 'transcription_jobs') return views.jobs();
   if (!admin && view === 'transcription') return views.detailed();
-  const rows = all.filter(({ cfg }) => cfg.protocol !== asrProtocol &&
+  const rows = overrides ? views.defaults() : all.filter(({ cfg }) => cfg.protocol !== asrProtocol &&
     (admin || cfg.primary || cfg.editPrimary));
   const visible = rows.filter(({ cfg, connected, base, auth, keyed, voiceBlocked }) =>
     !voiceBlocked && enabled(cfg, connected) &&
@@ -127,9 +128,13 @@ export async function readModel(
   operation: 'generate' | 'edit' = 'generate',
   special?: SpecialPurpose,
 ) {
-  const route = alias === undefined && special ? routeSnapshot(special, await readBindings(db)) : undefined;
-  requireThat(route?.assigned !== null, '该用途已停用', 422, 'UNAVAILABLE');
-  const selected = route?.assigned ?? alias;
+  const owner = projectOwner();
+  const purpose = special ?? basePurpose(kind, operation === 'edit');
+  const choice = alias === undefined && (owner || special)
+    ? routeSnapshot(purpose, special ? await readBindings(db) : new Map(), owner, await readOverrides(owner, db))
+    : undefined;
+  requireThat(choice?.assigned !== null, '该用途已停用', 422, 'UNAVAILABLE');
+  const selected = choice?.assigned ?? alias;
   const byDefault = selected === undefined;
   const field = defaultField(operation === 'edit');
   const from =
@@ -157,6 +162,7 @@ export async function readModel(
     422,
     'UNAVAILABLE',
   );
+  const route = choice && { ...choice, alias: m.alias, modelVersion: modelVersion(m.alias) };
   return { m, c, secret: row.secret, route };
 }
 
@@ -172,7 +178,7 @@ export async function resolveModel(
     const row = await readModel(alias, kind, undefined, 'generate', special);
     const accept = verify
       ? targetRef === undefined
-        ? capture(row.m.alias, false, row.route?.purpose)
+        ? capture(row.m.alias, false, special, row.route)
         : captureStudio(row.m.alias)
       : undefined;
     return { ...row, accept };
@@ -300,9 +306,10 @@ export async function checkAsrDetach(db: PoolClient, cid: string, alias: string,
 
 export function deleteModel(id: string) {
   return withConfiguration(async () => {
-    const result = await removeModel(id);
+    const removed = await removeModel(id);
+    changeRoles(removed);
     forget(id);
-    return result;
+    return {};
   });
 }
 
@@ -310,7 +317,7 @@ async function removeModel(id: string) {
   return authorizedTransaction(async (db) => {
     await db.query('lock table connections, models in share row exclusive mode');
     const row = (await db.query('select cid,cfg from models where alias=$1 for update', [id])).rows[0];
-    if (!row) return {};
+    if (!row) return;
     requireThat(
       !(
         await db.query("select 1 from jobs where model->>'alias'=$1 and ended is null limit 1", [
@@ -328,6 +335,6 @@ async function removeModel(id: string) {
        and not exists(select 1 from jobs where conn->>'id'=c.id::text and ended is null)`,
       [row.cid],
     );
-    return {};
+    return row.cfg as Model;
   });
 }

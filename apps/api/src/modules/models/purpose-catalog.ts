@@ -8,7 +8,6 @@ import {
   type Purpose,
   type PurposeCatalog,
   type PurposeEntry,
-  type SpecialPurpose,
 } from '@gateway/contracts/purposes.ts';
 import type {
   ConversationOperation,
@@ -16,7 +15,7 @@ import type {
   MultimodalOperation,
 } from '@gateway/contracts/operations.ts';
 import { detectionOperations, imageOperations, operations, type ModelRow } from './operations.ts';
-import type { Bindings } from './purpose-routing.ts';
+import { assignment, type Bindings, type Overrides } from './purpose-routing.ts';
 import {
   alignmentCatalog,
   speechCatalog,
@@ -27,31 +26,25 @@ import { asrCatalog, transcriptCatalog } from './realtime-catalog.ts';
 import { verification } from './verification.ts';
 
 export type CatalogRow = ModelRow & { auth: Connection['auth']; timeout: number; shared: boolean };
-export function selectedRows(rows: CatalogRow[], bindings: Bindings, p: Purpose) {
+export function selectedRows(rows: CatalogRow[], bindings: Bindings, p: Purpose, overrides?: Overrides) {
   const base = baseOf(p);
-  const assigned = isSpecial(p) ? bindings.get(p) : undefined;
+  const assigned = assignment(p, bindings, overrides);
   if (assigned !== undefined) return rows.filter((row) => row.cfg.alias === assigned);
   const field = base === 'image_edit' ? 'editPrimary' : 'primary';
   return rows.filter(({ cfg }) => cfg[field] && purposeOf(cfg) === defaultKinds[base]);
 }
 
-// 专用项只在当前操作的局部视图中取代默认项，原模型和基础目录始终保留真实标记。
-function effective(rows: CatalogRow[], bindings: Bindings, p: Purpose) {
-  const selected = selectedRows(rows, bindings, p);
-  if (!isSpecial(p) || !bindings.has(p)) return selected;
-  return selected.map((row) => ({ ...row, cfg: { ...row.cfg, primary: true } }));
-}
-
 function project<T extends { status: string; alias?: string }>(
   entry: T,
   assigned: string | null | undefined,
+  isolated = false,
 ): T {
-  if (assigned === undefined || entry.status === 'callable') return entry;
+  if ((!isolated && assigned === undefined) || entry.status === 'callable') return entry;
   const copy = { ...entry };
   delete copy.alias;
   if ('providerSupport' in copy) copy.providerSupport = null;
   if (assigned === null) copy.status = 'disabled';
-  else if (copy.status === 'unconfigured') copy.status = 'unsupported';
+  else if (assigned && copy.status === 'unconfigured') copy.status = 'unsupported';
   return copy;
 }
 
@@ -59,9 +52,36 @@ export class PurposeViews {
   constructor(
     readonly rows: CatalogRow[],
     readonly bindings: Bindings,
+    readonly overrides?: Overrides,
   ) {}
 
-  private selected = (p: Purpose) => effective(this.rows, this.bindings, p);
+  private assigned = (p: Purpose) => assignment(p, this.bindings, this.overrides);
+
+  // 只在当前用途的视图内改变角色。项目普通文本的选择不会改写全局识图的继承链。
+  selected(p: Purpose) {
+    const rows = selectedRows(this.rows, this.bindings, p, this.overrides);
+    if (this.assigned(p) === undefined) return rows;
+    const field = p === 'image_edit' ? 'editPrimary' : 'primary';
+    return rows.map((row) => ({ ...row, cfg: { ...row.cfg, [field]: true } }));
+  }
+
+  defaults() {
+    const selected = new Set<string>();
+    let edit: string | undefined;
+    for (const p of purposes) {
+      if (isSpecial(p) || p === 'realtime_asr') continue;
+      const entry = this.entry(p);
+      if (entry.status !== 'callable') continue;
+      if (p === 'image_edit') edit = entry.alias;
+      else selected.add(entry.alias);
+    }
+    return this.rows.flatMap((row) => {
+      const primary = selected.has(row.cfg.alias);
+      const editPrimary = edit === row.cfg.alias;
+      if (!primary && !editPrimary) return [];
+      return [{ ...row, cfg: { ...row.cfg, primary, editPrimary } }];
+    });
+  }
 
   operations(mode?: false): OperationEntry[];
   operations(mode: true): MultimodalOperation[];
@@ -73,19 +93,29 @@ export class PurposeViews {
         : mode
           ? operations(this.rows, true)
           : operations(this.rows);
-    return original.map((entry) => {
-      const p = entry.operation;
+    return original.map((originalEntry) => {
+      const p = originalEntry.operation;
+      const assigned = this.assigned(p);
+      if (this.overrides && !originalEntry.adapted)
+        return project(originalEntry, assigned, true);
+      let entry = originalEntry;
+      if (assigned !== undefined && entry.adapted) {
+        const rows = this.selected(p);
+        const ops = mode === 'conversation' ? operations(rows, mode)
+          : mode ? operations(rows, true) : operations(rows);
+        entry = ops.find((op) => op.operation === p)!;
+      }
       if (
-        p === 'chat' &&
+        entry.operation === 'chat' &&
         entry.status === 'callable' &&
         'responseFormats' in entry.limits &&
-        this.bindings.has('structured') &&
-        this.bindings.get('structured') !== entry.alias
+        (this.overrides || this.bindings.has('structured')) &&
+        (this.selected('structured').length !== 1 ||
+          this.selected('structured')[0].cfg.alias !== entry.alias)
       )
         return { ...entry, limits: { ...entry.limits, responseFormats: ['text'] as ['text'] } };
-      if (!isSpecial(p) || !entry.adapted || !this.bindings.has(p)) return entry;
-      const op = operations(this.selected(p), 'conversation').find((o) => o.operation === p)!;
-      return project(op, this.bindings.get(p));
+      if (!entry.adapted) return entry;
+      return project(entry, assigned, !!this.overrides);
     });
   }
 
@@ -94,7 +124,7 @@ export class PurposeViews {
     const detected = detectionOperations(
       operations(this.selected('image_detect'), 'conversation'),
     ).at(-1)!;
-    return [...ops, project(detected, this.bindings.get('image_detect'))];
+    return [...ops, project(detected, this.assigned('image_detect'), !!this.overrides)];
   }
 
   speech() {
@@ -102,12 +132,12 @@ export class PurposeViews {
   }
 
   private single<T extends { status: string; alias?: string }, V>(
-    p: SpecialPurpose,
+    p: Purpose,
     make: (rows: CatalogRow[]) => { operations: T[]; verification: V[] },
   ) {
     const result = make(this.selected(p));
     return {
-      operations: [project(result.operations[0], this.bindings.get(p))],
+      operations: [project(result.operations[0], this.assigned(p), !!this.overrides)],
       verification: result.verification,
     };
   }
@@ -124,6 +154,9 @@ export class PurposeViews {
   transcripts() {
     return this.single('realtime_transcript', transcriptCatalog);
   }
+  asr() {
+    return this.single('realtime_asr', asrCatalog);
+  }
 
   catalog(): PurposeCatalog {
     return { purposes: purposes.map((purpose) => this.entry(purpose)) };
@@ -131,15 +164,13 @@ export class PurposeViews {
 
   entry(purpose: Purpose): PurposeEntry {
     const base = baseOf(purpose);
-    const assigned = isSpecial(purpose) ? this.bindings.get(purpose) : undefined;
-    const source: PurposeEntry['source'] = !isSpecial(purpose)
-      ? 'default'
-      : assigned === undefined
-        ? 'inherited'
-        : assigned === null
-          ? 'off'
-          : 'assigned';
-    const common = { purpose, base, source };
+    const assigned = this.assigned(purpose);
+    const source: PurposeEntry['source'] = assigned === undefined
+      ? (isSpecial(purpose) ? 'inherited' : 'default')
+      : assigned === null ? 'off' : 'assigned';
+    const local = this.overrides?.get(purpose);
+    const projectMode = local === undefined ? 'inherit' : local === null ? 'off' : 'assign';
+    const common = { purpose, base, source, ...(this.overrides ? { projectMode } as const : {}) };
     const unsupported = { ...common, status: 'unsupported', reason: 'unsupported' } as const;
     if (source === 'off') return { ...common, status: 'disabled', reason: 'off' };
     const rows = this.selected(purpose);
