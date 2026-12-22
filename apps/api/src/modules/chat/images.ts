@@ -1,3 +1,4 @@
+import { access } from '../projects/grants.ts';
 import { readFile, stat } from 'node:fs/promises';
 import type { PoolClient } from 'pg';
 import { requireThat, type Photo } from '@gateway/ai-core';
@@ -8,8 +9,9 @@ import { inspect } from '../images/storage.ts';
 type Asset = { id: string; path: string; mime: string; bytes: number };
 async function originals(ids: string[], db?: PoolClient): Promise<Asset[]> {
   const sql = `select id,path,mime,bytes from assets
-    where owner='local' and hidden=false and id=any($1::uuid[]) order by id`;
-  const rows: Asset[] = db ? (await db.query(sql + ' for share', [ids])).rows : await q(sql, [ids]);
+    where owner=$2 and hidden=false and id=any($1::uuid[]) order by id`;
+  const args = [ids, access().owner];
+  const rows: Asset[] = db ? (await db.query(sql + ' for share', args)).rows : await q(sql, args);
   requireThat(rows.length === ids.length, '文件不存在', 404, 'NOT_FOUND');
   return rows;
 }

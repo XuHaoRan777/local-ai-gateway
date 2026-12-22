@@ -1,3 +1,4 @@
+import { context, projectOwner, type Grant } from '../projects/grants.ts';
 import { isSpecial, specials, type SpecialPurpose } from '@gateway/contracts/purposes.ts';
 import type { Bindings } from './purpose-routing.ts';
 import { expireTests } from './test-history.ts';
@@ -39,21 +40,32 @@ type CatalogEntry =
   | ImagesCatalog['verification'][number];
 type Result = { order: number; entry: CatalogEntry };
 type Groups = Map<string, Result | undefined>;
-const scopes = new Map<string, Groups>();
+const spaces = new Map<string, Map<string, Groups>>();
+function scopes() {
+  // 工作台试转写已有独立的 studio 组。公开样本另按稳定项目归属分区。
+  const owner = projectOwner() ?? 'local';
+  const groups = spaces.get(owner) ?? new Map<string, Groups>();
+  spaces.set(owner, groups);
+  return groups;
+}
 type Scope = 'primary' | 'editPrimary' | 'studio' | SpecialPurpose;
 const allScopes: Scope[] = ['primary', 'editPrimary', 'studio', ...specials];
 const scopeKey = (alias: string, scope: Scope) => scope + ':' + alias;
 
 // 只在配置锁内签发和核对。每个已展示的目标持有一个随机值，配置提交后废弃。
-const targets = new Map<string, string>();
+const targets = new Map<string, { id: string; sessions: WeakMap<Grant, string> }>();
 export function studioTarget(alias: string) {
-  const ref = targets.get(alias) ?? randomUUID();
-  targets.set(alias, ref);
+  const target = targets.get(alias) ?? { id: randomUUID(), sessions: new WeakMap<Grant, string>() };
+  targets.set(alias, target);
+  const grant = context.getStore()?.grant;
+  if (grant?.owner !== 'studio') return target.id;
+  const ref = target.sessions.get(grant) ?? randomUUID();
+  target.sessions.set(grant, ref);
   return ref;
 }
 
 export function currentTarget(alias: string, ref: string) {
-  return targets.get(alias) === ref;
+  return targets.has(alias) && studioTarget(alias) === ref;
 }
 
 export function checkStudioTarget(alias: string | undefined, ref: unknown) {
@@ -80,25 +92,25 @@ let sequence = 0;
 export function forget(alias: string) {
   expireTests(alias, undefined, undefined, true);
   targets.delete(alias);
-  for (const scope of allScopes) {
+  for (const space of spaces.values()) for (const scope of allScopes) {
     const key = scopeKey(alias, scope);
-    scopes.get(key)?.clear();
-    scopes.delete(key);
+    space.get(key)?.clear();
+    space.delete(key);
   }
 }
 
 export function invalidate(alias: string, role?: 'primary' | 'editPrimary' | SpecialPurpose, bindings?: Bindings) {
   expireTests(alias, role, bindings);
   if (!role || role === 'primary') targets.delete(alias);
-  for (const scope of allScopes) {
+  for (const space of spaces.values()) for (const scope of allScopes) {
     // 仅切换基础默认时，显式绑定在相同模型上的专项保持原有结论。
     const inherited = isSpecial(scope) && !bindings?.has(scope);
     if (role && role !== scope && !(role === 'primary' && (scope === 'studio' || inherited))) continue;
     const key = scopeKey(alias, scope);
-    const previous = scopes.get(key);
+    const previous = space.get(key);
     // 只保留有过结论的组名。旧请求即使在配置改回之后才完成，也只持有旧 Map。
     if (!previous) continue;
-    scopes.set(key, new Map(Array.from(previous.keys(), (id) => [id, undefined])));
+    space.set(key, new Map(Array.from(previous.keys(), (id) => [id, undefined])));
     previous.clear();
   }
 }
@@ -114,8 +126,9 @@ export function captureStudio(alias: string) {
 
 function captureScope(alias: string, scope: Scope) {
   const key = scopeKey(alias, scope);
-  const groups = scopes.get(key) ?? new Map<string, Result | undefined>();
-  scopes.set(key, groups);
+  const space = scopes();
+  const groups = space.get(key) ?? new Map<string, Result | undefined>();
+  space.set(key, groups);
   return (
     sample:
       | Exclude<VerificationSample, { operation: 'chat' }>
@@ -134,7 +147,7 @@ function captureScope(alias: string, scope: Scope) {
     const order = ++sequence;
     const id = sampleGroup(sample.operation, sample.conditions);
     return (code?: string) => {
-      if (cancelled?.() || scopes.get(key) !== groups || (groups.get(id)?.order ?? 0) >= order)
+      if (cancelled?.() || space.get(key) !== groups || (groups.get(id)?.order ?? 0) >= order)
         return;
       const entry: CatalogEntry = {
         ...sample,
@@ -151,7 +164,7 @@ export function asrVerification(
   alias: string, mode: 'manual' | 'auto',
 ): AsrCatalog['verification'][number] {
   const operation = 'realtime_asr';
-  const groups = scopes.get(scopeKey(alias, 'primary'));
+  const groups = scopes().get(scopeKey(alias, 'primary'));
   const id = group(operation, mode);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation) return sample;
@@ -162,7 +175,7 @@ export function transcriptVerification(
   alias: string, transcription: Transcription,
 ): TranscriptCatalog['verification'][number] {
   const operation = 'realtime_transcript';
-  const groups = scopes.get(scopeKey(alias, operation));
+  const groups = scopes().get(scopeKey(alias, operation));
   const id = group(operation, transcription);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation) return sample;
@@ -175,7 +188,7 @@ export function jobVerification(
   mode: TranscriptionJobSample['conditions']['mode'],
 ): TranscriptionJobsCatalog['verification'][number] {
   const operation = 'transcription_job';
-  const groups = scopes.get(scopeKey(alias, operation));
+  const groups = scopes().get(scopeKey(alias, operation));
   const conditions = { format, mode };
   const id = sampleGroup(operation, conditions);
   const sample = groups?.get(id)?.entry;
@@ -188,7 +201,7 @@ export function detailedVerification(
   format: TranscriptionSample['conditions']['format'],
 ): TranscriptionCatalog['verification'][number] {
   const operation = 'transcription_detailed';
-  const groups = scopes.get(scopeKey(alias, operation));
+  const groups = scopes().get(scopeKey(alias, operation));
   const id = group(operation, format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation) return sample;
@@ -200,7 +213,7 @@ export function alignmentVerification(
   format: AlignmentSample['conditions']['format'],
 ): AlignmentCatalog['verification'][number] {
   const operation = 'speech_alignment';
-  const groups = scopes.get(scopeKey(alias, operation));
+  const groups = scopes().get(scopeKey(alias, operation));
   const id = group(operation, format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation) return sample;
@@ -212,7 +225,7 @@ export function speechVerification(
   operation: SpeechOperation,
   format: AudioFormat | null,
 ): SpeechCatalog['verification'][number] {
-  const groups = scopes.get(scopeKey(alias, operation === 'speech_stream' ? operation : 'primary'));
+  const groups = scopes().get(scopeKey(alias, operation === 'speech_stream' ? operation : 'primary'));
   const id = group(operation + ':extended', format);
   const sample = groups?.get(id)?.entry;
   if (sample?.operation === operation && 'language' in sample.conditions)
@@ -236,7 +249,7 @@ function transcriptionEntries(groups?: Groups) {
 
 export function transcriptionChecks(alias: string): TranscriptionCheck[] {
   const targetRef = studioTarget(alias);
-  return transcriptionEntries(scopes.get(scopeKey(alias, 'studio'))).map((sample) => ({
+  return transcriptionEntries(scopes().get(scopeKey(alias, 'studio'))).map((sample) => ({
     alias,
     targetRef,
     ...sample,
@@ -267,13 +280,13 @@ export function verification(
   for (const op of operations) {
     if (op.status !== 'callable') continue;
     const { operation, alias } = op;
-    const groups = scopes.get(
+    const groups = scopes().get(
       scopeKey(alias, isSpecial(operation) ? operation : operation === 'image_edit' ? 'editPrimary' : 'primary'),
     );
     const add = (empty: Extract<CatalogEntry, { status: 'unverified' | 'stale' }>) => {
       const id = sampleGroup(operation, empty.conditions);
       const selected = operation === 'chat' && 'format' in empty.conditions && empty.conditions.format !== 'text'
-        ? scopes.get(scopeKey(alias, 'structured')) : groups;
+        ? scopes().get(scopeKey(alias, 'structured')) : groups;
       entries.push(
         selected?.get(id)?.entry ?? {
           ...empty,

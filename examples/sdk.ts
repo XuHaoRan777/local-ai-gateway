@@ -7,8 +7,13 @@ import {
   type ChatToolsInput,
 } from '../packages/sdk/index.ts';
 
+import { readFileSync } from 'node:fs';
+// 隔离模式由调用方从凭据存储经标准输入传入，避免进入命令参数或示例文件。
+const useProject = process.argv.at(-1) === '--project';
+if (useProject) process.argv.pop();
+const projectToken = useProject ? readFileSync(0, 'utf8').trim() : undefined;
 const [, , baseUrl, action = 'discover', key] = process.argv;
-const gateway = createGateway(baseUrl);
+const gateway = createGateway(baseUrl, projectToken === undefined ? undefined : { projectToken });
 const signal = AbortSignal.timeout(30000);
 
 async function run() {

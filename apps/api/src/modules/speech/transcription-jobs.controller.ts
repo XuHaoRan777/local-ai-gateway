@@ -1,3 +1,4 @@
+import { access } from '../projects/grants.ts';
 import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { Fault, requireThat } from '@gateway/ai-core';
@@ -33,15 +34,15 @@ function credential(req: GatewayRequest, upload = false) {
       !req.headers['transfer-encoding'] && !Number(req.headers['content-length']),
       '查询和取消不接受正文',
     );
-  return hash(key);
+  return hash(req.owner + ":" + key);
 }
 
 type Input = Awaited<ReturnType<typeof readRecording>>['input'];
 
 // 结算只绑定调用 ID，不持有用于受理前断线检查的原始 HTTP 请求。
-function settlement(id: string) {
+function settlement(id: string, owner: string) {
   return (units: Units, code?: string, diagnostic?: CallDiagnostic) =>
-    endCall('local', id, { units, code, diagnostic });
+    endCall(owner, id, { units, code, diagnostic });
 }
 
 async function prepare(
@@ -56,8 +57,9 @@ async function prepare(
   const format = input.recording.ext;
   const release = acquire(c);
   try {
+    const owner = access().owner;
     const id = await beginCall({
-      owner: 'local',
+      owner,
       request,
       m,
       c,
@@ -74,7 +76,7 @@ async function prepare(
       run,
       release,
       complete,
-      settle: settlement(id),
+      settle: settlement(id, owner),
     };
   } catch (error) {
     release();
@@ -104,6 +106,7 @@ export class TranscriptionJobsController {
       clearTimeout(deadline);
       this.uploading--;
     }
+    access();
     const digest = recordingDigest(input.recording.bytes, input.options);
     return this.jobs.submit(key, digest, req.id, () =>
       prepare(req.id, input, verify, disconnected),

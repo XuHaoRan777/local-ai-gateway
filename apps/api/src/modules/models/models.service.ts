@@ -1,3 +1,4 @@
+import { authorizedTransaction } from '../projects/grants.ts';
 import type { SpecialPurpose } from '@gateway/contracts/purposes.ts';
 import { readBindings, routeSnapshot } from './purpose-routing.ts';
 import { asrCatalog, supportsAsr } from './realtime-catalog.ts';
@@ -18,7 +19,7 @@ import {
 } from '@gateway/ai-core';
 import { model, isImage, capabilities, type Connection, type Model } from '@gateway/contracts';
 import { purposeOf, asrProtocol, kindOf, protocols, describe, type Capability } from '@gateway/contracts/catalog.ts';
-import { q, transaction, decrypt, hash } from '@api/database/db.ts';
+import { q, decrypt, hash } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
 import { target, testOnly } from '@api/common/http.ts';
 import {
@@ -82,8 +83,8 @@ async function catalogView(admin: boolean, view?: CatalogView) {
   if (!admin && view === 'transcription') return views.detailed();
   const rows = all.filter(({ cfg }) => cfg.protocol !== asrProtocol &&
     (admin || cfg.primary || cfg.editPrimary));
-  const visible = rows.filter(({ cfg, connected, base, auth, keyed }) =>
-    enabled(cfg, connected) &&
+  const visible = rows.filter(({ cfg, connected, base, auth, keyed, voiceBlocked }) =>
+    !voiceBlocked && enabled(cfg, connected) &&
     (purposeOf(cfg) !== 'transcription' || fileAvailable(cfg, { base, auth }, !!keyed)));
   const models = visible.map((row) => row.cfg);
   const catalog = visible.map(({ cfg, base }) => describe(cfg, base, admin));
@@ -306,7 +307,7 @@ export function deleteModel(id: string) {
 }
 
 async function removeModel(id: string) {
-  return transaction(async (db) => {
+  return authorizedTransaction(async (db) => {
     await db.query('lock table connections, models in share row exclusive mode');
     const row = (await db.query('select cid,cfg from models where alias=$1 for update', [id])).rows[0];
     if (!row) return {};

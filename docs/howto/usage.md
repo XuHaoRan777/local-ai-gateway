@@ -18,4 +18,6 @@
 
 旧版预算和价格已停止参与调用判断。若曾用零预算暂停调用，请在工作台停用相关模型，并核对[本机访问范围](../specs/gateway.md#项目权限)。旧记录和金额数据的保留方式见[用量存储](../specs/billing.md#存储)。
 
-升级旧脚本时，移除 `Authorization`，按[本机 HTTP 接口](../integration/README.md)直接请求。响应不再提供 `owner`、`project`、`enabled`。删除对 `currency`、`amount`、`cost`、`held`、`available`、`unknown`、`uncovered` 和 `excess` 的依赖。显示总量可用 `u.tokens ?? '未上报'`，保留零值。
+隔离开启时，只有解锁的工作台能看全局明细、汇总和筛选项。按来源查看的个人历史仍只含工作台记录。项目查询 `/v1/usage` 只返回本项目当月汇总。切回共享直连后，工作台全局报表隐藏隔离项目，脚本查询回到原本机空间。
+
+升级旧脚本时，移除旧版认证。共享直连省略 `Authorization`，隔离后改用项目令牌，按[本机 HTTP 接口](../integration/README.md)直接请求。响应不再提供 `owner`、`project`、`enabled`。删除对 `currency`、`amount`、`cost`、`held`、`available`、`unknown`、`uncovered` 和 `excess` 的依赖。显示总量可用 `u.tokens ?? '未上报'`，保留零值。

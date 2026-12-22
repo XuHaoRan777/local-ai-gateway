@@ -1,3 +1,4 @@
+import { studioFetch } from '../../../api/access';
 import { api } from '../../../api/studio';
 import type {
   TestBatch,
@@ -48,7 +49,7 @@ export class TestRun {
   }
   private async stopServer() {
     try {
-      const r = await fetch('/studio/' + path + '/' + this.id, {
+      const r = await studioFetch('/studio/' + path + '/' + this.id, {
         method: 'DELETE',
         headers: { 'X-Studio': '1' },
         keepalive: true,

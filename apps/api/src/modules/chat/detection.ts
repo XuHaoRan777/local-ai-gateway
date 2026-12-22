@@ -1,3 +1,4 @@
+import { access } from '../projects/grants.ts';
 import sharp from 'sharp';
 import {
   detectionInput,
@@ -96,7 +97,7 @@ export async function detect(
   try {
     return await metered<DetectionResult>(
       {
-        owner: test ? 'studio' : 'local',
+        owner: access().owner,
         test: test?.attempt,
         request,
         m,

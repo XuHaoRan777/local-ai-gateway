@@ -2,17 +2,19 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.15.0",
-    "description": "仅限本机后端和脚本直接调用，请勿发送 Authorization 请求头。所有本机调用共享独立的任务、素材与用量空间。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
+    "version": "4.16.0",
+    "description": "仅供本机后端和脚本调用。默认共享直连，禁止 Authorization。启用隔离后所有 /v1 HTTP 请求和两条 WebSocket 握手均须唯一 Authorization: Bearer 项目令牌，资源和用量按项目隔离。实时握手同时要求同一项目的有效领票。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅同空间的凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
     {
       "url": "/"
     }
   ],
+  "security": [{}, { "projectToken": [] }],
   "paths": {
     "/health": {
       "get": {
+        "security": [],
         "summary": "服务和数据库健康检查",
         "responses": {
           "200": {
@@ -2069,6 +2071,13 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "projectToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "仅在启用项目隔离时必填。不要在查询串或请求体中传递凭据。"
+      }
+    },
     "schemas": {
       "Input": {
         "$ref": "#/components/schemas/ImageFields",
@@ -10558,7 +10567,7 @@
         }
       },
       "Error403": {
-        "description": "本机服务未启用、请求来源受限或携带了 Authorization 请求头。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
+        "description": "本机服务未启用、来源受限或未通过当前模式的身份校验。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
         "content": {
           "application/json": {
             "schema": {

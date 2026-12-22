@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Aperture,
+  Aperture, LogOut,
   AudioLines,
   ChartColumn,
   History,
@@ -13,6 +13,7 @@ import {
   FileAudio,
   X,
 } from 'lucide-react';
+import { exitStudio, isolated } from '../api/access';
 import { capabilitiesList, labels, type Capability } from '@gateway/contracts/catalog';
 
 export type Page = Capability | `history-${Capability}` | `settings-${Capability}` | 'billing';
@@ -109,6 +110,8 @@ export function Navigation({ page, go, offline }: Props) {
         ) : (
           !compact && <b>用量</b>
         )}
+        {isolated() && <button className="exitStudio" onClick={() =>
+          exitStudio().catch(() => alert('退出未确认，请检查连接后重试'))}><LogOut />退出工作台</button>}
         {offline && (
           <span className="serviceState" role="status">
             <em />

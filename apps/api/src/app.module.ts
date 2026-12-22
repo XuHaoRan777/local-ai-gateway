@@ -1,6 +1,7 @@
 import { All, Controller, Get, Module, Req } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Fault } from '@gateway/ai-core';
+import { ProjectsController } from './modules/projects/controller.ts';
 import { AccessGuard, type GatewayRequest } from './common/access.guard.ts';
 import { one } from './database/db.ts';
 import { ProvidersController } from './modules/providers/providers.controller.ts';
@@ -31,6 +32,7 @@ class AppController {
 
 @Module({
   controllers: [
+    ProjectsController,
     ProvidersController,
     ModelsController,
     ImagesController,

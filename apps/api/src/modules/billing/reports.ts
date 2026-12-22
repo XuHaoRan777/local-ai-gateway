@@ -1,3 +1,4 @@
+import { access } from '../projects/grants.ts';
 import { z } from 'zod';
 import { alias } from '@gateway/contracts';
 import type { Report } from '@gateway/contracts/billing.ts';
@@ -58,7 +59,8 @@ export async function report(raw: unknown): Promise<Report> {
     // 历史的可选厂商和模型也属于对应工作台来源，用量概览继续提供全月选项。
     const scope = v.source
       ? " from calls where month=$1 and owner='studio' and source=$2"
-      : ' from calls where month=$1';
+      : ' from calls where month=$1' + (access().isolated ? '' :
+        " and not exists (select from projects p where calls.owner='project:'||p.id)");
     const scopeValues = v.source ? [month, v.source] : [month];
     const bind = [...scopeValues];
     let where = scope;

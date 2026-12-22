@@ -1,9 +1,10 @@
+import type { Origin } from './http.ts';
 import WebSocket from 'ws';
 import { fields, GatewayError, readDiagnostic, uniqueJSON } from './errors.ts';
 import type { AsrSession, AsrEvent, LiveEvent, LiveSession, Send, TranscriptSession, TranscriptEvent } from './types.ts';
 
 export function connect<E extends LiveEvent | TranscriptEvent | AsrEvent>(
-  origin: string,
+  origin: Origin,
   session: LiveSession | TranscriptSession | AsrSession,
   receive: (event: E, send: Send) => void,
   signal?: AbortSignal,
@@ -13,9 +14,12 @@ export function connect<E extends LiveEvent | TranscriptEvent | AsrEvent>(
   if (signal?.aborted) throw new GatewayError('cancelled', known);
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(
-      origin.replace('http:', 'ws:') + session.path,
+      origin.url.replace('http:', 'ws:') + session.path,
       ['gateway.v1', 'ticket.' + session.ticket],
-      { agent: false, followRedirects: false, perMessageDeflate: false },
+      {
+        agent: false, followRedirects: false, perMessageDeflate: false,
+        headers: origin.authorization ? { Authorization: origin.authorization } : {},
+      },
     );
     let ready = false;
     let failure: GatewayError | undefined;

@@ -11,7 +11,7 @@ export class ChatController {
   @HttpCode(200)
   async complete(@Req() req: GatewayRequest, @Res() reply: FastifyReply) {
     const verify = wantsVerification(req);
-    if (req.owner === 'local' && (req.body as { stream?: unknown } | null)?.stream === true)
+    if (!req.admin && (req.body as { stream?: unknown } | null)?.stream === true)
       return streamReply(req, reply, verify);
     const result = await chat(req.owner, req.id, req.body, verify, () => req.raw.socket.destroyed);
     return reply.send(result);

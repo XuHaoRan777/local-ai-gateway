@@ -1,3 +1,4 @@
+import { StudioAsset, assetBlob } from './StudioAsset';
 import React, { useState } from 'react';
 import { Modal } from '../../components/Modal';
 import { api, src, asData } from '../../api/studio';
@@ -35,7 +36,7 @@ export function Helper({
     try {
       const images = vision
         ? await Promise.all([
-            ...ids.map(async (x) => asData(await (await fetch(src(x))).blob())),
+            ...ids.map(async (x) => asData(await assetBlob(src(x)))),
             ...files.map(asData),
           ])
         : [];
@@ -101,7 +102,7 @@ export function Helper({
                 key={i}
                 onClick={() => setIds(ids.includes(x) ? ids.filter((y) => y !== x) : [...ids, x])}
               >
-                <img src={src(x, true)} />
+                <StudioAsset src={src(x, true)} />
               </button>
             ))}
           </div>

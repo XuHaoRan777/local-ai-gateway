@@ -70,7 +70,7 @@ export function transcriptCatalog(
   const row = defaults[0];
   const { cfg, connected, base, timeout } = row;
   if (!enabled(cfg, connected)) return hidden('disabled');
-  if (!supportsTranscripts(cfg, row)) return hidden('unsupported');
+  if (row.voiceBlocked || !supportsTranscripts(cfg, row)) return hidden('unsupported');
   return {
     operations: [
       {

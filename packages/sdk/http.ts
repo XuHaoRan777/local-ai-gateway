@@ -2,13 +2,18 @@ import { request, type IncomingMessage } from 'node:http';
 import { fields, GatewayError, readDiagnostic, uniqueJSON } from './errors.ts';
 import type { AudioMetadata, ImageOptions, ResponseInfo, Result } from './types.ts';
 
-export function localOrigin(baseUrl: string) {
+export type Origin = { url: string; authorization?: string };
+export function localOrigin(baseUrl: string, token?: string): Origin {
   const match =
     typeof baseUrl === 'string' &&
     /^http:\/\/(127\.0\.0\.1|localhost)(?::([1-9]\d{0,4}))?\/?$/.exec(baseUrl);
   if (!match || Number(match[2]) > 65535) throw new GatewayError('invalid');
   // Pin localhost to the same IPv4 loopback as Compose, without DNS or proxy resolution.
-  return 'http://127.0.0.1' + (match[2] ? ':' + match[2] : '');
+  if (token !== undefined && (typeof token !== 'string' || !/^aigp_[\w-]{43}$/.test(token) ||
+      Buffer.from(token.slice(5), 'base64url').toString('base64url') !== token.slice(5)))
+    throw new GatewayError('invalid');
+  return { url: 'http://127.0.0.1' + (match[2] ? ':' + match[2] : ''),
+    authorization: token ? 'Bearer ' + token : undefined };
 }
 
 type Body = object | File;
@@ -49,10 +54,11 @@ function metadata(res: IncomingMessage, path: string, hasBody: boolean): Respons
   };
 }
 
-async function open(origin: string, path: string, options: RequestOptions, body?: Body, job?: JobHeader) {
+async function open(origin: Origin, path: string, options: RequestOptions, body?: Body, job?: JobHeader) {
   const { signal, idempotencyKey, verify } = options;
   if (signal?.aborted) throw new GatewayError('cancelled');
   const headers: Record<string, string> = {};
+  if (origin.authorization && path.startsWith('/v1/')) headers.Authorization = origin.authorization;
   if (job) {
     const { key } = job;
     if (typeof key !== 'string' || key.length !== 43 || Buffer.from(key, 'base64url').toString('base64url') !== key)
@@ -89,7 +95,7 @@ async function open(origin: string, path: string, options: RequestOptions, body?
   const res = await new Promise<IncomingMessage>((resolve, reject) => {
     // One direct socket per request. No redirects, implicit retries or caller-supplied headers.
     const req = request(
-      origin + path,
+      origin.url + path,
       { method: payload || job?.cancel ? 'POST' : 'GET', headers, signal, agent: false },
       resolve,
     );
@@ -150,7 +156,7 @@ async function collect(res: IncomingMessage, info: ResponseInfo, signal?: AbortS
 }
 
 export async function json<T>(
-  origin: string,
+  origin: Origin,
   path: string,
   options: RequestOptions,
   body?: Body,
@@ -213,7 +219,7 @@ function audioInfo(res: IncomingMessage, info: ResponseInfo, stream: boolean) {
 }
 
 export async function binary(
-  origin: string,
+  origin: Origin,
   path: string,
   options: ImageOptions,
   body?: Body,
@@ -236,7 +242,7 @@ export async function binary(
   };
 }
 
-export async function stream(origin: string, body: Body, options: ImageOptions) {
+export async function stream(origin: Origin, body: Body, options: ImageOptions) {
   return openStream(
     origin,
     '/v1/audio/speech/stream',
@@ -248,7 +254,7 @@ export async function stream(origin: string, body: Body, options: ImageOptions) 
 }
 
 export async function openStream<T>(
-  origin: string,
+  origin: Origin,
   path: string,
   mime: string,
   body: Body,

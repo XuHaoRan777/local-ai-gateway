@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import { getEventListeners, once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
@@ -42,6 +43,33 @@ async function listen(t: TestContext, handle: RequestListener) {
   assert(addr && typeof addr !== 'string');
   return 'http://127.0.0.1:' + addr.port;
 }
+test('project auth is canonical and limited to this gateway business API', async (t) => {
+  const token = 'aigp_' + randomBytes(32).toString('base64url');
+  let hits = 0, leaked = 0;
+  const other = await listen(t, (_req, res) => { leaked++; res.end(); });
+  const host = await listen(t, (req,res) => {
+    hits++;
+    if (req.url === '/health') {
+      assert(!req.headers.authorization);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"ok":true}');
+      return;
+    }
+    assert(req.url === '/v1/usage' && req.headers.authorization === 'Bearer ' + token);
+    res.writeHead(307, { Location: other });
+    res.end();
+  });
+  for (const projectToken of ['', 'old', token + ' ', token.slice(0,-1) + 'B', 'aigs_' + token.slice(5)]) {
+    assert.throws(() => createGateway(host, {projectToken}), {kind:'invalid'});
+  }
+  const client = createGateway(host, {projectToken:token});
+  await client.health();
+  await assert.rejects(client.usage(), (e) => e instanceof GatewayError && e.details.status === 307 &&
+    !inspect(e).includes(token));
+  assert.equal(hits,2);
+  assert.equal(leaked,0);
+});
+
 test('enhanced transcription cannot silently fall back to a file-only upload', async (t) => {
   let hits = 0;
   const api = createGateway(await listen(t, (_req, res) => { hits++; res.end(); }));

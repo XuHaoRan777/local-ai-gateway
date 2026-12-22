@@ -1,3 +1,4 @@
+import { access, type Grant } from '../projects/grants.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Fault, requireThat } from '@gateway/ai-core';
@@ -13,13 +14,13 @@ import { withConfiguration } from '../models/verification.ts';
 import { catalog, checkChoice, source, type Choice } from './catalog.ts';
 
 export const lifetime = 30 * 60_000;
-const confirmations = new Map<string, number>();
-const batches = new Map<string, { batch: Batch; timer: NodeJS.Timeout }>();
+const confirmations = new Map<string, { expires: number; grant: Grant }>();
+const batches = new Map<string, { grant: Grant; batch: Batch; stop: () => void }>();
 export function preview() {
   return withConfiguration(async () => {
     const { preview } = await catalog();
     if (confirmations.size >= 128) confirmations.delete(confirmations.keys().next().value!);
-    confirmations.set(preview.confirmationRef, Date.now() + 5 * 60_000);
+    confirmations.set(preview.confirmationRef, { grant: access(), expires: Date.now() + 5 * 60_000 });
     return preview;
   });
 }
@@ -49,7 +50,9 @@ export function createBatch(raw: unknown) {
   requireThat(maxCalls <= items.length, '次数不能超过清单长度');
   requireThat(new Set(items.map((i) => i.targetRef)).size === items.length, '请移除重复测试项');
   return withConfiguration(async () => {
-    const expires = confirmations.get(confirmationRef) ?? 0;
+    const grant = access();
+    const confirmation = confirmations.get(confirmationRef);
+    const expires = confirmation?.grant === grant ? confirmation.expires : 0;
     requireThat(expires > Date.now(), '确认已过期或已使用，请重新预览', 409, 'CONFLICT');
     const { choices } = await catalog(confirmationRef);
     const selected = items.map(({ caseId, targetRef, recording }) => {
@@ -63,25 +66,30 @@ export function createBatch(raw: unknown) {
       requireThat(!!recording === choice.purpose.startsWith('transcription'), '请核对录音样本');
       return { ...choice, recording };
     });
+    access();
     requireThat(expires > Date.now(), '确认已过期', 409, 'CONFLICT');
     if (batches.size >= 128) {
       const old = [...batches.values()].find(({ batch }) => batch.finished);
       requireThat(old, '运行批次过多', 429, 'BUSY');
-      clearTimeout(old.timer);
-      batches.delete(old.batch.view.batchId);
+      old.stop();
     }
     confirmations.delete(confirmationRef);
     const batch = new Batch(selected, maxCalls);
-    const timer = setTimeout(() => {
+    const stop = () => {
+      clearTimeout(timer);
+      grant.signal.removeEventListener('abort', stop);
       batch.stop();
       batches.delete(batch.view.batchId);
-    }, lifetime).unref();
-    batches.set(batch.view.batchId, { batch, timer });
+    };
+    const timer = setTimeout(stop, lifetime).unref();
+    grant.signal.addEventListener('abort', stop, { once: true });
+    batches.set(batch.view.batchId, { grant, batch, stop });
     return batch.view;
   });
 }
 export function getBatch(id: string) {
-  const b = batches.get(id)?.batch;
+  const found = batches.get(id);
+  const b = found?.grant === access() ? found.batch : undefined;
   requireThat(
     b && b.expires > Date.now(),
     '找不到批次或已过期，外呼次数未知，请核对调用日志',

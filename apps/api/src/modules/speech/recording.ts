@@ -6,7 +6,7 @@ import {
   type TranscriptionOptions,
 } from '@gateway/contracts/transcription.ts';
 import { Fault, parseUniqueObject, requireThat } from '@gateway/ai-core';
-import type { GatewayRequest } from '@api/common/access.guard.ts';
+import { rejectCredential, type GatewayRequest } from '@api/common/access.guard.ts';
 import { prepareRecording } from './speech.service.ts';
 
 function parseOptions(value: string) {
@@ -59,6 +59,7 @@ export async function readRecording(req: GatewayRequest, maxBytes = uploadBytes,
             '不支持的录音参数',
           );
           options = parseOptions(part.value);
+          rejectCredential(JSON.stringify(options));
         }
       }
     }

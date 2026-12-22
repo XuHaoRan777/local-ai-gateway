@@ -1,3 +1,4 @@
+import { access, authorizedTransaction, context } from '../projects/grants.ts';
 import { checkRoute, type RouteSnapshot } from '../models/purpose-routing.ts';
 import type { PoolClient } from 'pg';
 import { asrProtocol, kindOf } from '@gateway/contracts/catalog.ts';
@@ -56,7 +57,9 @@ export async function recordCall(
     'UNAVAILABLE',
   );
   // 兼容旧表中非空的 project 快照列，现有记录保持原样。
-  const space = owner === 'studio' ? '个人工作台' : '本机 API';
+  const grant = access();
+  requireThat(grant.owner === owner, '调用归属无效', 403, 'FORBIDDEN');
+  const space = grant.name ?? (owner === 'studio' ? '个人工作台' : '本机 API');
   // 实时识别的自定义连接名通常包含业务空间域名，不能进入历史。
   const asr = m.protocol === asrProtocol;
   const vendor = asr ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
@@ -67,10 +70,21 @@ export async function recordCall(
      from (select clock_timestamp() as t) s returning id`,
     [request, job, owner, space, vendor, asr ? '百炼实时识别' : c.name, m.alias, m.upstream, kindOf(m), source],
   );
+  if (grant.name) {
+    // 先等调用写入，最后才短暂锁定项目。停用不能被等待受理的调用挡住。
+    const current = (await db.query('select name from projects where id=$1 for share', [owner.slice(8)])).rows[0];
+    requireThat(current && grant.valid, '访问已失效', 403, 'FORBIDDEN');
+    if (current.name !== space)
+      await db.query('update calls set project=$2 where id=$1', [rows[0].id, current.name]);
+  }
   return rows[0].id as string;
 }
-export const beginCall = (intent: Intent) =>
-  transaction(async (db) => {
+export function admitted() {
+  context.getStore()!.committed = true;
+}
+
+export const beginCall = async (intent: Intent) => {
+  const call = await authorizedTransaction(async (db) => {
     const id = await recordCall(db, intent);
     // 提交前已观察到的断连或素材失效连同本次调用记录一起回滚。
     if (intent.route) await checkRoute(intent.route, db);
@@ -78,6 +92,9 @@ export const beginCall = (intent: Intent) =>
     intent.test?.admitting();
     return id;
   });
+  admitted();
+  return call;
+};
 
 type Outcome = { units?: Units; code?: string; diagnostic?: CallDiagnostic };
 export async function finishCall(

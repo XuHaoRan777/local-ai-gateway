@@ -1,3 +1,4 @@
+import { StudioAsset } from './StudioAsset';
 import React, { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { src } from '../../api/studio';
@@ -125,7 +126,7 @@ export function Gallery({
       <div className="cards">
         {cards.map(({ id, j }) => (
           <button key={id} aria-haspopup="dialog" onClick={() => view(id)}>
-            <img alt="" loading="lazy" src={src(id, true)} />
+            <StudioAsset alt="" loading="lazy" src={src(id, true)} />
             <b>{j.params.prompt}</b>
             <span>
               {j.name} · {new Date(j.created).toLocaleDateString()}

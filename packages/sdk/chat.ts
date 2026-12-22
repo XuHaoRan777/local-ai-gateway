@@ -1,5 +1,5 @@
 import { GatewayError, fields, readDiagnostic, uniqueJSON } from './errors.ts';
-import { openStream } from './http.ts';
+import { openStream, type Origin } from './http.ts';
 import type { ChatStreamInput, ChatStreamEvent, EventOptions, ResponseInfo } from './types.ts';
 
 // 检查实际会序列化的请求，避免变量、getter 或 toJSON 把整段方法切成流。
@@ -127,7 +127,7 @@ async function* decode(
   }
 }
 
-export async function textStream(origin: string, body: ChatStreamInput, options: EventOptions) {
+export async function textStream(origin: Origin, body: ChatStreamInput, options: EventOptions) {
   return openStream(
     origin,
     '/v1/chat/completions',

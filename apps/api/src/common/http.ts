@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { LookupFunction } from 'node:net';
 import { lookup } from 'node:dns/promises';
+import { access } from '../modules/projects/grants.ts';
 import { request as https } from 'node:https';
 import { request as http, type IncomingMessage } from 'node:http';
 import { maxJsonBytes, providerFailure } from './provider-failure.ts';
@@ -93,6 +94,7 @@ export function downloadDocument(raw: string, resource?: AbortSignal) {
   return downloadLimit(
     () =>
       new Promise<{ type: string; body: Buffer }>((resolve, reject) => {
+        access();
         const signal = resource ?? AbortSignal.timeout(10000);
         const client = request(url, { ...direct, signal }, (res) => {
           const type = res.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? '';
@@ -115,7 +117,10 @@ export function downloadDocument(raw: string, resource?: AbortSignal) {
 }
 
 export async function checkConnection(base: string) {
-  const raw = await submitLimit(() => transfer(base, 10000, undefined, true));
+  const raw = await submitLimit(() => {
+    access();
+    return transfer(base, 10000, undefined, true);
+  });
   return { status: Number(raw.toString()) };
 }
 type AudioTransfer = {

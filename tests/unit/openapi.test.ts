@@ -93,8 +93,9 @@ test('without local deployment both the API and workspace fail closed', () => {
 const json = 'application/json';
 test('OpenAPI matches every public Nest route, local access and success status', () => {
   assert.equal(api.openapi, '3.1.0');
-  assert.equal(api.security, undefined);
-  assert.equal(api.components.securitySchemes, undefined);
+  assert.deepEqual(api.security, [{}, { projectToken: [] }]);
+  assert.equal(api.components.securitySchemes.projectToken.type, 'http');
+  assert.equal(api.components.securitySchemes.projectToken.scheme, 'bearer');
   const documented = Object.keys(api.paths).flatMap((path) =>
     Object.keys(api.paths[path]).map((method) => method + ' ' + path.replace(/\{[^}]+\}/g, ':id')),
   );
@@ -115,7 +116,7 @@ test('OpenAPI matches every public Nest route, local access and success status',
           const success =
             Reflect.getMetadata(HTTP_CODE_METADATA, handler) ?? (method === 'post' ? 201 : 200);
           assert(responseFor(op, success));
-          assert.equal(op.security, undefined);
+          assert.deepEqual(op.security, key === '/health' ? [] : undefined);
           assert(!op.responses[401]);
           assert(responseFor(op, 403));
           for (const status of Object.keys(op.responses)) {

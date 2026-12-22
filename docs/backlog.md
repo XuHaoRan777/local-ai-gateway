@@ -30,7 +30,7 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-025 | [以项目令牌隔离本机调用和资源，单独解锁工作台](work/AIG-025-project-isolation/spec.md) | `approved` | AIG-023、AIG-024 | 核对上游提交和工作树，从 T01 开始。交接后由本会话启动 AIG-026，同场验收。 |
+| AIG-025 | [以项目令牌隔离本机调用和资源，单独解锁工作台](work/AIG-025-project-isolation/spec.md) | `in_progress` | AIG-023、AIG-024 | 在隔离 QA 逐条验证两项目的越权、撤销和恢复，补齐桌面证据后终审。 |
 | AIG-026 | [按项目继承、指定或停用各用途的默认模型](work/AIG-026-project-defaults/spec.md) | `approved` | AIG-023、AIG-025 | 待 AIG-025 交接后核对未归档差异和消费路径，从 T01 开始。统一交接两单并分别验收。 |
 
 ## 待开单元（未批准，按建议顺序）

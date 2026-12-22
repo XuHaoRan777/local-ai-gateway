@@ -1,3 +1,4 @@
+import { studioFetch } from '../../api/access';
 import React, { useEffect, useRef, useState } from 'react';
 import type { StudioVoice } from '@gateway/contracts/voices';
 import { Headphones, AudioLines, Download, SlidersHorizontal, Square } from 'lucide-react';
@@ -154,7 +155,7 @@ export function Synthesizer({ entry, choice, reject, active, lock }: Props) {
     player.current?.pause();
     if (live || clip?.preview) setClip(undefined);
     try {
-      const res = await fetch('/studio/audio/speech' + (live ? '/stream' : ''), {
+      const res = await studioFetch('/studio/audio/speech' + (live ? '/stream' : ''), {
         method: 'POST',
         signal,
         headers: {

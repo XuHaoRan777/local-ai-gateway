@@ -1,3 +1,5 @@
+import { access, checkMode, context, identify, type Grant } from '../projects/grants.ts';
+import { permittedVoice } from '../models/voices.ts';
 import { pcm } from '@gateway/contracts/operations.ts';
 import { watchLive } from './watch.ts';
 import { LiveTest } from '../capability-tests/live-test.ts';
@@ -38,6 +40,7 @@ import { target, publicLookup } from '@api/common/http.ts';
 import { diagnostic } from '@api/common/diagnostic.ts';
 
 type Ticket = {
+  grant: Grant;
   test?: LiveTest;
   details: boolean;
   asr?: boolean;
@@ -56,14 +59,24 @@ type Ticket = {
 };
 const tickets = new Map<string, Ticket>();
 const ttl = 30000;
-const asrPath = '/v1/realtime/transcription';
-function reserve(ticket: Omit<Ticket, 'expires'>) {
+function ticketPath(grant: Grant, asr = false) {
+  const prefix = grant.isolated && grant.owner === 'studio' ? '/studio' : '/v1';
+  return prefix + '/realtime' + (asr ? '/transcription' : '');
+}
+function reserve(ticket: Omit<Ticket, 'expires' | 'grant'>) {
+  const grant = access();
   requireThat(tickets.size < 128, '待连接会话过多', 429, 'BUSY');
   const value = randomBytes(32).toString('hex');
   const digest = hash(value);
-  tickets.set(digest, { ...ticket, expires: Date.now() + ttl });
-  setTimeout(() => tickets.delete(digest), ttl).unref();
-  ticket.test?.attempt.signal.addEventListener('abort', () => tickets.delete(digest), { once: true });
+  tickets.set(digest, { ...ticket, grant, expires: Date.now() + ttl });
+  const clear = () => {
+    tickets.delete(digest);
+    grant.signal.removeEventListener('abort', clear);
+    ticket.test?.attempt.signal.removeEventListener('abort', clear);
+  };
+  setTimeout(clear, ttl).unref();
+  grant.signal.addEventListener('abort', clear, { once: true });
+  ticket.test?.attempt.signal.addEventListener('abort', clear, { once: true });
   return value;
 }
 
@@ -93,7 +106,7 @@ export async function issueAsrTicket(
       accept: verify ? capture(m.alias) : undefined,
       binding: studioTarget(m.alias),
     });
-    return { ticket, path: asrPath, expiresIn: ttl / 1000, inputRate: asrLimits.inputRate, ...pcm };
+    return { ticket, path: ticketPath(access(), true), expiresIn: ttl / 1000, inputRate: asrLimits.inputRate, ...pcm };
   });
 }
 
@@ -131,7 +144,8 @@ export async function issueTicket(
         };
       })
     : { ...(await resolveModel(input.model, 'realtime', verify)), binding: undefined };
-  const { inputRate, outputRate } = livePlan(c, m, '', input.voice, undefined, transcription);
+  const voice = permittedVoice(m, c.base, input.voice);
+  const { inputRate, outputRate } = livePlan(c, m, '', voice, undefined, transcription);
   const ticket = reserve({
     details,
     accept,
@@ -141,14 +155,14 @@ export async function issueTicket(
     owner,
     request,
     model: m.alias,
-    voice: input.voice,
+    voice,
     instructions: input.instructions,
     auto: input.mode === 'auto',
     version: hash(JSON.stringify([m, c, credentialVersion])),
   });
   return {
     ticket,
-    path: '/v1/realtime',
+    path: ticketPath(access()),
     expiresIn: ttl / 1000,
     inputRate,
     outputRate,
@@ -171,13 +185,13 @@ export function issueTestTicket(
     binding: studioTarget(model), version: hash(JSON.stringify([m, c, credentialVersion])),
   });
   attempt.ticket();
-  return { ticket, path: asr ? asrPath : '/v1/realtime', expiresIn: ttl / 1000,
+  return { ticket, path: ticketPath(access(), asr), expiresIn: ttl / 1000,
     inputRate: plan.inputRate, ...('outputRate' in plan ? { outputRate: plan.outputRate } : {}),
     transcription, ...pcm };
 }
 
 async function modelUnchanged(t: Ticket) {
-  if (t.test && !t.test.valid()) return false;
+  if (!t.grant.valid || (t.test && !t.test.valid())) return false;
   if (t.binding && !currentTarget(t.model, t.binding)) return false;
   if (t.route && !(await routeCurrent(t.route))) return false;
   const row = await one(
@@ -199,8 +213,7 @@ export function attachLive(server: Server) {
       offered = h['sec-websocket-protocol']?.split(',').map((x) => x.trim()) ?? [];
     const reject = () => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     if (
-      (req.url !== '/v1/realtime' && req.url !== asrPath) ||
-      h.authorization !== undefined ||
+      h['x-studio-session'] !== undefined ||
       (h['sec-fetch-site'] !== undefined &&
         !['same-origin', 'none'].includes(String(h['sec-fetch-site']))) ||
       !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h.host ?? '') ||
@@ -216,7 +229,10 @@ export function attachLive(server: Server) {
       ticket = tickets.get(digest);
     if (
       !ticket ||
-      !!ticket.asr !== (req.url === asrPath) ||
+      req.url !== ticketPath(ticket.grant, ticket.asr) ||
+      !ticket.grant.valid ||
+      (ticket.grant.isolated && ['x-studio', 'x-studio-target', 'x-project', 'x-project-id', 'x-owner', 'x-source']
+        .some(key => key in h)) ||
       ticket.expires <= Date.now() ||
       (ticket.owner === 'studio' && !h.origin) ||
       (ticket.test && (!ticket.test.valid() || 'x-transcription-key' in h || 'x-project' in h ||
@@ -227,10 +243,22 @@ export function attachLive(server: Server) {
       reject();
       return;
     }
+    try {
+      // 浏览器只交一次性票据，服务端复核领票会话。公共客户端另验同一生效版本的令牌。
+      if (ticket.owner === 'studio' ? h.authorization !== undefined : identify(req, false) !== ticket.grant)
+        return reject();
+    } catch {
+      return reject();
+    }
+    // 先独占这张票，等待模式查询期间的停用或退出也必须阻止升级。
     tickets.delete(digest);
-    ws.handleUpgrade(req, socket, head, (client) => {
-      void bridge(client, ticket);
-    });
+    void checkMode(ticket.grant).then(() => {
+      if (!ticket.grant.valid || ticket.expires <= Date.now() ||
+          (ticket.test && !ticket.test.valid()) || socket.destroyed) return reject();
+      ws.handleUpgrade(req, socket, head, (client) => {
+        void context.run({ grant: ticket.grant }, bridge, client, ticket);
+      });
+    }).catch(reject);
   });
 }
 // 单帧就超过本机发送队列上限时也必须在入队前拒绝。
@@ -268,6 +296,7 @@ async function bridge(client: WebSocket, t: Ticket) {
     if (closed) return;
     closed = true;
     timers.dispose();
+    t.grant.signal.removeEventListener('abort', cancel);
     t.test?.attempt.signal.removeEventListener('abort', cancel);
     release?.();
     const failure = code ?? (error || (!turns && !asr) ? 'SESSION' : undefined);
@@ -305,6 +334,7 @@ async function bridge(client: WebSocket, t: Ticket) {
   }
   const timers = watchLive(() => modelUnchanged(t), stop);
   const reset = timers.reset;
+  t.grant.signal.addEventListener('abort', cancel, { once: true });
   t.test?.attempt.signal.addEventListener('abort', cancel, { once: true });
   client.on('close', (code) =>
     stop(undefined, !t.asr && (code === 1000 || code === 1005) ? undefined : 'DISCONNECTED'),
@@ -353,7 +383,7 @@ async function bridge(client: WebSocket, t: Ticket) {
   });
   try {
     const { c, m, key, credentialVersion } = await resolveModel(
-      t.owner === 'local' ? undefined : t.model,
+      t.owner === 'studio' ? t.model : undefined,
       t.asr ? 'realtime_asr' : 'realtime',
       false, undefined, t.route?.purpose,
     );

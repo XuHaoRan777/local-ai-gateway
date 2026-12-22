@@ -1,3 +1,4 @@
+import { StudioAsset, StudioDownload } from './StudioAsset';
 import React, { useState } from 'react';
 import {
   CircleCheck,
@@ -79,7 +80,7 @@ export function Canvas({ workspace, editor, notify }: Props) {
             aria-label="放大查看生成结果"
             onClick={() => setViewing(true)}
           >
-            <img key={id} alt="生成结果" src={src(id)} onError={() => setFailed(id)} />
+            <StudioAsset key={id} alt="生成结果" src={src(id)} onError={() => setFailed(id)} />
           </button>
         ) : (
           <div className="canvasMessage" role="status">
@@ -128,7 +129,7 @@ export function Canvas({ workspace, editor, notify }: Props) {
               aria-pressed={index === n}
               onClick={() => choose(n)}
             >
-              <img alt="" src={src(asset, true)} />
+              <StudioAsset alt="" src={src(asset, true)} />
             </button>
           ))}
           <span>
@@ -166,10 +167,10 @@ export function Canvas({ workspace, editor, notify }: Props) {
                 <ImagePlus />
                 用作参考图
               </button>
-              <a title="下载原图" href={src(id) + '?download=1'} download>
+              <StudioDownload title="下载原图" href={src(id) + '?download=1'} download>
                 <Download />
                 下载原图
-              </a>
+              </StudioDownload>
             </>
           )}
         </div>

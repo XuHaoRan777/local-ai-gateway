@@ -1,3 +1,4 @@
+import { authorizedTransaction } from '../projects/grants.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -7,7 +8,6 @@ import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
 import { asrProtocol } from '@gateway/contracts/catalog.ts';
 import { modelAuth } from '@gateway/contracts/presets.ts';
 import { requireThat } from '@gateway/ai-core';
-import { transaction } from '@api/database/db.ts';
 import { parseConnection, writeConnection } from '../providers/providers.service.ts';
 import { readBindings } from './purpose-routing.ts';
 import { invalidate, withConfiguration } from './verification.ts';
@@ -46,7 +46,7 @@ export async function modelSetup(
   const edit = mode === 'edit';
   requireThat(edit === !!c.id && (edit || !input.previous), '模型标识与操作不匹配');
   return withConfiguration(async () => {
-    const { id, credentialChanged, displaced, bindings } = await transaction(async (db) => {
+    const { id, credentialChanged, displaced, bindings } = await authorizedTransaction(async (db) => {
       await db.query('lock table connections, models in share row exclusive mode');
       if (edit) {
         const before = input.previous;

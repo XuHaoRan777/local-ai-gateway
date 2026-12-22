@@ -7,12 +7,16 @@ export const hash = (s: string | Buffer) => createHash('sha256').update(s).diges
 let db: pg.Pool, key: Buffer;
 export const q = async (sql: string, args: any[] = []) => (await db.query(sql, args)).rows;
 export const one = async (sql: string, args: any[] = []) => (await q(sql, args))[0];
-export async function transaction<T>(fn: (client: pg.PoolClient) => Promise<T>) {
+export async function transaction<T>(
+  fn: (client: pg.PoolClient) => Promise<T>,
+  commit?: (client: pg.PoolClient, result: T) => Promise<void>,
+) {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
     const result = await fn(client);
-    await client.query('COMMIT');
+    if (commit) await commit(client, result);
+    else await client.query('COMMIT');
     return result;
   } catch (e) {
     await client.query('ROLLBACK');
@@ -76,6 +80,8 @@ export async function init() {
       await client.query(await readFile('apps/api/migrations/005.sql', 'utf8'));
     if (!(await client.query('select 1 from migrations where version=6')).rowCount)
       await client.query(await readFile('apps/api/migrations/006.sql', 'utf8'));
+    if (!(await client.query('select 1 from migrations where version=7')).rowCount)
+      await client.query(await readFile('apps/api/migrations/007.sql', 'utf8'));
     key = existing ?? randomBytes(32);
     if (!existing) {
       await client.query('insert into vault values($1)', [hash(key)]);
@@ -88,7 +94,7 @@ export async function init() {
   await q(`update calls c set status='interrupted',ended=now(),code='RESTART',diagnostic=$1
  where status='active' and (job is null or exists(select 1 from jobs j where j.id=c.job and j.ended is not null))`,
     [diagnostic('gateway', 'possible')]);
-  console.log('PostgreSQL migration 006 ready');
+  console.log('PostgreSQL migration 007 ready');
 }
 export function encrypt(s: string, id: string) {
   const iv = randomBytes(12),

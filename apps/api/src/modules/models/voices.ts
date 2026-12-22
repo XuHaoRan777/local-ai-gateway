@@ -1,3 +1,6 @@
+import { requireThat } from '@gateway/ai-core';
+import { qwenAudio } from '@gateway/contracts/qwen-audio.ts';
+import { projectOwner } from '../projects/grants.ts';
 import type { Model } from '@gateway/contracts';
 import { kindOf, specs, voiceList } from '@gateway/contracts/catalog.ts';
 import { realtimeLimits, speechLimits } from '@gateway/contracts/operations.ts';
@@ -50,4 +53,19 @@ export function voiceEntries(model: Model, base: string): VoiceEntry[] {
       },
     };
   });
+}
+
+// 仅保留原目录中可由协议内置表或千问精确型号、地域确认的音色，不补入其他配置。
+export function systemVoices(m: Model, base: string) {
+  const audio = qwenAudio(m.protocol);
+  const known = audio ? audio.choices(m.upstream, base) : specs[m.protocol].voices ?? [];
+  return voiceList(m, base).filter(id => known.includes(id));
+}
+
+export function permittedVoice(m: Model, base: string, voice?: string) {
+  if (!projectOwner()) return voice;
+  const choices = systemVoices(m, base);
+  const chosen = voice ?? choices[0];
+  requireThat(chosen && choices.includes(chosen), '此项目没有可用的所选系统音色', 422, 'VOICE');
+  return chosen;
 }

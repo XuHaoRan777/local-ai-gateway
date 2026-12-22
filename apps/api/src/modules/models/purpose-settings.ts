@@ -1,3 +1,5 @@
+import { systemVoices } from './voices.ts';
+import { projectOwner, authorizedTransaction } from '../projects/grants.ts';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireThat } from '@gateway/ai-core';
@@ -12,7 +14,7 @@ import {
   type PurposeDefault,
   type Purpose,
 } from '@gateway/contracts/purposes.ts';
-import { hash, q, transaction } from '@api/database/db.ts';
+import { hash, q } from '@api/database/db.ts';
 import { PurposeViews, selectedRows, type CatalogRow } from './purpose-catalog.ts';
 import { changeBinding, readBindings, routeSnapshot } from './purpose-routing.ts';
 import { invalidate, studioTarget, withConfiguration } from './verification.ts';
@@ -28,15 +30,13 @@ export async function settingsRows(db?: PoolClient) {
 }
 
 export function catalogRows(rows: Awaited<ReturnType<typeof settingsRows>>): CatalogRow[] {
-  return rows.map(({ model: cfg, endpoint: { base, auth, enabled, timeout }, keyed, shared }) => ({
-    cfg,
-    base,
-    auth,
-    connected: enabled,
-    timeout,
-    keyed,
-    shared,
-  }));
+  return rows.map(({ model: cfg, endpoint: { base, auth, enabled, timeout }, keyed, shared }) => {
+    const row = { cfg, base, auth, connected: enabled, timeout, keyed, shared };
+    if (!projectOwner()) return row;
+    if (!['speech', 'realtime'].includes(purposeOf(cfg))) return { ...row, cfg: { ...cfg, voices: [] } };
+    const voices = systemVoices(cfg, base);
+    return { ...row, cfg: { ...cfg, voices }, voiceBlocked: !voices.length };
+  });
 }
 
 function describeSetting(views: PurposeViews, purpose: Purpose): PurposeDefault {
@@ -85,7 +85,7 @@ export function savePurpose(raw: unknown) {
   const { purpose, mode } = input;
   const next = mode === 'assign' ? input.alias : mode === 'off' ? null : undefined;
   return withConfiguration(async () => {
-    const { views, before, changed } = await transaction(async (db) => {
+    const { views, before, changed } = await authorizedTransaction(async (db) => {
       await db.query(
         'lock table connections, models, purpose_defaults in share row exclusive mode',
       );

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isolated } from '../api/access';
 import { api } from '../api/studio';
 import { pending } from '../features/images/status';
 import type { Job, Cap } from '@gateway/contracts';
@@ -27,7 +28,7 @@ export function useWorkspace() {
       voices: [],
     }),
     [jobs, setJobs] = useState<Job[]>([]),
-    [current, setCurrent] = useState(() => sessionStorage.getItem('job') || ''),
+    [current, setCurrent] = useState(() => isolated() ? '' : sessionStorage.getItem('job') || ''),
     [older, setOlder] = useState<Job>(),
     [catalogOffline, setCatalogOffline] = useState(false),
     [index, choose] = useState(0),
@@ -44,6 +45,7 @@ export function useWorkspace() {
     setCurrent(id);
     setOlder(undefined);
     choose(i);
+    if (isolated()) return;
     if (id) sessionStorage.setItem('job', id);
     else sessionStorage.removeItem('job');
   }

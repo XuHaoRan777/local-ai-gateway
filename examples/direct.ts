@@ -2,8 +2,20 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+// 隔离模式由调用方从凭据存储经标准输入传入，避免进入命令参数或示例文件。
+const useProject = process.argv.at(-1) === '--project';
+if (useProject) process.argv.pop();
+const projectToken = useProject ? readFileSync(0, 'utf8').trim() : undefined;
 const [, , base, action = 'discover'] = process.argv;
 const signal = AbortSignal.timeout(30000);
+const auth: Record<string, string> = {};
+if (projectToken !== undefined) {
+  if (!/^aigp_[\w-]{43}$/.test(projectToken) ||
+      Buffer.from(projectToken.slice(5), 'base64url').toString('base64url') !== projectToken.slice(5))
+    throw new Error('项目令牌格式无效');
+  auth.Authorization = 'Bearer ' + projectToken;
+}
 
 // 排障只输出固定分类与请求 ID，忽略正文、厂商原文和未知扩展。
 function trace(response: Response) {
@@ -58,6 +70,7 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
     signal,
     method: body ? 'POST' : 'GET',
     headers: {
+      ...(path.startsWith('/v1/') ? auth : {}),
       ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
       ...(path.startsWith('/v1/realtime/') ? { 'X-Error-Details': '1' } : {}),
       ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey, 'X-Verify-Capability': '1' } : {}),
@@ -96,10 +109,11 @@ async function live(captions = false) {
   if (captions && !asr && session.transcription !== direction) throw new Error();
   if (session.path !== (asr ? '/v1/realtime/transcription' : '/v1/realtime') || !/^[a-f0-9]{64}$/.test(session.ticket)) throw new Error();
   await new Promise<void>((resolve, reject) => {
-    const socket = new WebSocket(base.replace('http:', 'ws:') + session.path, [
-      'gateway.v1',
-      'ticket.' + session.ticket,
-    ]);
+    const protocols = ['gateway.v1', 'ticket.' + session.ticket];
+    // Node.js 24 的 WebSocketInit 支持同时指定子协议和 HTTP 头。
+    const init = { protocols, headers: auth };
+    const socket = new WebSocket(base.replace('http:', 'ws:') + session.path,
+      useProject ? init as unknown as string[] : protocols);
     socket.binaryType = 'arraybuffer';
     let bytes = 0;
     let retry = captions;
@@ -185,7 +199,7 @@ try {
       method: 'POST',
       redirect: 'error',
       signal,
-      headers: { 'Content-Type': 'application/json', 'X-Error-Details': '1' },
+      headers: { ...auth, 'Content-Type': 'application/json', 'X-Error-Details': '1' },
       body: JSON.stringify({ messages, max_tokens, stream: true }),
     });
     console.log('X-Request-Id', res.headers.get('x-request-id'));
@@ -400,7 +414,7 @@ try {
       if (['succeeded', 'failed', 'needs_review'].includes(job.status)) {
         console.log(job.status, job.error, JSON.stringify(job.reports));
         for (const id of job.results) {
-          const file = await fetch(base + '/v1/assets/' + id + '/content', { signal, redirect: 'error' });
+          const file = await fetch(base + '/v1/assets/' + id + '/content', { signal, headers: auth, redirect: 'error' });
           if (!file.ok) throw new Error();
           console.log(file.headers.get('content-type'), (await file.arrayBuffer()).byteLength);
         }
@@ -412,7 +426,7 @@ try {
     const { operations: [op] } = await json('/v1/models?view=transcription_jobs');
     if (op?.status !== 'callable' || !process.argv[4]) throw new Error();
     const url = base + '/v1/audio/transcription-jobs';
-    const headers = { 'X-Transcription-Key': randomBytes(32).toString('base64url') };
+    const headers = { ...auth, 'X-Transcription-Key': randomBytes(32).toString('base64url') };
     const form = new FormData();
     form.set('file', new Blob([new Uint8Array(await readFile(process.argv[4]))]), 'voice');
     const submitted = await fetch(url, {
@@ -485,7 +499,7 @@ try {
     if (!choice?.formats.some((f: {format:string|null;sampleRates:number[]}) =>
       f.format === 'pcm' && f.sampleRates.includes(24000))) throw new Error();
     const res = await fetch(base + '/v1/audio/speech' + (action === 'pcm' ? '' : '/stream'), {
-      method:'POST', headers:{'Content-Type':'application/json'}, redirect:'error', signal,
+      method:'POST', headers:{...auth,'Content-Type':'application/json'}, redirect:'error', signal,
       body:JSON.stringify({input:'早上好，今天阳光很好。', voice, language:'zh',
         emotion:'happy', format:'pcm', sampleRate:24000}),
     });

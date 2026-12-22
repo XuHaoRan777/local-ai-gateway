@@ -1,7 +1,8 @@
+import { authorizedTransaction } from '../projects/grants.ts';
 import { baseline, deliver, type OutputState } from './output.ts';
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { z } from 'zod';
-import { recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
+import { admitted, recordCall, finishCall, tokenUnits } from '../billing/billing.ts';
 import type { Units } from '@gateway/contracts/billing.ts';
 import { reserve, release } from '@api/common/concurrency.ts';
 import { attachFailure, CallProgress, diagnostic } from '@api/common/diagnostic.ts';
@@ -92,7 +93,7 @@ export async function create(
   let committing = false;
   let pendingTest: string | undefined;
   const enqueue = () =>
-    transaction(async (db) => {
+    authorizedTransaction(async (db) => {
       const { m, c } = await readModel(v.model, 'image', db, operation);
       if (output) nativeOutput(m.template, operation, output);
       let params;
@@ -119,6 +120,7 @@ export async function create(
       if (output?.preserveAlpha || output?.preserveSize)
         await baseline(
           refs[0],
+          owner,
           output,
           assets.find((a) => a.id === refs[0]),
         );
@@ -144,6 +146,7 @@ export async function create(
   const acceptJob = async () => {
     const { job, alias, count, referenceCount } = await enqueue();
     if (!job) return existing();
+    admitted();
     if (test) test.queued();
     if (!verify) return { jobId: job, request };
     const edit = operation === 'edit';
@@ -164,7 +167,7 @@ export async function create(
     return await (verify || test ? withConfiguration(acceptJob) : acceptJob());
   } catch (error) {
     if (pendingTest) testing.delete(pendingTest);
-    if (committing) attachFailure(error, diagnostic('gateway', 'possible'));
+    if (committing && !(error instanceof Fault && error.status === 403)) attachFailure(error, diagnostic('gateway', 'possible'));
     throw error;
   }
 }
@@ -240,7 +243,7 @@ async function execute(j: any) {
         passed ? undefined : code ?? (msg && good.length ? 'INCOMPLETE' : 'RESULT'), result,
         passed ? undefined : progress.failure());
     }
-    if (j.owner === 'local')
+    if (j.owner !== 'studio')
       await withConfiguration(() => {
         const finish = pending.get(j.id);
         pending.delete(j.id);

@@ -1,3 +1,4 @@
+import { StudioAsset } from './StudioAsset';
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Modal } from '../../components/Modal';
@@ -57,7 +58,7 @@ export function ImageWorkspace({ active, workspace, editor, notify, setup }: Pro
       />
       {refs[preview] && (
         <Modal title={'参考图 ' + (preview + 1)} close={() => setPreview(-1)}>
-          <img className="preview" src={src(refs[preview])} />
+          <StudioAsset className="preview" src={src(refs[preview])} />
           <footer>
             <button disabled={!preview} onClick={() => reorder(-1)}>
               <ChevronLeft />

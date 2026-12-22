@@ -211,6 +211,7 @@ const server = http
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(obj));
     };
+    if ('x-studio-session' in req.headers || /aig[pcs]_[\w-]{43}/.test(raw + JSON.stringify(req.headers))) counts.leaked = true;
     if ('x-transcription-key' in req.headers || 'x-verify-capability' in req.headers || 'x-studio-target' in req.headers ||
         'x-error-details' in req.headers || 'x-failure-stage' in req.headers || 'x-original-request-id' in req.headers) counts.leaked = true;
     if (url === '/tool-sentinel') {
@@ -532,6 +533,10 @@ const server = http
           return json({error: 'invalid form'});
         }
         const usage = { input_tokens: 5, output_tokens: 2, total_tokens: 7 };
+        if (flag === 'HOLD') {
+          await new Promise(r => setTimeout(r, 900));
+          return json({usage, text: '延迟转写'});
+        }
         if (flag === 'BASE') return json({ usage, text: '基础文字' });
         if (flag === 'QERR') return json({usage, text:'半段',error:{}});
         if (flag === 'QHAL') return json({usage, text:'半段',status:'queued'});
@@ -624,6 +629,7 @@ const server = http
         if (b.input === 'preview-body-timeout') res.write(frame);
         await new Promise((r) => setTimeout(r, 1500));
       }
+      if (b.input === 'project-default' && b.voice !== 'nova') return json({error:'voice'});
       if (b.input === 'verify-delayed') await new Promise((r) => setTimeout(r, 800));
       if (b.input === 'wrong-default') return res.end(wav);
       if (b.response_format === 'wav') return res.end(wav);
@@ -1202,6 +1208,7 @@ new WebSocketServer({ server, verifyClient({req}, done) {
   done(true);
 } }).on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://mock:9090');
+  if ('x-studio-session' in req.headers || /aig[pcs]_[\w-]{43}/.test(JSON.stringify(req.headers))) counts.leaked = true;
   if ('x-verify-capability' in req.headers || 'x-error-details' in req.headers) counts.leaked = true;
   const route = 'WS ' + url.pathname;
   counts[route] = (counts[route] || 0) + 1;

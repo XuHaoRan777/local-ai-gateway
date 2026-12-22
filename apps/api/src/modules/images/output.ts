@@ -66,13 +66,14 @@ export async function pixels(data: Buffer): Promise<Canvas> {
 // 复用静态原图的文件归属、字节与 MIME 校验，第一张始终以请求顺序为准。
 export async function baseline(
   id: string,
+  owner: string,
   output: ImageOutput,
   locked?: { path: string; bytes: number; mime: string },
 ) {
   const row =
     locked ??
-    (await one("select path,bytes,mime from assets where id=$1 and owner='local' and not hidden", [
-      id,
+    (await one("select path,bytes,mime from assets where id=$1 and owner=$2 and not hidden", [
+      id, owner,
     ]));
   requireThat(
     row && (row.path === 'original/' + id || row.path === 'result/' + id),
@@ -165,7 +166,7 @@ export async function deliver(
   const slots = resultSlots(template, response);
   const ref =
     request.preserveSize || request.preserveAlpha
-      ? await baseline(job.refs[0], request)
+      ? await baseline(job.refs[0], job.owner, request)
       : undefined;
   const count = Math.max(job.params.count, slots.length, ...reports.map((r) => r.index + 1));
   for (let index = 0; index < count; index++) {

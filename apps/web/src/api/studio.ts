@@ -1,3 +1,4 @@
+import { studioFetch } from './access';
 export async function api(
   path: string,
   data?: unknown,
@@ -6,7 +7,7 @@ export async function api(
   target?: { targetRef: string; signal: AbortSignal },
 ) {
   const form = data instanceof FormData;
-  const res = await fetch('/studio/' + path, {
+  const res = await studioFetch('/studio/' + path, {
     method,
     signal: target?.signal,
     headers: {

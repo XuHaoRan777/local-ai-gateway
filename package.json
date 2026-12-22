@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "build": "vite build apps/web && esbuild apps/api/src/main.ts --bundle --platform=node --packages=external --format=esm --outfile=apps/api/dist/main.mjs",
+    "build": "vite build apps/web && esbuild apps/api/src/main.ts apps/api/src/studio-access.ts --bundle --platform=node --packages=external --format=esm --outdir=apps/api/dist --out-extension:.js=.mjs",
     "check": "tsc --noEmit",
     "lint": "eslint apps packages tests examples",
     "test": "tsx --test tests/unit/*.test.ts",

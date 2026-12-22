@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { isolated } from '../../api/access';
 import { api } from '../../api/studio';
 import type { Cap, Job } from '@gateway/contracts';
 import type { Workspace } from '../../hooks/useWorkspace';
@@ -13,6 +14,7 @@ const blank = {
   count: 0,
 };
 const read = () => {
+  if (isolated()) return blank;
   try {
     return { ...blank, ...JSON.parse(localStorage.getItem('draft') || '{}') };
   } catch {
@@ -51,7 +53,7 @@ export function useImageEditor(
     setDraft((d) => ({ ...d, ...v }));
   }
   useEffect(() => {
-    localStorage.setItem('draft', JSON.stringify(draft));
+    if (!isolated()) localStorage.setItem('draft', JSON.stringify(draft));
   }, [draft]);
   const values = {
     aspectRatio: draft.aspectRatio || model?.defaults.aspectRatio,

@@ -1,3 +1,4 @@
+import { access, authorizedTransaction } from '../projects/grants.ts';
 import type { ImageReport } from '@gateway/contracts/image-output.ts';
 import { editLimits } from '@gateway/contracts/operations.ts';
 import { mkdir, readFile, rename, rm, writeFile, readdir, stat } from 'node:fs/promises';
@@ -11,7 +12,8 @@ const root = '/images/';
 export const decode = limit(2);
 sharp.cache(false);
 export async function prepare() {
-  for (const dir of ['tmp', 'original', 'result', 'thumb']) await mkdir(root + dir, { recursive: true });
+  for (const dir of ['tmp', 'original', 'result', 'thumb'])
+    await mkdir(root + dir, { recursive: true });
   for (const dir of ['tmp', 'original', 'result', 'thumb']) {
     for (const name of await readdir(root + dir)) {
       if (!/^[0-9a-f-]{36}(\.webp)?$/.test(name)) continue;
@@ -80,35 +82,50 @@ export async function save(data: Buffer, owner: string, job?: string, report?: I
   const id = randomUUID(),
     { mime, thumb } = await inspect(data),
     path = (job ? 'result/' : 'original/') + id;
-  for (const [file, bytes] of [
-    [path, data],
-    ['thumb/' + id + '.webp', thumb],
-  ] as const) {
-    const tmp = root + 'tmp/' + file.split('/')[1];
-    await writeFile(tmp, bytes, { flag: 'wx' });
-    await rename(tmp, root + file);
-  }
-  await transaction(async (db) => {
-    await db.query('insert into assets(id,owner,path,mime,bytes) values($1,$2,$3,$4,$5)', [
-      id,
-      owner,
-      path,
-      mime,
-      data.length,
-    ]);
-    if (job && report)
-      await db.query(
-        `update jobs set results=array_append(results,$1::uuid),
+  if (!job) access();
+  try {
+    for (const [file, bytes] of [
+      [path, data],
+      ['thumb/' + id + '.webp', thumb],
+    ] as const) {
+      const tmp = root + 'tmp/' + file.split('/')[1];
+      await writeFile(tmp, bytes, { flag: 'wx' });
+      await rename(tmp, root + file);
+    }
+    await (job ? transaction : authorizedTransaction)(async (db) => {
+      await db.query('insert into assets(id,owner,path,mime,bytes) values($1,$2,$3,$4,$5)', [
+        id,
+        owner,
+        path,
+        mime,
+        data.length,
+      ]);
+      if (job && report)
+        await db.query(
+          `update jobs set results=array_append(results,$1::uuid),
           output=jsonb_insert(output,'{reports,-1}',$3::jsonb,true) where id=$2`,
-        [id, job, { ...report, assetId: id }],
+          [id, job, { ...report, assetId: id }],
+        );
+      else if (job)
+        await db.query('update jobs set results=array_append(results,$1::uuid) where id=$2', [
+          id,
+          job,
+        ]);
+    });
+  } catch (error) {
+    if (error instanceof Fault && error.status === 403)
+      await Promise.all(
+        [path, 'thumb/' + id + '.webp'].map((file) => rm(root + file, { force: true })),
       );
-    else if (job)
-      await db.query('update jobs set results=array_append(results,$1::uuid) where id=$2', [id, job]);
-  });
+    throw error;
+  }
   return { assetId: id, mime };
 }
 export async function findFile(id: string, owner: string, thumb = false) {
-  const row = await one('select path,mime from assets where id=$1 and owner=$2 and ($2=\'studio\' or not hidden)', [id, owner]);
+  const row = await one(
+    "select path,mime from assets where id=$1 and owner=$2 and ($2='studio' or not hidden)",
+    [id, owner],
+  );
   requireThat(row, '文件不存在', 404, 'NOT_FOUND');
   const path = root + (thumb ? 'thumb/' + id + '.webp' : row.path);
   requireThat(await stat(path).catch(() => null), '本地文件缺失，请检查图片卷', 410, 'MISSING');
@@ -119,7 +136,7 @@ export async function photo(id: string, owner: string) {
   return { mime, data: (await readFile(path)).toString('base64') };
 }
 export async function removeResult(id: string) {
-  const files = await transaction(async (db) => {
+  const files = await authorizedTransaction(async (db) => {
     const job = (
       await db.query(
         "select * from jobs where owner='studio' and $1=any(results) and ended is not null for update",

@@ -5,6 +5,11 @@ import pg from 'pg';
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.PGHOST, 'db');
 assert.equal(process.env.PGDATABASE, 'studio_qa');
+// 只改变本轮 QA 容器进程的时间读数，重启复原。覆盖配对、会话和实时票据同时过期。
+process.once('SIGUSR2', () => {
+  const now = Date.now;
+  Date.now = () => now() + 8 * 3600_000 + 1;
+});
 const db = new pg.Client();
 await db.connect();
 try {
@@ -35,6 +40,21 @@ try {
     assert.deepEqual((await db.query('select * from calls')).rows, [{ ...call, diagnostic: null }]);
     assert.deepEqual((await db.query('select * from jobs')).rows, [after]);
     console.log('QA migration 004 to 005 preserved historical call without diagnostics');
+    await migrate('006');
+    await db.query(`insert into tokens(name,digest) values('同名','retired');
+      insert into assets values(gen_random_uuid(),'studio','qa','image/png',42);
+      insert into budgets values('local',0);
+      insert into connections values(gen_random_uuid(),'{}',null);
+      insert into models select 'qa',id,'{}' from connections;
+      insert into prices(alias,rate) values('qa','{}')`);
+    const history = () => Promise.all(['tokens','jobs','assets','calls','budgets','prices']
+      .map(async t => (await db.query('select * from '+t)).rows));
+    const saved = await history();
+    await migrate('007');
+    assert.deepEqual(await history(), saved);
+    assert.deepEqual((await db.query('select isolated from project_access')).rows, [{ isolated: false }]);
+    assert.equal((await db.query('select * from projects')).rowCount, 0);
+    console.log('QA migration 006 to 007 preserved all historical spaces and disabled isolation');
   }
 } finally {
   await db.query('rollback');
