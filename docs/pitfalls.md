@@ -280,6 +280,11 @@
 - 模型连接可同时受理六路时，[传输队列](../apps/api/src/common/http.ts)仍只同时提交五路。若前五条流一直不结束，等待第六条也收到首段会把观测推迟到其他流释放之后。
 - 用 `python scripts/gate.py qa` 对照[共享调用并发用例](../tests/integration/shared-access.ts)，在第六条等待时分别核对共享 API 的在途数和模拟厂商请求数，再分开取消排队和已发送的流。修改传输并发时同步复核。首次记录于 AIG-027。
 
+### 并行生图还没结束时不能核对后续请求的外发增量
+
+- 在[共享访问回归](../tests/integration/shared-access.ts)中，工作台和本机 API 同键各提交一次。只等其中一项成功就记录模拟厂商计数，另一项的正常外发可能落进越权检查的时间段。
+- 先等两项各自成功并核对共外发两次，再核对同键恢复和越权操作没有新增外发。用 `python scripts/gate.py qa` 复验。图像提交改为同步完成或测试不再共用计数器时复核。首次记录于 AIG-031。
+
 ### 百炼文件识别不能照搬兼容转写表单
 
 - 用户的工作空间、`qwen-audio-3.1-asr-flash` 和请求路径均正确，旧的 OpenAI Transcription 预设却生成 multipart，且只取顶层 `text`。[百炼原生接口](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api)要求 JSON 内联音频，完整文字在 `output.text`，`output.sentence.text` 只有最后一句。用单句样本容易漏检。
