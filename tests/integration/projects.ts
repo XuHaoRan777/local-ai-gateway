@@ -243,6 +243,9 @@ for (const headers of [
   await send(usage, 403, headers);
 await send(usage + '?token=invalid', 403, a);
 await send(chat, 403, a, { ...body(), token });
+await send(chat, 403, a, JSON.stringify(token));
+await send(chat, 403, a, [token]);
+await send(chat, 400, a, JSON.stringify('x'.repeat(128 * 1024)));
 await send(sessions, 400, a, { model: 'project-live' });
 await send(sessions, 403, { ...a, 'X-Studio-Target': 'x' }, {});
 await pause();
@@ -309,9 +312,7 @@ const other = await send(usage, 200, b);
 assert.deepEqual(await send(usage + '?owner=' + p.id + '&id=' + scoped.request, 200, b), other);
 const revokedTicket = await ticket(a);
 const checkClosed = await interruptedAsr(token);
-const key3 = local.createTranscriptionKey();
-await sdk(token).submitTranscription(await file('HOLD'), key3);
-await accepted(a, async () => {
+const key3 = await accepted(a, token, async () => {
   p = await revoke(user, p);
 });
 await checkClosed();

@@ -200,8 +200,12 @@ export async function delayedUpload(a: Headers, pauseAndRestore: () => Promise<v
   await blocked('calls', () => send(images, 403, a, { prompt: 'never' }), pauseAndRestore);
 }
 
-export async function accepted(a: Headers, revoke: () => Promise<void>) {
+export async function accepted(a: Headers, token: string, revoke: () => Promise<void>) {
+  // 长录音返回 202 时模拟厂商可能还没收到文件。必须在提交前计数，连同同步转写共两次。
   const before = await stats();
+  const client = sdk(token);
+  const key = client.createTranscriptionKey();
+  await client.submitTranscription(await file('HOLD'), key);
   const requests = [
     [chat, body('vision-delay')],
     [chat, { ...body('sse-delay'), stream: true }],
@@ -220,28 +224,26 @@ export async function accepted(a: Headers, revoke: () => Promise<void>) {
   ] as const;
   const promises = requests.map(([url, data]) => send(url, 200, a, data));
   const results = Promise.all(promises);
-  results.catch(() => {});
-  await waitUntil(async () => {
-    const now = await stats();
-    return (
-      now[chat] - (before[chat] ?? 0) === 3 &&
-      now[speech] - (before[speech] ?? 0) === 2 &&
-      now['/v1/audio/transcriptions'] - (before['/v1/audio/transcriptions'] ?? 0) === 1
-    );
+  const delta = (counts: Record<string, number>) =>
+    [chat, speech, '/v1/audio/transcriptions'].map((url) => counts[url] - (before[url] ?? 0));
+  const expected = [3, 2, 2];
+  const arrived = waitUntil(async () => {
+    const sent = delta(await stats());
+    return sent.every((count, i) => count === expected[i]);
   });
+  await Promise.race([arrived, results.then(() => arrived)]);
   await revoke();
   const values = await results;
   assert.match(values[1].toString(), /"done"/);
   assert(values[2].length && values[3].length);
   assert.equal(values[4].objects.length, 1);
   assert(values[5].text);
-  const after = await stats();
-  assert.equal(after[chat] - (before[chat] ?? 0), 3);
-  assert.equal(after[speech] - (before[speech] ?? 0), 2);
-  assert.equal(
-    sql("select count(*) from calls where owner like 'project:%' and status='active'"),
-    '0',
+  assert.deepEqual(delta(await stats()), expected);
+  await waitUntil(
+    async () =>
+      sql("select count(*) from calls where owner like 'project:%' and status='active'") === '0',
   );
+  return key;
 }
 
 async function photoForm() {

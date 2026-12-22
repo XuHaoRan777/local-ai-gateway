@@ -72,8 +72,10 @@ export class AccessGuard implements CanActivate {
       rejectCredential(req.url);
       rejectCredential(String(req.headers['idempotency-key'] ?? ''));
       if (req.body && !req.isMultipart()) {
-        allowed(!Object.keys(req.body).some((key) => credentialField.test(key)));
-        rejectCredential(JSON.stringify(req.body));
+        if (typeof req.body === 'object' && !Array.isArray(req.body)) {
+          allowed(!Object.keys(req.body).some((key) => credentialField.test(key)));
+        }
+        rejectCredential(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
       }
     }
     return true;
