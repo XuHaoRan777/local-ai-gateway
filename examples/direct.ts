@@ -17,6 +17,11 @@ if (projectToken !== undefined) {
   auth.Authorization = 'Bearer ' + projectToken;
 }
 
+function limit(code: unknown) {
+  if (code === 'PROJECT_MONTHLY_LIMIT') console.error(code, '等到北京时间下月或调高月限');
+  if (code === 'PROJECT_CONCURRENCY_LIMIT') console.error(code, '等在途调用结束或调高并发');
+}
+
 // 排障只输出固定分类与请求 ID，忽略正文、厂商原文和未知扩展。
 function trace(response: Response) {
   const h = response.headers;
@@ -82,6 +87,7 @@ async function json(path: string, body?: object, idempotencyKey?: string) {
     trace(response);
   const data = await response.json();
   if (!response.ok) {
+    limit(data.code);
     console.error(
       'http',
       response.status,
@@ -152,6 +158,7 @@ async function live(captions = false) {
           finished = true;
           socket.send('{"type":"close"}');
         } else if (event.type === 'error') {
+          limit(event.code);
           if (!event.diagnostic?.retryable) show(event.diagnostic, ready);
           reject();
         }
@@ -172,7 +179,10 @@ async function live(captions = false) {
 
 try {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base)) throw new Error();
-  if (action === 'purposes') {
+  if (action === 'usage') {
+    const { month, calls, active, blocked } = await json('/v1/usage');
+    console.log({ month, calls, active, blocked });
+  } else if (action === 'purposes') {
     for (const p of (await json('/v1/models?view=purposes')).purposes)
       console.log(p.purpose, p.base, p.source, p.status, p.reason, p.alias ?? '—',
         ...(p.projectMode ? [p.projectMode] : []));
@@ -206,6 +216,7 @@ try {
     console.log('X-Request-Id', res.headers.get('x-request-id'));
     if (!res.ok) {
       trace(res);
+      if (res.status === 429) limit((await res.json()).code);
       throw new Error();
     }
     if (res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/event-stream'))
@@ -435,7 +446,8 @@ try {
     }).catch(() => undefined);
     if (submitted) {
       trace(submitted);
-      await submitted.body?.cancel();
+      if (submitted.status === 429) limit((await submitted.json()).code);
+      else await submitted.body?.cancel();
       if (submitted.status < 500 && submitted.status !== 202) throw new Error();
     }
     // 即使受理应答丢失也只查原任务。示例退出即丢失凭据。
@@ -507,6 +519,7 @@ try {
     const id = res.headers.get('x-request-id');
     if (!res.ok) {
       trace(res);
+      if (res.status === 429) limit((await res.json()).code);
       throw new Error();
     }
     if (res.headers.get('x-audio-codec') !== 'pcm_s16le' ||

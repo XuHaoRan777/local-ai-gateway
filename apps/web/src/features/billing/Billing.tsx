@@ -114,7 +114,7 @@ export function Billing() {
               <option value="succeeded">成功</option>
               <option value="failed">失败与中断</option>
               <option value="active">进行中</option>
-              <option value="blocked">历史拦截</option>
+              <option value="blocked">拦截</option>
             </select>
             <button onClick={() => patch(defaults)}>重置</button>
             {q.id && (

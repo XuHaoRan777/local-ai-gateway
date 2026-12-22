@@ -57,6 +57,8 @@ export async function setProject(
   });
 }
 export async function deniedSettings(id: string, h: Headers) {
+  await send(path + '/' + id + '/limits', 403, h);
+  await send(path + '/' + id + '/limits', 403, h, {}, 'PUT');
   await send(defaultsPath(id), 403, h);
   await write(h, id, { purpose: 'chat', mode: 'off', revision: 'old' }, 403);
 }

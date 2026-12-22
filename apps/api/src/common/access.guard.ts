@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import { hasLocalCredential } from '@gateway/contracts/projects.ts';
 import { requireThat } from '@gateway/ai-core';
 import { allowed, checkMode, identify, type Access } from '../modules/projects/grants.ts';
+import { isCall } from './diagnostic.ts';
 
 export type GatewayRequest = FastifyRequest & {
   owner: string;
@@ -53,6 +54,10 @@ export async function authorize(req: GatewayRequest) {
   if (path === '/studio/access') allowed(!req.url.includes('?'));
   await checkMode(grant);
   req.access = { grant };
+  if (grant.isolated && !admin && isCall(req)) {
+    const socket = req.raw.socket;
+    req.access.disconnected = () => socket.destroyed;
+  }
   req.owner = grant.owner;
   req.admin = admin;
 }

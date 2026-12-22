@@ -230,7 +230,7 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
     await waitUntil(
       async () =>
         sql(
-          "select count(*) from pg_stat_activity where query like 'insert into calls%' and wait_event_type='Lock'",
+          "select count(*) from pg_stat_activity where (query like 'insert into calls%' or query like 'lock table calls%') and wait_event_type='Lock'",
         ) === '1',
     );
     control.abort();

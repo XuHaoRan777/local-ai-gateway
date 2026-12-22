@@ -38,6 +38,7 @@ import { readModel, resolveModel } from '../models/models.service.ts';
 import { hash, one } from '@api/database/db.ts';
 import { target, publicLookup } from '@api/common/http.ts';
 import { diagnostic } from '@api/common/diagnostic.ts';
+import { isProjectLimit } from '@gateway/contracts/projects.ts';
 
 type Ticket = {
   grant: Grant;
@@ -262,7 +263,10 @@ export function attachLive(server: Server) {
       if (!ticket.grant.valid || ticket.expires <= Date.now() ||
           (ticket.test && !ticket.test.valid()) || socket.destroyed) return reject();
       ws.handleUpgrade(req, socket, head, (client) => {
-        void context.run({ grant: ticket.grant }, bridge, client, ticket);
+        void context.run({
+          grant: ticket.grant,
+          disconnected: () => client.readyState !== WebSocket.OPEN,
+        }, bridge, client, ticket);
       });
     }).catch(reject);
   });
@@ -308,7 +312,7 @@ async function bridge(client: WebSocket, t: Ticket) {
     release?.();
     const failure = code ?? (error || (!turns && !asr) ? 'SESSION' : undefined);
     const stage =
-      code === 'BUSY' || code === 'CONFIG_CHANGED' ? 'selection' :
+      code === 'BUSY' || code === 'CONFIG_CHANGED' || isProjectLimit(code) ? 'selection' :
       code === 'FRAME' || code === 'AUDIO_LIMIT' ? 'validation' :
       code === 'UPSTREAM_RESPONSE' ? 'result' :
       code?.startsWith('UPSTREAM') || code === 'HANDSHAKE_TIMEOUT' ||
@@ -630,6 +634,7 @@ async function bridge(client: WebSocket, t: Ticket) {
     });
   } catch (e) {
     if (e instanceof Fault && e.code === 'BUSY') stop('连接繁忙，请稍后重新领票', 'BUSY');
+    else if (e instanceof Fault && isProjectLimit(e.code)) stop(e.message + '。请在恢复后重新领票', e.code);
     else if (e instanceof Fault && e.code === 'UNAVAILABLE')
       stop('模型配置已变更，请重新领票', 'CONFIG_CHANGED');
     else stop('无法启动会话，请检查模型配置', 'START_FAILED');

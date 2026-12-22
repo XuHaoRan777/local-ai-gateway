@@ -13,6 +13,14 @@ const progress = {
   not_sent: '确定未发出', possible: '可能已受理', rejected: '明确拒绝', received: '已收到结果',
 };
 
+function statusLabel(call: Call) {
+  if (call.status === 'blocked') {
+    if (call.code === 'PROJECT_MONTHLY_LIMIT') return '项目月次数已满';
+    if (call.code === 'PROJECT_CONCURRENCY_LIMIT') return '项目并发已满';
+  }
+  return statusNames[call.status];
+}
+
 export function diagnostics({ status, diagnostic: d }: Call) {
   if (!d) return status === 'failed' || status === 'interrupted' ? [['失败诊断', '无记录，重试风险未知']] : [];
   return [
@@ -38,7 +46,7 @@ export function CallLog({ data, page, patch, empty }: Props) {
     <>
       <div className="logHead">
         <p>
-          {t.calls} 次调用 · {tokens(t.tokens)} Token
+          {t.calls} 次调用 · {tokens(t.tokens)} Token{t.blocked ? ' · 拦截 ' + t.blocked + ' 次' : ''}
         </p>
         <i />
         <form
@@ -86,7 +94,7 @@ export function CallLog({ data, page, patch, empty }: Props) {
                     <small>{l.alias}</small>
                   </td>
                   <td data-label="状态" className={'st ' + l.status}>
-                    {statusNames[l.status]}
+                    {statusLabel(l)}
                     <small>{l.code}</small>
                   </td>
                   <td data-label="总 Token">
@@ -123,7 +131,7 @@ export function CallLog({ data, page, patch, empty }: Props) {
             {[
               ['厂商 / 模型', detail.vendor + ' · ' + detail.alias],
               ['上游模型', detail.upstream],
-              ['状态', statusNames[detail.status] + (detail.code ? ' · ' + detail.code : '')],
+              ['状态', statusLabel(detail) + (detail.code ? ' · ' + detail.code : '')],
               ...diagnostics(detail),
               [
                 '开始时间',
@@ -132,7 +140,7 @@ export function CallLog({ data, page, patch, empty }: Props) {
               ],
               [
                 '耗时',
-                detail.ended
+                detail.status === 'blocked' ? '—' : detail.ended
                   ? ((Date.parse(detail.ended) - Date.parse(detail.started)) / 1000).toFixed(2) + ' 秒'
                   : '进行中',
               ],

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "codexu-ai-gateway · 取景本地 AI 网关",
-    "version": "4.16.0",
+    "version": "4.17.0",
     "description": "仅供本机后端和脚本调用。默认共享直连，禁止 Authorization。启用隔离后所有 /v1 HTTP 请求和两条 WebSocket 握手均须唯一 Authorization: Bearer 项目令牌，资源和用量按项目隔离。实时握手同时要求同一项目的有效领票。文生图、图生图、文本、语音合成、语音识别和实时语音分别使用对应的已启用默认配置。请求体不接受 model，没有可用默认配置时返回 422。图像任务使用幂等键。异步转写需独立随机任务凭据，仅同空间的凭据持有者可读或取消，终态仅留存于内存 600 秒，重启失效。X-Request-Id 可用于定位请求。 每次请求 ID 由网关生成。模型调用 POST 错误返回四个诊断头，查询或取消错误没有原任务诊断。无证据时勿自动重试。"
   },
   "servers": [
@@ -569,6 +569,9 @@
           "422": {
             "$ref": "#/components/responses/Error422"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -663,6 +666,9 @@
           },
           "422": {
             "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -1125,6 +1131,7 @@
     "/v1/realtime/sessions": {
       "post": {
         "summary": "领取一次性实时语音票据。就绪后发送 start、PCM、commit，支持 interrupt 打断、自动断句和本次会话指令。",
+        "description": "领票不占项目额度。升级后按会话检查，已满时用领票请求 ID 返回 PROJECT_MONTHLY_LIMIT 或 PROJECT_CONCURRENCY_LIMIT 错误帧并关闭，恢复后须重新领票。",
         "requestBody": {
           "required": true,
           "content": {
@@ -1216,7 +1223,7 @@
                     },
                     "active": {
                       "type": "integer",
-                      "description": "进行中"
+                      "description": "本月受理且仍在途。项目并发还包括上月未结束的调用"
                     },
                     "success": {
                       "type": "integer",
@@ -1228,7 +1235,7 @@
                     },
                     "blocked": {
                       "type": "integer",
-                      "description": "历史拦截记录数，不计入 calls"
+                      "description": "本月项目限额及历史拦截记录数，不计入 calls 或 Token"
                     },
                     "reported": {
                       "type": "integer",
@@ -2001,6 +2008,7 @@
     "/v1/realtime/transcription-sessions": {
       "post": {
         "summary": "领取独立实时识别一次性票据",
+        "description": "领票不占项目额度。升级后按会话检查，已满时用领票请求 ID 返回 PROJECT_MONTHLY_LIMIT 或 PROJECT_CONCURRENCY_LIMIT 错误帧并关闭，恢复后须重新领票。",
         "requestBody": {
           "required": true,
           "content": {
@@ -10773,17 +10781,37 @@
         }
       },
       "Error429": {
-        "description": "连接并发已满，请稍后重试。四个诊断头仅用于模型调用 POST 错误，含领票与提交。",
+        "description": "BUSY 为连接或任务容量不足。项目每月受理次数按北京时间重置，并发含跨月及排队任务。两项均满先报月限，拒绝时未外发，诊断为 selection、not_sent，两项布尔值均为 false。不自动重试。",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
             },
-            "example": {
-              "code": "BUSY",
-              "message": "连接繁忙，请稍后再试",
-              "requestId": "22222222-2222-4222-8222-222222222222",
-              "retryable": true
+            "examples": {
+              "busy": {
+                "value": {
+                  "code": "BUSY",
+                  "message": "连接繁忙，请稍后再试",
+                  "requestId": "22222222-2222-4222-8222-222222222222",
+                  "retryable": true
+                }
+              },
+              "monthly": {
+                "value": {
+                  "code": "PROJECT_MONTHLY_LIMIT",
+                  "message": "项目本月受理次数已用尽，请等到下月或调高限额",
+                  "requestId": "22222222-2222-4222-8222-222222222222",
+                  "retryable": false
+                }
+              },
+              "concurrent": {
+                "value": {
+                  "code": "PROJECT_CONCURRENCY_LIMIT",
+                  "message": "项目并发已满，请等待在途调用结束或调高限额",
+                  "requestId": "22222222-2222-4222-8222-222222222222",
+                  "retryable": false
+                }
+              }
             }
           }
         },

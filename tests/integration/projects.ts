@@ -65,6 +65,7 @@ import {
 } from './project-resources.ts';
 import { waitUntil } from './vision.ts';
 import { defaultsPath, setProject, projectRoutes, deniedSettings, globalRoles } from './project-defaults.ts';
+import { limits, projectLimits, saveLimits } from './project-limits.ts';
 
 function config(
   alias: string,
@@ -272,6 +273,7 @@ console.log(
   'PASS project revisions, concurrent issue, forged credentials, all HTTP routes and pause/restore',
 );
 await catalogs(a, b);
+const persistedLimits = await projectLimits(user);
 async function primary(alias: string) {
   const { models } = await send('/studio/settings', 200, user);
   const prev = savedModel(models.find((m: SavedModel) => m.alias === alias));
@@ -407,6 +409,9 @@ await waitUntil(
     (await stats())[images] === (prior[images] ?? 0) + 1,
 );
 const queued = await send(images, 202, renewed, { prompt: 'after-restart' });
+const inFlight = await saveLimits(user, p.id, null, 0);
+assert(inFlight.active >= 2);
+p = { ...p, revision: inFlight.revision };
 await setProject(user, p.id, 'image_generate', null);
 p = await change(user, p, false);
 await restart();
@@ -416,6 +421,10 @@ await send(usage, 403, renewed);
 user = admin((await pair('unlock')).session);
 await restore();
 await send(usage, 403, a);
+const retained = await limits(user, persistedLimits.id);
+assert.deepEqual([retained.monthlyCalls, retained.used, retained.active], [0, persistedLimits.used, 0]);
+assert.equal((await limits(user, p.id)).concurrentCalls, 0);
+assert.equal((await send(chat, 429, renewed, body())).code, 'PROJECT_CONCURRENCY_LIMIT');
 await send(images, 422, renewed, { prompt: 'after-restart' });
 assert.equal((await send(defaultsPath(p.id), 200, user)).purposes[0].projectMode, 'assign');
 await send('/v1/audio/transcription-jobs', 404, {
@@ -436,9 +445,12 @@ assert.equal(replay.data.jobId, scoped.id);
 await checkLegacy(user, p, renewed);
 const measured = (await next.usage()).data;
 assert.equal(measured.active, 0);
+const released = await limits(user, p.id);
+assert.deepEqual([released.used, released.active], [inFlight.used, 0]);
+assert.equal(measured.blocked, 1);
 assert.equal(
   measured.calls,
-  Number(sql("select count(distinct request) from calls where owner='project:" + p.id + "'")),
+  Number(sql("select count(distinct request) from calls where status<>'blocked' and owner='project:" + p.id + "'")),
 );
 assert.equal(
   sql("select count(*) from calls where owner='project:" + p.id + "' and project='甲 · 新名'") !==

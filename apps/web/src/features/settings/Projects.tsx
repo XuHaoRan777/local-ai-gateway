@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound, Pencil, Plus, RefreshCw, Route, ShieldCheck, X } from 'lucide-react';
-import { ProjectDefaults } from './ProjectDefaults';
+import { Check, Copy, Gauge, KeyRound, Pencil, Plus, RefreshCw, Route, ShieldCheck, X } from 'lucide-react';
+import { ProjectDefaults, ProjectPanel } from './ProjectDefaults';
+import { LimitEditor } from './ProjectLimits';
 import type { Project, IssuedProject } from '@gateway/contracts/projects';
 import { api } from '../../api/studio';
 import { Modal } from '../../components/Modal';
@@ -10,6 +11,7 @@ const risk =
 export function Projects({ disable }: { disable: () => void }) {
   const [projects, list] = useState<Project[]>([]);
   const [selected, select] = useState<string>();
+  const [limits, limit] = useState<string>();
   const [name, input] = useState('');
   const [editing, edit] = useState<Project>();
   const [busy, wait] = useState(false);
@@ -120,6 +122,9 @@ export function Projects({ disable }: { disable: () => void }) {
           <button disabled={busy} onClick={() => select(p.id)}>
             <Route />用途默认项
           </button>
+          <button disabled={busy} onClick={() => limit(p.id)}>
+            <Gauge />限额
+          </button>
           <button
             title="改名"
             disabled={busy}
@@ -169,7 +174,15 @@ export function Projects({ disable }: { disable: () => void }) {
       </footer>
       {selected && (
         <Modal wide title="项目用途默认项" close={() => select(undefined)}>
-          <ProjectDefaults projects={projects} id={selected} select={select} />
+          <ProjectPanel projects={projects} id={selected} select={select} editor={ProjectDefaults} />
+        </Modal>
+      )}
+      {limits && (
+        <Modal wide title="项目调用限额" close={() => {
+          limit(undefined);
+          void run();
+        }}>
+          <ProjectPanel projects={projects} id={limits} select={limit} editor={LimitEditor} />
         </Modal>
       )}
       {issued && (

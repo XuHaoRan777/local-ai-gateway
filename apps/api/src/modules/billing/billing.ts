@@ -1,4 +1,6 @@
-import { access, authorizedTransaction, context } from '../projects/grants.ts';
+import { access, authorizedTransaction, context, projectOwner } from '../projects/grants.ts';
+import { occupancy } from '../projects/limits.ts';
+import type { ProjectLimitCode } from '@gateway/contracts/projects.ts';
 import { checkRoute, type RouteSnapshot } from '../models/purpose-routing.ts';
 import type { PoolClient } from 'pg';
 import { asrProtocol, kindOf } from '@gateway/contracts/catalog.ts';
@@ -39,16 +41,54 @@ export function tokenUnits(raw: Units) {
   return clean;
 }
 
-// 图像任务和模型快照在同一事务中写入。
+export class ProjectLimit extends Fault {
+  constructor(
+    code: ProjectLimitCode,
+    readonly request: string,
+    readonly id: string,
+  ) {
+    super(
+      code === 'PROJECT_MONTHLY_LIMIT'
+        ? '项目本月受理次数已用尽，请等到下月或调高限额'
+        : '项目并发已满，请等待在途调用结束或调高限额',
+      429,
+      code,
+    );
+  }
+}
+
+// 长录音并发同键共用第一次受理判定。每个跟随者仍要按自己的请求 ID 留痕。
+export async function recordSharedBlock(error: ProjectLimit, request: string) {
+  const { owner } = access();
+  await authorizedTransaction(async (db) => {
+    const result = await db.query(
+      `insert into calls(request,owner,project,vendor,connection,alias,upstream,kind,source,
+                         started,month,ended,status,code,units,diagnostic)
+       select $1,owner,project,vendor,connection,alias,upstream,kind,source,
+              started,month,ended,status,code,'{}',diagnostic from calls
+       where id=$2 and owner=$3 and status='blocked'`,
+      [request, error.id, owner],
+    );
+    requireThat(result.rowCount === 1, '无法确认拦截记录', 500, 'INTERNAL');
+  });
+}
+
+type Decision = { id: string; blocked?: ProjectLimit };
+
+// 图像任务和模型快照在同一事务中写入。拒绝也是待提交的结果，不能在事务内抛出。
 export async function recordCall(
   db: PoolClient,
-  { owner, request, m, c, source, job, credentialVersion, route }: Intent,
-) {
+  { owner, request, m, c, source, job, credentialVersion, route, beforeAccept }: Intent,
+): Promise<Decision> {
   // 项目按用途单独复核角色。另一个默认标记的变化不改变此模型的调用配置。
-  const modelMatch = !route?.owner ? 'm.cfg=$2' :
-    "m.cfg-'primary'-'editPrimary'=$2::jsonb-'primary'-'editPrimary'" +
-    (route.assigned !== undefined ? '' : route.purpose === 'image_edit'
-      ? " and (m.cfg->>'editPrimary')::boolean" : " and (m.cfg->>'primary')::boolean");
+  const modelMatch = !route?.owner
+    ? 'm.cfg=$2'
+    : "m.cfg-'primary'-'editPrimary'=$2::jsonb-'primary'-'editPrimary'" +
+      (route.assigned !== undefined
+        ? ''
+        : route.purpose === 'image_edit'
+          ? " and (m.cfg->>'editPrimary')::boolean"
+          : " and (m.cfg->>'primary')::boolean");
   const config = await db.query(
     `select ${credentialVersion ? 'c.secret' : '1'} from models m join connections c on c.id=m.cid
      where m.alias=$1 and ${modelMatch} and c.cfg=$3 for share of m,c`,
@@ -61,44 +101,99 @@ export async function recordCall(
     409,
     'UNAVAILABLE',
   );
-  // 兼容旧表中非空的 project 快照列，现有记录保持原样。
   const grant = access();
   requireThat(grant.owner === owner, '调用归属无效', 403, 'FORBIDDEN');
-  const space = grant.name ?? (owner === 'studio' ? '个人工作台' : '本机 API');
+  const project = projectOwner()?.slice(8);
+  let limits: Awaited<ReturnType<typeof occupancy>> | undefined;
+  let code: ProjectLimitCode | undefined;
+  if (project) {
+    // 等到 calls 可写后再锁项目，撤权或改绑可以先完成。项目锁先于用途锁。
+    await db.query('lock table calls in row exclusive mode');
+    const current = await db.query('select id from projects where id=$1 and enabled for update', [
+      project,
+    ]);
+    requireThat(current.rowCount && grant.valid, '访问已失效', 403, 'FORBIDDEN');
+    if (route) await checkRoute(route, db);
+    await beforeAccept?.(db);
+    // 在取得锁后的新语句中读快照，才能看到等锁期间提交的最后一个名额。
+    limits = await occupancy(db, project);
+    if (limits.monthlyCalls !== null && limits.used >= limits.monthlyCalls)
+      code = 'PROJECT_MONTHLY_LIMIT';
+    else if (limits.concurrentCalls !== null && limits.active >= limits.concurrentCalls)
+      code = 'PROJECT_CONCURRENCY_LIMIT';
+  }
+  const space = limits?.name ?? (owner === 'studio' ? '个人工作台' : '本机 API');
   // 实时识别的自定义连接名通常包含业务空间域名，不能进入历史。
   const asr = m.protocol === asrProtocol;
   const vendor = asr ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(
     `insert into calls(request,job,owner,project,vendor,connection,alias,upstream,kind,source,
-                       started,month,status,units)
-     select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,t,to_char(t at time zone 'Asia/Shanghai','YYYY-MM'),'active','{}'
-     from (select clock_timestamp() as t) s returning id`,
-    [request, job, owner, space, vendor, asr ? '百炼实时识别' : c.name, m.alias, m.upstream, kindOf(m), source],
+                       started,month,status,units,ended,code,diagnostic)
+     select $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,t,to_char(t at time zone 'Asia/Shanghai','YYYY-MM'),
+            $12,'{}',case when $12='blocked' then t end,$13,$14
+     from (select coalesce($11::timestamptz, clock_timestamp()) as t) s returning id`,
+    [
+      request,
+      code ? null : job,
+      owner,
+      space,
+      vendor,
+      asr ? '百炼实时识别' : c.name,
+      m.alias,
+      m.upstream,
+      kindOf(m),
+      source,
+      limits?.started,
+      code ? 'blocked' : 'active',
+      code,
+      code ? diagnostic('selection', 'not_sent') : null,
+    ],
   );
-  if (grant.name) {
-    // 先等调用写入，最后才短暂锁定项目。停用不能被等待受理的调用挡住。
-    const current = (await db.query('select name from projects where id=$1 for share', [owner.slice(8)])).rows[0];
-    requireThat(current && grant.valid, '访问已失效', 403, 'FORBIDDEN');
-    if (current.name !== space)
-      await db.query('update calls set project=$2 where id=$1', [rows[0].id, current.name]);
+  if (!project) {
+    if (route) await checkRoute(route, db);
+    await beforeAccept?.(db);
   }
-  if (route) await checkRoute(route, db);
-  return rows[0].id as string;
+  const id: string = rows[0].id;
+  return { id, blocked: code && new ProjectLimit(code, request, id) };
+}
+
+// 仅在 COMMIT 回执不明时核对本次原 ID。等待原事务释放项目锁，不重跑准入或推理。
+export async function admission<T extends { decision?: Decision }>(
+  fn: (db: PoolClient) => Promise<T>,
+) {
+  let pending: T | undefined;
+  const owner = projectOwner();
+  try {
+    return await authorizedTransaction(async (db) => {
+      pending = await fn(db);
+      return pending;
+    });
+  } catch (error) {
+    const decision = pending?.decision;
+    if (!pending || !owner || !decision || error instanceof Fault) throw error;
+    const committed = await transaction(async (db) => {
+      await db.query('select id from projects where id=$1 for share', [owner.slice(8)]);
+      return (
+        await db.query('select status from calls where id=$1 and owner=$2', [decision.id, owner])
+      ).rows[0];
+    });
+    if (!committed || !!decision.blocked !== (committed.status === 'blocked')) throw error;
+    return pending;
+  }
 }
 export function admitted() {
   context.getStore()!.committed = true;
 }
 
 export const beginCall = async (intent: Intent) => {
-  const call = await authorizedTransaction(async (db) => {
-    const id = await recordCall(db, intent);
-    // 提交前已观察到的断连或素材失效连同本次调用记录一起回滚。
-    await intent.beforeAccept?.(db);
+  const { decision } = await admission(async (db) => {
+    const decision = await recordCall(db, intent);
     intent.test?.admitting();
-    return id;
+    return { decision };
   });
+  if (decision.blocked) throw decision.blocked;
   admitted();
-  return call;
+  return decision.id;
 };
 
 type Outcome = { units?: Units; code?: string; diagnostic?: CallDiagnostic };
@@ -121,8 +216,18 @@ export async function finishCall(
     ],
   );
 }
-export const endCall = (owner: string, id: string, outcome: Outcome) =>
-  transaction((db) => finishCall(db, owner, { id }, outcome));
+export async function endCall(owner: string, id: string, outcome: Outcome) {
+  try {
+    await transaction((db) => finishCall(db, owner, { id }, outcome));
+  } catch (error) {
+    const row = await transaction(
+      async (db) =>
+        (await db.query('select status from calls where id=$1 and owner=$2 for share', [id, owner]))
+          .rows[0],
+    );
+    if (!row || row.status === 'active') throw error;
+  }
+}
 
 export async function metered<T>(
   intent: Intent,
@@ -139,7 +244,8 @@ export async function metered<T>(
     complete = accepted?.();
     result = await fn(units, progress);
     // 一些兼容服务在非终态响应中也会附带正文。测试必须取得完整结果。
-    if (intent.test) requireThat(progress.state === 'received', '上游未返回完整结果', 502, 'INCOMPLETE');
+    if (intent.test)
+      requireThat(progress.state === 'received', '上游未返回完整结果', 502, 'INCOMPLETE');
   } catch (e) {
     const code = e instanceof Fault ? e.code : 'INTERNAL';
     const detail = progress.failure(e instanceof Fault && e.retryable);

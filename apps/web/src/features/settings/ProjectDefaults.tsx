@@ -6,14 +6,16 @@ import { api } from '../../api/studio';
 import { condition, purposeNames, reasonNames } from './PurposeDefaults';
 import './purpose-defaults.css';
 
-export function ProjectDefaults({
+export function ProjectPanel({
   projects,
   id,
   select,
+  editor: Editor,
 }: {
   projects: Project[];
   id: string;
   select: (id: string) => void;
+  editor: React.ComponentType<{ id: string }>;
 }) {
   const [refresh, reload] = useState(0);
   return (
@@ -32,10 +34,7 @@ export function ProjectDefaults({
           刷新
         </button>
       </div>
-      <p>
-        每项独立生效。继承取全局同一用途的结果。停用普通文本后，图文、JSON、流和工具仍可能可用。
-      </p>
-      <ProjectEditor key={id + refresh} id={id} />
+      <Editor key={id + refresh} id={id} />
     </div>
   );
 }
@@ -51,7 +50,7 @@ function sourceOf(row: ProjectPurpose) {
 }
 
 // 切换时卸载整个编辑器，异步读写只能更新原项目的局部状态。
-function ProjectEditor({ id }: { id: string }) {
+export function ProjectDefaults({ id }: { id: string }) {
   const path = 'projects/' + id + '/purpose-defaults';
   const [rows, list] = useState<ProjectPurpose[]>([]);
   const [enabled, enable] = useState(false);
@@ -91,6 +90,9 @@ function ProjectEditor({ id }: { id: string }) {
   const count = rows.filter((r) => r.status === 'callable').length;
   return (
     <>
+      <p>
+        每项独立生效。继承取全局同一用途的结果。停用普通文本后，图文、JSON、流和工具仍可能可用。
+      </p>
       <div className="row purposeSummary" role="status">
         {error ? (
           <strong className="purposeBlocked">{error}</strong>

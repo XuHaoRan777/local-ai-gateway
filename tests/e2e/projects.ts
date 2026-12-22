@@ -2,9 +2,67 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Page } from 'playwright-core';
 import { code, bearer, send, path } from '../integration/project-fixture.ts';
-import { baseURL } from '../integration/public-helpers.ts';
+import { baseURL, chat } from '../integration/public-helpers.ts';
 import { navigate } from './navigation.ts';
 import type { Headers } from '../integration/project-fixture.ts';
+
+async function limitPanel(p: Page, clients: Headers[]) {
+  const first = p.locator('.projectRow').filter({ hasText: '甲 · 图像制作' });
+  const a = await first.locator('code').innerText();
+  const b = await p.locator('.projectRow').filter({ hasText: '乙 · 字幕整理' }).locator('code').innerText();
+  await first.getByText('限额', { exact: true }).click();
+  const dialog = p.getByRole('dialog', { name: '项目调用限额' });
+  const current = dialog.getByLabel('当前项目');
+  const monthly = dialog.getByLabel('每月受理上限', { exact: true });
+  const active = dialog.getByLabel('并发上限', { exact: true });
+  const save = dialog.getByRole('button', { name: '保存限额' });
+  assert.equal(await monthly.inputValue(), '');
+  await active.fill('6');
+  await current.selectOption(b);
+  assert.equal(await active.inputValue(), '');
+  const url = '**/projects/' + a + '/limits';
+  for (const method of ['GET','PUT']) {
+    let finish!: () => void, arrived!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const ready = new Promise<void>(resolve => { arrived = resolve; });
+    await p.route(url, async route => {
+      assert.equal(route.request().method(), method);
+      const result = await route.fetch({ headers: { ...route.request().headers(), 'sec-fetch-site': 'same-origin' }, maxRedirects: 0 });
+      assert.equal(result.status(), 200);
+      arrived();
+      await wait;
+      await route.fulfill({ response: result });
+    }, { times: 1 });
+    if (method === 'GET') await current.selectOption(a);
+    else {
+      await monthly.fill('0');
+      await active.fill('2');
+      await save.click();
+    }
+    await ready;
+    await current.selectOption(b);
+    await monthly.fill('12');
+    const response = p.waitForResponse(url);
+    finish();
+    await response;
+    assert.equal(await monthly.inputValue(), '12');
+    assert.equal(await active.inputValue(), '');
+    assert.equal(await dialog.getByText('限额已保存').count(), 0);
+    await current.selectOption(a);
+    await monthly.waitFor();
+  }
+  assert.equal(await monthly.inputValue(), '0');
+  assert.equal(await active.inputValue(), '2');
+  await dialog.getByText('已达上限').waitFor();
+  await screenshot(p, 'limits');
+  const refused = await send(chat, 429, clients[0], { messages: [{ role: 'user', content: 'limit-test' }] });
+  await dialog.getByLabel('每月受理上限设为不限').click();
+  await save.click();
+  await dialog.getByText('限额已保存').waitFor();
+  await screenshot(p, 'limits-restored');
+  await p.keyboard.press('Escape');
+  return refused.requestId;
+}
 
 async function projectPurposes(p: Page, clients: Headers[]) {
   const project = (name: string) => p.locator('.projectRow').filter({ hasText: name });
@@ -164,6 +222,7 @@ export async function projectDesktop() {
       await send(path, 403, bearer(token));
     }
     await projectPurposes(p, clients);
+    const denied = await limitPanel(p, clients);
     const first = p.locator('.projectRow').filter({ hasText: /甲 · 图像制作|丙 · 编辑/ });
     await first.getByText('改名').click();
     await p.getByLabel('项目名称').fill('丙 · 编辑');
@@ -174,6 +233,10 @@ export async function projectDesktop() {
     await send('/v1/usage', 403, clients[0]);
     await send('/v1/usage', 200, clients[1]);
     await screenshot(p, 'pair');
+    await first.getByText('限额', { exact: true }).click();
+    await p.getByText('项目已停用，限额只读').waitFor();
+    assert(await p.getByLabel('并发上限', { exact: true }).isDisabled());
+    await p.keyboard.press('Escape');
     await first.getByText('用途默认项').click();
     await p.getByText(/设置只读/).waitFor();
     assert(await p.getByLabel('普通文本项目选择').isDisabled());
@@ -191,6 +254,16 @@ export async function projectDesktop() {
     await screenshot(p, 'disable');
     await p.keyboard.press('Escape');
     await p.keyboard.press('Escape');
+    await navigate(p, '用量');
+    await button(p, '调用日志').click();
+    await p.getByLabel('日志 ID').fill(denied);
+    await p.getByLabel('日志 ID').press('Enter');
+    await p.getByRole('button', { name: /ID.*×/ }).waitFor();
+    await p.getByText('0 次调用 · — Token · 拦截 1 次').waitFor();
+    await p.getByText('项目月次数已满', { exact: false }).first().waitFor();
+    await p.locator('.feeTable').getByText('详情').first().click();
+    await p.getByText(denied, { exact: true }).waitFor();
+    await screenshot(p, 'limit-log');
     await p.reload();
     await p.getByRole('heading', { name: '解锁工作台' }).waitFor();
     assert.equal(await p.locator('.app').count(), 0);

@@ -17,7 +17,10 @@ const gateway = createGateway(baseUrl, projectToken === undefined ? undefined : 
 const signal = AbortSignal.timeout(30000);
 
 async function run() {
-  if (action === 'purposes') {
+  if (action === 'usage') {
+    const { month, calls, active, blocked } = (await gateway.usage()).data;
+    console.log({ month, calls, active, blocked });
+  } else if (action === 'purposes') {
     const { data } = await gateway.purposes({ signal });
     for (const p of data.purposes) console.log(p.purpose, p.base, p.source, p.status, p.reason,
       p.status === 'callable' ? p.alias : '—', ...(p.projectMode ? [p.projectMode] : []));
@@ -417,6 +420,8 @@ try {
 } catch (error) {
   if (error instanceof GatewayError) {
     const { status, code, requestId, xRequestId, originalRequestId, diagnostic } = error.details;
+    if (code === 'PROJECT_MONTHLY_LIMIT') console.error('等到北京时间下月或调高月限');
+    if (code === 'PROJECT_CONCURRENCY_LIMIT') console.error('等在途调用结束或调高并发');
     console.error(error.kind, status, code && /^[A-Z_]{1,40}$/.test(code) ? code : 'UNKNOWN');
     for (const id of new Set([xRequestId, requestId, originalRequestId]))
       if (id && /^[a-f\d-]{36}$/i.test(id)) console.error('request', id);

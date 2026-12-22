@@ -20,7 +20,6 @@ export class Grant {
     readonly owner: string,
     readonly isolated: boolean,
     readonly expires = Infinity,
-    public name?: string,
   ) {
     setMaxListeners(0, this.signal);
   }
@@ -32,7 +31,7 @@ export class Grant {
   }
 }
 
-export type Access = { grant: Grant; committed?: boolean };
+export type Access = { grant: Grant; committed?: boolean; disconnected?: () => boolean };
 export const context = new AsyncLocalStorage<Access>();
 export const access = () => {
   const current = context.getStore();
@@ -60,7 +59,6 @@ export const mode = () => studio;
 export function replaceProject(before: ProjectRow | undefined, row: ProjectRow) {
   const old = before?.token_digest;
   if (old && old === row.token_digest && row.enabled && projects.has(old)) {
-    projects.get(old)!.name = row.name;
     return;
   }
   if (old) {
@@ -68,7 +66,7 @@ export function replaceProject(before: ProjectRow | undefined, row: ProjectRow) 
     projects.delete(old);
   }
   if (row.enabled && row.token_digest && studio.isolated)
-    projects.set(row.token_digest, new Grant('project:' + row.id, true, Infinity, row.name));
+    projects.set(row.token_digest, new Grant('project:' + row.id, true));
 }
 
 export function switchMode(isolated: boolean) {
@@ -153,9 +151,12 @@ export function authorizedTransaction<T>(
   publish?: (result: T) => void,
 ) {
   const grant = access();
+  const disconnected = context.getStore()?.disconnected;
   return transaction(fn, (db, result) =>
     commit(async () => {
       allowed(grant.valid);
+      // 覆盖等待调用写入、项目行锁和提交队列期间已观察到的断连。
+      requireThat(!disconnected?.(), '请求已断开', 499, 'CANCELLED');
       try {
         await db.query('COMMIT');
         if (publish) publish(result);

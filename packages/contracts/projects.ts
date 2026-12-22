@@ -15,3 +15,19 @@ export type Project = {
   revision: string;
 };
 export type IssuedProject = Project & { token: string };
+
+export type ProjectLimitEdit = {
+  revision: string;
+  monthlyCalls: number | null;
+  concurrentCalls: number | null;
+};
+export type ProjectLimits = ProjectLimitEdit & {
+  month: string;
+  used: number;
+  active: number;
+};
+
+export type ProjectLimitCode = 'PROJECT_MONTHLY_LIMIT' | 'PROJECT_CONCURRENCY_LIMIT';
+export function isProjectLimit(code: unknown): code is ProjectLimitCode {
+  return code === 'PROJECT_MONTHLY_LIMIT' || code === 'PROJECT_CONCURRENCY_LIMIT';
+}

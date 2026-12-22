@@ -1,10 +1,43 @@
 // 仅在空 QA 库中演练真实迁移并回滚，随后网关照常从空库启动。重启不触碰已有数据。
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readFileSync, writeFileSync } from 'node:fs';
 import pg from 'pg';
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.PGHOST, 'db');
 assert.equal(process.env.PGDATABASE, 'studio_qa');
+// 只在本轮测试网关中替换两个月界时刻，或模拟指定事务的一次回执丢失。
+// 保留 PostgreSQL 的真实行锁、快照、提交和回滚，不改变数据库或宿主时钟。
+const marker = '/tmp/qa-admission';
+writeFileSync(marker, 'reset');
+const query = pg.Client.prototype.query;
+const pending = new WeakMap();
+pg.Client.prototype.query = function (text, ...args) {
+  if (typeof text === 'string') {
+    if (text === 'ROLLBACK' || text === 'BEGIN') pending.delete(this);
+    if (text === 'COMMIT' && pending.has(this)) {
+      const mode = pending.get(this);
+      pending.delete(this);
+      return query.call(this, mode === 'rollback' ? 'ROLLBACK' : text).then(() => {
+        throw new Error('QA missing acknowledgement');
+      });
+    }
+    if (text.includes('clock_timestamp()')) {
+      const mode = readFileSync(marker, 'utf8');
+      if (mode === 'before' || mode === 'after') {
+        const at = mode === 'before' ? '2031-01-31 15:59:59.999999+00' : '2031-01-31 16:00:00+00';
+        text = text.replaceAll('clock_timestamp()', "timestamptz '" + at + "'");
+      }
+      if ((text.startsWith('insert into calls') && ['commit','rollback','failed'].includes(mode)) ||
+          (text.startsWith('update calls set ended') && mode === 'settle')) {
+        writeFileSync(marker, 'reset');
+        if (mode === 'failed') return Promise.reject(new Error('QA write rejected'));
+        pending.set(this, mode);
+      }
+    }
+  }
+  return query.call(this, text, ...args);
+};
 // 只改变本轮 QA 容器进程的时间读数，重启复原。覆盖配对、会话和实时票据同时过期。
 process.once('SIGUSR2', () => {
   const now = Date.now;
@@ -64,6 +97,11 @@ try {
       [{ purpose: 'vision', alias: 'qa' }]);
     assert.equal((await db.query('select * from project_purpose_defaults')).rowCount, 0);
     console.log('QA migration 007 to 008 preserved projects and inherited all global defaults');
+    await migrate('009');
+    assert.deepEqual(await history(), saved);
+    assert.deepEqual((await db.query('select * from projects')).rows,
+      [{ ...project[0], monthly_call_limit: null, concurrent_call_limit: null }]);
+    console.log('QA migration 008 to 009 preserved history and left both project limits unset');
   }
 } finally {
   await db.query('rollback');

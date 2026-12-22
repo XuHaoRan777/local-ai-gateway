@@ -268,7 +268,7 @@ test('OpenAPI request examples and boundary values agree with the project valida
     if (route === 'realtime/sessions') assert(matches(schema, {}));
     assert(responseFor(op, 422));
     assert(!op.responses[402]);
-    if (!route.startsWith('images/')) assert(responseFor(op, 429));
+    assert(responseFor(op, 429));
   }
 });
 

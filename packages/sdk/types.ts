@@ -21,6 +21,7 @@ export type {
   VerificationEntry,
 } from '../contracts/operations.ts';
 export type { VoiceEntry, CallDiagnostic };
+export type { ProjectLimitCode } from '../contracts/projects.ts';
 export type { PurposeCatalog, PurposeEntry, Purpose, BasePurpose, SpecialPurpose, ProjectMode } from '../contracts/purposes.ts';
 export type {
   TranscriptionJob, TranscriptionJobSummary, TranscriptionJobSample, TranscriptionJobsCatalog,

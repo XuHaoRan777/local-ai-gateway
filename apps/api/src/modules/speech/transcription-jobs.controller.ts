@@ -9,7 +9,7 @@ import { transcriptionJobLimits } from '@gateway/contracts/transcription.ts';
 import { wantsVerification, type GatewayRequest } from '@api/common/access.guard.ts';
 import { acquire } from '@api/common/concurrency.ts';
 import { hash } from '@api/database/db.ts';
-import { beginCall, endCall } from '../billing/billing.ts';
+import { beginCall, endCall, ProjectLimit, recordSharedBlock } from '../billing/billing.ts';
 import { resolveModel } from '../models/models.service.ts';
 import { readRecording } from './recording.ts';
 import { planRecording } from './speech.service.ts';
@@ -108,9 +108,15 @@ export class TranscriptionJobsController {
     }
     access();
     const digest = recordingDigest(input.recording.bytes, input.options);
-    return this.jobs.submit(key, digest, req.id, () =>
-      prepare(req.id, input, verify, disconnected),
-    );
+    try {
+      return await this.jobs.submit(key, digest, req.id, () =>
+        prepare(req.id, input, verify, disconnected),
+      );
+    } catch (error) {
+      if (error instanceof ProjectLimit && error.request !== req.id)
+        await recordSharedBlock(error, req.id);
+      throw error;
+    }
   }
 
   @Get(route)

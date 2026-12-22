@@ -13,6 +13,10 @@ import { waitUntil } from './vision.ts';
 export const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
 assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
 const compose = ['compose', '-p', qa, '-f', 'tests/compose.yaml'];
+export function admissionFixture(mode: 'before' | 'after' | 'commit' | 'rollback' | 'settle' | 'failed' | 'reset') {
+  execFileSync('docker', [...compose, 'exec', '-T', 'app', 'node', '-e',
+    "require('fs').writeFileSync('/tmp/qa-admission',process.argv[1])", mode], { stdio: 'pipe' });
+}
 export const code = (action: string) =>
   execFileSync(
     'docker',

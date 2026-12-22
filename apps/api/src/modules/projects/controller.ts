@@ -15,6 +15,7 @@ import {
   type ProjectRow,
 } from './grants.ts';
 import { redeem } from './pairing.ts';
+import { projectLimits } from './limits.ts';
 import { projectDefaults } from '../models/purpose-settings.ts';
 
 const name = z
@@ -133,6 +134,16 @@ export class ProjectsController {
   @Put('projects/:id')
   edit(@Param('id') id: string, @Body() body: unknown) {
     return change(id, body, 'edit');
+  }
+  @Get('projects/:id/limits')
+  limits(@Param('id') id: string) {
+    manage();
+    return projectLimits(id);
+  }
+  @Put('projects/:id/limits')
+  saveLimits(@Param('id') id: string, @Body() body: unknown) {
+    manage();
+    return projectLimits(id, { body });
   }
   @Get('projects/:id/purpose-defaults')
   defaults(@Param('id') id: string) {
