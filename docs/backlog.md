@@ -13,14 +13,14 @@
 | 按模型配置地址、模板与凭据，复用独立调用核心 | 有 | [模型配置](specs/gateway.md#连接与模型)和[文档生成草稿](specs/gateway.md#生图配置与验证) |
 | 文生图与图生图独立默认和调用入口、任务恢复与图像历史 | 有 | [创作与图库](specs/images.md#创作与图库)和[任务恢复](specs/images.md#任务与幂等) |
 | 文本、提示词助手、语音合成、实时语音、录音转写、设置页试转写与历史 | 有 | [文本与语音](specs/conversations.md)和[调用历史](specs/conversations.md#工作台历史) |
-| 按厂商和模型查看 Token 用量，按 ID 追踪失败与重复计费风险 | 有 | [调用详情](specs/billing.md#token-用量)、[请求诊断](specs/gateway.md#数据契约归档时再生成) |
+| 按项目、用途、厂商和模型核对 Token、资源量和耗时，按 ID 追踪失败与重复计费风险 | 有 | [调用详情](specs/billing.md#token-用量)、[统计口径](specs/billing.md#用量字段)、[请求诊断](specs/gateway.md#数据契约归档时再生成) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
 | 按用途或指定模型预览、限次测试与停止 | 有 | [工作台能力测试](specs/gateway.md#工作台能力测试)、[调用核对](specs/billing.md#token-用量) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
 | 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)、[实时对话双向转录](specs/conversations.md#实时语音)和[独立实时识别](specs/conversations.md#独立实时识别)。既有音频独立对齐见[规划 17](context/multimodal.md#第四阶段--音频与实时交互) |
-| 用途选择、多项目隔离、限额和音色管理 | 部分 | 已支持[全局与项目用途默认项](specs/gateway.md#连接与模型)、[选模原因](specs/gateway.md#外部项目接入)和可选[项目隔离、月受理次数及并发限制](specs/gateway.md#项目权限)。分组统计、金额预算和音色管理见[第五阶段](context/multimodal.md#第五阶段--多项目与音色扩展) |
+| 用途选择、多项目隔离、限额和音色管理 | 部分 | 已支持[全局与项目用途默认项](specs/gateway.md#连接与模型)、[选模原因](specs/gateway.md#外部项目接入)和可选[项目隔离、月受理次数及并发限制](specs/gateway.md#项目权限)。已有[分组统计](specs/billing.md#token-用量)。金额预算和音色管理见[第五阶段](context/multimodal.md#第五阶段--多项目与音色扩展) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
 
@@ -30,11 +30,10 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-028 | [按项目、用途、厂商和模型核对用量与耗时](work/AIG-028-usage-metrics/spec.md) | `blocked` | AIG-022、AIG-025、AIG-026、AIG-027 | 本会话负责 AIG-027、AIG-028 的同场验收和回修。确认哪单就归档哪单，两单均完成后再衔接下一批。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 22 对应已归档的 AIG-016 至 AIG-022。顺序 23、29 分别对应已归档的 AIG-023、AIG-024。顺序 24 至 26 对应已归档的 AIG-025 至 AIG-027。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 22 对应已归档的 AIG-016 至 AIG-022。顺序 23、29 分别对应已归档的 AIG-023、AIG-024。顺序 24 至 27 对应已归档的 AIG-025 至 AIG-028。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 2026-12-21 核对规划 13、14。本机 `GET /v1/models?view=images` 有识图和图生图，未核实原配置有可返回实例遮罩的服务。[定位框](specs/images.md#目标定位与坐标)不能证明分割能力。[Gemini 分割协议](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)可供核对，但未确认本机有对应可用配置，不自动换服务。后续编排优先复查型号、协议和授权，具备上游后从 13 恢复，14 连同定位至严格保护的组合验收一起做。
 
@@ -59,7 +58,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-028 / T04 | 与 AIG-027 同场，在桌面「用量」按项目、用途、厂商、模型分组并组合筛选，从「统计」和「明细」核对失败与拦截原因、样本数、零值与「—」、排队和首段耗时。 | [交接](work/AIG-028-usage-metrics/plan.md#交接) |
 
 ## 已归档
 
@@ -92,3 +90,4 @@
 | AIG-025 | [以项目令牌隔离本机调用和资源，单独解锁工作台](work/AIG-025-project-isolation/spec.md) | 2026-12-22 | `eaa00e9`、`ef3cef7`、`5780754`、`8143b3b`（[验收与审查](work/AIG-025-project-isolation/plan.md#证据)） |
 | AIG-026 | [按项目继承、指定或停用各用途的默认模型](work/AIG-026-project-defaults/spec.md) | 2026-12-22 | `b239e7d`、`6c9c598`、`4d2e881`（[验收与审查](work/AIG-026-project-defaults/plan.md#证据)） |
 | AIG-027 | [按项目限制每月受理次数和同时进行的调用](work/AIG-027-project-limits/spec.md) | 2026-12-22 | `41936d6`、`11ba480`、`228f493`、`af096cc`、`f885683`、`71a2d7a`（[验收与审查](work/AIG-027-project-limits/plan.md#证据)） |
+| AIG-028 | [按项目、用途、厂商和模型核对用量与耗时](work/AIG-028-usage-metrics/spec.md) | 2026-12-22 | `1da69d9`、`655d8ec`、`ed8b534`、`ac99a2d`、`51968c2`、`38ef006`（[验收与审查](work/AIG-028-usage-metrics/plan.md#证据)） |
