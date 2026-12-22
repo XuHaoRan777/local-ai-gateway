@@ -26,6 +26,16 @@
 
 ## 陷阱清单
 
+### 删除事务断连后直接按新状态更新可能漏行
+
+- 在 PostgreSQL 18 的 READ COMMITTED 下，连接在提交途中断开，补偿事务按 `remote_deletion='pending'` 更新时可能看到旧状态，跳过仍由前一事务锁着的记录。原事务稍后提交，本地长期显示删除中。
+- [删除结算](../apps/api/src/modules/voice-designs/manage.ts)先按空间和 ID 加行锁，等原事务决定后再检查状态。只重试本地写入，不能由连接断开推断远端操作失败。用 `python scripts/gate.py qa` 复验[提交过程中断连、回滚和回执丢失](../tests/integration/voice-designs.ts)。变更事务隔离或拆分服务时复核。首次记录于 AIG-029。
+
+### 模拟池化查询异常时必须保留驱动的回调
+
+- pg 8.23.1 的 Pool.query 内部通过回调调用 Client.query。在[隔离注入](../tests/fixtures/upgrade.mjs)直接返回被拒绝的 Promise 会使 Node.js 24 因未处理拒绝退出，SDK 只看到连接中断。
+- 向原查询传入触发数据库错误的语句，保留回调或 Promise 调用方式。用 `python scripts/gate.py qa` 核对创建后回读出错仍有已收到结果的诊断，删除终态写入失败只补写本地。升级驱动时复核。首次记录于 AIG-029。
+
 ### 项目用例先建模型会使后续空库断言失败
 
 - 触发条件：在[同一轮 QA](../scripts/qa.ps1) 的空库浏览器用例之后、[路由用例](../tests/integration/routes.ts)之前运行会写入模型的测试。

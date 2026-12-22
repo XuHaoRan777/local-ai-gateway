@@ -209,7 +209,10 @@ export async function projectDesktop() {
     await button(p, '项目隔离').click();
     await screenshot(p, 'enable');
     await p.locator('.pairForm input').fill(code('enable'));
+    const enabled = p.waitForResponse(r =>
+      r.url() === baseURL + '/studio/access' && r.request().method() === 'POST');
     await button(p, '启用项目隔离').click();
+    assert.equal((await enabled).status(), 200);
     await button(p, '退出工作台').waitFor();
     await navigate(p, '设置');
     await button(p, '项目管理').click();
