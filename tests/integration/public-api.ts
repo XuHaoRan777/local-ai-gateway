@@ -695,6 +695,7 @@ assert.equal((await marked(recognize, spoken)).text, '早上好');
 await expectResult('transcription', 'verified', 'mp3');
 await expectResult('transcription', 'stale', 'wav');
 await checkTranscription(wav.bytes, voice.bytes);
+await setTranscriber(false);
 await checkQwenFile(wav.bytes, voice.bytes);
 await setTranscriber(true);
 await model('mini-speech', 'MiniMax T2A');

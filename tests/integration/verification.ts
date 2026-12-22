@@ -5,6 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { snapshot, type SavedModel } from '../../apps/web/src/features/settings/modelConfig.ts';
 import { shareEndpoint, sql } from './legacy-fixture.ts';
+import { liveFixture } from './live-fixture.ts';
 import {
   baseURL,
   chat,
@@ -259,9 +260,45 @@ async function session(ticket: Ticket, headers: Record<string, string> = {}) {
   };
 }
 
+async function restoredTargets(alias: string) {
+  const ws = baseURL.replace('http:', 'ws:');
+  const shared = () => request(sessions, {}, 201);
+  const live = liveFixture(ws + '/v1/realtime');
+  await live.racing(alias, 'WS /v1/realtime', shared);
+  for (const studioMode of [false, true]) {
+    const issue = studioMode
+      ? () => post('/studio/realtime/sessions', { model: alias }, workspace, 201)
+      : shared;
+    const headers = studioMode ? { Origin: baseURL } : {};
+    const unused = await issue();
+    const { open } = liveFixture(ws + unused.path);
+    const active = open(await issue(), headers);
+    await active.next('ready');
+    const before = await stats();
+    const calls = sql('select count(*) from calls');
+    if (studioMode) {
+      await edit(alias, { enabled: false }, { enabled: false });
+      await edit(alias, { enabled: true }, { enabled: true });
+    } else {
+      await model('restore-other', 'OpenAI Realtime');
+      await edit(alias, {}, { primary: true });
+      await studio('models/restore-other', undefined, 'DELETE');
+    }
+    const stale = open(unused, headers);
+    for (const client of [stale, active]) {
+      assert.equal((await client.next('error')).code, 'CONFIG_CHANGED');
+      assert.equal((await client.close)[0], 1011);
+    }
+    assert.deepEqual(await stats(), before);
+    assert.equal(sql('select count(*) from calls'), calls);
+  }
+  console.log('PASS restored defaults and studio targets reject stale tickets and close live sessions');
+}
+
 async function live() {
   const alias = 'verify-live';
-  await model(alias, 'OpenAI Realtime', true, { ...standard, parallel: 3 });
+  await model(alias, 'OpenAI Realtime');
+  await restoredTargets(alias);
   const ticket = await marked(sessions, { voice: 'cedar' }, 201);
   const active = await session(ticket, { 'X-Studio': '1', 'X-Verify-Capability': '0' });
   await expectResult('realtime', 'unverified');

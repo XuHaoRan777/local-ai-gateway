@@ -428,7 +428,7 @@ export function CapabilityTests({ kind, close }: { kind: Capability; close: () =
             ) : (
               mic.label
             )}
-            <span>只核对回复与终稿，不自动播放。</span>
+            <span>只检查回复音频，不自动播放。</span>
           </div>
         )}
         {error && <strong role="alert">{error}</strong>}

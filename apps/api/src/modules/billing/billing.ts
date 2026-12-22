@@ -117,7 +117,6 @@ export async function recordCall(
       code = 'PROJECT_CONCURRENCY_LIMIT';
   }
   const space = limits?.name ?? (owner === 'studio' ? '个人工作台' : '本机 API');
-  // 实时识别的自定义连接名通常包含业务空间域名，不能进入历史。
   const design = source === 'voice_design' || (source === 'speech' && intentDesign);
   const vendor = design ? '阿里百炼' : c.vendor && c.vendor !== '自定义' ? c.vendor : c.name;
   const { rows } = await db.query(

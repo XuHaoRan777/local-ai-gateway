@@ -97,6 +97,7 @@ export async function issueTicket(
     owner,
     request,
     model: m.alias,
+    binding: owner === 'studio' ? studioTarget(m.alias) : undefined,
     voice,
     instructions: input.instructions,
     auto: input.mode === 'auto',
@@ -446,7 +447,7 @@ async function bridge(client: WebSocket, t: Ticket) {
             if (e.type === 'transcript')
               requireThat(
                 typeof e.data === 'string' && (!key || !e.data.includes(key)),
-                '转录异常',
+                '回复文字异常',
               );
             turns?.receive(e);
           }

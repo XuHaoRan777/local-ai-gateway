@@ -183,8 +183,6 @@ function audioInfo(res: IncomingMessage, info: ResponseInfo) {
   const channels = Number(h['x-audio-channels']);
   const source = h['x-audio-source'];
   const durationMs = Number(h['x-audio-duration-ms']);
-  // 兼容老网关的 MP3/WAV。裸流没有容器，必须有完整的规格。
-  if (!format && info.contentType !== 'application/octet-stream') return;
   if (
     ((format === 'pcm' &&
       info.contentType === 'application/octet-stream' &&

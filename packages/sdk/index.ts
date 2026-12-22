@@ -59,10 +59,12 @@ function designPath(value: string) {
   return designs + '/' + value;
 }
 
-function designBody(input: object, keys: string[]) {
+// 响应格式必须按发送时的请求判断，调用方可能在等待期间继续编辑同一对象。
+function voiceBody(input: object, keys?: string[]) {
   try {
     const value = JSON.parse(JSON.stringify(input));
-    if (Object.keys(value).length !== keys.length || !keys.every(k => typeof value[k] === 'string'))
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    if (keys && (Object.keys(value).length !== keys.length || !keys.every(k => typeof value[k] === 'string')))
       throw new Error();
     return value;
   } catch {
@@ -125,7 +127,7 @@ export function createGateway(baseUrl: string, options?: { projectToken: string 
     voiceDesigns: (options?: Options) =>
       json<VoiceDesignCatalog>(origin, designs, read(options)),
     async createVoiceDesign(body: VoiceDesignInput, options?: Options) {
-      const value = designBody(body, ['id', 'prompt', 'previewText']);
+      const value = voiceBody(body, ['id', 'prompt', 'previewText']);
       designPath(value.id);
       return json<VoiceDesignCreated>(origin, designs, read(options), value);
     },
@@ -139,7 +141,7 @@ export function createGateway(baseUrl: string, options?: { projectToken: string 
       return json<VoiceDesign>(origin, designPath(id), read(options), undefined, 'DELETE');
     },
     async designSpeech(id: string, body: VoiceDesignSpeech, options?: Options) {
-      return binary(origin, designPath(id) + '/speech', read(options), designBody(body, ['input']));
+      return binary(origin, designPath(id) + '/speech', read(options), voiceBody(body, ['input']));
     },
     usage: (options?: Options) => json<Usage>(origin, '/v1/usage', read(options)),
     usageMetrics: (options?: Options) => json<UsageMetrics>(origin, '/v1/usage?view=metrics', read(options)),
@@ -156,7 +158,7 @@ export function createGateway(baseUrl: string, options?: { projectToken: string 
     speechCatalog: (options?: Options) =>
       json<SpeechCatalog>(origin, '/v1/models?view=speech', read(options)),
     speech: async (body: SpeechInput, options?: CallOptions) =>
-      binary(origin, '/v1/audio/speech', call(options), body),
+      binary(origin, '/v1/audio/speech', call(options), voiceBody(body)),
     upload: (file: File, options?: Options) =>
       json<{ assetId: string; mime: string }>(origin, '/v1/assets', read(options), file),
     generate: (body: GenerateInput, options: ImageOptions = {}) =>

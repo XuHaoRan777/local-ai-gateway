@@ -498,6 +498,31 @@ test('only fixed loopback destinations, no redirect, path traversal or ticket re
   assert.equal(leaked, 0);
 });
 
+test('speech decodes PCM using the sent format even when the caller edits the draft', async (t) => {
+  const pcm = Buffer.alloc(48);
+  const api = createGateway(await listen(t, async (req, res) => {
+    let raw = '';
+    for await (const part of req.setEncoding('utf8')) raw += part;
+    assert.equal(JSON.parse(raw).format, 'pcm');
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'X-Audio-Format': 'pcm',
+      'X-Audio-Codec': 'pcm_s16le',
+      'X-Audio-Source': 'unwrapped',
+      'X-Audio-Sample-Rate': '24000',
+      'X-Audio-Channels': '1',
+      'X-Audio-Duration-Ms': '1',
+    });
+    res.end(pcm);
+  }));
+  const draft = { input: 'test', format: 'pcm' as 'pcm' | 'wav', sampleRate: 24000 };
+  const pending = api.speech(draft);
+  draft.format = 'wav';
+  const result = await pending;
+  assert.equal(result.audio?.format, 'pcm');
+  assert.deepEqual(result.data, pcm);
+});
+
 test('HTTP diagnostics are opt-in, no fabricated fields, JSON never becomes media', async (t) => {
   const api = createGateway(
     await listen(t, (req, res) => {

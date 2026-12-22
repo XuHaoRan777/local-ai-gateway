@@ -6,13 +6,7 @@ import { stats, usage } from './public-helpers.ts';
 import { disconnectedRequest, holdCalls, sql } from './legacy-fixture.ts';
 import { waitUntil } from './vision.ts';
 
-export function liveFixture(
-  wsURL: string,
-  alias: string,
-  route: string,
-  issue: () => Promise<{ ticket: string }>,
-) {
-  assert.match(alias, /^[a-z-]+$/);
+export function liveFixture(wsURL: string) {
   const state = async () => [await stats(), await usage(), sql('select count(*) from calls')];
   type Ticket = { ticket: string };
   const offer = (t: Ticket) => ['gateway.v1', 'ticket.' + t.ticket];
@@ -53,7 +47,8 @@ export function liveFixture(
     }
     return { socket, send, next, close, say, end };
   }
-  async function racing() {
+  async function racing(alias: string, route: string, issue: () => Promise<Ticket>) {
+    assert.match(alias, /^[a-z-]+$/);
     const ticket = await issue();
     const before = await stats();
     async function race() {

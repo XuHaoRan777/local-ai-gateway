@@ -69,7 +69,7 @@ async function runGroup(alias: string, ...ids: Check[]) {
     'http://mock',
     'choose_slot',
     '春天',
-    '终稿1',
+    'Qwen live OK',
     'private-explanation',
     'image reply',
     '早上好',
@@ -337,7 +337,7 @@ async function live() {
   await add('check-omni', 'Qwen Omni Realtime', omni38, { voices: ['Theo Calm'] });
   const headers = { Origin: baseURL };
   const chat = baseURL.replace('http:', 'ws:') + '/v1/realtime';
-  const socket = () => liveFixture(chat, talk, '', async () => ({ ticket: '' }));
+  const socket = () => liveFixture(chat);
   const quietBefore = await quiet();
   for (const change of ['stop', 'key']) {
     const b = await batch(talk, 'realtime', 'realtime_auto');

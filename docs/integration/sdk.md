@@ -52,7 +52,7 @@ node examples/sdk.ts $base discover
 node examples/sdk.ts $base invalid
 ```
 
-`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文、文本流和 JSON 示例会打印回答，对齐示例还会打印字级片段与起止时间。SDK 另支持 `stream`、首段后 `cancel` 和 `image <幂等键>`。这些动作都会实际提交业务请求。
+`invalid` 故意传空消息，预期非零退出并显示 `http 400 INVALID` 和请求 ID。若有默认项，可将最后一个参数改为 `chat` 发一次对话，或 `live` 发送半秒静音并等一轮回复。直连也支持这三个动作。静音仅演示帧格式，真实厂商可能不回应。示例使用 30 秒超时，图文、文本流和 JSON 示例会打印回答。SDK 示例另支持 `image <幂等键>`。这些动作都会实际提交业务请求。
 
 升级时整体替换 SDK、公共类型和所用示例，核对新版本[公开契约](../../apps/web/public/openapi.json)和依赖，重新严格检查并先运行 `discover`。图像任务保留原 ID、幂等键与输入，先查询再决定是否恢复。只支持同提交网关与 Node.js 24。仓库不发布客户端包，网关没有 SDK 下载入口。旧客户端需移除旧版认证、手动选模和旧的自动重试逻辑。
 
@@ -110,13 +110,13 @@ HTTP 方法均返回 `{ status, contentType, xRequestId?, originalRequestId?, di
 
 ## 失败与取消
 
-按[请求追踪与重试](README.md#请求追踪与重试)解释 `CallDiagnostic`。HTTP 失败读 `GatewayError.details.diagnostic`，任务查询成功也要读响应元数据里的 `diagnostic` 和任务状态。当前 HTTP ID 取 `xRequestId`，图像任务的原 ID 来自响应头，转写任务的原 ID 来自 `data.requestId`，均可通过 `originalRequestId` 核对。二者可能不同。会话断开时 `originalRequestId` 保留已知的领票 ID，错误帧的 `requestId` 单独保留。
+按[请求追踪与重试](README.md#请求追踪与重试)解释 `CallDiagnostic`。HTTP 失败读 `GatewayError.details.diagnostic`，任务查询成功也要读响应元数据里的 `diagnostic` 和任务状态。当前 HTTP ID 取 `xRequestId`，图像任务的原 ID 来自响应头，可通过 `originalRequestId` 核对。二者可能不同。会话断开时 `originalRequestId` 保留已知的领票 ID，错误帧的 `requestId` 单独保留。
 
 `chatStream`、`ticket` 的第二参数可传 `{ errorDetails: true }`，默认关闭。扩展只影响错误事件，遇到缺失、非法或重复的诊断时，不能推断阶段或免费重试。实时连接收到 `ready` 后，若错误帧又声称 `not_sent`，SDK 会报告协议错误并保留领票 ID。运行上面的 `invalid` 示例即可在不调用厂商的情况下看到 `validation`、`not_sent` 和两个 false。只记录请求 ID 和固定分类。
 
 - `GatewayError.kind` 为 `invalid` 时检查本地参数、票据对象和地址。`http` 表示收到失败状态，含流首段前错误和握手拒绝，按[状态表](README.md#错误处理)排查。`details` 只保留实际获得的 `status`、`code`、`message`、`requestId`、`retryable` 和响应头 `xRequestId` 等字段。
 - `transport` 表示未获得有效响应或连接异常，`protocol` 表示响应类型、解析、帧或回调异常。`stream` 表示收到响应后读取失败，丢弃不完整数据。`cancelled` 表示信号取消或到期，或主动取消流后继续读取。取消前可能已经受理，按[计量口径](../specs/billing.md#token-用量)核对。
-- `realtime` 表示收到了会话错误事件，保留事件的诊断字段和关闭码 `closeCode`。握手 403、升级后 1011 与正常 1000 分开处理。握手成功仍需等 `ready`。停用或撤销导致的强制断连会报告 `CANCELLED` 和关闭码 1011，不能据此推断已收到完整终稿。不要记录转写任务凭据、票据、子协议、完整异常详情、正文、音频或厂商凭据。不会自动重连或重放录音。
+- `realtime` 表示收到了会话错误事件，保留事件的诊断字段和关闭码 `closeCode`。握手 403、升级后 1011 与正常 1000 分开处理。握手成功仍需等 `ready`。停用或撤销导致的强制断连会报告 `CANCELLED` 和关闭码 1011，不能据此推断已收到完整回复。不要记录票据、子协议、完整异常详情、正文、音频或厂商凭据。不会自动重连或重放录音。
 
 ## 尚未开放
 

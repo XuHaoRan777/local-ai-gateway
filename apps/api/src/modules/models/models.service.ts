@@ -116,7 +116,8 @@ export async function readModel(
 ) {
   const owner = projectOwner();
   const purpose = special ?? basePurpose(kind, operation === 'edit');
-  const choice = alias === undefined && (owner || special)
+  // 一次性公共票据还要识别默认模型切走再切回，不能只比较最终的配置值。
+  const choice = alias === undefined && (owner || special || kind === 'realtime')
     ? routeSnapshot(purpose, special ? await readBindings(db) : new Map(), owner, await readOverrides(owner, db))
     : undefined;
   requireThat(choice?.assigned !== null, '该用途已停用', 422, 'UNAVAILABLE');
