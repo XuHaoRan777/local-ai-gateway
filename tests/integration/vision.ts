@@ -216,6 +216,7 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
   const payload = encoded ? Buffer.from(await encoded.arrayBuffer()) : JSON.stringify(input);
   const lock = holdCalls();
   const closed = once(lock, 'close');
+  let admission = '';
   try {
     await once(lock.stdout, 'data', { signal: AbortSignal.timeout(5000) });
     const req = http(baseURL + path, {
@@ -232,12 +233,14 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
     response.catch(() => {});
     req.end(payload);
     try {
-      await waitUntil(
-        async () =>
-          sql(
-            "select count(*) from pg_stat_activity where (query like 'insert into calls%' or query like 'lock table calls%') and wait_event_type='Lock'",
-          ) === '1',
-      );
+      await waitUntil(async () => {
+        admission = sql(
+          "select concat(pid,':',extract(epoch from xact_start)) from pg_stat_activity " +
+          "where (query like 'insert into calls%' or query like 'lock table calls%') and wait_event_type='Lock'",
+        );
+        return !!admission;
+      });
+      assert.match(admission, /^\d+:\d+\.\d+$/);
     } finally {
       req.destroy(new Error('qa disconnect'));
     }
@@ -248,13 +251,11 @@ export async function beforeAcceptance(input: object, path = chat, headers = {})
     lock.stdin.end('rollback;\n');
     await closed;
   }
-  await waitUntil(
-    async () =>
-      sql(
-        "select count(*) from pg_stat_activity where state='active' and query like 'insert into calls%'",
-      ) === '0',
+  // 放锁后等原事务结束，不能把尚未执行 INSERT 的项目事务当成已经回滚。
+  await waitUntil(async () =>
+    sql("select count(*) from pg_stat_activity where concat(pid,':',extract(epoch from xact_start))='" +
+      admission + "'") === '0',
   );
-  await wait(150);
 }
 
 async function failures(id: string) {

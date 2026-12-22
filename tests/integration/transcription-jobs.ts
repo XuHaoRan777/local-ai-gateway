@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { createGateway, type TranscriptionJob } from '../../packages/sdk/index.ts';
 import { consumer } from '../sdk-consumer.ts';
 import { api, checkResponse } from '../unit/public-contract.ts';
-import { holdCalls, sql } from './legacy-fixture.ts';
+import { disconnectedRequest, holdCalls, sql } from './legacy-fixture.ts';
 import {
   baseURL,
   mock,
@@ -157,6 +157,7 @@ async function raw(
 async function stalledUploads(wav: Buffer) {
   const before = await counters();
   const started = Date.now();
+  const disconnect = randomUUID();
   const pending = Array.from({ length: 8 }, (_, index) => {
     // 先断开已经触发 file limit、却没有结束边界的一路。
     const partial = index === 0 ? Buffer.alloc(24_001_024) : wav;
@@ -164,7 +165,11 @@ async function stalledUploads(wav: Buffer) {
     const req = http(baseURL + route, {
       method: 'POST',
       agent: false,
-      headers: { [header]: key, 'Content-Type': 'multipart/form-data; boundary=slow' },
+      headers: {
+        [header]: key,
+        'Content-Type': 'multipart/form-data; boundary=slow',
+        ...(index === 0 && { 'X-QA-Disconnect': disconnect }),
+      },
     });
     const closed = new Promise<void>((resolve) => req.once('close', resolve));
     req.on('error', () => {
@@ -193,7 +198,7 @@ async function stalledUploads(wav: Buffer) {
     await missing(key);
     pending[0].req.destroy();
     await pending[0].closed;
-    await wait(100);
+    await waitUntil(async () => disconnectedRequest() === disconnect);
     // 其余七个仍未传完，释放一个窗口后即可读入表单并执行内容校验。
     await send(route, 400, key, form(file(wav.subarray(0, -1))));
     await Promise.race([
