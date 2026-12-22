@@ -1,7 +1,7 @@
 import { detectionLimits, type DetectionCatalog } from '@gateway/contracts/detection.ts';
 import { outputLimits } from '@gateway/contracts/image-output.ts';
 import type { ImageOperation } from '@gateway/contracts/operations.ts';
-import type { Connection, Model } from '@gateway/contracts';
+import { connection, model, type Connection, type Model } from '@gateway/contracts';
 import { qwenFileMode } from '@gateway/contracts/qwen-file.ts';
 import { testOnly } from '@api/common/http.ts';
 import type { ResponseFormat } from '@gateway/contracts/structured.ts';
@@ -25,6 +25,11 @@ import {
 export type ModelRow = {
   voiceBlocked?: boolean; cfg: Model; base: string; connected: boolean; auth?: Connection['auth']; keyed?: boolean;
 };
+
+// 目录与实际选模共用当前配置契约，数据库中的 JSON 不一定来自本版写入。
+export function currentConfig(m: unknown, c: unknown) {
+  return model.safeParse(m).success && connection.safeParse(c).success;
+}
 
 export function fileAvailable(m: Model, c: Pick<Connection, 'base' | 'auth'>, keyed: boolean) {
   const mode = qwenFileMode(m, c, testOnly);

@@ -4,7 +4,8 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireThat } from '@gateway/ai-core';
 import { alias, type Model, type Connection } from '@gateway/contracts';
-import { kindOf } from '@gateway/contracts/catalog.ts';
+import { kindOf, protocols } from '@gateway/contracts/catalog.ts';
+import { currentConfig } from './operations.ts';
 import {
   baseOf,
   defaultKinds,
@@ -33,11 +34,14 @@ export async function settingsRows(db?: PoolClient) {
         array(select jsonb_array_elements_text(m.cfg->'voices'))
       )
     ) then m.cfg-'voices' else m.cfg end model, c.cfg endpoint, c.secret is not null as keyed
-    from models m join connections c on c.id=m.cid order by m.alias`;
+    from models m join connections c on c.id=m.cid
+    where m.cfg->>'protocol'=any($1::text[])
+      and (not (m.cfg ? 'voices') or jsonb_typeof(m.cfg->'voices')='array')
+    order by m.alias`;
   const rows: { model: Model; endpoint: Connection; keyed: boolean }[] = db
-    ? (await db.query(sql)).rows
-    : await q(sql);
-  return rows;
+    ? (await db.query(sql, [protocols])).rows
+    : await q(sql, [protocols]);
+  return rows.filter(({ model, endpoint }) => currentConfig(model, endpoint));
 }
 
 export function catalogRows(

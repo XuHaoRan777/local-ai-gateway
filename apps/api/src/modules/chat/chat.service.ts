@@ -14,7 +14,7 @@ import {
   assistant,
   type Photo,
 } from '@gateway/ai-core';
-import { textCapabilities } from '../models/operations.ts';
+import { currentConfig, textCapabilities } from '../models/operations.ts';
 import { chatImages } from './images.ts';
 import { one, decrypt } from '@api/database/db.ts';
 import { safe } from '@api/common/sensitive.ts';
@@ -212,7 +212,7 @@ export async function assist(request: string, raw: unknown) {
   );
   const m: Model = row?.model,
     c = row?.conn;
-  if (!m?.enabled || kindOf(m) !== 'text' || !c.enabled)
+  if (!currentConfig(m, c) || !m.enabled || kindOf(m) !== 'text' || !c.enabled)
     attachFailure(new Fault('辅助模型不可用'), diagnostic('selection', 'not_sent'));
   const draft = v.mode === '配置草稿';
   if (draft) {

@@ -6,6 +6,8 @@ import { kindOf } from '@gateway/contracts/catalog.ts';
 import {
   baseOf,
   isSpecial,
+  purposes,
+  specials,
   type Purpose,
   type SpecialPurpose,
 } from '@gateway/contracts/purposes.ts';
@@ -15,8 +17,9 @@ import { projectOwner } from '../projects/grants.ts';
 export type Bindings = Map<SpecialPurpose, string | null>;
 export type Overrides = Map<Purpose, string | null>;
 export async function readBindings(db?: PoolClient): Promise<Bindings> {
-  const sql = 'select purpose,alias from purpose_defaults';
-  const rows = db ? (await db.query(sql)).rows : await q(sql);
+  const sql = 'select purpose,alias from purpose_defaults where purpose=any($1::text[])';
+  const args = [specials];
+  const rows = db ? (await db.query(sql, args)).rows : await q(sql, args);
   return new Map(rows.map(({ purpose, alias }) => [purpose, alias]));
 }
 
@@ -25,8 +28,9 @@ export async function readOverrides(
   db?: PoolClient,
 ): Promise<Overrides | undefined> {
   if (!owner) return;
-  const sql = 'select purpose,alias from project_purpose_defaults where project_id=$1';
-  const args = [owner.slice(8)];
+  const sql = `select purpose,alias from project_purpose_defaults
+    where project_id=$1 and purpose=any($2::text[])`;
+  const args = [owner.slice(8), purposes];
   const rows = db ? (await db.query(sql, args)).rows : await q(sql, args);
   return new Map(rows.map(({ purpose, alias }) => [purpose, alias]));
 }

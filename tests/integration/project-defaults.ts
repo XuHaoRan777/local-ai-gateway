@@ -30,6 +30,7 @@ import {
 import { body, sdk } from './project-resources.ts';
 import { ticket } from './project-live.ts';
 import { waitUntil } from './vision.ts';
+import { sql } from './legacy-fixture.ts';
 import { routedCalls, liveRoutes } from './project-calls.ts';
 
 export const defaultsPath = (id: string) => path + '/' + id + '/purpose-defaults';
@@ -91,6 +92,14 @@ export async function projectRoutes(
   assert.doesNotMatch(JSON.stringify(initial), /private-only|custom-secret|mock:9090/);
   const active = await directory(a);
   const peer = await directory(b);
+  sql(`insert into project_purpose_defaults values('${id}','realtime_asr','project-live')`);
+  try {
+    assert.deepEqual(await directory(a), active);
+    assert.deepEqual(await read(user, id), initial);
+    assert.deepEqual(await directory(b), peer);
+  } finally {
+    sql(`delete from project_purpose_defaults where project_id='${id}' and purpose='realtime_asr'`);
+  }
   const choices = (data: PurposeCatalog) =>
     data.purposes.map((p) => (p.status === 'callable' ? { ...p, verification: undefined } : p));
   assert.deepEqual(choices(active), choices(peer));

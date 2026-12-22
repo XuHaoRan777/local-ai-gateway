@@ -23,6 +23,7 @@ import { safe } from '@api/common/sensitive.ts';
 import { target, testOnly } from '@api/common/http.ts';
 import {
   acceptsReferences,
+  currentConfig,
   fileAvailable,
   defaultField,
   enabled,
@@ -125,14 +126,13 @@ export async function readModel(
   const byDefault = selected === undefined;
   const field = defaultField(operation === 'edit');
   const from =
-    ' from models m join connections c on m.cid=c.id where ' +
-    (byDefault
-      ? "(m.cfg->>$2::text)::boolean and m.cfg->>'protocol'=any($1::text[])"
-      : 'm.alias=$1');
-  const args = byDefault ? [protocolsFor(kind), field] : [selected];
-  const rows = db
+    " from models m join connections c on m.cid=c.id where m.cfg->>'protocol'=any($1::text[]) and " +
+    (byDefault ? "m.cfg->($2::text)='true'::jsonb" : 'm.alias=$2');
+  const args = [protocolsFor(kind), byDefault ? field : selected];
+  const candidates = db
     ? (await db.query('select m.cfg model,c.cfg conn' + from + ' for share', args)).rows
     : await q('select m.cfg model,c.cfg conn,c.secret' + from, args);
+  const rows = candidates.filter(({ model, conn }) => currentConfig(model, conn));
   const row = rows[0];
   const m: Model = row?.model,
     c: Connection = row?.conn;
@@ -262,7 +262,7 @@ export async function writeModel(db: PoolClient, m: Model, edit: boolean) {
     if (!m[role]) continue;
     const replaced = await db.query(
       `update models set cfg=jsonb_set(cfg,array[$2::text],'false')
-       where cfg->>'protocol'=any($1::text[]) and (cfg->>$2::text)::boolean and alias<>$3 returning alias`,
+       where cfg->>'protocol'=any($1::text[]) and cfg->($2::text)='true'::jsonb and alias<>$3 returning alias`,
       [protocolsFor(kindOf(m)), role, m.alias],
     );
     for (const { alias } of replaced.rows) displaced.push({ alias, role });
@@ -287,7 +287,10 @@ export function deleteModel(id: string) {
 async function removeModel(id: string) {
   return authorizedTransaction(async (db) => {
     await db.query('lock table connections, models in share row exclusive mode');
-    const row = (await db.query('select cid,cfg from models where alias=$1 for update', [id])).rows[0];
+    const row = (await db.query(
+      "select cid,cfg from models where alias=$1 and cfg->>'protocol'=any($2::text[]) for update",
+      [id, protocols],
+    )).rows[0];
     if (!row) return;
     requireThat(
       !(

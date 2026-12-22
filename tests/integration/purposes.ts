@@ -296,6 +296,52 @@ async function textCases() {
     await bind(p);
 }
 
+async function currentCatalogOnly() {
+  const directories = () => Promise.all([
+    request('/v1/models'),
+    catalog(),
+    request('/v1/voices'),
+    request('/v1/models?view=speech'),
+    studio('models', undefined, 'GET'),
+    settings(),
+  ]);
+  const expected = await directories();
+  const before = await state();
+  // 只在一次性 QA 库模拟不属于现行协议、用途或配置契约的行。
+  sql(`insert into models(alias,cid,cfg)
+       select x.id,m.cid,m.cfg || x.patch || jsonb_build_object('alias',x.id)
+       from models m cross join (values
+         ('retired-protocol','{"protocol":"Qwen ASR Realtime"}'::jsonb),
+         ('unknown-protocol','{"protocol":"unregistered"}'::jsonb),
+         ('invalid-voices','{"voices":"broken"}'::jsonb),
+         ('invalid-model','{"template":null}'::jsonb)
+       ) x(id,patch) where m.alias='${speaker}';
+       insert into purpose_defaults values('speech_stream','retired-protocol')`);
+  try {
+    assert.deepEqual(await directories(), expected);
+    for (const name of ['retired-protocol', 'unknown-protocol', 'invalid-voices', 'invalid-model']) {
+      const res = await fetch(baseURL + '/studio/audio/speech', {
+        method: 'POST',
+        headers: { 'X-Studio': '1', 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: name, input: 'sample' }),
+      });
+      assert.equal(res.status, 422);
+      assert.equal((await res.json()).code, 'UNAVAILABLE');
+    }
+    // 有效用途指向不可用的配置时不能回落到另一模型。
+    sql("insert into purpose_defaults values('structured','retired-protocol')");
+    assert.equal((await lookup('structured')).status, 'unsupported');
+    assert.equal((await request(chat, structured, 422)).code, 'UNAVAILABLE');
+    assert.deepEqual(await state(), before);
+    assert.equal((await request(speech, { input: 'sample' })).mime, 'audio/mpeg');
+    assert.equal(sql("select count(*) from models where alias in ('retired-protocol','unknown-protocol','invalid-voices','invalid-model')"), '4');
+  } finally {
+    sql(`delete from purpose_defaults where alias='retired-protocol';
+         delete from models where alias in ('retired-protocol','unknown-protocol','invalid-voices','invalid-model')`);
+  }
+  console.log('PASS current catalogs ignore invalid model rows and removed purposes without fallback or mutation');
+}
+
 export async function checkPurposes() {
   assert.equal(sql('select count(*) from purpose_defaults'), '0');
   const misc = 'purpose-unsupported',
@@ -307,6 +353,7 @@ export async function checkPurposes() {
   await model(speaker, 'OpenAI Speech');
   await model(otherVoice, 'OpenAI Speech', false);
   await edit(otherVoice, {}, { voices: ['dedicated'] });
+  await currentCatalogOnly();
   await writes();
   await textCases();
   const { voices } = await request('/v1/voices');

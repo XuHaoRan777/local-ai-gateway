@@ -8,7 +8,7 @@ import { kindOf } from '@gateway/contracts/catalog.ts';
 import { alias, connection, isImage } from '@gateway/contracts';
 import { checkConnection, target } from '@api/common/http.ts';
 import { safe } from '@api/common/sensitive.ts';
-import { enabled, fileAvailable } from '../models/operations.ts';
+import { currentConfig, enabled, fileAvailable } from '../models/operations.ts';
 import { transcriptionChecks, withConfiguration } from '../models/verification.ts';
 import { one, encrypt, decrypt } from '@api/database/db.ts';
 
@@ -106,7 +106,7 @@ export async function testConnection(raw: unknown) {
     [input.alias],
   );
   requireThat(
-    row && isImage(row.model) && (!input.id || input.id === row.endpoint.id),
+    row && currentConfig(row.model, row.endpoint) && isImage(row.model) && (!input.id || input.id === row.endpoint.id),
     '找不到生图模型',
     404,
     'NOT_FOUND',
