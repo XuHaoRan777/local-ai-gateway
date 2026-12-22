@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 工作单元状态：`blocked`
-- 归档状态：`active`
+- 工作单元状态：`verified`
+- 归档状态：`archived`
 - 当前任务：无
-- 阻塞：待用户人工验收
-- 下一步：用户确认 AIG-030 整体验收后同步正式规格、归档并推送
+- 阻塞：无
+- 下一步：无
 
 ## 任务表
 
@@ -36,7 +36,7 @@
 | T04 | passed | `python scripts/gate.py qa` 中 `currentCatalogOnly` | `tests/integration/purposes.ts` | AC-07、08。向隔离库注入下线和未知协议、错误类型的音色字段、空模板及下线用途。四个公开目录、工作台目录和设置保持一致，按别名或显式绑定调用异常配置返回 422，未外发也未计费。有效默认合成仍返回 MP3。查询后四条配置仍在，测试结束清除样本 |
 | T01 至 T04 | passed | `python scripts/gate.py types lint unit build`、`python scripts/gate.py workflow`、`python scripts/gate.py qa`、`python scripts/gate.py --status` | `a71eb27`，六门同一指纹 `6f63c7380e07bcc1` | AC-01 至 15 完整复验。workflow（187 项）、types、lint、unit（147 项）、build、qa 通过。项目下线用途未改变本项目和另一项目的目录，项目限额、撤权、重启及跨身份拒绝仍通过。QA 栈、测试库和卷已清理，真实厂商外呼 0 次 |
 | T04 | passed | `deploy\package.ps1 gateway`、Compose 重建 gateway、`GET /health` 和四个本机公开 GET | `ae7b43ccb108`、`deploy/codexu-ai-gateway.tar` | 沿用配置和卷，仍仅监听 `127.0.0.1:8787`。容器与 QA 及 latest 镜像 ID 相同，healthy，健康返回 `{"ok":true}`。删除无引用旧镜像 `40d1c70cfe97` 前后各复核一次，均为 200 且结构正确。用途 11 项，模型目录 4 项，音色 60 项，合成操作 1 项。只留当前镜像 |
-| T01 至 T04 | blocked | A 人工验收 | [交接](#交接) | AC-01 至 07。真实模型效果、物理麦克风与界面取舍待用户确认，未用模拟结果代替 |
+| T01 至 T04 | passed | A 人工验收 | [交接](#交接) | 2026-12-22 用户确认「两个都通过，归档并推送吧。」AIG-030 整体验收通过，覆盖整段试听与下载、文件转写、麦克风对话、打断后继续及界面删减。 |
 | T05 | failed | `269c702` | `eeb21b0..269c702` | 独立 Subagent，发现共享默认项和工作台模型切换恢复后旧票可用、SDK 等待期间可变参数影响 PCM 解析、接入材料和测试仍有旧术语。已在 `b809dce` 修复 |
 | T05 | passed | `b809dce` | `269c702..b809dce` | 独立 Subagent，复核实时默认项与工作台目标版本、SDK 发送前快照和文档修订，原问题已修复，未发现新增阻断。本会话在隔离 QA 确认新增实时回归通过 |
 | T05 | passed | `9b22b21` | `b809dce..9b22b21` | 独立 Subagent，核对 WAV 下载的计数来源和快照范围，限额拒绝断言未削弱，未发现新增问题 |
@@ -61,3 +61,5 @@
 - 实施时核对[语音控制器](../../../apps/api/src/modules/speech/speech.controller.ts)、[实时领票](../../../apps/api/src/modules/realtime/realtime.controller.ts)、[目录](../../../apps/api/src/modules/models/models.controller.ts)与[客户端](../../../packages/sdk/index.ts)。按[回归与复验](../../howto/verification.md)在隔离环境验证并用 `python scripts/gate.py` 确认完整结果。归档时同步[产品边界](../../context/product.md)、[多模态规划的已交付部分](../../context/multimodal.md)和导航引用。
 - 同版本破坏性删减将 OpenAPI 的版本从 4.19.0 调至 5.0.0，HTTP 前缀仍为 `/v1`。整段 MP3 能力测试仍实际解码，保留共用依赖 `mpg123-decoder`。不使用真实厂商或个人业务数据。
 - 2026-12-22 交接前的目录阻断按 AC-07、08 修复，未恢复历史兼容、修改迁移或访问个人库和卷。仅用获准的四个本机公开只读目录复核。
+- 2026-12-22 同场验收分别记录。已核对四笔代码提交及 `a71eb27` 的回修与补审，无延后项。下游 AIG-031 沿用 11 项有效用途，共享直连的归属与权限变化由下游单独同步。沿用同一交付版本的全量机器门结果。
+- [语音范围与留存](../../adr/0009-voice-scope.md)取代旧语音决策。六项扩展退出规划，独立对齐和参考录音创建音色仍待单独评审。

@@ -19,7 +19,7 @@
 | 按用途或指定模型预览、限次测试与停止 | 有 | [工作台能力测试](specs/gateway.md#工作台能力测试)、[调用核对](specs/billing.md#token-用量) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
-| 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)、[实时对话双向转录](specs/conversations.md#实时语音)和[独立实时识别](specs/conversations.md#独立实时识别)。既有音频独立对齐见[规划 17](context/multimodal.md#第四阶段--音频与实时交互) |
+| 整段合成、文件转写、实时对话和独立对齐 | 部分 | 已有[合成与参数控制](specs/conversations.md#语音合成)、[同步文件转写](specs/conversations.md#语音识别)和[实时语音对话](specs/conversations.md#实时语音)。缺[既有音频与文本的独立对齐](context/multimodal.md#第四阶段--音频与实时交互) |
 | 用途选择、多项目隔离、限额和音色管理 | 部分 | 已支持[全局与项目用途默认项](specs/gateway.md#连接与模型)、[选模原因](specs/gateway.md#外部项目接入)和可选[项目隔离、月受理次数及并发限制](specs/gateway.md#项目权限)。已有[分组统计](specs/billing.md#token-用量)。工作台和本机 API 已支持[文字设计音色与按 ID 合成](specs/conversations.md#文字设计音色)。金额预算与参考录音创建音色见[第五阶段](context/multimodal.md#第五阶段--多项目与音色扩展) |
 
 以上基线随现行规格更新，接入工作流前的实现未追填历史工作单元。真实厂商连通性和 Token 上报情况取决于具体接口及账号配置，详见[验证边界](context/dev-environment.md#验证边界)。
@@ -30,7 +30,6 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-030 | [精简语音合成、实时对话和语音识别](work/AIG-030-voice-simplification/spec.md) | `blocked` | 无 | 用户确认 AIG-030 整体验收后同步正式规格、归档并推送 |
 | AIG-031 | [移除项目隔离，统一为本机共享直连](work/AIG-031-shared-local-access/spec.md) | `blocked` | AIG-030 | 用户分别确认 AIG-030 与 AIG-031，按确认范围同步规格、归档并推送 |
 
 ## 待开单元（未批准，按建议顺序）
@@ -40,7 +39,7 @@
 2026-12-22 规划 26、27 归档后复核本机 `images`、`detection`、`alignment`、`capabilities`、`purposes`、音色目录与型号地域，未调用厂商。继续从以下位置恢复。
 
 - 13、14 仍缺实例遮罩服务。[定位](specs/images.md#目标定位与坐标)只有 `vision_estimate`。未核实本机有可用的 [Gemini 分割](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)配置。[百炼人物分割](https://help.aliyun.com/zh/model-studio/image-instance-segmentation-api-reference)要求公网可读的输入 URL，不能擅自托管本机素材。核实分割和编辑服务、数据去向及授权后从 13 恢复，14 组合验收保护区像素。
-- 17 只有同次合成的 `speech_alignment`。[文件转写](specs/conversations.md#语音识别)无法证明给定文本与录音的发音边界。核实独立对齐服务、误差、录音转发和额外费用后单独开单。
+- 17 [文件转写](specs/conversations.md#语音识别)无法证明给定文本与录音的发音边界。核实独立对齐服务、误差、录音转发和额外费用后单独开单。
 - 28 用户决定「继续由厂商管金额，28 保留待办，先推进其他就绪项」。沿用[厂商管花费](adr/0002-token-usage.md)和[项目限额](specs/gateway.md#项目权限)。有可核实的价格、币种、计费周期、单次最大可扣量和未决处置方案后再单审。
 - 30 已完成[文字设计音色](specs/conversations.md#文字设计音色)。用户决定「同意，先单独做 30，不发送录音」。31 仍须单审声音授权、用途、接收方、费用、录音留存及删除，不能沿用文字设计授权。
 
@@ -48,7 +47,7 @@
 | --- | --- | --- | --- |
 | 13 | IMG-02 分割目标，下载遮罩与可复位的透明素材 | 12 的坐标约定，分割服务 | P0 · A |
 | 14 | IMG-03、IMG-04 按遮罩重绘并逐像素验收保护区 | 11、13，编辑服务 | P0 · A |
-| 17 | AUD-03 为既有音频和文本单独请求发音对齐 | 16 的时间约定，对齐服务与转发授权 | P1 · A |
+| 17 | AUD-03 为既有音频和文本单独请求发音对齐 | 时间基准、误差约定、对齐服务与转发授权 | P1 · A |
 | 28 | SYS-03 按可核实口径执行金额预算 | 26、27，价格、币种、计费依据与未知结果策略单审 | P1 · A |
 | 31 | AUD-04 在授权范围内用参考录音创建音色 | 30，声音授权与录音留存评审 | P2 · A |
 
@@ -58,7 +57,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-030 | 用一句不含隐私的短句试听并下载整段 MP3 或 WAV，上传同一文件核对全文。用真麦克风对话，打断后继续。确认工作台和用途设置里已无六项扩展。 | [交接](work/AIG-030-voice-simplification/plan.md#交接) |
 | AIG-031 | 打开工作台确认无需解锁，检查全局用途默认项和用量页。常用应用去掉旧认证头，使用本机地址直连，核对默认模型和调用记录。 | [交接](work/AIG-031-shared-local-access/plan.md#交接) |
 
 ## 已归档
@@ -94,3 +92,4 @@
 | AIG-027 | [按项目限制每月受理次数和同时进行的调用](work/AIG-027-project-limits/spec.md) | 2026-12-22 | `41936d6`、`11ba480`、`228f493`、`af096cc`、`f885683`、`71a2d7a`（[验收与审查](work/AIG-027-project-limits/plan.md#证据)） |
 | AIG-028 | [按项目、用途、厂商和模型核对用量与耗时](work/AIG-028-usage-metrics/spec.md) | 2026-12-22 | `1da69d9`、`655d8ec`、`ed8b534`、`ac99a2d`、`51968c2`、`38ef006`（[验收与审查](work/AIG-028-usage-metrics/plan.md#证据)） |
 | AIG-029 | [用文字设计音色并在创建空间内试听、合成和删除](work/AIG-029-voice-design/spec.md) | 2026-12-22 | `9712ee9`、`f1a7699`、`9bc6f7d`、`e34e706`、`324b3bd`、`59593f5`、`183e2da`、`4a52917`、`82ce1ea`、`61acc4b`、`51daa9a`、`387aaeb`（[验收与审查](work/AIG-029-voice-design/plan.md#证据)） |
+| AIG-030 | [精简语音合成、实时对话和语音识别](work/AIG-030-voice-simplification/spec.md) | 2026-12-22 | `269c702`、`b809dce`、`9b22b21`、`a71eb27`（[验收与审查](work/AIG-030-voice-simplification/plan.md#证据)） |

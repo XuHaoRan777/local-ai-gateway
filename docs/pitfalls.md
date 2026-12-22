@@ -223,10 +223,10 @@
 - 另一页用同一别名换站，同时调整默认音色，切回原页会触发刷新。如果先读模型再读目标，或在默认重排时无条件采用新标识，旧页面可能用新标识把原稿发给新站。
 - [工作台](../apps/web/src/hooks/useWorkspace.ts)先读目标再读模型，中途换站交由服务端拒绝。目标变化时即使下拉框展示新默认，也要重新选择或确认才能发出。用 `python scripts/gate.py qa` 核对[跨页改址和重排](../tests/e2e/voices.ts)。合并目录或调整刷新时机时复核。首次记录于 AIG-008。
 
-### 未开始读取就结束音频迭代仍占着连接
+### 未开始读取就结束文本流迭代仍占着连接
 
 - Node.js 24 中，HTTP 响应已经建立，异步生成器第一次 `next()` 前调用 `return()` 会跳过生成器内部的 `finally`。若已有 `next()` 在等待下一段，`return()` 又会排在它后面。上游未结束时，连接可能一直不释放。
-- [SDK 音频流](../packages/sdk/http.ts)在迭代器的 `return()` 里先主动中止请求，再收尾生成器。用 `python scripts/gate.py unit` 跑[本机断开检查](../tests/unit/sdk.test.ts)，不传调用方超时，观察服务端收到关闭。改用其他流实现时复核。首次记录于 AIG-009。
+- [SDK 文本流](../packages/sdk/http.ts)在迭代器的 `return()` 里先主动中止请求，再收尾生成器。用 `python scripts/gate.py unit` 跑[本机断开检查](../tests/unit/sdk.test.ts)，不传调用方超时，观察服务端收到关闭。改用其他流实现时复核。首次记录于 AIG-009。
 
 ### 原图损坏仍能生成缩略图
 

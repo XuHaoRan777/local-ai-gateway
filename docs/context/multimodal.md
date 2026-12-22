@@ -21,7 +21,7 @@
 | SYS-01 | P0 | 02 已交付[只读能力查询](../specs/gateway.md#外部项目接入)与[操作限制](../specs/gateway.md#数据契约归档时再生成)，兼容旧目录、音色 ID 和双图像默认。 | 03 已交付[验证视图与样本条件](../specs/gateway.md#数据契约归档时再生成)。每类正反例随能力开放更新，未开放能力不可选。 |
 | FIX-03 | P0 | 04 已交付[配置指引](../specs/gateway.md#连接与模型)、[分格式结论](../specs/gateway.md#数据契约归档时再生成)与[试转写](../specs/conversations.md#语音识别)。 | [工作台测试请求](../specs/conversations.md#数据契约归档时再生成)绑定已确认目标。隔离回归覆盖 MP3、WAV 和缺默认时零外发。本机未配置识别服务，未验证真实厂商。 |
 | AUD-01 | P0 | 05 已交付[按型号选音](../specs/gateway.md#连接与模型)、[公共查询](../specs/gateway.md#外部项目接入)与[音色条目](../specs/gateway.md#数据契约归档时再生成)。 | [合成筛选和文本试听](../specs/conversations.md#语音合成)与[实时选音](../specs/conversations.md#实时语音)分开。缺资料保留空标签。千问 Plus 整段试听取得完整 WAV，不推断其他型号或音色。 |
-| DEV-01 | P0 | 06 已交付[同版本 SDK 与直接接入](../specs/gateway.md#外部项目接入)，沿用 [OpenAPI](../../apps/web/public/openapi.json) 与[实时协议](../integration/realtime.md)。 | [独立示例](../integration/sdk.md)通过严格类型检查和[隔离对照](../../tests/integration/sdk.ts)，同场景上游与计量一致。仅限 Node.js 24 和同提交网关，无跨版本保证。 |
+| DEV-01 | P0 | 06 已交付[同版本 SDK 与直接接入](../specs/gateway.md#外部项目接入)，沿用 [OpenAPI](../../apps/web/public/openapi.json) 、[语音与对话契约](../specs/conversations.md#数据契约归档时再生成)与[实时协议](../integration/realtime.md)。 | [独立示例](../integration/sdk.md)通过严格类型检查和[隔离对照](../../tests/integration/sdk.ts)，同场景上游与计量一致。仅限 Node.js 24 和同提交网关，无跨版本保证。 |
 
 **目录兼容性**
 
@@ -55,27 +55,27 @@
 
 ## 第四阶段 · 音频与实时交互
 
-延续[语音输入和留存边界](../adr/0006-audio-sessions.md)。[实时适配](../../packages/ai-core/src/realtime/index.ts)把模型回复映射为 `transcript`，[轮次控制](../../apps/api/src/modules/realtime/turns.ts)已有断句、打断与迟到处理。独立识别须验证没有对话和合成请求。
+现行范围见[语音输入与留存边界](../adr/0009-voice-scope.md)。[实时适配](../../packages/ai-core/src/realtime/index.ts)将模型随音频返回的文字映射为 `transcript`，[轮次控制](../../apps/api/src/modules/realtime/turns.ts)处理断句、打断与迟到事件。
 
 | 需求 | 级别 | 已有证据与缺口 | 编排与验收结果 |
 | --- | --- | --- | --- |
-| AUD-02 | P1 | 15 已交付[按音色控制整段和流式语音](../specs/conversations.md#语音合成)，按[操作与格式](../specs/gateway.md#数据契约归档时再生成)选择参数和采样率。 | 隔离回归核对成品、首段前后异常与取消。原配置千问 Plus 六段听样覆盖语言、情绪、换音色和裸 PCM，不推断其他型号或音色。 |
-| AUD-03 | P1 | 16 已交付[同次合成的原生字级时间轴](../specs/conversations.md#语音合成)，不请求对齐时保留二进制响应。 | 17 既有音频与文本独立对齐仍缺已核实的服务与精度依据，转发与额外费用须显式选择。按实际粒度返回句、词、字符、音素、口型，标注来源和符号体系。以最终音频为零点，变速、重采样和静音处理后仍有序不越界。固定标注核对首末词、停顿、发音边界和约定误差，估算不能冒充精确结果。 |
-| ASR-01 | P1 | 18、19 已交付[文件转写与增强选项](../specs/conversations.md#语音识别)和[长录音任务](../specs/conversations.md#长录音任务)。21 补齐百炼同步文件转写，原配置实测 MP3 和 WAV 均通过。 | 同一录音的同步与异步文字、段词时间和字幕已在隔离环境对照。仅显式任务允许[短时内存取回](../adr/0007-transcription-jobs.md)。百炼适配限基础同步转写，增强和长任务的真实效果及取消体验仍未复验。 |
-| RT-01 | P1 | 20 已交付[实时语音分轮转录](../specs/conversations.md#实时语音)和[事件契约](../specs/conversations.md#数据契约归档时再生成)。 | 通过[外部项目接入](../specs/gateway.md#外部项目接入)与[方向目录](../specs/gateway.md#数据契约归档时再生成)选择本人、模型或双向，核对打断与继续。[同一会话计量](../specs/billing.md#token-用量)，独立识别另见 RT-02。 |
-| RT-02 | P1 | 21 已交付[独立实时识别](../specs/conversations.md#独立实时识别)和[分轮字幕契约](../specs/conversations.md#数据契约归档时再生成)。在[语音识别设置](../specs/gateway.md#连接与模型)单独[配置凭据](../specs/gateway.md#密钥与保存)，仅启用识别即可收音。 | [独立目录](../specs/gateway.md#数据契约归档时再生成)列音频、帧及会话上限。[直连或 SDK](../specs/gateway.md#外部项目接入)支持手动、自动、打断、停止和重新领票，[每会话结算一次](../specs/billing.md#token-用量)。异常帧、重复提交、空输入、断连、超时与重连隔离见[回归](../../tests/integration/realtime-asr.ts)。 |
+| AUD-02 | P1 | 15 保留[按音色控制整段语音](../specs/conversations.md#语音合成)，按[操作与格式](../specs/gateway.md#数据契约归档时再生成)选择参数和采样率。 | 已核对整段成品、异常、取消与下载。原配置千问 Plus 听样覆盖语言、情绪、换音色和裸 PCM，结论仅适用于当次配置。 |
+| AUD-03 | P1 | 16 已撤下，[整段合成](../specs/conversations.md#语音合成)不再返回字级时间轴。 | 17 既有音频与文本独立对齐仍缺已核实的服务与精度依据，转发与额外费用须显式选择。按实际粒度返回句、词、字符、音素、口型，标注来源和符号体系。以最终音频为零点，变速、重采样和静音处理后仍有序不越界。固定标注核对首末词、停顿、发音边界和约定误差，估算不能冒充精确结果。 |
+| ASR-01 | P1 | 18、19 的增强选项与长录音任务已撤下。保留[同步文件转写](../specs/conversations.md#语音识别)，包括 21 补齐的百炼适配。 | 按 MP3 与 WAV 分别核对全文和试转写结论。额外字段及重复文件在外发前拒绝。 |
+| RT-01 | P1 | 20 的分轮转录已撤下。[实时语音](../specs/conversations.md#实时语音)保留对话和模型随音频返回的普通文字。 | 手动、自动收音均可打断后继续，按[同一会话计量](../specs/billing.md#token-用量)。 |
+| RT-02 | P1 | 21 的独立实时识别已撤下。[语音识别](../specs/conversations.md#语音识别)只接收单个音频文件。 | 麦克风用于实时对话，文件转写不需要实时模型。 |
 
-15、16，18、19 和 20、21 已分别同场验收。[直连与 SDK](../integration/sdk.md)按目录选音色、格式和控制项，核对解码、时间范围、来源与[用量](../specs/billing.md#token-用量)。固定样本的换算误差不能代表真实发音精度。两种实时模式已分别验证打断和继续，隔离上游记录确认独立识别无回复或合成，真实百炼以合成短句复验连续两轮。17 的既有音频独立对齐仍待核实。
+[直连与 SDK](../integration/sdk.md)按目录选音色、格式和控制项。合成、转写和实时对话分别核对成品解码、全文、打断后继续与[用量](../specs/billing.md#token-用量)。17 的既有音频独立对齐仍待核实。
 
 ## 第五阶段 · 多项目与音色扩展
 
 | 需求 | 级别 | 已有证据与缺口 | 编排与验收结果 |
 | --- | --- | --- | --- |
-| SYS-04 | P1 | 已交付。[按请求追踪](../specs/gateway.md#外部项目接入)、[HTTP 诊断](../specs/gateway.md#数据契约归档时再生成)、[图像任务](../specs/images.md#任务与幂等)、[事件和长录音](../specs/conversations.md#数据契约归档时再生成)、[调用详情](../specs/billing.md#token-用量)与[留存字段](../specs/billing.md#数据契约归档时再生成)。 | 22 已核对同一请求的失败阶段、上游进度与重复计费风险。保留默认事件和脱敏边界，实际扣费须查厂商账单。 |
-| SYS-02 | P1 | 23 已交付[全局用途默认项](../specs/gateway.md#连接与模型)、[选模与兼容](../specs/gateway.md#外部项目接入)和[用途目录](../specs/gateway.md#数据契约归档时再生成)。 | 已核对[对话](../specs/conversations.md#对话与助手)、[合成](../specs/conversations.md#语音合成)、[文件识别](../specs/conversations.md#语音识别)、[同步增强](../specs/conversations.md#同步增强转写)、[长录音](../specs/conversations.md#长录音任务)和[实时会话](../specs/conversations.md#实时语音)的组合与改绑边界。25 已交付[按项目独立指定、继承或停用](../specs/gateway.md#连接与模型)，[项目目录](../specs/gateway.md#数据契约归档时再生成)与实际调用一致。 |
+| SYS-04 | P1 | 已交付。[按请求追踪](../specs/gateway.md#外部项目接入)、[HTTP 诊断](../specs/gateway.md#数据契约归档时再生成)、[图像任务](../specs/images.md#任务与幂等)、[文本流和实时错误](../specs/conversations.md#数据契约归档时再生成)、[调用详情](../specs/billing.md#token-用量)与[留存字段](../specs/billing.md#数据契约归档时再生成)。 | 22 已核对同一请求的失败阶段、上游进度与重复计费风险。保留默认事件和脱敏边界，实际扣费须查厂商账单。 |
+| SYS-02 | P1 | 23 已交付[全局用途默认项](../specs/gateway.md#连接与模型)、[选模与兼容](../specs/gateway.md#外部项目接入)和[用途目录](../specs/gateway.md#数据契约归档时再生成)。 | 已核对[对话](../specs/conversations.md#对话与助手)、[合成](../specs/conversations.md#语音合成)、[文件识别](../specs/conversations.md#语音识别)和[实时会话](../specs/conversations.md#实时语音)的组合与改绑边界。25 已交付[按项目独立指定、继承或停用](../specs/gateway.md#连接与模型)，[项目目录](../specs/gateway.md#数据契约归档时再生成)与实际调用一致。 |
 | SYS-03 | P1 | 24 已交付[项目权限](../specs/gateway.md#项目权限)、[资源隔离](../specs/images.md#任务与幂等)、[用量归属](../specs/billing.md#token-用量)及工作台单独解锁。保留[厂商管理花费](../adr/0002-token-usage.md)。 | 25 已交付[项目默认项管理权限](../specs/gateway.md#项目权限)。26 已交付[项目月次数和并发限额](../specs/gateway.md#项目权限)及[受理、拦截与释放](../specs/billing.md#token-用量)。27 已交付[按项目核对用量](../specs/billing.md#token-用量)。28 仅按可核实的价格、币种与计量执行金额预算。30 已交付[按创建空间管理设计音色](../specs/gateway.md#项目权限)。31 的声音授权和录音仍待单独评审。 |
 | SYS-05 | P1 | 27 已交付[四维用量与调用追踪](../specs/billing.md#token-用量)，保留旧响应，可显式读取增强汇总。 | [用量字段](../specs/billing.md#用量字段)区分受理、外呼、成功率、失败、拦截、Token、图片、音频和各阶段耗时。各项独立列样本，缺失不补零，实际费用不可核实。 |
-| DEV-02 | P1 | 29 已交付。[设置选模](../specs/gateway.md#连接与模型)、[生图专项](../specs/gateway.md#生图配置与验证)、[工作台能力测试](../specs/gateway.md#工作台能力测试)与[批次契约](../specs/gateway.md#数据契约归档时再生成)。 | 已核对预览、逐项限次、停止、重启与过期，见[输入与票据](../specs/conversations.md#数据契约归档时再生成)、[内容留存边界](../specs/conversations.md#没有的)和[调用核对](../specs/billing.md#token-用量)。隔离模拟覆盖 24 种测试，未接入的三种仍受阻。 |
+| DEV-02 | P1 | 29 已交付。[设置选模](../specs/gateway.md#连接与模型)、[生图专项](../specs/gateway.md#生图配置与验证)、[工作台能力测试](../specs/gateway.md#工作台能力测试)与[批次契约](../specs/gateway.md#数据契约归档时再生成)。 | 已核对预览、逐项限次、停止、重启与过期，见[输入与票据](../specs/conversations.md#数据契约归档时再生成)、[内容留存边界](../specs/conversations.md#没有的)和[调用核对](../specs/billing.md#token-用量)。现有 16 种已接入测试，实例分割和遮罩编辑仍受阻。 |
 | AUD-04 | P2 | 30 已交付[语音合成与文字设计音色](../specs/conversations.md#语音合成)、[接口和状态](../specs/conversations.md#数据契约归档时再生成)及[分项计量](../specs/billing.md#token-用量)。 | 百炼北京 Plus 已用非敏感文字完成创建、审核、按 ID 合成、下载及删除。31 仍缺参考录音创建，须先核实声音授权、用途、接收方、费用、录音保留和删除。文字设计授权不包含录音。 |
 
 ### 必须独立评审的边界
