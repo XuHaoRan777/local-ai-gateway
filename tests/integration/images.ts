@@ -770,7 +770,12 @@ console.log('PASS timeout, interrupted submission, queued and polling recovery, 
     assert.fail(key);
   };
   await observed('twiceDownloads', 1);
-  const initial = (await metricFor(jobId)).metrics;
+  // 模拟厂商开始下载与网关确认快照提交是两个独立事件。
+  let initial = (await metricFor(jobId)).metrics;
+  for (let i = 0; i < 50 && (initial.polls === null || initial.imageGenerationMs === null); i++) {
+    await wait(50);
+    initial = (await metricFor(jobId)).metrics;
+  }
   assert.equal(initial.polls, 1);
   assert.notEqual(initial.imageGenerationMs, null);
   await restartQa();

@@ -28,8 +28,12 @@
 | T03 | failed | `python scripts/gate.py types lint unit build` | `ab18c83d19819efe` | lint、unit、build 通过。types 报增强分页 Zod 管线输入类型不符，改为先校验单个十进制字符串再转换和检查上限。 |
 | T03 | passed | `python scripts/gate.py types lint unit build` | `a9623fcb6099e5bf` | 分页管线修复，增强用量契约、SDK、示例和页面构建通过。随后新增行为测试需重验。 |
 | T01–T04 | failed | `python scripts/gate.py` | `c03c364fb43cf840` | workflow、types、lint、unit、build 通过。隔离 QA 进入图像草稿恢复时 `image-studio.ts` 的 reload 等整页 load 超出统一的 5 秒。单独给该页导航 15 秒，保留 5 秒交互、恢复和提交次数断言。栈、卷和本轮镜像已自动清理。 |
+| T01–T04 | passed | `python scripts/gate.py types lint unit build` | `7fc5d64e1b7522b4` | 分阶段计量后四门通过，180 项单测，包含丢失快照和历史未知值。流程门在 `c03c364fb43cf840` 通过，187 项工作流测试。 |
+| T04 | passed | `python scripts/gate.py types lint` | `90ceb89ff8ff9e49` | 连续重启夹具通过类型与静态检查。 |
 | T05 | failed | `a0e1b6f..1da69d9` | 四个独立 Subagent 只读审查 | 覆盖迁移、计量、音频与实时、公共契约、授权投影、用量页及失败路径。发现重启可能使用落后读数、无效图像或终验失败整段音频误计、详情未标已传口径，取消、打断、会话失效与退出后迟到响应需补证。 |
 | T05 | failed | `1da69d9..655d8ec` | 四个独立 Subagent 补审 | 无效图像、整段解码失败、打断音频、取消和撤权已修。发现每次外发前等待写入可能越过时限，写失败也不能保证清除旧次数。另需保留有效会话刷新后重新解锁的回归。 |
+| T05 | passed | `655d8ec..ed8b534` | 四个独立 Subagent 补审 | 分阶段确认读取次数、续查领取、Qwen 下载、失效锁屏、有效会话刷新、回执及排队取消证据通过。建议补实测续查期间再次重启。 |
+| T05 | failed | `ed8b534..ac99a2d` | 独立 Subagent 补审 | 已覆盖连续重启。模拟厂商开始下载不能证明独立快照已提交，首次重启前应显式等到证据可见。 |
 
 ## 交接
 
