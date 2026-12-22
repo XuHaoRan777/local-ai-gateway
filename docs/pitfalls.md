@@ -249,6 +249,11 @@
 - 等待方先收到取消后，`p-limit` 队列仍保留回调。若回调一直引用发送函数，反复取消可在慢连接后积压录音、热词和凭据。
 - [传输队列](../apps/api/src/common/http.ts)取消时释放原工作闭包，轮到时复查信号，不清空其他调用。改用可单独出队的调度器时复核。用 `python scripts/gate.py qa` 对照[五个传输和一个排队取消](../tests/integration/transcription-options.ts)的外呼与结算次数，内存引用还须审查代码。首次记录于 AIG-018。
 
+### 客户端关闭和网关观察到断开有时间差
+
+- 隔离 QA 中，客户端主动断开后等 100 毫秒再释放受理锁，仍出现过额外的流式调用和实时建连。慢上传也可能在同一时间内仍占上传窗口。
+- [QA 夹具](../tests/fixtures/upgrade.mjs)只按随机 ID 记录响应或升级连接的关闭，不能用客户端的关闭时间代替。用 `python scripts/gate.py qa` 复核 [HTTP 受理事务](../tests/integration/vision.ts)、[实时握手](../tests/integration/live-fixture.ts)和[上传窗口回收](../tests/integration/transcription-jobs.ts)。首次记录于 AIG-027。
+
 ### 等齐响应首段会错过排队占用
 
 - 模型连接可同时受理六路时，[传输队列](../apps/api/src/common/http.ts)仍只同时提交五路。若前五条流一直不结束，等待第六条也收到首段会把观测推迟到其他流释放之后。

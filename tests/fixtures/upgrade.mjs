@@ -10,12 +10,21 @@ assert.equal(process.env.PGDATABASE, 'studio_qa');
 // 只观察 QA 请求在网关一侧的断开。用随机标识区分相邻用例，不保存请求内容。
 const closed = '/tmp/qa-disconnected';
 writeFileSync(closed, '');
-channel('http.server.request.start').subscribe(({ request, response }) => {
+function watchClose(request, connection) {
   const id = request.headers['x-qa-disconnect'];
   if (typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)) {
-    response.once('close', () => {
-      if (!response.writableEnded) writeFileSync(closed, id);
+    connection.once('close', () => {
+      if (request.headers.upgrade || !connection.writableEnded) writeFileSync(closed, id);
     });
+  }
+}
+const observed = new WeakSet();
+channel('http.server.request.start').subscribe(({ request, response, server = request.socket.server }) => {
+  watchClose(request, response);
+  // 健康检查先于测试握手。升级后的连接不再有 HTTP 响应对象。
+  if (server && !observed.has(server) && server.listenerCount('upgrade')) {
+    server.on('upgrade', watchClose);
+    observed.add(server);
   }
 });
 // 只在本轮测试网关中替换两个月界时刻，或模拟指定事务的一次回执丢失。

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { once, on } from 'node:events';
-import { setTimeout as wait } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { stats, usage } from './public-helpers.ts';
-import { holdCalls, sql } from './legacy-fixture.ts';
+import { disconnectedRequest, holdCalls, sql } from './legacy-fixture.ts';
 import { waitUntil } from './vision.ts';
 
 export function liveFixture(
@@ -91,9 +91,11 @@ export function liveFixture(
     ]) {
       const t = await issue(),
         lock = holdCalls(change);
+      const released = once(lock, 'close');
       try {
         await once(lock.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-        const s = open(t);
+        const id = randomUUID();
+        const s = open(t, change ? {} : { 'X-QA-Disconnect': id });
         await waitUntil(
           async () =>
             sql(
@@ -103,7 +105,7 @@ export function liveFixture(
         if (!change) {
           s.socket.terminate();
           await s.close;
-          await wait(100);
+          await waitUntil(async () => disconnectedRequest() === id);
         }
         lock.stdin.end('commit;\n');
         if (change) {
@@ -112,6 +114,7 @@ export function liveFixture(
         }
       } finally {
         if (!lock.stdin.writableEnded) lock.stdin.end('rollback;\n');
+        await released;
       }
     }
     assert.deepEqual(await state(), initial);

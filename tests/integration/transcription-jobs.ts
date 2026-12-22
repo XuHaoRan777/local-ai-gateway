@@ -201,6 +201,8 @@ async function stalledUploads(wav: Buffer) {
     await waitUntil(async () => disconnectedRequest() === disconnect);
     // 其余七个仍未传完，释放一个窗口后即可读入表单并执行内容校验。
     await send(route, 400, key, form(file(wav.subarray(0, -1))));
+    assert(Date.now() - started < 29000);
+    assert(pending.slice(1).every(({ req }) => !req.destroyed));
     await Promise.race([
       Promise.all(pending.map((item) => item.closed)),
       wait(35000, undefined, { ref: false }).then(() => assert.fail('上传窗口未回收')),
