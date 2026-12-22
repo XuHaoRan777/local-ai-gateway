@@ -303,6 +303,9 @@ export async function projectLimits(user: Headers) {
     await beforeAcceptance({ prompt: 'disconnect' }, images, a);
     assert.deepEqual(await snapshot(), quiet);
   }
+  // file() 从模拟服务下载 WAV，先备好样本再统计拒绝请求期间的全部外发。
+  const upload = new FormData();
+  upload.set('file', await file());
   const quiet = await snapshot();
   await send(chat, 400, a, { ...body(), projectId: q.id });
   await send(chat, 403, { ...a, 'X-Studio': '1' }, body());
@@ -314,8 +317,6 @@ export async function projectLimits(user: Headers) {
   const original = await client.usage();
   const other = await send(usage, 200, b);
   const idempotencyKey = randomUUID();
-  const upload = new FormData();
-  upload.set('file', await file());
   const rejectedIds = [
     await rejected(a, chat, body(), monthly),
     await rejected(a, chat, { ...body(), stream: true }, monthly),
