@@ -25,6 +25,8 @@ async function call(
   const r = await fetch(root + '/' + space + '/' + url, {
     method,
     headers: {
+      // WebSocket 回合之间不复用 Docker 映射端口上的空闲 HTTP 连接。
+      Connection: 'close',
       ...(space === 'studio' ? { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1' } : {}),
       ...(data ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -335,7 +337,7 @@ const ended = once(live, 'close');
 const deadline = setTimeout(() => live.terminate(), 6500);
 const deleted = await fetch(root + '/studio/models/' + aliases.get('Gemini Live'), {
   method: 'DELETE',
-  headers: { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1' },
+  headers: { 'Sec-Fetch-Site': 'same-origin', 'X-Studio': '1', Connection: 'close' },
 });
 assert.equal(deleted.status, 200);
 const [code] = await ended;
