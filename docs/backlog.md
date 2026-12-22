@@ -16,6 +16,7 @@
 | 按厂商和模型查看 Token 用量，按 ID 追踪失败与重复计费风险 | 有 | [调用详情](specs/billing.md#token-用量)、[请求诊断](specs/gateway.md#数据契约归档时再生成) |
 | 本机打包、备份与恢复 | 有 | [部署说明](../deploy/deploy.md)与[验收记录](context/migration.md#本机验收) |
 | 公共能力发现、按项验证与可选客户端 | 有 | [能力目录、参数组合与最近验证](specs/gateway.md#外部项目接入)、[同版本 TypeScript SDK](integration/sdk.md) |
+| 按用途或指定模型预览、限次测试与停止 | 有 | [工作台能力测试](specs/gateway.md#工作台能力测试)、[调用核对](specs/billing.md#token-用量) |
 | 公共图文对话、严格结构、文本流和工具调用 | 有 | [多轮图文、严格结构、文本流与工具调用](specs/conversations.md#对话与助手)，按[操作与组合限制](specs/gateway.md#数据契约归档时再生成)使用 |
 | 定位、分割、遮罩编辑和输出校验 | 部分 | 已支持[成品校验](specs/images.md#任务与幂等)和[视觉估算定位](specs/images.md#目标定位与坐标)，缺[专业检测、分割和遮罩编辑保护](context/multimodal.md#第三阶段--图像与几何) |
 | 音频控制、对齐和连续识别 | 部分 | 已有[合成控制与同次字级时间轴](specs/conversations.md#语音合成)、[文件转写与增强选项](specs/conversations.md#语音识别)、[长录音任务](specs/conversations.md#长录音任务)、[实时对话双向转录](specs/conversations.md#实时语音)和[独立实时识别](specs/conversations.md#独立实时识别)。既有音频独立对齐见[规划 17](context/multimodal.md#第四阶段--音频与实时交互) |
@@ -29,11 +30,10 @@
 
 | ID | 工作单元 | 状态 | 依赖 | 下一步 |
 | --- | --- | --- | --- | --- |
-| AIG-024 | [在工作台确认发送目标并限次测试模型能力](work/AIG-024-capability-tests/spec.md) | `blocked` | AIG-006、AIG-022、AIG-023 | 在本会话同场验收 AIG-023 和 AIG-024，按用户分别确认的单元回修或归档。 |
 
 ## 待开单元（未批准，按建议顺序）
 
-[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 22 对应已归档的 AIG-016 至 AIG-022。顺序 23 对应已归档的 AIG-023。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
+[多模态规划](context/multimodal.md)将 25 项需求拆成 31 个目标。顺序 01 至 12 对应已归档的 AIG-004 至 AIG-015。顺序 15、16、18 至 22 对应已归档的 AIG-016 至 AIG-022。顺序 23、29 分别对应已归档的 AIG-023、AIG-024。其余按[分批开发与验收](howto/multimodal-batches.md)继续。前置列写直接依赖，数字指规划顺序。正式编号和验收方式在各批开单时确定。
 
 2026-12-21 核对规划 13、14。本机 `GET /v1/models?view=images` 有识图和图生图，未核实原配置有可返回实例遮罩的服务。[定位框](specs/images.md#目标定位与坐标)不能证明分割能力。[Gemini 分割协议](https://ai.google.dev/gemini-api/docs/image-understanding#segmentation)可供核对，但未确认本机有对应可用配置，不自动换服务。后续编排优先复查型号、协议和授权，具备上游后从 13 恢复，14 连同定位至严格保护的组合验收一起做。
 
@@ -41,7 +41,7 @@
 
 2026-12-21 规划 20、21 已分别验收归档。独立实时识别和百炼基础文件转写均已实测，文件模型未设公共默认项。编排 22 时复查本机 `images`、`detection`、`alignment` 和 `capabilities` 视图。定位只列 `vision_estimate`，对齐只列 `speech_alignment`。13、14、17 所需的分割、独立对齐服务和相应转发授权仍待核实。
 
-2026-12-22 归档 22 后复查上述四个只读视图，13、14、17 的前置未变。规划 23 已归档，规划 29 对应同场验收的 AIG-024。下表 24 仍指待独立评审的项目身份隔离。
+2026-12-22 归档 22 后复查上述四个只读视图，13、14、17 的前置未变。下表 24 指待独立评审的项目身份隔离，须同时复核工作台管理、能力测试和用量查询的权限。
 
 | 顺序 | 目标 | 前置 | 类型 |
 | --- | --- | --- | --- |
@@ -62,7 +62,6 @@
 
 | 单元 / 任务 | 需要你测的 | 交接位置 |
 | --- | --- | --- |
-| AIG-024 | 在设置打开「能力测试」，核对按用途和指定模型的去向、样本及收费提示。用非敏感样本实测限次和停止，再按请求 ID 核对结果与诊断。 | [交接](work/AIG-024-capability-tests/plan.md#交接) |
 
 ## 已归档
 
@@ -91,3 +90,4 @@
 | AIG-021 | [只用实时识别模型连续接收分轮字幕](work/AIG-021-realtime-asr/spec.md) | 2026-12-21 | `73269dc`、`d662d46`、`b73f375`、`cd9525f`（[验收与审查](work/AIG-021-realtime-asr/plan.md#证据)） |
 | AIG-022 | [按请求追踪调用失败和重复计费风险](work/AIG-022-call-diagnostics/spec.md) | 2026-12-22 | `94a7feb`、`a59f048`、`c0dedb2`（[验收与审查](work/AIG-022-call-diagnostics/plan.md#证据)） |
 | AIG-023 | [在设置中按用途指定全局默认模型并查明选模原因](work/AIG-023-purpose-defaults/spec.md) | 2026-12-22 | `b97a22d`（[验收与审查](work/AIG-023-purpose-defaults/plan.md#证据)） |
+| AIG-024 | [在工作台确认发送目标并限次测试模型能力](work/AIG-024-capability-tests/spec.md) | 2026-12-22 | `725c810`、`ff45dd1`、`feee85a`、`35476d1`（[验收与审查](work/AIG-024-capability-tests/plan.md#证据)） |

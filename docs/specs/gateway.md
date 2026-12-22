@@ -39,6 +39,7 @@
 - 「设置 → 语音识别」按用途区分文件和实时。文件可选 OpenAI Transcription 或「阿里百炼 · 文件转写」对应的 `Qwen Audio ASR`。旧 OpenAI Transcription 配置使用标准 Bearer 认证且无额外头，完整目标和型号[精确匹配百炼原生接口](../../packages/contracts/qwen-file.ts)时无需重存，保留地址、密钥及默认项，不按别名或中转地址猜测。
 - `Qwen ASR Realtime` 仅用于[独立实时识别](conversations.md#独立实时识别)，型号固定为 `qwen3-asr-flash-realtime`。新增和复制均默认停用、不设默认，须分别启用和指定公共默认。与其他协议不能原地互转。实时识别项不进入文件转写、音色和原有模型目录。
 - 文件配置区分未配置、未设默认和默认模型或连接停用，提示新增、设为默认或重新启用。可对已启用且通过配置检查的文件模型单独[试转写](conversations.md#语音识别)，分别查看 MP3 与 WAV 的结论。测试不改默认项，也不影响[公共验证](#外部项目接入)。
+- 「设置 → [能力测试](#工作台能力测试)」可核对全局用途或直接选定模型。测试可用的非默认模型不要求先切换默认项，也不改变工作台已选模型、用途绑定、公共验证或试转写结论。
 - 图像模型的文生图和图生图默认项分别设置，互不顶替。同一模型可兼任，图生图默认要求支持本地参考图。升级时原默认继续用于文生图，图生图须显式指定。停用默认项会保留标记，该用途的外部新请求暂不可用。
 - 手动配置生图时在「基础配置」填写名称、交付方式、模型快照和密钥，在「HTTP 模板」核对请求地址、请求头、请求体、参考图、返回路径和轮询。其他类别按协议填写地址与上游 ID。
 - [千问语音匹配](../../packages/contracts/qwen-audio.ts)按已识别的精确型号匹配路径，保留百炼工作空间域名。自定义中转的非标准路径保持原样。设置用中文下拉选择默认音色，保存该选择与已有的同型号自定义音色。切换型号不沿用原型号的自定义音色。原配置可直接使用匹配的系统音色，未识别的旧型号保留原有地址与音色。详见[语音合成](conversations.md#语音合成)和[实时语音](conversations.md#实时语音)。
@@ -62,7 +63,30 @@
 - 缺项只在弹窗内保留，补全后才能预览。改动配置或密钥会使预览失效。用户核对目标和预览后点击「确认保存草稿」才写入，保存时停用且不设默认。启用后可试用，外部调用另需设置对应默认项。
 - 生图 HTTP 模板可按 `template.output.generate` 和 `template.output.edit` 分别设置[输出映射](../howto/image-templates.md#输出映射)。本机预览和保存校验背景、编码路径与允许组合，路径不可与固定值、参考图或其他字段冲突。只在提交时发送显式映射的原生值，不进入轮询。未声明时仍可请求本机实测或适用的保留检查。
 - 「校验并预览」在本机组装样例，隐藏认证内容。「测连通」只向生图模型的生成地址发送不带密钥和正文的 HEAD，收到 HTTP 响应只说明对端可达。「测试生图」确认后按默认数量提交真实文生图请求，保留任务并可能计费。[试用图生图](images.md#创作与图库)只打开工作台并选中模型。其他能力的「试用」只打开对应工作台并选择该模型。
+- [能力测试](#工作台能力测试)分别核对文生图、参考图编辑和透明背景。预告所用的固定提示词、参考图、参数及轮询和下载风险。沿用工作台的[任务与素材](images.md#任务与幂等)，保留任务、提示词、参考图和成品。按实际交付张数及适用的像素报告判定，部分交付或确认完成却全部缺图均未通过。轮询被拒不能判定缺图，须停止后续项并核实原任务。
 - [调用核心](../../packages/ai-core/src/index.ts) 使用[共享契约](../../packages/contracts/)组装请求和转换结果。网络、凭据、数据库、限流和文件访问由宿主提供。[独立集成示例](../../examples/core.ts)展示同步图像请求。上游 HTTP 错误只返回状态和固定分类提示，不转发错误正文。图像任务的失败处理见[任务与幂等](images.md#任务与幂等)。
+
+### 工作台能力测试
+
+[设置弹窗](../../apps/web/src/features/settings/capability-tests/CapabilityTests.tsx)可按模型、用途和能力筛选。按用途时显示有效选择和依据，指定模型时直接核对该模型。未配置、停用、组合不符、缺样本和未适配分别提示。打开、筛选、查看样本和刷新结论不外发、不领票、不开麦、不计量。
+
+[测试清单](../../packages/contracts/capability-tests.ts)有 24 种已接入的测试，实际可发项取决于所选目标和样本。实例分割、遮罩编辑、既有音频独立对齐仅显示受阻。通过只表示该样本按对应协议和条件取得所需结果。连通、型号声明、HTTP 成功或取得任务号都不足以通过。
+
+| 类别 | 核对内容 |
+| --- | --- |
+| 文本 | 普通生成、文本流、严格 JSON 结构和工具请求。核对正常收尾、结构终验或合规调用。无调用的纯正文未完成工具测试，网关不执行工具 |
+| 图像 | 单图、多图顺序、图文 JSON 核对固定色块的颜色与顺序。视觉估算定位核对原图像素框。文生图、参考图编辑、透明背景见[生图配置与验证](#生图配置与验证) |
+| 音频 | 整段合成实际解码，流式检查有效输出和收尾，同次对齐检查字级时间轴。基础、增强和长录音协议用所选录音检查转写结果 |
+| 实时 | 手动与自动断句、打断后继续、本人、模型与双向转录、独立实时识别。核对实际轮次、回复、所选方向终稿及正常结束，见[测试输入与票据](conversations.md#数据契约归档时再生成) |
+
+1. 按勾选顺序逐项核对模型、目标站点、[样本与参数](../../apps/api/src/modules/capability-tests/samples.ts)、附加服务、留存、收费可能和预计外呼次数。可移除项目、限次或取消。默认上限 1，超过上限的项不发。只有点击「确认并发送」后才执行。变更顺序、目标、条件或样本须重新确认。不接收任意地址、模板或跨空间素材，不把生成结果转给其他模型。
+2. 服务端每次只允许启动下一项，每项最多一次。图像受理即占名额，实时领票预留一个名额，握手受理核销。同一推理或建连失败、结果未知也占一次。仅领票、排队、执行中或上游受理情况未明均不启动下一项。不自动重发、重连或降级。
+3. 达到上限、停止、关闭、页面隐藏、离页或批次中断后不再启动后续项，停止使未用票据失效。中止可取消的传输与采集。已受理整段对话和定位仍按实际结果结算。已受理图像即使停止或重启也可能从队列首次发出，轮询、下载和收费仍可能继续。
+4. 逐项查看本次状态、来源、条件、时间、耗时、首个有效流输出耗时、次数、结果或失败分类。占用名额与实际外呼分列，后者包括推理或连接、轮询、下载及重读。失去计数证据时显示未知。用原请求 ID [核对调用](billing.md#token-用量)，结果不明时勿直接重发。
+
+[最近结论](../../apps/api/src/modules/models/test-history.ts)在当前进程内最多保留 1024 组脱敏摘要，按选模方式、用途、别名、测试项分组，录音再分 WAV 与 MP3。刷新可重读。仅实际发出且有通过或失败结论的测试按受理顺序更新，区分隔离模拟与已配置上游。受阻、取消、未完成、未知或跳过不覆盖，旧请求不能覆盖更新的结论。
+
+模型、连接或凭据有效变更后受影响组过期，改回或迟到结果不能恢复。同值保存与回滚不误清。用途改绑只影响相关用途选择，不影响直接指定。停用隐藏，删除后同名重建或进程重启为未验。摘要不保存正文、工具内容、音视频、文件名、字幕、完整地址、模板、确认标识、目标引用、票据、凭据或原始错误。
 
 ## 外部项目接入
 
@@ -136,6 +160,10 @@ HTTP 头的布尔值为小写 `true` 或 `false`，事件和日志使用 JSON �
 | `GET /v1/models?view=realtime_transcripts` | 仅返回 `operations` 和 `verification`。操作 `realtime_transcript` 可用时列别名、方向、模式、音色、采样率、时限、内置识别型号和费用提示。缺默认、停用、重复默认或不支持分别按 unconfigured、disabled、unsupported 返回 |
 | `GET /v1/voices`、`GET /studio/voices` | 无必填参数，返回 `voices[]`，没有可用音色时为空。原模型目录及其扩展视图不增加字段 |
 | `GET /studio/settings` | 返回 `models`、`purposeDefaults`、`realtimeTargets` 和只读的 `transcriptionChecks`。模型的 `endpoint` 含请求配置和密钥掩码 `mask` |
+| `GET /studio/capability-tests` | 返回 `source`、单次 `confirmationRef` 与 `cases[]`，含选模方式、用途、别名、上游型号、站点、条件、样本、提示、预计次数、状态、原因、最近摘要和可选 `targetRef` |
+| `POST /studio/capability-tests` | 提交 `confirmationRef`、有序 `items[]` 和正整数 `maxCalls`。清单 1 至 32 项，上限不超过项数。每项传 `caseId` 与不可重复的 `targetRef`，转写另需 `recording`。成功后返回批次 |
+| `POST /studio/capability-tests/:batchId/items/:index` | 从 0 起按序执行，唯一 `X-Studio-Target` 必须与该项匹配。除转写上传外可省略正文或传 `{}`。返回批次及适用的当次 `output` 或 `ticket` |
+| `GET /studio/capability-tests/:batchId`、`DELETE /studio/capability-tests/:batchId` | 查询或停止，返回批次。停止不删除原调用、图像任务或素材 |
 | `PUT /studio/purpose-defaults` | 工作台提交单个专用 `purpose`、`revision` 和 `mode`（`inherit`、`assign` 或 `off`），仅 `assign` 须带 `alias`。返回更新后该项 |
 | `POST /studio/image-models/document` | 同源工作台传 `url`，返回文档正文 `text`，此接口本身不调用模型 |
 | `POST /studio/connect` | 按生图模型 `alias` 检查生成地址，附带 `id` 时校验归属 |
@@ -143,6 +171,10 @@ HTTP 头的布尔值为小写 `true` 或 `false`，事件和日志使用 JSON �
 | `POST /studio/models`、`PUT /studio/models` | 按模型新建、编辑完整配置，成功返回 `id` 与 `alias` |
 | `POST /studio/image-models`、`PUT /studio/image-models` | 生图表单专用，沿用同一保存契约 |
 | `DELETE /studio/models/:alias` | 删除模型 |
+
+[测试入口](../../apps/api/src/modules/capability-tests/controller.ts)只限同源工作台 `studio`，沿用[本机守卫](#运行边界)。拒绝查询参数、覆盖归属、来源、结果、验证头、公共任务凭据与幂等键。没有公共测试接口。[候选引用](../../apps/api/src/modules/capability-tests/catalog.ts)绑定本次确认、选模方式、用途、模型、测试项、有效配置版本和条件。服务端在建批、执行与受理时复核，确认有效期 5 分钟，成功创建时原子消费。失效、错配或抢先消费后须重新预览。跳项、重放或并发执行不能重复受理。
+
+[批次](../../apps/api/src/modules/capability-tests/batch.ts)含 `batchId`、`maxCalls`、`reservedCalls`、`stopped` 和 `items[]`。每项按适用性返回 `status`、`caseId`、`selection`、`alias`、`conditions`、`source`、`checkedAt`、`durationMs`、`firstOutputMs`、`calls`、`polls`、`downloads`、`requestId`、`result`、`code` 和 `diagnostic`。未知次数为 `null`。确认和批次各最多 128 个，批次最多保留 30 分钟。满时可淘汰已结束批次，均占用时拒绝新建。批次不存在或已过期返回 404，重启不恢复批次或调度未受理项。
 
 [用途条目](../../packages/contracts/purposes.ts)含 `purpose`、`base`、`source`（`default`、`inherited`、`assigned`、`off`）、`status` 与 `reason`。只有 `callable/selected` 返回 `alias`、`verification` 及适用的 `limits`、`voices`。其余按 `unconfigured/missing`、`disabled`（`off`、`model_disabled`、`connection_disabled`）、`unsupported`（`conflict` 或 `unsupported`）区分，无身份或样本。
 
@@ -222,3 +254,4 @@ HTTP 头的布尔值为小写 `true` 或 `false`，事件和日志使用 JSON �
 - 2026-12-21 · AIG-021 文件与实时识别分开配置默认项。新增独立实时识别目录、票据、工作台目标及分模式验证，支持百炼原生文件预设。
 - 2026-12-22 · AIG-022 模型调用错误可按请求 ID 核对失败阶段、上游进度与重试风险。SDK 提供原请求 ID 和可选诊断。
 - 2026-12-22 · AIG-023 设置可按用途指定、跟随或停用全局默认模型。直连和 SDK 可查选择原因、组合限制与对应验证。
+- 2026-12-22 · AIG-024 工作台可预览发送清单，按用途或指定模型逐项限次测试、停止后续项并核对脱敏结论和调用。
