@@ -1,5 +1,6 @@
 import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
+import { containsTicket } from '../modules/realtime/tickets.ts';
 import { hasLocalCredential } from '@gateway/contracts/credentials.ts';
 import { requireThat } from '@gateway/ai-core';
 import type { IncomingHttpHeaders } from 'node:http';
@@ -65,7 +66,7 @@ export function authorize(req: GatewayRequest) {
 
 // 避免把本机身份误贴到业务参数、上游配置或提示词。
 export function rejectCredential(value: string) {
-  allowed(!hasLocalCredential(value));
+  allowed(!hasLocalCredential(value) && !containsTicket(value));
 }
 
 @Injectable()

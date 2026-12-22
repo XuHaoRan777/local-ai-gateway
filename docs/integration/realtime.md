@@ -8,6 +8,8 @@
 
 领票和握手均不带 `Authorization` 或 `X-Studio-Session`。本机 API 通过 `POST /v1/realtime/sessions` 领取 30 秒内有效的一次性票据，使用[全局用途](README.md#按用途查默认模型)中的 `realtime`。工作台按手选模型从 `POST /studio/realtime/sessions` 领票。两者均用 `/v1/realtime` 连接，工作台票还要求同源 Origin。归属由票据确定。
 
+仅在握手的子协议中使用票据。请勿把它填入查询参数、请求正文、表单或幂等键。网关会拒绝这些位置出现的有效票据和完整的票据子协议。
+
 票据缺失、错误、已用或过期时拒绝握手。默认项切换或工作台目标停用后，即使改回，旧票接入和在途会话复核也会收到 `CONFIG_CHANGED` 并关闭。重新查询后按需领新票。
 
 公共领票 POST 可加单个 `X-Error-Details: 1`，其他值或重复返回 400。选择随票据生效，握手不能覆盖。请在连接前保存领票响应的 `X-Request-Id`。握手被拒时没有会话诊断，不能从响应取得原票的 ID。

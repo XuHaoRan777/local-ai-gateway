@@ -22,15 +22,22 @@ $override = @{services=@{app=@{image=$image}; mock=@{image=$image}}} | ConvertTo
 
 Write-Output "QA project $project, ports 18787 and 19090"
 Invoke-GatewayQaCommand docker @('build', '-f', 'apps/api/Dockerfile', '-t', $image, '.')
-try {
+function Start-GatewayQaStack {
     $override | docker @compose -f - up -d --wait --wait-timeout 120
     if ($LASTEXITCODE -ne 0) { throw 'QA startup failed. Check Docker and local ports.' }
+}
 
+try {
+    # Keep seeded legacy owners and simulated access changes out of the fresh-install checks.
+    Start-GatewayQaStack
+    Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/integration/shared-access.ts')
+    Invoke-GatewayQaCommand docker ($compose + @('down', '--volumes'))
+
+    Start-GatewayQaStack
     Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/e2e/empty.ts', '--qa')
     Invoke-GatewayQaCommand pnpm.cmd @('integration')
     Invoke-GatewayQaCommand pnpm.cmd @('browser')
     Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/integration/public-api.ts')
-    Invoke-GatewayQaCommand pnpm.cmd @('exec', 'tsx', 'tests/integration/shared-access.ts')
 } finally {
     # Scope cleanup to the generated project and image, even after a failed test.
     Invoke-GatewayQaCommand docker ($compose + @('down', '--volumes'))

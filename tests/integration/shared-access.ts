@@ -106,13 +106,19 @@ async function resources() {
     ? send('/studio/images/generations', 202, { ...page, 'Idempotency-Key': idem },
         { model: 'shared-image', prompt: 'workbench' })
     : send(images, 202, { ...forged, 'Idempotency-Key': idem }, { prompt: 'local' });
+  const external = (await stats())[images] ?? 0;
   const [local, studio] = await Promise.all([post(false), post(true)]);
   assert.notEqual(local.jobId, studio.jobId);
-  for (const [mine, other, desk] of [[local, studio, false], [studio, local, true]] as const) {
+  // 两个已受理任务都可能延后外发。先等它们分别成功，再对越界请求检查零增量。
+  const entries = [[local, studio, false], [studio, local, true]] as const;
+  await Promise.all(entries.map(([mine, , desk]) =>
+    waitUntil(async () => (await send((desk ? '/studio' : '/v1') + '/jobs/' + mine.jobId,
+      200, desk ? page : {})).status === 'succeeded')));
+  assert.equal((await stats())[images], external + 2);
+  for (const [mine, other, desk] of entries) {
     const route = desk ? '/studio' : '/v1';
     const h = desk ? page : {};
     const job = () => send(route + '/jobs/' + mine.jobId, 200, h);
-    await waitUntil(async () => (await job()).status === 'succeeded');
     assert.equal((await post(desk)).jobId, mine.jobId);
     assert.equal(sql(`select count(*) from calls where job='${mine.jobId}'`), '1');
     await send((desk ? '/v1' : '/studio') + '/jobs/' + mine.jobId + '?view=output', 404, desk ? forged : page);
@@ -138,6 +144,7 @@ async function resources() {
     await send(route + '/jobs/' + other.jobId, 404, h);
     assert.deepEqual(await snapshot(), before);
   }
+  assert.equal((await stats())[images], external + 2);
   const unchanged = await send('/v1/models?view=verification', 200);
   await send('/studio/chat/completions', 200, { ...page, 'X-Verify-Capability': '1' },
     { ...sample('check studio'), model: 'shared-chat' });
@@ -191,6 +198,20 @@ async function handshake() {
   const api = await send(publicTicket, 201, {}, {});
   const desk = await send(studioTicket, 201, page, { model: 'shared-live' });
   const before = await snapshot();
+  // 将票据误贴到其他入口不能触发请求、留下任务或消费票据。普通摘要仍可使用。
+  for (const pasted of [api.ticket, desk.ticket, 'ticket.' + api.ticket, 'ticket.' + 'e'.repeat(64)]) {
+    const form = new FormData();
+    form.append('note', pasted);
+    form.append('file', new Blob(['test']), 'sample.png');
+    for (const response of [
+      await send('/v1/models?note=' + pasted, 403),
+      await send(chat, 403, {}, sample('text ' + pasted)),
+      await send('/studio/chat/completions', 403, page, { model: 'shared-chat', ...sample(pasted) }),
+      await send(images, 403, { 'Idempotency-Key': pasted }, { prompt: 'qa' }),
+      await send('/v1/assets', 403, {}, form),
+    ]) assert(!JSON.stringify(response).includes(pasted));
+  }
+  await send('/v1/models?note=' + 'a'.repeat(64), 200);
   await live.refuse(desk);
   for (const ticket of [api, desk]) {
     assert.equal(ticket.path, '/v1/realtime');
