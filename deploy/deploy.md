@@ -9,7 +9,7 @@
 ### 准备连接
 
 1. 本机已发现普通 PostgreSQL 18 容器 `local-pg18`，宿主机端口为 5433。模板用 `host.docker.internal:5433`，容器里的 `localhost` 会指向网关自身。无需使用向量实例。网关不管理外部 PG 的生命周期。
-2. 本机已创建专用库 `codexu_ai_gateway`。数据库名和登录账号可以不同。已有能连接该库并在 `public` 中建表、读写的普通账号时，直接使用该账号。若还没有合适的账号，可由管理员按以下示例为现有空库创建专用登录角色。
+2. 本机使用专用库 `local_ai_gateway`。数据库名和登录账号可以不同。已有能连接该库并在 `public` 中建表、读写的普通账号时，直接使用该账号。若还没有合适的账号，可由管理员按以下示例为现有空库创建专用登录角色。
 
 ```powershell
 docker exec -it local-pg18 psql -X -U <管理员角色名> -d postgres
@@ -18,10 +18,10 @@ docker exec -it local-pg18 psql -X -U <管理员角色名> -d postgres
 仅当示例角色尚不存在时执行。`\password` 会交互式提示输入密码。请先确认连接的数据库是目标库，再授予模式权限。
 
 ```sql
-\connect codexu_ai_gateway
+\connect local_ai_gateway
 CREATE ROLE gateway_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
 \password gateway_app
-GRANT CONNECT ON DATABASE codexu_ai_gateway TO gateway_app;
+GRANT CONNECT ON DATABASE local_ai_gateway TO gateway_app;
 GRANT USAGE, CREATE ON SCHEMA public TO gateway_app;
 ```
 

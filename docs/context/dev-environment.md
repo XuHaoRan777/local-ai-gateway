@@ -19,7 +19,7 @@ git status --short
 
 | 场景 | 配置来源与加载位置 | 数据归属 |
 | --- | --- | --- |
-| 个人工作台 | 用户按 [部署模板](../../deploy/.env.example) 建立唯一的 `deploy/.env`，由部署目录内的 Compose 加载 | 用户已有 PostgreSQL 18 专用库 `codexu_ai_gateway`，独立图片卷和主密钥卷 |
+| 个人工作台 | 用户按 [部署模板](../../deploy/.env.example) 建立唯一的 `deploy/.env`，由部署目录内的 Compose 加载 | 用户已有 PostgreSQL 18 专用库 `local_ai_gateway`，独立图片卷和主密钥卷 |
 | QA | [测试栈](../../tests/compose.yaml) 与 [测试脚本](../../scripts/qa.ps1) 在子进程内提供测试配置，禁用 Compose 自动加载环境文件 | 固定使用模拟厂商，按次隔离的测试容器和卷 |
 | 服务器与 CI | 服务器配置保留占位，当前无远程部署或 CI 注入要求 | 无 |
 
