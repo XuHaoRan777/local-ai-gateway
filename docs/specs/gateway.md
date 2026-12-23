@@ -27,9 +27,9 @@
 
 ## 工作台导航
 
-[浏览器标签页](../../apps/web/index.html)显示「取景 · Local AI Gateway」，使用[曜黑底薄荷青光圈](../../apps/web/public/gateway.svg)。光圈与侧栏标志同色。
+[浏览器标签页](../../apps/web/index.html)显示「Local AI Gateway」，使用[曜黑底薄荷青光圈](../../apps/web/public/gateway.svg)。光圈与侧栏标志同色。
 
-桌面端沿用「取景」光圈标志和[曜黑青设计规范](../DESIGN.md)。[左侧导航](../../apps/web/src/layouts/Navigation.tsx)依次为工作台、历史、用量、设置。工作台、历史和设置的顶栏依次为图像、文本、语音合成、实时语音和语音识别。打开后直接进入图像工作台，无需配对或解锁，切换分区保留类别。用量直接显示[用量概览](billing.md#token-用量)，离开用量时沿用本次页面中最后选择的类别。
+桌面侧栏在光圈下方分两行显示 Local AI Gateway，导航抽屉在光圈右侧单行显示全名。桌面端沿用[曜黑青设计规范](../DESIGN.md)。[左侧导航](../../apps/web/src/layouts/Navigation.tsx)依次为工作台、历史、用量、设置。工作台、历史和设置的顶栏依次为图像、文本、语音合成、实时语音和语音识别。打开后直接进入图像工作台，无需配对或解锁，切换分区保留类别。用量直接显示[用量概览](billing.md#token-用量)，离开用量时沿用本次页面中最后选择的类别。
 
 在「用量」按月选择用途、厂商或模型分组。点「统计」核对本组样本数、资源量、耗时与失败原因，点「明细」查看匹配日志。可按状态和 ID 继续筛选。切换条件或翻页时不展示上一查询的数据，迟到响应不能覆盖当前查询。
 
@@ -142,7 +142,7 @@
 
 ## 数据契约（归档时再生成）
 
-[OpenAPI 文档](../../apps/web/public/openapi.json)的 `info.title` 为「Local AI Gateway · 取景本地 AI 网关」。[上游 HTTP 客户端](../../apps/api/src/common/http.ts)在请求模板未指定 `User-Agent` 时默认发送 `local-ai-gateway/1.0`，显式设置的值优先。
+[OpenAPI 文档](../../apps/web/public/openapi.json)的 `info.title` 为「Local AI Gateway」。[上游 HTTP 客户端](../../apps/api/src/common/http.ts)在请求模板未指定 `User-Agent` 时默认发送 `local-ai-gateway/1.0`，显式设置的值优先。
 
 业务 HTTP 统一执行[本机访问检查](#运行边界)。`/studio/access`、`/studio/projects` 及其子路由已移除。工作台用 `X-Studio: 1` 标明管理请求，不能把该标记当作身份凭据。厂商认证由服务端按模型配置处理。
 
@@ -235,6 +235,8 @@ HTTP 头的布尔值为小写 `true` 或 `false`，事件和日志使用 JSON �
 [迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 20 个本机 HTTP 操作（18 条 `/v1` 路径），包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
 
 ## 修订记录
+
+- 2026-12-23 · 浏览器标题、工作台导航和 OpenAPI 标题统一为 Local AI Gateway，保留薄荷青光圈。
 
 - 2026-12-23 · 项目更名为 Local AI Gateway，更新镜像与导出包名、默认 HTTP 请求标识、OpenAPI 标题和浏览器标签页。标签页图标改为曜黑底薄荷青光圈。
 
