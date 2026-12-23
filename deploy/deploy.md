@@ -1,10 +1,16 @@
 # Local AI Gateway 部署说明
 
-**当前只在本机使用。** 一个 `gateway` 服务同时提供 NestJS / Fastify API、实时 WebSocket 和编译后的 React 工作台。镜像为 `local-ai-gateway:latest`，Compose 项目与容器沿用 `codexu-ai-gateway`，以便复用原数据卷、网络和备份检查。服务在容器内监听 HTTP 8080。本机覆盖文件仅发布到 127.0.0.1。PostgreSQL 由外部提供，无需另起数据库、Redis、对象存储或本地模型。
+**当前只在本机使用。** 一个 `gateway` 服务同时提供 NestJS / Fastify API、实时 WebSocket 和编译后的 React 工作台。Compose 项目和容器均名为 `local-ai-gateway`，镜像为 `local-ai-gateway:latest`。服务在容器内监听 HTTP 8080。本机覆盖文件仅发布到 127.0.0.1。PostgreSQL 由外部提供，无需另起数据库、Redis、对象存储或本地模型。
 
 ## 本机运行
 
 在 Windows PowerShell 进入本项目的 `deploy` 目录。使用 Windows 的 Docker Desktop Linux 容器模式。已经有本机镜像时，首次只需准备专用数据库和 `.env`，然后启动。
+
+### 旧部署改名
+
+**已有数据时，先不要执行 `up`。** Compose 项目改名会创建新卷，不会自动迁移旧卷。新备份脚本只识别新名称。旧实例仍在运行时，先暂停提交、等任务完成，用旧版脚本完整备份，再停止旧网关。若只剩旧卷，保留两卷并确认已有同批备份。
+
+沿用原专用库时，先按下文准备网络，用[恢复步骤](#备份与恢复)中的 `create --no-build` 创建新容器和空卷。在网关停机期间，将原图片卷和主密钥卷分别完整复制到 `local-ai-gateway_images` 和 `local-ai-gateway_keys`，保留文件属主和权限。核对两卷和原库配套后再启动。不要对已有库执行 `Restore`，也不要删除原卷。若改用全新空库和空卷，按下文恢复同一批完整备份。
 
 ### 准备连接
 
@@ -30,14 +36,14 @@ GRANT USAGE, CREATE ON SCHEMA public TO gateway_app;
 
 ### 本机数据库直连
 
-本机现有网关从 2026-12-22 起使用第三份[直连覆盖](docker-compose.pg-direct.yml)。在原本机网络之外，网关和 `local-pg18` 通过独立内部网络直连容器端口 5432，绕开 Windows 宿主转发。保留网关原网络用于外呼，保留数据库原网络和宿主端口。覆盖文件只替换网关运行时的 PGHOST、PGPORT，不改库、卷和凭据。
+本机网关使用第三份[直连覆盖](docker-compose.pg-direct.yml)。除用于外呼的 `local-ai-gateway-local` 网络外，网关和 `local-pg18` 通过独立内部网络 `local-ai-gateway-db` 直连容器端口 5432，绕开 Windows 宿主转发。保留数据库原网络和宿主端口。覆盖文件只替换网关运行时的 PGHOST、PGPORT，不改库、卷和凭据。
 
 网络由本机维护，Compose 不负责创建或移除。先检查，缺少网络时才创建，数据库容器重建后若缺少该连接才接入。新连接的网关优先级低于原连接，保留原默认路由。已有同名网络须确认它是内部桥接网络，成员只应有本项目网关和指定数据库。不要重启共享库。
 
 ```powershell
-docker network inspect codexu-ai-gateway-db --format '{{.Driver}} {{.Internal}} {{range .Containers}}{{.Name}} {{end}}'
-docker network create --driver bridge --internal codexu-ai-gateway-db
-docker network connect --gw-priority -1 codexu-ai-gateway-db local-pg18
+docker network inspect local-ai-gateway-db --format '{{.Driver}} {{.Internal}} {{range .Containers}}{{.Name}} {{end}}'
+docker network create --driver bridge --internal local-ai-gateway-db
+docker network connect --gw-priority -1 local-ai-gateway-db local-pg18
 ```
 
 下文的本机命令采用直连。其他机器沿用宿主转发或需要回退时，先确认原连接可用，省略最后的 `-f docker-compose.pg-direct.yml`，队列空闲后只重建 gateway。切回后如要撤销专网，核实无其他使用者，再断开数据库的这条附加连接并移除空网络。不要断开数据库的原网络。
@@ -78,9 +84,9 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compo
 
 仅当改动影响本机网关实际运行时才重部署，例如改变 API 行为、工作台页面、运行依赖、数据库迁移或本机容器配置。纯文档、仅改测试等不影响运行的改动跳过打包、容器重建和镜像清理。
 
-需要重部署时，按 [AGENTS.md 第 14 节](../AGENTS.md#14-项目专属) 的常设授权，Agent 在验证通过后、交付前主动完成以下步骤，无需询问。仅操作本机现有的 `codexu-ai-gateway` 项目，保留原配置、数据库、图片卷和主密钥卷。
+需要重部署时，按 [AGENTS.md 第 14 节](../AGENTS.md#14-项目专属) 的常设授权，Agent 在验证通过后、交付前主动完成以下步骤，无需询问。仅操作本机现有的 `local-ai-gateway` 项目，保留原配置、数据库、图片卷和主密钥卷。
 
-1. 在 `deploy` 目录按上文运行 `config --quiet` 和 `ps -a`，核对本机实例和端口。用 `docker inspect --format '{{.Image}}' codexu-ai-gateway` 记录容器原镜像 ID，用 `docker image ls --no-trunc local-ai-gateway` 记录构建前的标签和 ID。
+1. 在 `deploy` 目录按上文运行 `config --quiet` 和 `ps -a`，核对本机实例和端口。用 `docker inspect --format '{{.Image}}' local-ai-gateway` 记录容器原镜像 ID，用 `docker image ls --no-trunc local-ai-gateway` 记录构建前的标签和 ID。
 2. 执行 `.\package.ps1 gateway` 重新构建并替换本机镜像包。成功后等队列空闲，执行 `docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml up -d --wait --no-deps --force-recreate gateway`。即使构建复用同一镜像 ID，也要重建容器。
 3. 确认新容器使用 `local-ai-gateway:latest` 对应的镜像 ID、状态为 `healthy`，且本机映射端口的 `/health` 返回 `{"ok":true}`。失败时先排障，恢复健康前不清理旧镜像。
 4. 本机只留 `latest`。用 `docker image rm` 逐个删除本项目的旧标签和已确认归属、无容器引用的旧镜像 ID，跳过当前 ID。复查镜像列表和旧 ID，不保留 `previous` 等回退标签。禁止强删或全局清理。交付时报告部署、健康检查和清理结果，说明任何未清理项。
@@ -107,8 +113,8 @@ Set-Location F:\project\local-ai-gateway\deploy
 | 内容 | 位置 | 归档 |
 | --- | --- | --- |
 | 业务数据、加密配置、账本、任务及索引 | 外部 PG 专用库 | database.dump |
-| 原图、结果、缩略图 | codexu-ai-gateway_images，挂载 /images | images.tar |
-| 主密钥 | codexu-ai-gateway_keys，挂载 /keys | keys.tar |
+| 原图、结果、缩略图 | local-ai-gateway_images，挂载 /images | images.tar |
+| 主密钥 | local-ai-gateway_keys，挂载 /keys | keys.tar |
 
 [backup.ps1](backup.ps1) 面向本机覆盖部署。它从本机网关容器提取运行时数据库连接参数，按容器网络选择原本机网络或数据库专网，在所选网络上临时使用 `postgres:18-alpine` 中的 pg_dump / pg_restore，数据库服务一直在线。归档只涵盖指定专用库和本项目两卷。运行备份时先停止新提交，等当前任务完成。脚本会短暂停止网关并在结束后按原状态启动。数据库密码不会打入归档。归档本身未加密，使用不同受保护的空目录，将主密钥单独保存。
 
@@ -164,7 +170,7 @@ docker compose config --quiet
 docker compose up -d --wait
 docker compose ps
 docker compose logs --tail 100 gateway
-docker exec codexu-ai-gateway node -e "fetch('http://127.0.0.1:8080/health').then(r=>r.text()).then(console.log)"
+docker exec local-ai-gateway node -e "fetch('http://127.0.0.1:8080/health').then(r=>r.text()).then(console.log)"
 ```
 
 ### 边缘站点与日志
@@ -183,7 +189,7 @@ docker exec codexu-ai-gateway node -e "fetch('http://127.0.0.1:8080/health').the
             }
         }
     }
-    reverse_proxy /v1/* codexu-ai-gateway:8080
+    reverse_proxy /v1/* local-ai-gateway:8080
 }
 ```
 

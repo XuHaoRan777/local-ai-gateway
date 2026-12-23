@@ -12,4 +12,4 @@ services:
 networks:
   shared:
     external: false
-    name: codexu-ai-gateway-local
+    name: local-ai-gateway-local

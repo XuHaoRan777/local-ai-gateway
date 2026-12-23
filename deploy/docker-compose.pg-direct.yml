@@ -10,4 +10,4 @@ services:
 networks:
   database:
     external: true
-    name: codexu-ai-gateway-db
+    name: local-ai-gateway-db

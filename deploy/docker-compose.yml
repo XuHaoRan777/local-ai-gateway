@@ -1,12 +1,12 @@
 # local-ai-gateway 使用本机打包、docker load 导入的镜像。PostgreSQL 由部署环境提供。
 # 服务器布局预留 /home/apps/local-ai-gateway/。本机请叠加 docker-compose.local.yml。
-# 保持现有 Compose 项目和容器标识，沿用原数据卷与备份检查。
-name: codexu-ai-gateway
+# 项目名决定图片卷和主密钥卷的前缀。旧部署切换前请先看 deploy.md。
+name: local-ai-gateway
 services:
   gateway:
     image: local-ai-gateway:latest
     pull_policy: never
-    container_name: codexu-ai-gateway
+    container_name: local-ai-gateway
     environment:
       PGHOST: ${PGHOST:?请填写 PostgreSQL 主机}
       PGPORT: ${PGPORT:?请填写 PostgreSQL 端口}

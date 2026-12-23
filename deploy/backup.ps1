@@ -5,7 +5,7 @@ param(
   [Parameter(Mandatory=$true)][string]$KeyDir
 )
 $ErrorActionPreference='Stop'
-$gateway='codexu-ai-gateway'
+$gateway='local-ai-gateway'
 $client='postgres:18-alpine'
 function Invoke-CheckedDocker {
   & docker @args
@@ -25,8 +25,8 @@ foreach($file in $files) {
 $info=Invoke-CheckedDocker container inspect --format '{{json .}}' $gateway | ConvertFrom-Json
 if ($info.Config.Labels.'com.docker.compose.project' -ne $gateway) { throw 'Unexpected Compose project.' }
 $network=@($info.NetworkSettings.Networks.PSObject.Properties.Name)
-$localNetwork='codexu-ai-gateway-local'
-$directNetwork='codexu-ai-gateway-db'
+$localNetwork="${gateway}-local"
+$directNetwork="${gateway}-db"
 $direct=$network.Count -eq 2 -and $network -ccontains $directNetwork
 if ($network -cnotcontains $localNetwork -or ($network.Count -ne 1 -and !$direct)) {
   throw 'This script only manages the local deployment.'

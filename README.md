@@ -45,7 +45,7 @@ if (-not (Test-Path -LiteralPath .\deploy\.env)) {
 
 ### 2. 启动网关
 
-下面使用宿主机转发连接数据库。已有实例若使用[数据库容器直连](deploy/deploy.md#本机数据库直连)，请沿用原来的三份 Compose 文件。
+下面使用宿主机转发连接数据库。旧版 Compose 项目请先按[旧部署改名](deploy/deploy.md#旧部署改名)处理图片卷和主密钥卷。使用[数据库容器直连](deploy/deploy.md#本机数据库直连)时，还需检查新专网并加载第三份 Compose 文件。
 
 ```powershell
 .\deploy\package.ps1 gateway
@@ -99,7 +99,7 @@ $reply.choices[0].message.content
 - **哪些内容会留下？** 图像任务保存提示词、参数和作品。文本与语音的调用历史保留模型、状态、耗时和用量，不保存对话正文、朗读文本、录音或转写全文。需要留存的文本和音频请及时保存。厂商侧的留存规则另行核对。
 - **出错后能重试吗？** 用 `requestId` 在「用量 → 调用日志」查询。生图任务显示「待核实」时，上游可能已受理，先核对原任务和厂商账单。脚本为新任务生成唯一的 `Idempotency-Key`，恢复时沿用原键和原请求体。详见[错误处理与重试](docs/integration/README.md#请求追踪与重试)。
 - **怎样控制费用？** [用量概览](docs/howto/usage.md)可按用途、厂商和模型分组。未上报的 Token 显示为「—」。实际费用以厂商账单为准，金额上限请在厂商侧设置。
-- **怎样备份？** 一起备份 PostgreSQL 专用库、图片卷和主密钥卷。项目改名后，已有 Compose 项目和卷仍使用 `codexu-ai-gateway` 前缀。请勿按旧名称清理这些卷。[备份与恢复](deploy/deploy.md#备份与恢复)
+- **怎样备份？** 一起备份 PostgreSQL 专用库、图片卷和主密钥卷。新部署的卷名为 `local-ai-gateway_images` 和 `local-ai-gateway_keys`。请保留改名前的旧卷。详见[备份与恢复](deploy/deploy.md#备份与恢复)。
 
 ## 开发与验证
 
