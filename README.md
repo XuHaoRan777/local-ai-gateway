@@ -1,92 +1,117 @@
-# Local AI Gateway · 取景本地 AI 网关
+# <img src="apps/web/public/gateway.svg" width="36" alt=""> Local AI Gateway · 取景
 
-工作台包含图像、文本、语音合成、实时语音和语音识别五类模型调用。使用本机现有的 PostgreSQL，网关独立打包。模型均在页面配置，按用途独立选择默认模型。
+**在工作台配好模型和密钥，让同一台电脑上的脚本和应用共用一个 API。**
 
-**[本机 HTTP 接口与请求示例](docs/integration/README.md)** · **[实时语音 WebSocket](docs/integration/realtime.md)** · **[Node.js 24 TypeScript SDK](docs/integration/sdk.md)** · **[接入厂商](docs/howto/providers.md)** · **[Token 用量与调用日志](docs/howto/usage.md)**
+你可以在浏览器里对话、生图、试听音色，也可以让脚本直接调用 `http://127.0.0.1:8787`。例如，同一个对话接口可以把纯文本发给日常对话模型，把带图消息发给视觉模型。换模型时，在工作台改默认项即可。
 
-- 图像支持 OpenAI、Gemini Nano Banana、千问图像、豆包 Seedream 和通用 HTTP 模板。
-- 文本支持多轮对话，可以复制回复。
-- 语音合成可试听和下载整段音频。实时语音通过 WebSocket 收发 PCM，默认按轮发言，可选自动断句和打断。隐藏页面或离开实时语音工作台会结束会话。语音识别可上传 MP3 或 WAV 转写文字。
-- 本机后端和脚本直接调用 `/v1`，只使用每类已启用的默认配置，工作台可手选同类任一已启用模型。本机应用共享 API 资源，工作台作品和历史独立。仅限可信本机使用。
+[快速开始](#快速开始) · [第一次调用](#第一次调用) · [HTTP 接口](docs/integration/README.md) · [TypeScript SDK](docs/integration/sdk.md) · [部署与备份](deploy/deploy.md)
 
-在 Windows 的 Docker Desktop（Linux 容器）中运行。应用同源提供 React 工作台、NestJS / Fastify 管理接口与本机 API。PostgreSQL 保存配置、任务和资产索引，图片在本机 Docker 命名卷内。模型推理由用户选择的商业服务完成。无需配置 AI 环境变量。
+| 工作台 · 筛选音色、试听和下载音频 | 用量 · 核对调用、资源消耗和耗时 |
+| --- | --- |
+| ![语音合成工作台按普通话、沉稳和 WAV 筛选音色，并展示试听播放器](docs/assets/voice-preview.png) | ![用量概览展示 Token、请求状态、图片数量、音频时长与平均耗时](docs/assets/billing-overview.png) |
 
-## 启动和日常使用
+*截图来自隔离测试环境，包含模拟调用和故意触发的失败用例。*
 
-详见 [部署、更新、备份与恢复](deploy/deploy.md)。单一服务 `gateway` 同时提供工作台和 API。本机使用 Docker Desktop 和已有的 PostgreSQL 18。镜像只需打包一次，Compose 不会启动数据库。
+> [!IMPORTANT]
+> **网关在本机运行，模型推理由外部厂商完成。** 请求内容会发给所选厂商，可能产生费用。仅在可信的个人电脑上使用。能访问本机端口的程序也能发起调用和构造管理请求，请勿将端口转发到局域网或公网。
 
-1. 使用已创建的专用库 `codexu_ai_gateway`。首次启动时，登录账号需要能在该库的 `public` 模式中建表。
-2. 将 [环境变量模板](deploy/.env.example) 复制为唯一的 `deploy/.env`。按本机默认配置，只需填 `PGUSER` 和 `PGPASSWORD`。厂商、模型和 API Key 在工作台配置。
-3. 从项目根目录执行下列命令。已有最新本机镜像时可跳过打包。
+## 能做什么
+
+| 任务 | 工作台与本机 API | 接入示例 |
+| --- | --- | --- |
+| 图像创作 | 分别指定文生图和图生图模型，上传参考图，按任务取回结果。工作台可复用历史参数 | [文生图](docs/integration/README.md#文生图) · [图生图](docs/integration/README.md#图生图) · [任务恢复](docs/integration/README.md#查询任务) |
+| 文本与图文理解 | 工作台支持多轮对话和提示词助手。API 还支持图文输入、文本流、严格 JSON 和工具调用 | [多轮图文](docs/integration/README.md#多轮图文) · [结构化输出](docs/integration/README.md#结构化输出) · [工具调用](docs/integration/README.md#工具调用) |
+| 语音合成 | 按型号选择音色和参数，试听、下载整段音频。支持的模型还可用文字设计音色 | [合成语音](docs/integration/README.md#语音合成) · [设计音色](docs/integration/README.md#文字设计音色) |
+| 实时对话 | 通过麦克风与模型交谈，手动或自动断句，打断回复后继续说话 | [领票](docs/integration/README.md#实时语音) · [WebSocket 协议](docs/integration/realtime.md) |
+| 录音转写 | 提交一个 MP3 或 WAV 文件，同步取回全文，无需配置实时对话模型 | [文件转写](docs/integration/README.md#语音识别) |
+
+内置 OpenAI、Google Gemini、阿里云百炼、火山方舟等[厂商预设](docs/howto/providers.md#厂商预设)，生图还可使用[自定义 HTTP 模板](docs/howto/image-templates.md)。具体能力取决于协议、型号和账号权限。
+
+## 快速开始
+
+准备 Windows、PowerShell、Docker Desktop（Linux 容器模式）和 **PostgreSQL 18**。Compose 只启动网关，数据库需自行准备。以下命令从仓库根目录执行。
+
+### 1. 准备数据库
+
+首次安装使用一个空的专用数据库，确保登录账号能在 `public` 下建表和读写。按[数据库连接说明](deploy/deploy.md#准备连接)准备账号，再复制配置模板。已有配置会保留。
 
 ```powershell
-Set-Location F:\project\local-ai-gateway
+if (-not (Test-Path -LiteralPath .\deploy\.env)) {
+    Copy-Item -LiteralPath .\deploy\.env.example -Destination .\deploy\.env
+}
+```
+
+在 `deploy/.env` 核对 `PGHOST`、`PGPORT`、`PGDATABASE`，填写 `PGUSER` 和 `PGPASSWORD`。从容器连接 Windows 宿主机时使用 `host.docker.internal` 和数据库对宿主机开放的端口。厂商 API Key 稍后在工作台填写。
+
+### 2. 启动网关
+
+下面使用宿主机转发连接数据库。已有实例若使用[数据库容器直连](deploy/deploy.md#本机数据库直连)，请沿用原来的三份 Compose 文件。
+
+```powershell
 .\deploy\package.ps1 gateway
-Set-Location deploy
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait
-docker compose -f docker-compose.yml -f docker-compose.local.yml ps
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up -d --wait
 curl.exe --noproxy "*" http://127.0.0.1:8787/health
 ```
 
-打开 [取景工作台](http://127.0.0.1:8787/)。首次安装没有模型和作品。端口可在 `deploy/.env` 里更改。仅在可信的个人电脑上使用。工作台依靠本机端口及同源检查，本机原生进程可以构造管理请求。不要对外转发端口。任何能连接端口的进程都可以调用模型并产生费用。
+返回 `{"ok":true}` 表示网关和数据库已连通。健康检查不会调用模型。打开 [取景工作台](http://127.0.0.1:8787/) 即可使用。若修改过 `STUDIO_PORT`，下文地址也要换成实际端口。
 
-### 工作台
+### 3. 配置第一个模型
 
-1. 在「设置」里[接入厂商](docs/howto/providers.md#接入厂商)，启用需要的模型并按类别设为默认。千问语音可直接用[百炼工作空间域名](docs/howto/providers.md#阿里云百炼)配置。
-2. 生图可套用预设、[导入旧版 HTTP 参数模板](docs/howto/image-templates.md#导入旧模板)或[用厂商文档生成草稿](docs/howto/image-templates.md#从厂商文档生成草稿)。在图像设置中分别选择文生图和图生图默认模型。「测试生图」会提交真实请求，可能产生费用。
-3. [图像工作台](docs/specs/images.md#创作与图库)左侧写提示词、添加参考图、选择模型和参数，点击「创建生图任务」或按 Ctrl / Cmd + Enter。参考图可拖入、粘贴或上传，点击缩略图可排序、替换或移除。「优化提示词」调用默认文本助手并回填，可撤销。更多操作在旁边的「…」中，只向助手发送明确选择的图片。优化和采用建议后仍需手动生成。右侧只看当前任务，改草稿不会改变预览。新标签页没有当前任务时画布留空，同一标签页刷新会恢复选择。
-4. 「历史 → 图像」可按模型或提示词筛选已加载作品，底部加载更多。点击作品原地查看大图、参考图、提示词、生成参数和整次任务的消耗。点图放大后可滚轮缩放、拖动和双击切换原始大小与适应窗口。详情和大图均可用左右按钮或方向键按当前筛选顺序跨任务翻图，遇到更早记录自动加载。按 Esc 逐层返回，保留筛选和工作台草稿。作品详情可复制提示词、下载原图、复用参数或确认删除。文本、语音合成、实时语音和语音识别历史可点记录行或「详情」查看模型、耗时、状态、错误码、调用与请求 ID 及 Token 用量。没有上报的用量显示「—」。对话正文、朗读文本、本次指令、识别文本和音频不保存。
-5. 在「用量」[查看消耗和调用日志](docs/howto/usage.md)。旧版预算已停用，升级前请看[升级说明](docs/howto/usage.md#升级说明)，在厂商侧设置限额。
-6. 到「历史 → 图像 → 任务记录」按状态查找任务，没出图的任务也在这里。点击摘要查看详情，选「在工作台打开」切换预览并保留草稿。明确失败的任务可在工作台手动重试。待核实表示上游可能已经计费，先按模型、时间向供应商查单。服务不会自动重提。部分成功的任务保留已下载作品并提示缺少的数量。
+1. 进入「设置 → 文本」，新增一个文本模型。按[厂商接入指南](docs/howto/providers.md#接入厂商)选择协议，填写完整接口地址、上游模型 ID 和 API Key。
+2. 点击「校验并预览」，保存后启用，再设为默认。点击「试用」可在工作台手动发一条消息。
+3. 只有特定任务需要不同模型时，再展开「用途默认项」。例如让识图使用视觉模型，普通对话仍用原模型。
 
-停止和重启请使用 [本机运行命令](deploy/deploy.md#本机运行)。不要删除保存主密钥和图片的卷。
+工作台可以手选模型。本机 API 按用途选模，未配置、停用或组合不支持时会返回错误，不会自动改投其他厂商。
 
-## 本机直接调用
+想先试生图？在「设置 → 图像」[分别设置文生图和图生图默认项](docs/howto/image-templates.md#设置两种默认模型)。回到[图像工作台](docs/specs/images.md#创作与图库)，输入提示词，按需拖入参考图，再点击「创建生图任务」。之后可以在「历史 → 图像」下载原图或复用参数。
+
+## 第一次调用
+
+先用 PowerShell 看看每个用途会选哪个模型。这一步只读本机配置，无需打开工作台，也不会产生推理费用。
 
 ```powershell
-curl.exe --noproxy "*" http://127.0.0.1:8787/v1/models
+$base = 'http://127.0.0.1:8787'
+(Invoke-RestMethod "$base/v1/models?view=purposes").purposes |
+    Format-Table purpose, status, alias, reason
 ```
 
-本机后端或脚本直接请求 `http://127.0.0.1:8787`。请求地址、参数和返回示例见[本机 HTTP 接口](docs/integration/README.md)。无需登录或令牌。请勿附带 `Authorization` 或 `X-Studio-Session`。请求不指定 `model`，每个用途使用已启用的默认配置。其他端口的网页通过自己的后端调用。真实调用可能计费。
+找到 `chat` 行。`callable` 表示本机检查通过，`alias` 是选中的模型。若显示 `unconfigured`，请先设置默认文本模型。
 
-**图像接口升级**。`POST /v1/images/generations` 只接受文生图。带参考图的请求请改用 [`POST /v1/images/edits`](docs/integration/README.md#图生图)。原图像默认模型继续用于文生图，首次图生图前请[设置对应默认模型](docs/howto/image-templates.md#设置两种默认模型)。
-
-## 开发工作流
-
-从 [文档入口](docs/index.md) 查看项目资料，从 [工作单元索引](docs/backlog.md) 确认当前进度。开发约定见 [AGENTS.md](AGENTS.md)，单元前缀为 `AIG`。首次检出请按[开发环境说明](docs/context/dev-environment.md#环境)安装依赖并启用本仓库的 Git 钩子。
+**下面会发起一次真实的文本请求，可能计费。** 在同一个 PowerShell 窗口运行。请求里省略 `model`，不要附带 `Authorization`、`X-Studio-Session` 或厂商密钥。
 
 ```powershell
+$body = '{"messages":[{"role":"user","content":"用一句话描写清晨"}]}'
+$request = @{
+    Method      = 'Post'
+    Uri         = "$base/v1/chat/completions"
+    ContentType = 'application/json; charset=utf-8'
+    Body        = [Text.Encoding]::UTF8.GetBytes($body)
+}
+$reply = Invoke-RestMethod @request
+$reply.choices[0].message.content
+```
+
+其他端口的网页通过自己的后端调用。Node.js 24 可直接参考 [HTTP 与 WebSocket 示例](examples/direct.ts)，也可使用与网关同一提交的 [TypeScript SDK](docs/integration/sdk.md) 和 [SDK 示例](examples/sdk.ts)。完整请求与响应见 [OpenAPI](apps/web/public/openapi.json)。
+
+## 用量、隐私与恢复
+
+- **谁能看到什么？** 本机应用共用 API 的素材、任务、幂等键、设计音色和用量。工作台的作品和历史独立。「用量」汇总两个入口，`/v1/usage` 只返回 API 当月汇总。
+- **哪些内容会留下？** 图像任务保存提示词、参数和作品。文本与语音的调用历史保留模型、状态、耗时和用量，不保存对话正文、朗读文本、录音或转写全文。需要留存的文本和音频请及时保存。厂商侧的留存规则另行核对。
+- **出错后能重试吗？** 用 `requestId` 在「用量 → 调用日志」查询。生图任务显示「待核实」时，上游可能已受理，先核对原任务和厂商账单。脚本为新任务生成唯一的 `Idempotency-Key`，恢复时沿用原键和原请求体。详见[错误处理与重试](docs/integration/README.md#请求追踪与重试)。
+- **怎样控制费用？** [用量概览](docs/howto/usage.md)可按用途、厂商和模型分组。未上报的 Token 显示为「—」。实际费用以厂商账单为准，金额上限请在厂商侧设置。
+- **怎样备份？** 一起备份 PostgreSQL 专用库、图片卷和主密钥卷。项目改名后，已有 Compose 项目和卷仍使用 `codexu-ai-gateway` 前缀。请勿按旧名称清理这些卷。[备份与恢复](deploy/deploy.md#备份与恢复)
+
+## 开发与验证
+
+[React 工作台](apps/web/src)与 [NestJS / Fastify 服务](apps/api/src)同源部署。厂商请求组装和响应解析在 [ai-core](packages/ai-core/src)，参数校验与共享类型在 [contracts](packages/contracts)。只需复用协议转换时，可参考[独立调用核心示例](examples/core.ts)。
+
+按[开发环境说明](docs/context/dev-environment.md#环境)准备 Node.js 24、pnpm、Python 和 Chrome。完整回归使用隔离的数据库和模拟厂商，无需个人模型密钥。
+
+```powershell
+git config --local core.hooksPath scripts/hooks
+pnpm install --frozen-lockfile
 python scripts/validate_docs.py
-python scripts/gate.py --status
+python scripts/gate.py
 ```
 
-执行全量验证使用 `python scripts/gate.py`。本地测试会使用独立的模拟厂商与测试数据库，无需填写个人数据库密码或厂商密钥。
-
-## 代码结构
-
-| 目录 | 维护内容 |
-| --- | --- |
-| [apps/api/src](apps/api/src) | `main.ts` 负责启动，`app.module.ts` 注册控制器。`modules/` 按厂商凭据、模型、图像、文本、合成与识别、实时语音、用量统计划分。鉴权、错误和网络访问在 `common/`，数据库连接与初始化在 `database/` |
-| [apps/api/migrations](apps/api/migrations) | 按版本执行的 PostgreSQL 迁移 |
-| [apps/web/src](apps/web/src) | `App.tsx` 组织页面，`features/` 按工作台功能划分。共享请求、组件、状态逻辑、导航和样式分别在 `api/`、`components/`、`hooks/`、`layouts/` 和 `styles/` |
-| [apps/web/public](apps/web/public) | 浏览器录音脚本与 OpenAPI 文件 |
-| [packages/ai-core](packages/ai-core/src/index.ts) | 五类模型的请求构造、响应解析和实时事件转换 |
-| [packages/contracts](packages/contracts) | 前后端共用的类型、参数校验、模型与厂商预设 |
-| [deploy](deploy/deploy.md) | 镜像打包、Compose、唯一的环境变量模板、备份和恢复 |
-| [docs](docs/index.md) | 正式规格、工作单元、操作指南和现有接入文档 |
-| [scripts](scripts/workflow.conf) | 工作流配置、文档校验、提交钩子和测试入口 |
-| [tests](docs/howto/verification.md#复验) | `unit/` 单元测试、`integration/` HTTP 与 WebSocket 接口、`e2e/` 浏览器、`fixtures/` 模拟厂商 |
-
-构建产物分别写入 `apps/api/dist` 和 `apps/web/dist`。测试截图与下载样本写入 `.local/reports`，可在测试结束后移除。
-
-## 配置协议与边界
-
-详见 [生图模板参考](docs/howto/image-templates.md#请求地址与原生模板)和[旧项目迁移与验收记录](docs/context/migration.md)。仅在直接复用厂商调用核心时，保留 `packages/ai-core` 和 `packages/contracts` 的相对位置，安装 `zod` 4，从 [统一入口](packages/ai-core/src/index.ts) 导入所需函数。核心无须 NestJS、PostgreSQL 或工作台运行环境。[脱离 Nest 的示例](examples/core.ts) 注入 HTTP、凭据和文件读取。单元测试实际调用该示例。
-
-生产网络仅支持可解析为公网 IPv4 的 HTTPS 域名和标准端口。禁用重定向，在建立连接时绑定经过校验的地址。图片下载不携带厂商认证。上传和下载单张上限 12 MiB、3200 万像素，静态 PNG / JPEG / WebP，每次最多 8 张，参考图合计最多 24 MiB。JSON 响应最多 64 MiB。为检查图像及响应结构，当前在限额内缓冲后写入临时文件并原子改名。辅助上传最多 4 张，整个 JSON 请求需小于 24.5 MB。未被任务引用的上传文件满 7 天后定时清理，长期草稿可能需要重新选图。删除图库作品会移除相应文件，仍有持久任务引用时保留。任务审计和幂等记录仍保留在数据库。
-
-后台使用 PostgreSQL 会话级 advisory lock 限制单执行器，原子更新任务后发请求。不得横向复制应用。模型并发上限可设为 1–6，全局在途生图任务最多 8，提交、轮询、下载、解码另有限额。提交前固定模型和请求配置快照。重启继续排队任务和有上游 ID 的轮询。已进入提交且结果不明的任务标为待核实。仅查询和结果下载遇到网络故障会有限重试。
-
-## 本地卷、备份与恢复
-
-外部 PostgreSQL 保存配置、调用记录、任务和资产索引。`codexu-ai-gateway_images` 保存图片，`codexu-ai-gateway_keys` 保存密钥。请同时备份网关专用库和这两个卷，见 [备份与恢复](deploy/deploy.md#备份与恢复)。
+[文档索引](docs/index.md) · [回归与复验](docs/howto/verification.md) · [现行规格](docs/specs/README.md) · [开发进度](docs/backlog.md) · [贡献约定](AGENTS.md)
