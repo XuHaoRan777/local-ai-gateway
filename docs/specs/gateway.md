@@ -4,6 +4,7 @@
 
 ## 运行边界
 
+- 项目标识为 `local-ai-gateway`。[本机部署](../../deploy/deploy.md#本机重部署)使用镜像 `local-ai-gateway:latest` 和导出包 `local-ai-gateway.tar`。Compose 项目和容器仍叫 `codexu-ai-gateway`，沿用原数据库、网络、图片卷和主密钥卷，备份脚本按原标识核对归属。
 - 本机 Compose 仅映射到回环地址。只接受 `127.0.0.1` 或 `localhost` 的 Host。HTTP 请求带 Origin 时必须与本站一致，带 Fetch Metadata 的站点标记时只允许同源或直接访问。不同端口也是跨源。健康检查 `GET /health` 仅检查服务与数据库连通性。
 - 仅 `LOCAL_STUDIO=1` 时开放工作台和本机 API 业务、领票与实时握手。健康检查不要求此开关。工作台 `/studio/` 要求 `Sec-Fetch-Site: same-origin` 和 `X-Studio: 1`，原图与缩略图 GET 只免第二个头。静态页面可打开不代表可以调用业务。
 - 连接和图像任务元数据保存在专用 PostgreSQL 库，图片及主密钥分卷存储。启动时核对数据库标记、主密钥指纹和迁移版本。已有库缺少对应主密钥时拒绝启动。[任务执行器](../../apps/api/src/database/db.ts)用专用数据库会话独占执行锁。启用 TCP 保活，抢锁前仅给该会话设置 90 秒空闲回收。持锁后每 20 秒发一次心跳，设置、抢锁与每次心跳分别限时 10 秒。锁已占用时拒绝启动，连接中断或查询超时时退出，避免两个执行器并行。
@@ -25,6 +26,8 @@
 [文字设计音色](conversations.md#文字设计音色)归创建入口。两端可用同一创建 ID。列表、详情、刷新、合成和删除均核对归属，越界不查询厂商。外发前复核原目标绑定，重启不转移音色。
 
 ## 工作台导航
+
+[浏览器标签页](../../apps/web/index.html)显示「取景 · Local AI Gateway」，使用[曜黑底薄荷青光圈](../../apps/web/public/gateway.svg)。光圈与侧栏标志同色。
 
 桌面端沿用「取景」光圈标志和[曜黑青设计规范](../DESIGN.md)。[左侧导航](../../apps/web/src/layouts/Navigation.tsx)依次为工作台、历史、用量、设置。工作台、历史和设置的顶栏依次为图像、文本、语音合成、实时语音和语音识别。打开后直接进入图像工作台，无需配对或解锁，切换分区保留类别。用量直接显示[用量概览](billing.md#token-用量)，离开用量时沿用本次页面中最后选择的类别。
 
@@ -139,6 +142,8 @@
 
 ## 数据契约（归档时再生成）
 
+[OpenAPI 文档](../../apps/web/public/openapi.json)的 `info.title` 为「Local AI Gateway · 取景本地 AI 网关」。[上游 HTTP 客户端](../../apps/api/src/common/http.ts)在请求模板未指定 `User-Agent` 时默认发送 `local-ai-gateway/1.0`，显式设置的值优先。
+
 业务 HTTP 统一执行[本机访问检查](#运行边界)。`/studio/access`、`/studio/projects` 及其子路由已移除。工作台用 `X-Studio: 1` 标明管理请求，不能把该标记当作身份凭据。厂商认证由服务端按模型配置处理。
 
 [用量接口](../../apps/api/src/modules/billing/billing.controller.ts)中的公共 `/v1/usage` 增强视图只接受唯一的 `view=metrics`，额外或重复参数返回 400。`/studio/billing` 在增强视图开放用途筛选和分组。字段及可见范围见[报表契约](billing.md#数据契约归档时再生成)。
@@ -230,6 +235,8 @@ HTTP 头的布尔值为小写 `true` 或 `false`，事件和日志使用 JSON �
 [迁移](../../apps/api/migrations/) 中的 `connections` 在内部保存请求配置和密钥密文，`models` 用 `alias` 标识模型并通过 `cid` 关联配置。图像模型的 `models.cfg.editPrimary` 为可选布尔值，缺省按未指定处理。旧令牌表保留在原库，不参与请求判定。错误对象含 `code`、`message`、`requestId` 和 `retryable`。[OpenAPI 3.1](../../apps/web/public/openapi.json) 覆盖健康检查与 20 个本机 HTTP 操作（18 条 `/v1` 路径），包含[图像和素材](images.md#数据契约归档时再生成)、[文本与语音](conversations.md#数据契约归档时再生成)和[本机 API 用量](billing.md#数据契约归档时再生成)。WebSocket 另见[帧协议](../integration/realtime.md#websocket-帧约定)。
 
 ## 修订记录
+
+- 2026-12-23 · 项目更名为 Local AI Gateway，更新镜像与导出包名、默认 HTTP 请求标识、OpenAPI 标题和浏览器标签页。标签页图标改为曜黑底薄荷青光圈。
 
 - 2026-12-22 · AIG-031 统一为本机共享直连，工作台直接打开。移除配对与项目管理、项目令牌、用途覆盖和限额，保留本机访问检查与工作台、公共 API 各自的资源归属。
 

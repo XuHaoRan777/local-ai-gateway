@@ -6,5 +6,3 @@
 
 | 日期 | 场景 | 改动 | 验证 | specs | 审查 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-23 | 仓库改名 | 项目、OpenAPI 标题、默认请求标识、镜像、导出包与 QA 沿用新名 local-ai-gateway。保留本机 Compose、数据库、卷和网络标识 | `python scripts/gate.py` 六门全过，隔离 QA 82 组，重建后健康检查、原挂载和 OpenAPI 标题通过，旧镜像已清理 | 待同步 `specs/gateway.md#运行边界`；`specs/gateway.md#数据契约归档时再生成` | 无 |
-| 2026-12-23 | 工作台标签页 | 标题改为「取景 · Local AI Gateway」，更换图标地址，改用曜黑底薄荷青光圈 | Chrome 检查标题及图标解码、侧栏品牌色，复核 16 和 32 像素渲染，本机部署返回相同 SVG | 待同步 `specs/gateway.md#工作台导航` | 无 |
