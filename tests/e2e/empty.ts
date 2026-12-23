@@ -8,7 +8,9 @@ const page = await browser.newPage();
 try {
   await page.goto(base);
   await page.waitForLoadState('networkidle');
-  assert.equal(await page.title(), '取景 · Local AI Gateway');
+  const brand = 'Local AI Gateway';
+  assert.equal(await page.title(), brand);
+  assert.equal((await (await page.request.get(base + 'openapi.json')).json()).info.title, brand);
   const matchesBrand = await page.locator('link[rel="icon"]').evaluate(async (link: HTMLLinkElement) => {
     const image = new Image(32, 32);
     image.src = link.href;
@@ -23,6 +25,7 @@ try {
   assert(matchesBrand, '浏览器图标应使用侧栏光圈的品牌色');
   if ((await page.getByText('画布待命').count()) === 0) throw new Error('Nonempty installation');
   const sidebar = page.getByRole('navigation', { name: '主导航' });
+  assert.equal(await sidebar.locator('.brand span').textContent(), brand);
   assert.equal(await page.getByText('本地服务').count(), 0);
   assert.deepEqual(await sidebar.locator('.navHeading').allTextContents(), [
     '工作台',
@@ -62,7 +65,7 @@ try {
   ]) {
     await page.setViewportSize({ width, height });
     const side = (await sidebar.boundingBox())!;
-    assert(await sidebar.evaluate((el) => el.scrollHeight <= el.clientHeight));
+    assert(await sidebar.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
     const main = (await page.locator('.workspace').boundingBox())!;
     assert(
       side.x + side.width <= main.x && side.height === height && main.y === 66 && side.width === 82,
@@ -81,6 +84,8 @@ try {
   const open = page.getByRole('button', { name: '打开导航' });
   await open.click();
   await sidebar.waitFor();
+  assert.equal(await sidebar.locator('.brand span').textContent(), brand);
+  assert(await sidebar.evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert.equal(await sidebar.locator('[aria-current=page]').innerText(), '工作台');
   await page.screenshot({ path: '.local/reports/navigation-window.png' });
   await page.keyboard.press('Escape');
@@ -143,7 +148,7 @@ try {
   assert(await dialog.getByLabel('启用配置').isChecked());
   assert(await dialog.getByLabel('设为默认').isChecked());
   assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth));
-  for (const path of ['health', 'openapi.json', 'capture.js'])
+  for (const path of ['health', 'capture.js'])
     assert((await page.request.get(base + path)).ok());
   for (const path of ['gateway.ts', 'client.ts', 'client.ps1'])
     assert.equal((await page.request.get(base + path)).status(), 404, path);

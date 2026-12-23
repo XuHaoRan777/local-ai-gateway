@@ -21,9 +21,11 @@
   flex-direction: column;
   gap: 6px;
   margin-bottom: 18px;
-  font-size: 16px;
+  font-size: var(--small);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
 }
 .brand > svg {
   width: 32px;
@@ -101,6 +103,7 @@ dialog.navDrawer {
 .navDrawer .brand {
   flex-direction: row;
   padding-inline: 20px 8px;
+  font-size: 15px;
 }
 .navDrawer .brand button {
   margin-left: auto;

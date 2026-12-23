@@ -1,4 +1,4 @@
-# <img src="apps/web/public/gateway.svg" width="36" alt=""> Local AI Gateway · 取景
+# <img src="apps/web/public/gateway.svg" width="36" alt=""> Local AI Gateway
 
 **在工作台配好模型和密钥，让同一台电脑上的脚本和应用共用一个 API。**
 
@@ -53,7 +53,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml u
 curl.exe --noproxy "*" http://127.0.0.1:8787/health
 ```
 
-返回 `{"ok":true}` 表示网关和数据库已连通。健康检查不会调用模型。打开 [取景工作台](http://127.0.0.1:8787/) 即可使用。若修改过 `STUDIO_PORT`，下文地址也要换成实际端口。
+返回 `{"ok":true}` 表示网关和数据库已连通。健康检查不会调用模型。打开 [Local AI Gateway 工作台](http://127.0.0.1:8787/) 即可使用。若修改过 `STUDIO_PORT`，下文地址也要换成实际端口。
 
 ### 3. 配置第一个模型
 

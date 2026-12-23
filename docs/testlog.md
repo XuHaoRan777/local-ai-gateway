@@ -6,3 +6,4 @@
 
 | 日期 | 场景 | 改动 | 验证 | specs | 审查 |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 | 统一产品名称 | 工作台侧栏、抽屉、浏览器标题、OpenAPI 与 README 统一使用 Local AI Gateway，保留光圈，更新两张截图 | `python scripts/gate.py types lint unit build qa` 前四门通过，隔离端口连接超时后 `python scripts/gate.py qa` 重跑 82 组通过。Chrome 核对侧栏两行、抽屉单行及光圈显示 | 待同步 `specs/gateway.md#工作台导航` ← `context/product.md#产品边界`；`specs/gateway.md#数据契约归档时再生成` | 无 |
