@@ -1,6 +1,5 @@
 # local-ai-gateway 使用本机打包、docker load 导入的镜像。PostgreSQL 由部署环境提供。
 # 服务器布局预留 /home/apps/local-ai-gateway/。本机请叠加 docker-compose.local.yml。
-# 项目名决定图片卷和主密钥卷的前缀。旧部署切换前请先看 deploy.md。
 name: local-ai-gateway
 services:
   gateway:
