@@ -56,7 +56,6 @@ export function Navigation({ page, go, offline }: Props) {
     <nav className="sidebar" aria-label="主导航">
       <div className="brand">
         <Aperture />
-        <span>Local AI Gateway</span>
         {compact && (
           <button aria-label="关闭导航" onClick={() => drawer.current?.close()}>
             <X />

@@ -25,7 +25,7 @@ try {
   assert(matchesBrand, '浏览器图标应使用侧栏光圈的品牌色');
   if ((await page.getByText('画布待命').count()) === 0) throw new Error('Nonempty installation');
   const sidebar = page.getByRole('navigation', { name: '主导航' });
-  assert.equal(await sidebar.locator('.brand span').textContent(), brand);
+  assert.equal(await page.getByText(brand).count(), 0);
   assert.equal(await page.getByText('本地服务').count(), 0);
   assert.deepEqual(await sidebar.locator('.navHeading').allTextContents(), [
     '工作台',
@@ -84,7 +84,8 @@ try {
   const open = page.getByRole('button', { name: '打开导航' });
   await open.click();
   await sidebar.waitFor();
-  assert.equal(await sidebar.locator('.brand span').textContent(), brand);
+  assert.equal(await page.getByText(brand).count(), 0);
+  assert(await sidebar.locator('.brand > svg').isVisible());
   assert(await sidebar.evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert.equal(await sidebar.locator('[aria-current=page]').innerText(), '工作台');
   await page.screenshot({ path: '.local/reports/navigation-window.png' });
