@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-构建并导出 codexu-ai-gateway 镜像，工作台与 API 共用 gateway 服务。
+构建并导出 local-ai-gateway 镜像，工作台与 API 共用 gateway 服务。
 .EXAMPLE
 .\deploy\package.ps1 gateway
 .EXAMPLE
@@ -19,8 +19,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $repo=Split-Path -Parent $PSScriptRoot
-$image='codexu-ai-gateway:latest'
-$archive=Join-Path $PSScriptRoot 'codexu-ai-gateway.tar'
+$image='local-ai-gateway:latest'
+$archive=Join-Path $PSScriptRoot 'local-ai-gateway.tar'
 
 function Invoke-GatewayDocker {
   param([string[]]$Arguments)

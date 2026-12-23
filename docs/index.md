@@ -1,4 +1,4 @@
-# codexu-ai-gateway 文档入口
+# local-ai-gateway 文档入口
 
 首次使用请先看[项目说明](../README.md)和[本机部署](../deploy/deploy.md#本机运行)。已有网关的本机脚本或后端可直接查看[HTTP 请求示例](integration/README.md)。
 

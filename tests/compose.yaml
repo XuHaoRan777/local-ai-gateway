@@ -1,5 +1,5 @@
 # Isolated fixtures only. No deployment env file, production credentials or volumes.
-name: codexu-ai-gateway-qa
+name: local-ai-gateway-qa
 services:
   db:
     image: postgres:18-alpine
@@ -15,7 +15,7 @@ services:
       timeout: 3s
       retries: 20
   app:
-    image: codexu-ai-gateway:latest
+    image: local-ai-gateway:latest
     pull_policy: never
     command: ["node", "--import", "./upgrade.mjs", "dist/main.mjs"]
     ports: ["127.0.0.1:18787:8080"]
@@ -35,7 +35,7 @@ services:
       db:
         condition: service_healthy
   mock:
-    image: codexu-ai-gateway:latest
+    image: local-ai-gateway:latest
     pull_policy: never
     command: ["node","mock.mjs"]
     volumes:

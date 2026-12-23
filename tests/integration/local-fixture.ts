@@ -8,7 +8,7 @@ import { sql } from './legacy-fixture.ts';
 import { baseURL, stats } from './public-helpers.ts';
 
 export const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
-assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
+assert.match(qa, /^local-ai-gateway-qa-[a-f0-9]{12}$/);
 const compose = ['compose', '-p', qa, '-f', 'tests/compose.yaml'];
 export function admissionFixture(
   mode: 'design-read' | 'commit' | 'rollback' | 'settle' | 'unsettled' | 'delete-commit' | 'delete-inflight' | 'delete-rollback' | 'delete-settle',

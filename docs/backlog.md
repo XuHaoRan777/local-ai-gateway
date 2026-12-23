@@ -1,4 +1,4 @@
-# codexu-ai-gateway 工作单元索引
+# local-ai-gateway 工作单元索引
 
 规则见 [`AGENTS.md`](../AGENTS.md) 第 3、6、10 节。本页跟踪能力现状、当前工作和验收队列。修正模式的改动不在这里，在 [`testlog.md`](testlog.md)。
 

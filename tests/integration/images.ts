@@ -17,8 +17,8 @@ import {
   makeDraft,
 } from '../../apps/web/src/features/settings/imageConfig.ts';
 // The recovery test must only ever restart the QA project for this run.
-const project = process.env.COMPOSE_PROJECT_NAME || 'codexu-ai-gateway-qa';
-assert.match(project, /^codexu-ai-gateway-qa(?:-[0-9a-f]{12})?$/);
+const project = process.env.COMPOSE_PROJECT_NAME || 'local-ai-gateway-qa';
+assert.match(project, /^local-ai-gateway-qa(?:-[0-9a-f]{12})?$/);
 const base = 'http://127.0.0.1:18787/',
   mock = 'http://127.0.0.1:19090/',
   suffix = randomUUID().slice(0, 8);

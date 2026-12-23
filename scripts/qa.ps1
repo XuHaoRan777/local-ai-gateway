@@ -10,8 +10,8 @@ function Invoke-GatewayQaCommand {
 }
 
 $run = [guid]::NewGuid().ToString('N').Substring(0,12)
-$project = "codexu-ai-gateway-qa-$run"
-$image = "codexu-ai-gateway-qa:$run"
+$project = "local-ai-gateway-qa-$run"
+$image = "local-ai-gateway-qa:$run"
 $env:COMPOSE_DISABLE_ENV_FILE = '1'
 $env:COMPOSE_ENV_FILES = $null
 $env:COMPOSE_PROJECT_NAME = $project

@@ -1,4 +1,4 @@
-# codexu-ai-gateway 已知陷阱
+# local-ai-gateway 已知陷阱
 
 只记录已经由代码、测试或实际故障确认且仍可能影响后续工作的经验，每条可核对。动手前按触发条件 grep 本页（[`AGENTS.md`](../AGENTS.md) 第 1 节），不通读；工作单元收尾时把最终审查发现的可复现陷阱追加到此处（[`howto/archive.md`](howto/archive.md)）。
 

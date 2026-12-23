@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 
 // Only the disposable Compose run can receive historical settings or usage data.
 const qa = process.env.COMPOSE_PROJECT_NAME ?? '';
-assert.match(qa, /^codexu-ai-gateway-qa-[a-f0-9]{12}$/);
+assert.match(qa, /^local-ai-gateway-qa-[a-f0-9]{12}$/);
 export const sql = (input: string) =>
   execFileSync(
     'docker',

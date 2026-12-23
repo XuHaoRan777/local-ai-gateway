@@ -1,6 +1,6 @@
-# codexu-ai-gateway 部署说明
+# Local AI Gateway 部署说明
 
-**当前只在本机使用。** 一个 `gateway` 服务同时提供 NestJS / Fastify API、实时 WebSocket 和编译后的 React 工作台。镜像为 `codexu-ai-gateway:latest`，容器叫 `codexu-ai-gateway`。服务在容器内监听 HTTP 8080。本机覆盖文件仅发布到 127.0.0.1。PostgreSQL 由外部提供，无需另起数据库、Redis、对象存储或本地模型。
+**当前只在本机使用。** 一个 `gateway` 服务同时提供 NestJS / Fastify API、实时 WebSocket 和编译后的 React 工作台。镜像为 `local-ai-gateway:latest`，Compose 项目与容器沿用 `codexu-ai-gateway`，以便复用原数据卷、网络和备份检查。服务在容器内监听 HTTP 8080。本机覆盖文件仅发布到 127.0.0.1。PostgreSQL 由外部提供，无需另起数据库、Redis、对象存储或本地模型。
 
 ## 本机运行
 
@@ -45,9 +45,9 @@ docker network connect --gw-priority -1 codexu-ai-gateway-db local-pg18
 ### 启动和检查
 
 ```powershell
-Set-Location F:\project\codexu-ai-gateway\deploy
+Set-Location F:\project\local-ai-gateway\deploy
 # 本机没有镜像但已有 tar 包时，先加载。已打包的机器可跳过这一行。
-docker load -i .\codexu-ai-gateway.tar
+docker load -i .\local-ai-gateway.tar
 docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml config --quiet
 docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml up -d --wait
 docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml ps
@@ -80,9 +80,9 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compo
 
 需要重部署时，按 [AGENTS.md 第 14 节](../AGENTS.md#14-项目专属) 的常设授权，Agent 在验证通过后、交付前主动完成以下步骤，无需询问。仅操作本机现有的 `codexu-ai-gateway` 项目，保留原配置、数据库、图片卷和主密钥卷。
 
-1. 在 `deploy` 目录按上文运行 `config --quiet` 和 `ps -a`，核对本机实例和端口。用 `docker inspect --format '{{.Image}}' codexu-ai-gateway` 记录容器原镜像 ID，用 `docker image ls --no-trunc codexu-ai-gateway` 记录构建前的标签和 ID。
+1. 在 `deploy` 目录按上文运行 `config --quiet` 和 `ps -a`，核对本机实例和端口。用 `docker inspect --format '{{.Image}}' codexu-ai-gateway` 记录容器原镜像 ID，用 `docker image ls --no-trunc local-ai-gateway` 记录构建前的标签和 ID。
 2. 执行 `.\package.ps1 gateway` 重新构建并替换本机镜像包。成功后等队列空闲，执行 `docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.pg-direct.yml up -d --wait --no-deps --force-recreate gateway`。即使构建复用同一镜像 ID，也要重建容器。
-3. 确认新容器使用 `codexu-ai-gateway:latest` 对应的镜像 ID、状态为 `healthy`，且本机映射端口的 `/health` 返回 `{"ok":true}`。失败时先排障，恢复健康前不清理旧镜像。
+3. 确认新容器使用 `local-ai-gateway:latest` 对应的镜像 ID、状态为 `healthy`，且本机映射端口的 `/health` 返回 `{"ok":true}`。失败时先排障，恢复健康前不清理旧镜像。
 4. 本机只留 `latest`。用 `docker image rm` 逐个删除本项目的旧标签和已确认归属、无容器引用的旧镜像 ID，跳过当前 ID。复查镜像列表和旧 ID，不保留 `previous` 等回退标签。禁止强删或全局清理。交付时报告部署、健康检查和清理结果，说明任何未清理项。
 
 ## 本机打包
@@ -90,7 +90,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compo
 [Dockerfile](../apps/api/Dockerfile) 放在唯一的服务目录。构建上下文为仓库根目录。项目代码在构建阶段编译，运行阶段只带生产依赖、服务端产物、数据库迁移及前端构建产物（含 OpenAPI 文件）。容器以 node 用户运行。打包不读取 `.env`，可以在拿到数据库连接前完成。
 
 ```powershell
-Set-Location F:\project\codexu-ai-gateway\deploy
+Set-Location F:\project\local-ai-gateway\deploy
 .\package.ps1
 # 仅打指定服务，当前只有 gateway
 .\package.ps1 gateway
@@ -100,7 +100,7 @@ Set-Location F:\project\codexu-ai-gateway\deploy
 .\package.ps1 gateway -Mirror
 ```
 
-以上为各自独立的用法。产物 `deploy/codexu-ai-gateway.tar` 与部署文件平铺。新包先写入临时路径，成功后再替换原包。源码变更后重新打包并按前述命令重建本机 gateway。跨机器前核对 CPU 架构，脚本采用本机 Docker 的目标平台。
+以上为各自独立的用法。产物 `deploy/local-ai-gateway.tar` 与部署文件平铺。新包先写入临时路径，成功后再替换原包。源码变更后重新打包并按前述命令重建本机 gateway。跨机器前核对 CPU 架构，脚本采用本机 Docker 的目标平台。
 
 ## 备份与恢复
 
@@ -113,7 +113,7 @@ Set-Location F:\project\codexu-ai-gateway\deploy
 [backup.ps1](backup.ps1) 面向本机覆盖部署。它从本机网关容器提取运行时数据库连接参数，按容器网络选择原本机网络或数据库专网，在所选网络上临时使用 `postgres:18-alpine` 中的 pg_dump / pg_restore，数据库服务一直在线。归档只涵盖指定专用库和本项目两卷。运行备份时先停止新提交，等当前任务完成。脚本会短暂停止网关并在结束后按原状态启动。数据库密码不会打入归档。归档本身未加密，使用不同受保护的空目录，将主密钥单独保存。
 
 ```powershell
-Set-Location F:\project\codexu-ai-gateway\deploy
+Set-Location F:\project\local-ai-gateway\deploy
 .\backup.ps1 Backup 'D:\Backups\gateway-01' 'E:\Keys\gateway-01'
 ```
 
@@ -133,7 +133,7 @@ curl.exe --noproxy "*" http://127.0.0.1:8787/health
 | 项目 | 预留值 |
 | --- | --- |
 | SSH 目标 | `<SSH_TARGET>` |
-| 目录 | `/home/apps/codexu-ai-gateway` |
+| 目录 | `/home/apps/local-ai-gateway` |
 | 共享网络 | `uc-docker-net-shared` |
 | 边缘 | `edge-caddy`，目录 `/home/apps/edge-caddy` |
 | 域名 | `<API_DOMAIN>` |
@@ -142,24 +142,24 @@ curl.exe --noproxy "*" http://127.0.0.1:8787/health
 服务器只加载镜像。主 Compose 不含 build 和宿主机端口映射，使用共享网络上的唯一容器名。网关不基于客户端 IP 做限流或审计，无额外可信代理网段。项目不签发证书。确认配置后在本机执行下列命令，替换占位符。远端 `.env` 由部署者在服务器上单独创建，不能沿用 Docker Desktop 的主机地址。
 
 ```powershell
-Set-Location F:\project\codexu-ai-gateway\deploy
+Set-Location F:\project\local-ai-gateway\deploy
 .\package.ps1 gateway
 $target='<SSH_TARGET>'
-ssh $target 'mkdir -p /home/apps/codexu-ai-gateway'
-scp .\docker-compose.yml .\codexu-ai-gateway.tar .\.env.example "${target}:/home/apps/codexu-ai-gateway/"
+ssh $target 'mkdir -p /home/apps/local-ai-gateway'
+scp .\docker-compose.yml .\local-ai-gateway.tar .\.env.example "${target}:/home/apps/local-ai-gateway/"
 ssh $target
 ```
 
 首次在服务器上执行，服务器目录中各文件平铺。若已有配置请勿覆盖。
 
 ```bash
-cd /home/apps/codexu-ai-gateway
+cd /home/apps/local-ai-gateway
 umask 077
 test -e .env || cp .env.example .env
 chmod 600 .env
 vi .env
 docker network inspect uc-docker-net-shared
-docker load -i codexu-ai-gateway.tar
+docker load -i local-ai-gateway.tar
 docker compose config --quiet
 docker compose up -d --wait
 docker compose ps
@@ -169,12 +169,12 @@ docker exec codexu-ai-gateway node -e "fetch('http://127.0.0.1:8080/health').the
 
 ### 边缘站点与日志
 
-将域名占位符替换后，预留站点文件为 `/home/apps/edge-caddy/conf/sites/codexu-ai-gateway.caddy`。确认服务端已支持对应域名及访问控制后再启用。仅转发届时已授权的接口，不记录请求头和实时会话票据。
+将域名占位符替换后，预留站点文件为 `/home/apps/edge-caddy/conf/sites/local-ai-gateway.caddy`。确认服务端已支持对应域名及访问控制后再启用。仅转发届时已授权的接口，不记录请求头和实时会话票据。
 
 ```caddy
 <API_DOMAIN> {
     log {
-        output file /var/log/caddy/codexu-ai-gateway-access.log
+        output file /var/log/caddy/local-ai-gateway-access.log
         format filter {
             wrap json
             fields {
@@ -191,9 +191,9 @@ docker exec codexu-ai-gateway node -e "fetch('http://127.0.0.1:8080/health').the
 cd /home/apps/edge-caddy
 docker exec edge-caddy caddy validate --config /etc/caddy/Caddyfile
 docker exec edge-caddy caddy reload --config /etc/caddy/Caddyfile
-docker exec edge-caddy tail -f /var/log/caddy/codexu-ai-gateway-access.log
+docker exec edge-caddy tail -f /var/log/caddy/local-ai-gateway-access.log
 docker logs --tail 100 -f edge-caddy
-cd /home/apps/codexu-ai-gateway
+cd /home/apps/local-ai-gateway
 docker compose logs --tail 100 -f gateway
 ```
 
@@ -203,25 +203,25 @@ docker compose logs --tail 100 -f gateway
 
 ```powershell
 .\package.ps1 gateway
-scp .\codexu-ai-gateway.tar "${target}:/home/apps/codexu-ai-gateway/next.tar"
+scp .\local-ai-gateway.tar "${target}:/home/apps/local-ai-gateway/next.tar"
 ```
 
 在服务器保留上一个镜像标签，验证新版本后替换旧包。
 
 ```bash
-cd /home/apps/codexu-ai-gateway
-docker image tag codexu-ai-gateway:latest codexu-ai-gateway:previous
+cd /home/apps/local-ai-gateway
+docker image tag local-ai-gateway:latest local-ai-gateway:previous
 docker load -i next.tar
 docker compose up -d --wait --no-deps --force-recreate gateway
 docker compose logs --tail 100 gateway
-mv next.tar codexu-ai-gateway.tar
+mv next.tar local-ai-gateway.tar
 ```
 
 回退前确认旧镜像兼容当前数据库和配置。若发生不兼容的迁移，应先隔离恢复相应的同批数据与配置，直接回退镜像不会撤销迁移。
 
 ```bash
-cd /home/apps/codexu-ai-gateway
-docker image tag codexu-ai-gateway:previous codexu-ai-gateway:latest
+cd /home/apps/local-ai-gateway
+docker image tag local-ai-gateway:previous local-ai-gateway:latest
 docker compose up -d --wait --no-deps --force-recreate gateway
 docker compose ps
 ```

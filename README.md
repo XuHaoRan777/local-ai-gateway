@@ -1,4 +1,4 @@
-# codexu-ai-gateway · 取景本地 AI 网关
+# Local AI Gateway · 取景本地 AI 网关
 
 工作台包含图像、文本、语音合成、实时语音和语音识别五类模型调用。使用本机现有的 PostgreSQL，网关独立打包。模型均在页面配置，按用途独立选择默认模型。
 
@@ -20,7 +20,7 @@
 3. 从项目根目录执行下列命令。已有最新本机镜像时可跳过打包。
 
 ```powershell
-Set-Location F:\project\codexu-ai-gateway
+Set-Location F:\project\local-ai-gateway
 .\deploy\package.ps1 gateway
 Set-Location deploy
 docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait

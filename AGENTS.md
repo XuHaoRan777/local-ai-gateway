@@ -1,4 +1,4 @@
-# codexu-ai-gateway 开发工作协议
+# local-ai-gateway 开发工作协议
 
 项目命令、边界和常设授权见第 14 节。[操作指南](docs/howto/README.md)按需读。
 

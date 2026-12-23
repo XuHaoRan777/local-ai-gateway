@@ -8,6 +8,19 @@ const page = await browser.newPage();
 try {
   await page.goto(base);
   await page.waitForLoadState('networkidle');
+  assert.equal(await page.title(), '取景 · Local AI Gateway');
+  const matchesBrand = await page.locator('link[rel="icon"]').evaluate(async (link: HTMLLinkElement) => {
+    const image = new Image(32, 32);
+    image.src = link.href;
+    await image.decode();
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.drawImage(image, 0, 0, 32, 32);
+    const pixels = new Uint32Array(ctx.getImageData(0, 0, 32, 32).data.buffer);
+    ctx.fillStyle = getComputedStyle(document.querySelector('.brand > svg')!).color;
+    ctx.fillRect(0, 0, 1, 1);
+    return pixels.includes(new Uint32Array(ctx.getImageData(0, 0, 1, 1).data.buffer)[0]);
+  });
+  assert(matchesBrand, '浏览器图标应使用侧栏光圈的品牌色');
   if ((await page.getByText('画布待命').count()) === 0) throw new Error('Nonempty installation');
   const sidebar = page.getByRole('navigation', { name: '主导航' });
   assert.equal(await page.getByText('本地服务').count(), 0);

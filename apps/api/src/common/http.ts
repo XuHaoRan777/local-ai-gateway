@@ -148,7 +148,7 @@ async function transfer(
   if (req) {
     // Like the original HTTP client, identify the client even with a minimal provider template.
     const supplied = new Set(Object.keys(headers).map((k) => k.toLowerCase()));
-    if (!supplied.has('user-agent')) headers['user-agent'] = 'codexu-ai-gateway/1.0';
+    if (!supplied.has('user-agent')) headers['user-agent'] = 'local-ai-gateway/1.0';
     if (!supplied.has('accept'))
       headers.accept = chat?.stream ? 'text/event-stream' : 'application/json, text/plain, */*';
     if (method === 'GET') {

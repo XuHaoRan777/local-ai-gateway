@@ -1,4 +1,4 @@
-# codexu-ai-gateway 开发环境
+# local-ai-gateway 开发环境
 
 工作协议见 [AGENTS.md](../../AGENTS.md)。以下命令从仓库根目录执行。
 
@@ -33,7 +33,7 @@ git status --short
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml -f deploy/docker-compose.pg-direct.yml ps
 ```
 
-QA 由 `python scripts/gate.py qa` 在前台管理整个生命周期。脚本从当前源码构建独立标签，使用 `codexu-ai-gateway-qa-<随机后缀>` 启动测试项目。只重启本轮的测试应用，退出时清理该项目的容器、网络、卷和镜像标签。一个测试槽位，API 占用 18787，模拟厂商占用 19090。多工作树应串行跑 QA，端口已占用时先确认归属。异常断电后通过门日志核对项目名，不批量清理 Docker 资源。
+QA 由 `python scripts/gate.py qa` 在前台管理整个生命周期。脚本从当前源码构建独立标签，使用 `local-ai-gateway-qa-<随机后缀>` 启动测试项目。只重启本轮的测试应用，退出时清理该项目的容器、网络、卷和镜像标签。一个测试槽位，API 占用 18787，模拟厂商占用 19090。多工作树应串行跑 QA，端口已占用时先确认归属。异常断电后通过门日志核对项目名，不批量清理 Docker 资源。
 
 ## 验证命令
 
